@@ -24,8 +24,11 @@ import {
     Maximize2,
     Minimize2,
     LayoutGrid,
+    Upload,
 } from "lucide-react"
 import TemplateDialog from "./TemplateDialog"
+import UploadStructureDialog from "./UploadStructureDialog"
+import { hierarchyModeOf } from "./importStructure"
 import { BulkClearDialog, MoveArrows, PedagogyExtrasBanner, renderTemplateSlotRow } from "./pedagogyExtrasView"
 import type { TemplateLevel, TemplateSlotItem } from "./pedagogyTemplate"
 import { Button } from "@/components/ui/button"
@@ -272,19 +275,37 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                         Its own card rather than a slot in the breadcrumb line,
                         because that line is hidden when embedded and the phase
                         still has to be switchable there. */}
-                    {phaseOptions.length > 0 && (
+                    {(phaseOptions.length > 0 || (selectedCourse && hierarchyModeOf(selectedCourse))) && (
                         <div className="mt-2.5 flex items-center gap-2 bg-white rounded-xl border border-[#F0EFEE] shadow-[0_1px_2px_rgba(16,24,40,0.04)] px-4 py-2.5">
-                            <label htmlFor="pedagogy-phase" className="text-xs font-medium text-slate-600">Phase</label>
-                            <Select value={currentPhase || undefined} onValueChange={(value) => handlePhaseSelect?.(value)}>
-                                <SelectTrigger id="pedagogy-phase" className="h-8 w-44 text-xs">
-                                    <SelectValue placeholder="Select Phase" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {phaseOptions.map((entry) => (
-                                        <SelectItem key={entry.name} value={entry.name}>{entry.name}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            {phaseOptions.length > 0 && (
+                                <>
+                                    <label htmlFor="pedagogy-phase" className="text-xs font-medium text-slate-600">Phase</label>
+                                    <Select value={currentPhase || undefined} onValueChange={(value) => handlePhaseSelect?.(value)}>
+                                        <SelectTrigger id="pedagogy-phase" className="h-8 w-44 text-xs">
+                                            <SelectValue placeholder="Select Phase" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {phaseOptions.map((entry) => (
+                                                <SelectItem key={entry.name} value={entry.name}>{entry.name}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </>
+                            )}
+                            {/* Upload document: the trainer's course-structure Excel
+                                fills this phase (see UploadStructureDialog). */}
+                            {selectedCourse && hierarchyModeOf(selectedCourse) && (
+                                <button
+                                    type="button"
+                                    onClick={() => pedagogyExtras?.setUploadOpen(true)}
+                                    disabled={phaseOptions.length > 0 && !currentPhase}
+                                    title={phaseOptions.length > 0 && !currentPhase ? "Select a phase first" : "Build this phase's modules, topics and hours from a course-structure Excel"}
+                                    className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-[#FB8C3C] to-[#F0701F] px-3 text-xs font-semibold text-white shadow-sm hover:from-[#F0701F] hover:to-[#C2540F] disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    <Upload className="h-3.5 w-3.5" />
+                                    Upload document
+                                </button>
+                            )}
                         </div>
                     )}
 
@@ -1969,6 +1990,14 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                         onApply={(t) => pedagogyExtras?.applyTemplate(t)}
                     />
                     <BulkClearDialog extras={pedagogyExtras} />
+                    <UploadStructureDialog
+                        open={Boolean(pedagogyExtras?.uploadOpen)}
+                        onClose={() => pedagogyExtras?.setUploadOpen(false)}
+                        course={selectedCourse}
+                        phase={currentPhase || ""}
+                        existingModuleTitles={(modules ?? []).map((m: any) => m?.title || "")}
+                        onImport={(list, onProgress) => pedagogyExtras?.importStructure(list, onProgress)}
+                    />
                 </div>
             </div>
     )

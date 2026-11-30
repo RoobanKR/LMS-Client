@@ -106,6 +106,7 @@ import { isOwnPedagogyRow, isOwnLevelRow, type HierarchyType } from "./pedagogyR
 import { confirmUnmergeImpl, confirmCellDeleteImpl, handleDeleteLevelImpl, isCellMergedImpl, isLevelMergedImpl } from "./mergeHelpers"
 import { canMoveItem, moveItemImpl, type MoveLevel } from "./moveHelpers"
 import { buildTemplateLayout, hierarchyLevelsOf, usePedagogyTemplate, type PedagogyTemplate } from "./pedagogyTemplate"
+import { activityMapFor, hierarchyModeOf, runStructureImport, type ImportModule, type ImportResult } from "./importStructure"
 
 /**
  * @param courseIdOverride the course to open, for hosts that have no
@@ -5726,6 +5727,50 @@ export function usePedagogyManagement(
         return () => window.removeEventListener('keydown', onKey);
     });
 
+    // Upload document: the trainer's course-structure Excel becomes this
+    // phase's modules, topics, levels and I Do / We Do / You Do hours (see
+    // importStructure.ts). It calls the APIs directly rather than through the
+    // mutations, so the page does not re-render for each of the ~60 creates.
+    const [uploadOpen, setUploadOpen] = useState(false);
+    const importStructure = async (
+        list: ImportModule[],
+        onProgress: (done: number, total: number, label: string) => void,
+    ): Promise<ImportResult> => {
+        const course = selectedCourse;
+        const mode = hierarchyModeOf(course);
+        if (!course?._id || !mode) throw new Error("This course's levels can't be filled from an upload.");
+        const courseId = course._id;
+        // After the phase's last module, the same rule Add Module uses.
+        const startIndex = modules.length > 0 ? Math.max(...modules.map((m: any) => m.index || 0)) + 1 : 0;
+        try {
+            return await runStructureImport(list, { courseId, phase: currentPhase || "", startIndex, mode, activities: activityMapFor(course) }, {
+                createModule: async (data) => ((await moduleApi.create().mutationFn(data as any)) as any).module._id,
+                createSubModule: async (data) => ((await subModuleApi.create().mutationFn(data as any)) as any).subModule._id,
+                createTopic: async (data) => ((await topicApi.create().mutationFn(data as any)) as any).topic._id,
+                saveHours: async (entries) => {
+                    // Fresh read: the cached list can predate this upload.
+                    const views = await pedagogyViewApi.getAll().queryFn();
+                    const mine = views.find((v: any) => v.courses === courseId);
+                    if (mine) await pedagogyViewApi.update(mine._id).mutationFn({ courses: courseId, pedagogies: entries as any });
+                    else await pedagogyViewApi.create().mutationFn({ courses: courseId, pedagogies: entries as any });
+                },
+                saveLevels: async (entries) => {
+                    // The server replaces the whole levels array, so the course's
+                    // existing levels go back with the new ones.
+                    const views = await levelViewApi.getAll().queryFn();
+                    const mine = (views || []).find((v: any) => v.courses === courseId);
+                    if (mine) await levelViewApi.update(mine._id).mutationFn({ courses: courseId, levels: [...(mine.levels || []), ...entries] });
+                    else await levelViewApi.create().mutationFn({ courses: courseId, levels: entries });
+                },
+                onProgress,
+            });
+        } finally {
+            await Promise.all([refetchModules(), refetchSubModules(), refetchTopics()]);
+            await queryClient.invalidateQueries({ queryKey: ['pedagogyViews'] });
+            await queryClient.invalidateQueries({ queryKey: ['levelViews'] });
+        }
+    };
+
     const pedagogyExtras = {
         // move
         canMove, moveItem, movingItemId, moveNotice, dismissMoveNotice: () => setMoveNotice(null),
@@ -5734,6 +5779,8 @@ export function usePedagogyManagement(
         clearTemplate: () => setTemplate(null),
         // excel-style cells
         pendingBulkClear, isBulkClearing, confirmBulkClear, cancelBulkClear: () => setPendingBulkClear(null),
+        // upload document
+        uploadOpen, setUploadOpen, importStructure,
     };
 
     const renderActivityCell = (
