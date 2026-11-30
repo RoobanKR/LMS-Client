@@ -32,7 +32,8 @@ const languageOptions = {
   ],
   database: [
     { value: 'mongodb', label: 'MongoDB', icon: '🍃' },
-    { value: 'mysql', label: 'MySQL', icon: '🐬' }
+    { value: 'mysql', label: 'MySQL', icon: '🐬' },
+    { value: 'postgresql', label: 'PostgreSQL', icon: '🐘' }
   ]
 };
  
