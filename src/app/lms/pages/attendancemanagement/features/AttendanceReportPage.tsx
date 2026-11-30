@@ -3,33 +3,18 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Attendance Report — the course's Report tab, laid out like Service Mapping's
 // report: pick Date / Batch / Students / Status, press Generate Report, and the
-// stats + student list appear; Preview Report opens the shared Preview & Print
-// sheet (Reg No · Student · Phase · Batch, Phase and Batch merged). Nothing
-// loads until Generate.
+// attendance list appears, laid out like the downloaded workbook; Preview
+// Report opens the shared Preview & Print sheet, whose Excel is that workbook.
+// Nothing loads until Generate.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useMemo, useState, type ReactNode } from "react";
 import { Poppins } from "next/font/google";
-import {
-    AlertTriangle,
-    CalendarDays,
-    Circle,
-    Clock,
-    Loader2,
-    TrendingUp,
-    Users,
-    UserX,
-    UserCheck,
-} from "lucide-react";
-import {
-    StatCard,
-    bandOf,
-    type StatusFilter,
-} from "@/app/lms/pages/attendancemanagement/features/attendanceReportShared";
+import { Loader2 } from "lucide-react";
+import { type StatusFilter } from "@/app/lms/pages/attendancemanagement/features/attendanceReportShared";
 import { useAttendanceReport } from "@/app/lms/pages/attendancemanagement/features/useAttendanceReport";
-import { createReportExports } from "@/app/lms/pages/attendancemanagement/features/attendanceReportExports";
-import AttendanceReportTable from "@/app/lms/pages/attendancemanagement/features/AttendanceReportTable";
-import AttendanceReportCharts, { AttendanceReportInsights } from "@/app/lms/pages/attendancemanagement/features/AttendanceReportCharts";
+import AttendanceReportList from "@/app/lms/pages/attendancemanagement/features/AttendanceReportList";
+import { orderedLines } from "@/app/lms/pages/attendancemanagement/features/attendanceWorkbook";
 import AttendanceReportStudentSelect from "@/app/lms/pages/attendancemanagement/features/AttendanceReportStudentSelect";
 import {
     attendanceFilterWords,
@@ -67,13 +52,16 @@ export default function AttendanceReportPage() {
         pendingStudent, setPendingStudent, pendingStatus, setPendingStatus,
         batchGroups, pendingBatches, setPendingBatches, generated, pickerStudents,
         filteredStudents, studentsLoading, summaryLoading,
-        workingDays, workingDayList, totals, totalStudents,
+        workingDays, workingDayList, appliedBatches, grid, rowStats, appliedFrom, appliedTo,
         applyFilters, resetFilters,
     } = report;
-    const exports = createReportExports(report);
+    // The list's rows in the workbook's order: phase, batch, name.
+    const lines = useMemo(
+        () => orderedLines(batchGroups, filteredStudents, appliedBatches),
+        [batchGroups, filteredStudents, appliedBatches]
+    );
 
     // ── Batch options — "Batch I (Phase III)", phases in order ───────────
-    const phased = batchGroups.some((g) => g.phase);
     const batchLabel = (id: string) => {
         const g = batchGroups.find((b) => b.id === id);
         if (!g) return "Batch";
@@ -114,12 +102,14 @@ export default function AttendanceReportPage() {
         nudge.markSeen();
         setPrintOpen(true);
     };
-    const printFields = useMemo(() => attendancePrintFields(workingDayList), [workingDayList]);
-    const printDefaults = useMemo(() => attendancePrintDefaults(workingDayList, phased), [workingDayList, phased]);
+    // Specialization only when the students carry a department, as in the workbook.
+    const showDept = useMemo(() => filteredStudents.some((s) => (s.department || "").trim()), [filteredStudents]);
+    const printFields = useMemo(() => attendancePrintFields(workingDayList, showDept), [workingDayList, showDept]);
+    const printDefaults = useMemo(() => attendancePrintDefaults(workingDayList, showDept), [workingDayList, showDept]);
     const printBlocks = useMemo(
-        () => (printOpen ? attendancePrintBlocks(report, phased) : []),
+        () => (printOpen ? attendancePrintBlocks(report) : []),
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [printOpen, filteredStudents, report.grid, workingDays, phased]
+        [printOpen, filteredStudents, report.grid, workingDays, batchGroups, appliedBatches]
     );
     const printMeta = useMemo(() => ({
         title: "Attendance Report",
@@ -261,78 +251,14 @@ export default function AttendanceReportPage() {
             ) : filteredStudents.length === 0 ? (
                 <ReportNoMatches />
             ) : (
-                <>
-                    {/* Stat cards */}
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                        <StatCard
-                            iconBg="bg-indigo-50 text-indigo-600"
-                            icon={<Users className="h-5 w-5" />}
-                            label="Total Students"
-                            value={String(totalStudents)}
-                        />
-                        <StatCard
-                            iconBg="bg-violet-50 text-violet-600"
-                            icon={<CalendarDays className="h-5 w-5" />}
-                            label="Total Working Days"
-                            value={String(workingDays)}
-                            sub="(excl. weekends)"
-                        />
-                        <StatCard
-                            iconBg="bg-emerald-50 text-emerald-600"
-                            icon={<TrendingUp className="h-5 w-5" />}
-                            label="Class Average"
-                            value={`${totals.avgAttendance.toFixed(2)}%`}
-                            sub={bandOf(totals.avgAttendance).label}
-                        />
-                        <StatCard
-                            iconBg="bg-rose-50 text-rose-600"
-                            icon={<AlertTriangle className="h-5 w-5" />}
-                            label="At Risk (< 75%)"
-                            value={String(totals.atRisk)}
-                            sub={totals.atRisk === 1 ? "student" : "students"}
-                        />
-                        <StatCard
-                            iconBg="bg-emerald-50 text-emerald-600"
-                            icon={<UserCheck className="h-5 w-5" />}
-                            label="Present"
-                            value={String(totals.P)}
-                            sub={`(${totals.pPct.toFixed(2)}%)`}
-                        />
-                        <StatCard
-                            iconBg="bg-red-50 text-red-600"
-                            icon={<UserX className="h-5 w-5" />}
-                            label="Absent"
-                            value={String(totals.A)}
-                            sub={`(${totals.aPct.toFixed(2)}%)`}
-                        />
-                        <StatCard
-                            iconBg="bg-amber-50 text-amber-600"
-                            icon={<Clock className="h-5 w-5" />}
-                            label="Half-day"
-                            value={String(totals.H)}
-                            sub={`(${totals.hPct.toFixed(2)}%)`}
-                        />
-                        <StatCard
-                            iconBg="bg-gray-100 text-gray-500"
-                            icon={<Circle className="h-5 w-5" />}
-                            label="Not Marked"
-                            value={String(totals.N)}
-                            sub={`(${totals.nPct.toFixed(2)}%)`}
-                        />
-                    </div>
-
-                    {/* The student list — Daily / Summary, with its own Excel / PDF */}
-                    <AttendanceReportTable
-                        {...report}
-                        loading={loading}
-                        onExcel={() => downloadReportWorkbook(report)}
-                        onSummaryPdf={exports.handlePdf}
-                        onSummaryPrint={openPreview}
-                    />
-
-                    <AttendanceReportCharts {...report} />
-                    <AttendanceReportInsights {...report} />
-                </>
+                <AttendanceReportList
+                    lines={lines}
+                    days={workingDayList}
+                    grid={grid}
+                    rowStats={rowStats}
+                    from={appliedFrom}
+                    to={appliedTo}
+                />
             )}
 
             <PrintPreviewModal

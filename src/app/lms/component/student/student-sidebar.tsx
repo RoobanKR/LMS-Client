@@ -22,9 +22,6 @@ import { cn } from "@/lib/utils"
 import { useRouter, usePathname } from "next/navigation"
 import { notificationsService, notificationKeys } from "@/app/lms/pages/notifications/api/notifications"
 import { useQuery } from "@tanstack/react-query"
-import { getToken } from "@/lib/session"
-import { chatKeys, fetchChatSummary } from "@/app/lms/pages/messages/api/peopleChat"
-import { useChatLive } from "@/app/lms/pages/messages/useChatLive"
 import { motion } from "framer-motion"
 import * as TooltipPrimitive from "@radix-ui/react-tooltip"
 import * as LucideIcons from "lucide-react"
@@ -40,7 +37,7 @@ import {
   ShieldCheck, Home, User, Bell, BookOpen, FileText, Trophy,
   GraduationCap, Calendar, MessageSquare, MessageCircle, BarChart3, Settings2,
   Clock, Users, Bookmark, Target, Zap, Layers, Award,
-  LayoutDashboard, FolderOpen, ClipboardCheck, Video,
+  LayoutDashboard, FolderOpen, ClipboardCheck, ClipboardList, Video,
   Activity, TrendingUp, Brain, Sparkles, Flame, X, ChevronDown,
   Search, LogOut, Code2,
 } from "lucide-react"
@@ -135,6 +132,28 @@ const getIconByName = (iconName: string): any => {
     "trending-up": TrendingUp, "brain": Brain, "sparkles": Sparkles, "flame": Flame,
   }
   return iconMappings[iconName.toLowerCase()] || ShieldCheck
+}
+
+// The student rail's own icon set — one consistent Lucide family keyed by
+// route, so the rail never shows whatever (often mismatched) icon string an
+// admin happened to seed on the permission. This is what made the live rail's
+// icons look inconsistent; here every known student route gets the same clean
+// family as the approved design: Dashboard = grid, My Courses = open book,
+// Assignments = clipboard list, Notifications = bell, Profile = user, etc.
+const RAIL_ICON: Record<string, React.ElementType> = {
+  dashboard: LayoutDashboard,
+  courses: BookOpen,
+  assignments: ClipboardList,
+  grades: Trophy,
+  codinganalytics: Code2,
+  progress: TrendingUp,
+  resources: FolderOpen,
+  studentcalendar: Calendar,
+  notifications: Bell,
+  profile: User,
+  feedback: MessageCircle,
+  messages: MessageSquare,
+  settings: Settings2,
 }
 
 const BASE_PATH = "/lms/pages/"
@@ -416,7 +435,7 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
   // form for the sidebar — the student's shell doesn't need to see
   // "Student" prefixed on every item.
   const STUDENT_LABEL_OVERRIDES: Record<string, string> = {
-    courses: "Courses",
+    courses: "My Courses",
     notifications: "Notification",
     profile: "My Profile",
     codinganalytics: "Coding Analytics",
@@ -446,7 +465,10 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
         const isDashboard = routeKeyOf(route) === 'dashboard'
         const keyLower = permission.permissionKey?.toLowerCase() || ''
         return {
-          icon: getIconByName(permission.icon || "ShieldCheck"),
+          // Curated, route-based icon first (consistent rail, matches the
+          // design); the admin-seeded permission.icon is only a fallback for
+          // a route the map doesn't know.
+          icon: RAIL_ICON[routeKeyOf(route)] ?? getIconByName(permission.icon || "ShieldCheck"),
           label: isDashboard
             ? "Dashboard"
             : STUDENT_LABEL_OVERRIDES[keyLower] || permission.permissionName,
@@ -545,14 +567,13 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
     { icon: LayoutDashboard, label: "Dashboard", href: `${BASE_PATH}studentdashboard`, count: 0, progress: analytics.overallProgress },
     { icon: BookOpen, label: "My Courses", href: `${BASE_PATH}courses`, progress: analytics.overallProgress },
     { icon: Code2, label: "Coding Analytics", href: `${BASE_PATH}codinganalytics`, count: 0, progress: 0 },
-    { icon: ClipboardCheck, label: "Assignments", href: `${BASE_PATH}assignments`, count: analytics.attemptedExercises, progress: 0 },
+    { icon: ClipboardList, label: "Assignments", href: `${BASE_PATH}assignments`, count: analytics.attemptedExercises, progress: 0 },
     // The student's own grades: courses → exercises → their questions and answers.
     { icon: Trophy, label: "Grades", href: `${BASE_PATH}grades`, count: 0, progress: 0 },
     // Student feedback list — every open feedback form on the student's
     // courses, with Give feedback / Done actions. Route: /lms/pages/feedback.
     { icon: MessageCircle, label: "Feedback", href: `${BASE_PATH}feedback`, count: 0, progress: 0 },
     { icon: Bell, label: "Notifications", href: `${BASE_PATH}notifications`, count: 0, progress: 0 },
-    { icon: MessageSquare, label: "Messages", href: `${BASE_PATH}messages`, count: 0, progress: 0 },
     { icon: FolderOpen, label: "Resources", href: `${BASE_PATH}resources`, count: analytics.totalModules + analytics.totalTopics, progress: 0 },
     // Calendar, not "Schedule": /lms/pages/schedule has never existed, so the
     // old entry was a dead link. This is the read-only institute + enrolled
@@ -624,38 +645,12 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
     if (typeof window !== 'undefined' && window.innerWidth < 768 && onClose) onClose()
   }
 
-  // Messages — shown once a course of this student turned chat on (Course
-  // Setup ▸ Chat), with the unread count; live over the shared socket.
-  const { data: chatSummary } = useQuery({
-    queryKey: chatKeys.summary,
-    queryFn: fetchChatSummary,
-    refetchOnWindowFocus: true,
-    staleTime: 30 * 1000,
-    refetchInterval: 60 * 1000,
-    enabled: typeof window !== 'undefined' && !!getToken(),
-  })
-  useChatLive()
-  const railItems = useMemo(() => {
-    const href = `${BASE_PATH}messages`
-    const badge = chatSummary?.unread ? chatSummary.unread : undefined
-    if (sidebarItems.some(i => routeKeyOf(i.href) === 'messages')) {
-      return sidebarItems.map(i => (routeKeyOf(i.href) === 'messages' ? { ...i, badge } : i))
-    }
-    if (!chatSummary?.enabled) return sidebarItems
-    return [...sidebarItems, {
-      icon: MessageSquare,
-      label: "Messages",
-      href,
-      permissionKey: "messages",
-      isActive: getIsActive(href),
-      count: 0,
-      progress: 0,
-      color: "orange",
-      badge,
-    }]
-    // getIsActive reads pathname / activeRoute.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sidebarItems, chatSummary, pathname, activeRoute])
+  // A student's chat lives inside each course (the Chat button beside Notes),
+  // so no Messages entry here, even when a role grants one.
+  const railItems = useMemo(
+    () => sidebarItems.filter(i => routeKeyOf(i.href) !== 'messages'),
+    [sidebarItems],
+  )
 
   // Group existing (permission-driven) items into sections so the order is
   // stable; the headings themselves are never rendered.

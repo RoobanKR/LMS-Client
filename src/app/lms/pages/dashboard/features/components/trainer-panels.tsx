@@ -9,7 +9,7 @@
  * (SectionCard / Chip / Meter / …) so the two dashboards read as one system.
  */
 
-import { useEffect, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { Area, AreaChart, ResponsiveContainer, YAxis } from "recharts";
@@ -27,7 +27,6 @@ import {
   Trophy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getSessionJSON, SESSION_KEYS } from "@/lib/session";
 import type { DashboardModel, Icon, RiskRow, Tone } from "@/features/ld-dashboard/types";
 import {
   band,
@@ -78,18 +77,8 @@ function SmartLink({
 
 /* ── Header — scope line + course filter ─────────────────────────────────── */
 
-function useFirstName(): string {
-  const [name, setName] = useState("");
-  useEffect(() => {
-    const u = getSessionJSON<{ firstName?: string }>(SESSION_KEYS.userData);
-    setName(u?.firstName?.trim() || "");
-  }, []);
-  return name;
-}
-
 export function TrainerHeader({
   scope,
-  subline,
   filtered,
   onReset,
   course,
@@ -97,33 +86,17 @@ export function TrainerHeader({
   onCourse,
 }: {
   scope: string;
-  subline: string;
   filtered: boolean;
   onReset: () => void;
   course: string;
   courseOptions: TrainerCourseOpt[];
   onCourse: (id: string) => void;
 }) {
-  const first = useFirstName();
-
   return (
-    <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
-        <h1 className="truncate text-2xl font-semibold tracking-[-0.02em] text-heading sm:text-3xl">
-          {scope}
-        </h1>
-        <p className="mt-1 text-sm text-subtle">
-          {first && (
-            <>
-              <span className="text-body">Welcome back, {first}</span>
-              <span aria-hidden className="mx-1.5 text-faint">
-                ·
-              </span>
-            </>
-          )}
-          {subline}
-        </p>
-      </div>
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <h1 className="min-w-0 truncate text-[20px] font-extrabold tracking-[-0.03em] text-[#141a38] sm:text-[22px]">
+        {scope}
+      </h1>
 
       <div className="flex shrink-0 items-center gap-2 self-start">
         {courseOptions.length > 0 && (
@@ -133,7 +106,7 @@ export function TrainerHeader({
             aria-label="Filter by course"
             className="h-9 max-w-56 rounded-control border border-hairline-strong bg-surface px-2.5 text-sm text-body shadow-xs outline-none transition-colors duration-fast hover:border-line-hover focus:border-brand-500"
           >
-            <option value="all">All my courses</option>
+            <option value="all">All courses</option>
             {courseOptions.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}

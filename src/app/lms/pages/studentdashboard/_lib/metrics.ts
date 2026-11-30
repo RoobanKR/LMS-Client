@@ -142,10 +142,28 @@ const collectFiles = (container: any, out: any[]) => {
 
 /* ── answer scanning ─────────────────────────────────────────────────────── */
 
-const ATTEMPTED = new Set(['attempted', 'submitted', 'evaluated', 'solved']);
+/**
+ * A question the student actually worked on. Opening an exercise already writes
+ * a row per question with status 'attempted' and a default submittedAt, so
+ * neither means anything on its own — same rule as the course view's
+ * isMeaningfulQuestion (coursesdetailedview/components/assignmentState.ts).
+ */
+const isProgressed = (q: any) => {
+    const st = String(q?.status || '').toLowerCase();
+    if (st === 'solved' || st === 'submitted' || st === 'evaluated') return true;
+    if (q?.codeAnswer && String(q.codeAnswer).trim() !== '') return true;
+    if (Array.isArray(q?.files) && q.files.length > 0) return true;
+    if (Array.isArray(q?.othersFiles) && q.othersFiles.length > 0) return true;
+    return q?.notionPages != null;
+};
 
-const isAttempted = (q: any) =>
-    ATTEMPTED.has(String(q?.status || '').toLowerCase()) || !!q?.submittedAt;
+/**
+ * The student pressed the final Submit Exercise — the rule behind the course
+ * view's "Submitted" chip (assignmentState isComplete). Answering every
+ * question without that final submit is still "in progress".
+ */
+export const isFinalSubmitted = (ex: any) =>
+    ex?.status === 'completed' || Number(ex?.testSubmissions) >= 1 || !!ex?.lastTestSubmittedAt;
 
 const isEvaluated = (q: any) => String(q?.status || '').toLowerCase() === 'evaluated';
 
@@ -165,8 +183,9 @@ const answerExercises = (bucket: any): any[] => {
 
 export interface StageStats {
     assigned: number;          // exercises configured in the content
-    started: number;           // exercises with at least one attempted question
-    submitted: number;         // exercises the student pushed a submission for
+    gradable: number;          // of those, set to Graded (isGraded !== false)
+    started: number;           // exercises the student has begun (Start pressed) or submitted
+    submitted: number;         // exercises with a final Submit Exercise
     graded: number;            // exercises carrying at least one evaluated question
     pendingReview: number;     // submitted but not yet graded
     notStarted: number;
@@ -179,11 +198,11 @@ export interface StageStats {
     onTimePct: number | null;
     lateCount: number;
     hasContent: boolean;
-    completionPct: number;
+    completionPct: number;     // submitted / assigned
 }
 
 const emptyStage = (): StageStats => ({
-    assigned: 0, started: 0, submitted: 0, graded: 0, pendingReview: 0, notStarted: 0,
+    assigned: 0, gradable: 0, started: 0, submitted: 0, graded: 0, pendingReview: 0, notStarted: 0,
     questionsTotal: 0, questionsAttempted: 0, questionsSolved: 0,
     scoreObtained: 0, scoreMax: 0, scorePct: null, onTimePct: null, lateCount: 0,
     hasContent: false, completionPct: 0,
@@ -195,35 +214,61 @@ const buildStage = (contentExercises: any[], studentExercises: any[]): StageStat
     s.assigned = contentExercises.length;
     s.questionsTotal = contentExercises.reduce((n, ex) => n + (ex?.questions?.length || 0), 0);
 
-    studentExercises.forEach((ex: any) => {
+    // Non-graded exercises (Exercise Settings > Grading) never get a score, so
+    // they stay out of Graded, Awaiting review and the score totals.
+    const ungraded = new Set(contentExercises.filter((ex) => ex?.isGraded === false).map((ex) => idStr(ex?._id)));
+    const inContent = new Set(contentExercises.map((ex) => idStr(ex?._id)));
+    s.gradable = contentExercises.length - ungraded.size;
+
+    // An exercise can carry more than one answer row (re-keyed sub-categories),
+    // so exercise counts go through sets keyed by exerciseId.
+    const started = new Set<string>();
+    const submitted = new Set<string>();
+    const graded = new Set<string>();
+    const awaiting = new Set<string>();
+    const late = new Set<string>();
+
+    studentExercises.forEach((ex: any, i: number) => {
+        const key = idStr(ex?.exerciseId) || `row-${i}`;
         const qs = ex?.questions || [];
-        const attempted = qs.filter(isAttempted);
-        if (attempted.length === 0) return;
+        const worked = qs.filter(isProgressed);
+        const final = isFinalSubmitted(ex);
+        // Pressing Start writes the answer row, so for an exercise in the course
+        // the row alone means "in progress" — the course page's rule
+        // (assignmentState attemptExists → In progress). A row for an exercise
+        // the content walk didn't find still needs real work to count.
+        if (!final && worked.length === 0 && !inContent.has(key)) return;
 
-        s.started++;
-        if (ex?.status === 'completed' || attempted.length === qs.length || ex?.lastTestSubmittedAt) s.submitted++;
-        if (qs.some(isEvaluated)) s.graded++;
-        if (ex?.lateSubmission === true) s.lateCount++;
+        started.add(key);
+        if (final) submitted.add(key);
+        if (final && ex?.lateSubmission === true) late.add(key);
+        const gradable = !ungraded.has(key);
+        if (gradable && qs.some(isEvaluated)) graded.add(key);
+        else if (gradable && final) awaiting.add(key);
 
-        s.questionsAttempted += attempted.length;
+        s.questionsAttempted += worked.length;
         s.questionsSolved += qs.filter(isSolved).length;
-        qs.forEach((q: any) => {
+        if (gradable) qs.forEach((q: any) => {
             const max = Number(q?.totalScore) || 0;
             if (max > 0) { s.scoreMax += max; s.scoreObtained += Number(q?.score) || 0; }
         });
     });
+    s.started = started.size;
+    s.submitted = submitted.size;
+    s.graded = graded.size;
+    s.lateCount = late.size;
 
     // The student can hold answers for exercises the content walk missed
     // (renamed sub-categories, moved nodes) — never report more done than exists.
     s.assigned = Math.max(s.assigned, s.started);
+    s.gradable = Math.max(s.gradable, graded.size + awaiting.size);
     s.questionsTotal = Math.max(s.questionsTotal, s.questionsAttempted);
-    s.submitted = Math.min(s.submitted, s.started);
     s.notStarted = Math.max(0, s.assigned - s.started);
-    s.pendingReview = Math.max(0, s.submitted - s.graded);
+    s.pendingReview = [...awaiting].filter((k) => !graded.has(k)).length;
     s.scorePct = s.scoreMax > 0 ? Math.round((s.scoreObtained / s.scoreMax) * 100) : null;
     s.onTimePct = s.submitted > 0 ? Math.round(((s.submitted - s.lateCount) / s.submitted) * 100) : null;
     s.hasContent = s.assigned > 0 || s.questionsTotal > 0;
-    s.completionPct = s.assigned > 0 ? pct(s.started, s.assigned) : 0;
+    s.completionPct = s.assigned > 0 ? pct(s.submitted, s.assigned) : 0;
     return s;
 };
 
@@ -251,6 +296,37 @@ const emptyLearn = (): LearnStats => ({
     contentMinutes: 0, completedMinutes: 0,
 });
 
+/* ── per-course sub-sections ─────────────────────────────────────────────── */
+
+/** One sub-section of a stage as the course names it, e.g. We Do → Practice. */
+export interface SubSection { key: string; name: string; done: number; total: number }
+
+const sectionKey = (s: string) => String(s).trim().toLowerCase().replace(/[\s-]+/g, '_');
+
+/**
+ * Tally a stage's items into its sub-sections, named and ordered the way the
+ * course configures them (course.I_Do / We_Do / You_Do). A key the config
+ * doesn't list keeps a prettified form of itself and sorts after the rest.
+ */
+const tallySections = (items: { key: string; done: boolean }[], configured: any): SubSection[] => {
+    const names: string[] = Array.isArray(configured) ? configured.filter((n: any) => typeof n === 'string') : [];
+    const order = names.map(sectionKey);
+    const map = new Map<string, SubSection>();
+    items.forEach(({ key, done }) => {
+        const k = sectionKey(key);
+        let sec = map.get(k);
+        if (!sec) {
+            const name = names.find((n) => sectionKey(n) === k) || key.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+            sec = { key: k, name, done: 0, total: 0 };
+            map.set(k, sec);
+        }
+        sec.total++;
+        if (done) sec.done++;
+    });
+    const rank = (k: string) => { const i = order.indexOf(k); return i < 0 ? order.length : i; };
+    return [...map.values()].sort((a, b) => rank(a.key) - rank(b.key));
+};
+
 /* ── per-course model ────────────────────────────────────────────────────── */
 
 export interface CourseModel {
@@ -264,6 +340,8 @@ export interface CourseModel {
     learn: LearnStats;
     practice: StageStats;   // We Do
     assess: StageStats;     // You Do
+    /** Each stage split into the course's own sub-sections (Learning Journey). */
+    sections: { learn: SubSection[]; practice: SubSection[]; assess: SubSection[] };
     progress: number;       // blended across the stages that have content
     scorePct: number | null;
     hasActivity: boolean;
@@ -277,14 +355,21 @@ const buildCourse = (content: any, raw: any): CourseModel => {
     /* I Do — resources and checkpoint documents */
     const learn = emptyLearn();
     const iDoAnswers = answers.I_Do || {};
+    const learnItems: { key: string; done: boolean }[] = [];
     nodes.forEach(({ node, kind }) => {
         const files: any[] = [];
-        Object.values(node?.pedagogy?.I_Do || {}).forEach((element: any) => collectFiles(element, files));
+        const fileSection: string[] = [];
+        Object.entries(node?.pedagogy?.I_Do || {}).forEach(([key, element]: [string, any]) => {
+            const before = files.length;
+            collectFiles(element, files);
+            for (let i = before; i < files.length; i++) fileSection.push(key);
+        });
 
-        files.forEach((f: any) => {
+        files.forEach((f: any, i: number) => {
             const k = resourceKind(f);
             const fid = idStr(f?._id);
             const seen = openedIds.has(fid) || !!(iDoAnswers as any)[fid];
+            learnItems.push({ key: fileSection[i], done: seen });
             learn.total++;
             learn.byKind[k].total++;
             if (seen) { learn.opened++; learn.byKind[k].opened++; }
@@ -317,12 +402,22 @@ const buildCourse = (content: any, raw: any): CourseModel => {
     const practice = buildStage(contentWe, answerExercises(answers.We_Do));
     const assess = buildStage(contentYou, answerExercises(answers.You_Do));
 
+    const finalIds = (bucket: any) =>
+        new Set(answerExercises(bucket).filter(isFinalSubmitted).map((ex: any) => idStr(ex?.exerciseId)));
+    const weDone = finalIds(answers.We_Do);
+    const youDone = finalIds(answers.You_Do);
+    const sections = {
+        learn: tallySections(learnItems, content?.I_Do),
+        practice: tallySections(contentWe.map((ex: any) => ({ key: ex.subcategory, done: weDone.has(idStr(ex?._id)) })), content?.We_Do),
+        assess: tallySections(contentYou.map((ex: any) => ({ key: ex.subcategory, done: youDone.has(idStr(ex?._id)) })), content?.You_Do),
+    };
+
     // Minutes actually spent inside submitted exercises, as configured.
     [contentWe, contentYou].forEach((list) => {
         list.forEach((ex: any) => { learn.contentMinutes += Number(ex?.exerciseInformation?.totalDuration) || 0; });
     });
     const submittedRatio = (practice.assigned + assess.assigned) > 0
-        ? (practice.started + assess.started) / (practice.assigned + assess.assigned) : 0;
+        ? (practice.submitted + assess.submitted) / (practice.assigned + assess.assigned) : 0;
     learn.completedMinutes += submittedRatio * (contentWe.concat(contentYou)
         .reduce((n, ex: any) => n + (Number(ex?.exerciseInformation?.totalDuration) || 0), 0));
 
@@ -344,7 +439,7 @@ const buildCourse = (content: any, raw: any): CourseModel => {
         category: content?.category || content?.serviceType || '',
         image: content?.courseImage || '',
         lastAccessed: raw?.lastAccessed ? new Date(raw.lastAccessed) : null,
-        learn, practice, assess, progress,
+        learn, practice, assess, sections, progress,
         scorePct: scoreMax > 0 ? Math.round((scoreObtained / scoreMax) * 100) : null,
         hasActivity: learn.opened > 0 || practice.started > 0 || assess.started > 0,
     };
@@ -357,6 +452,7 @@ export type DeadlineState = 'overdue' | 'due-today' | 'due-soon' | 'upcoming' | 
 export interface DeadlineItem {
     id: string;
     title: string;
+    courseId: string;
     courseName: string;
     stage: 'We Do' | 'You Do';
     kind: 'Assignment' | 'Assessment';
@@ -377,8 +473,7 @@ const buildDeadlines = (contentCourses: any[], rawCourses: any[]): DeadlineItem[
     rawCourses.forEach((uc: any) => {
         (['We_Do', 'You_Do'] as const).forEach((b) => {
             answerExercises(uc?.answers?.[b]).forEach((ex: any) => {
-                const done = ex?.status === 'completed' || Number(ex?.testSubmissions) >= 1 || !!ex?.lastTestSubmittedAt;
-                const id = idStr(ex?.exerciseId); if (id && done) submitted.add(id);
+                const id = idStr(ex?.exerciseId); if (id && isFinalSubmitted(ex)) submitted.add(id);
             });
         });
     });
@@ -399,6 +494,7 @@ const buildDeadlines = (contentCourses: any[], rawCourses: any[]): DeadlineItem[
                     const base = {
                         id,
                         title: ex?.exerciseInformation?.exerciseName || ex?.subcategory || 'Exercise',
+                        courseId: idStr(course?._id),
                         courseName: course?.courseName || 'Course',
                         stage: (bucket === 'We_Do' ? 'We Do' : 'You Do') as 'We Do' | 'You Do',
                         kind: (bucket === 'We_Do' ? 'Assignment' : 'Assessment') as 'Assignment' | 'Assessment',
@@ -555,7 +651,9 @@ const collectSubmissions = (rawCourses: any[], nameById: Record<string, string>)
         (['We_Do', 'You_Do'] as const).forEach((bucket) => {
             answerExercises(uc?.answers?.[bucket]).forEach((ex: any) => {
                 (ex?.questions || []).forEach((q: any) => {
-                    if (!q?.submittedAt) return;
+                    // submittedAt defaults to the moment the exercise was opened —
+                    // only questions with real work count as activity.
+                    if (!q?.submittedAt || !isProgressed(q)) return;
                     const at = new Date(q.submittedAt);
                     if (isNaN(at.getTime())) return;
                     out.push({
@@ -738,30 +836,11 @@ export interface FocusItem {
     courseId?: string;
 }
 
-const buildFocus = (
-    deadlines: DeadlineItem[],
-    courses: CourseModel[],
-    subs: Submission[],
-): FocusItem[] => {
+const buildFocus = (deadlines: DeadlineItem[], courses: CourseModel[]): FocusItem[] => {
+    // Only what is still to do — finished work doesn't belong on a to-do list.
     const items: FocusItem[] = [];
-    const todayKey = dayKey(new Date());
-    const doneToday = subs.filter((s) => dayKey(s.at) === todayKey);
 
-    // What's already been achieved today reads as a completed line.
-    if (doneToday.length) {
-        const stages = new Set(doneToday.map((s) => s.stage));
-        items.push({
-            id: 'done-submissions',
-            label: `Submit ${[...stages].join(' / ')} work`,
-            meta: `${doneToday.length} submitted today`,
-            done: true,
-        });
-    }
-    const openedToday = courses.filter((c) => c.lastAccessed && dayKey(c.lastAccessed) === todayKey);
-    openedToday.slice(0, 2).forEach((c) =>
-        items.push({ id: `visited-${c.id}`, label: `Open ${c.name}`, meta: 'Visited today', done: true, courseId: c.id }));
-
-    // Then the live actions, most urgent first.
+    // Live deadlines first, most urgent first.
     deadlines
         // Closed overdue items can no longer be finished — not a live action.
         .filter((d) => d.state !== 'opens' && !d.attempted && (d.state !== 'overdue' || d.inGrace))
@@ -946,7 +1025,7 @@ export const buildDashboard = (
             learn.byKind[k].opened += c.learn.byKind[k].opened;
         });
         ([['practice', practice, c.practice], ['assess', assess, c.assess]] as const).forEach(([, acc, src]) => {
-            acc.assigned += src.assigned; acc.started += src.started; acc.submitted += src.submitted;
+            acc.assigned += src.assigned; acc.gradable += src.gradable; acc.started += src.started; acc.submitted += src.submitted;
             acc.graded += src.graded; acc.notStarted += src.notStarted; acc.pendingReview += src.pendingReview;
             acc.questionsTotal += src.questionsTotal; acc.questionsAttempted += src.questionsAttempted;
             acc.questionsSolved += src.questionsSolved;
@@ -957,7 +1036,7 @@ export const buildDashboard = (
     learn.hasContent = learn.total > 0;
     [practice, assess].forEach((s) => {
         s.hasContent = s.assigned > 0 || s.questionsTotal > 0;
-        s.completionPct = s.assigned > 0 ? pct(s.started, s.assigned) : 0;
+        s.completionPct = s.assigned > 0 ? pct(s.submitted, s.assigned) : 0;
         s.scorePct = s.scoreMax > 0 ? Math.round((s.scoreObtained / s.scoreMax) * 100) : null;
         s.onTimePct = s.submitted > 0 ? Math.round(((s.submitted - s.lateCount) / s.submitted) * 100) : null;
     });
@@ -1041,7 +1120,7 @@ export const buildDashboard = (
         trend,
         deadlines,
         pendingThisWeek,
-        focus: buildFocus(deadlines, courses, subs),
+        focus: buildFocus(deadlines, courses),
         insights: buildInsights({ learn, practice, assess }, courses, attendance, deadlines, momentum, scorePct),
         achievements: buildAchievements(courses, { learn, practice, assess }, momentum, attendance, scorePct),
         activity,

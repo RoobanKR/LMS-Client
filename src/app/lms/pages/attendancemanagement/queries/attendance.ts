@@ -32,6 +32,8 @@ export type Student = {
   /** Register number (rollNumber), else the user id — for the workbook. */
   regNo?: string;
   phone?: string;
+  /** The student's department — the workbook's Specialization. */
+  department?: string;
 };
 
 export type BatchGroup = {
@@ -55,6 +57,7 @@ const toStudent = (user: any): Student => ({
   userId: user.userId || user.employeeId || "",
   regNo: String(user.rollNumber || user.userId || user.employeeId || "").trim(),
   phone: String(user.phone || "").trim(),
+  department: String(user.department || "").trim(),
 });
 
 const isTrainer = (user: any): boolean => {

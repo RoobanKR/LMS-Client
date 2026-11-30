@@ -11,7 +11,7 @@
 
 import React, { useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { CalendarDays, GraduationCap, Trophy } from 'lucide-react';
+import { GraduationCap } from 'lucide-react';
 
 import { StudentLayout } from '../../component/student/student-layout';
 import { useCurrentUserQuery } from '@/queries/auth';
@@ -23,98 +23,33 @@ import {
     getUserSpecificAnalytics,
 } from '@/queries/studentDashboard';
 
-import { buildDashboard, idStr, type DashboardModel } from './_lib/metrics';
-import { C } from './_components/ui';
-import { KpiRow, LearningJourney, TodayFocus, StreakCard, MotivationCard } from './_components/overview';
-import { CourseProgressTable, AssignmentAnalytics, UpcomingSchedule } from './_components/courses';
-import { PerformanceTrend, AttendanceAnalytics } from './_components/analytics';
-import { RecentActivity, LearningInsights, SubjectMastery, Achievements } from './_components/insights';
+import { buildDashboard, idStr } from './_lib/metrics';
+import { StudentHome } from './_components/home';
 
-/* ── loading skeleton ────────────────────────────────────────────────────── */
+/* ── loading skeleton (mirrors the home layout) ──────────────────────────── */
 
-const Shimmer = ({ className = '' }: { className?: string }) => (
-    <div className={`animate-pulse rounded-[20px] border border-[#E5E7EB] bg-white dark:border-gray-800 dark:bg-gray-900 ${className}`}>
-        <div className="h-full w-full rounded-[20px] bg-gradient-to-r from-slate-50 via-slate-100 to-slate-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900" />
-    </div>
+const Bone = ({ className = '' }: { className?: string }) => (
+    <div className={`animate-pulse rounded-2xl bg-ink-100 ${className}`} />
 );
 
 const DashboardSkeleton = () => (
-    <div className="mx-auto max-w-[1440px] space-y-4 sm:space-y-6">
-        <Shimmer className="h-[76px]" />
-        <div className="grid grid-cols-2 gap-3 sm:gap-6 md:grid-cols-3 xl:grid-cols-6">
-            {Array.from({ length: 6 }).map((_, i) => <Shimmer key={i} className="h-[152px]" />)}
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-3">
-            <Shimmer className="h-[420px] xl:col-span-2" />
-            <Shimmer className="h-[420px]" />
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-3">
-            {Array.from({ length: 3 }).map((_, i) => <Shimmer key={i} className="h-[320px]" />)}
+    <div className="@container">
+        <div className="grid gap-3 @min-[1000px]:grid-cols-[minmax(0,2.36fr)_minmax(0,1fr)]">
+            <div className="flex flex-col gap-3">
+                <Bone className="h-[200px]" />
+                <div className="grid grid-cols-2 gap-2 @min-[560px]:grid-cols-4">
+                    {Array.from({ length: 4 }).map((_, i) => <Bone key={i} className="h-[70px] rounded-[14px]" />)}
+                </div>
+                <Bone className="h-[440px]" />
+            </div>
+            <div className="flex flex-col gap-3">
+                <Bone className="h-[180px]" />
+                <Bone className="h-[170px]" />
+                <Bone className="h-[340px]" />
+            </div>
         </div>
     </div>
 );
-
-/* ── header ──────────────────────────────────────────────────────────────── */
-
-const Header =({ m, onGrades, onCalendar, showGrades }: { m: DashboardModel; onGrades: () => void; onCalendar: () => void; showGrades: boolean }) => {
-    // Academic metadata is optional on the user record — render only what exists
-    // rather than a row of "not set" placeholders.
-    const meta = [
-        m.student.department,
-        m.student.semester && `Semester ${m.student.semester}`,
-        m.student.section && `Section ${m.student.section}`,
-        m.student.batch && `Batch ${m.student.batch}`,
-        m.student.rollNumber && `Roll ${m.student.rollNumber}`,
-    ].filter(Boolean) as string[];
-
-    return (
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0">
-                <h1 className="flex flex-wrap items-center gap-2 break-words text-xl font-bold tracking-[-0.03em] text-slate-900 sm:text-2xl lg:text-[26px] dark:text-white">
-                    Welcome back, {m.student.firstName}
-                    <span className="text-[22px]">👋</span>
-                </h1>
-                {(m.student.degree || meta.length > 0) && (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                        {m.student.degree && (
-                            <span className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                                {m.student.degree}
-                            </span>
-                        )}
-                        {meta.map((x, i) => (
-                            <span key={x} className="flex items-center gap-3 text-sm text-slate-500 dark:text-slate-400">
-                                {(i > 0 || m.student.degree) && <span className="h-1 w-1 rounded-full bg-slate-300" />}
-                                {x}
-                            </span>
-                        ))}
-                    </div>
-                )}
-            </div>
-
-            {/* mr-12 clears the shell's corner-pinned notification bell so the
-                My Grades button never slides underneath it. */}
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5 lg:mr-12">
-                <button
-                    onClick={onCalendar}
-                    className="flex h-10 items-center gap-2 rounded-[14px] border border-[#E5E7EB] bg-white px-3.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 dark:border-gray-800 dark:bg-gray-900 dark:text-slate-300 dark:hover:bg-gray-800"
-                >
-                    <CalendarDays size={15} strokeWidth={2.2} />
-                    Calendar
-                </button>
-                {showGrades && (
-                    <button
-                        onClick={onGrades}
-                        className="flex h-10 items-center gap-2 rounded-[14px] px-3.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-                        style={{ backgroundColor: C.primary }}
-                    >
-                        <Trophy size={15} strokeWidth={2.2} />
-                        My Grades
-                    </button>
-                )}
-            </div>
-        </div>
-    );
-};
 
 /* ── page ────────────────────────────────────────────────────────────────── */
 
@@ -164,12 +99,7 @@ export default function StudentDashboardPage() {
 
     const goCourse = useCallback((id: string) => router.push(`/lms/pages/courses/coursesdetailedview/${id}`), [router]);
     const goCourses = useCallback(() => router.push('/lms/pages/courses'), [router]);
-    // The learner's OWN calendar, not the admin holiday editor at
-    // /lms/pages/calendar — that one needs the `calendar` module and answered
-    // every student with Access Restricted.
-    const goCalendar = useCallback(() => router.push('/lms/pages/studentcalendar'), [router]);
     const goGrades = useCallback(() => router.push('/lms/pages/grades'), [router]);
-    const goNotifications = useCallback(() => router.push('/lms/pages/notifications'), [router]);
 
     if (loading) {
         return <StudentLayout><DashboardSkeleton /></StudentLayout>;
@@ -179,15 +109,15 @@ export default function StudentDashboardPage() {
         return (
             <StudentLayout>
                 <div className="mx-auto flex max-w-[520px] flex-col items-center justify-center gap-3 py-24 text-center">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-500">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-danger-50 text-danger-700">
                         <GraduationCap size={22} strokeWidth={2.2} />
                     </div>
-                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">We couldn&apos;t load your dashboard</h2>
-                    <p className="text-sm text-slate-500">{error || 'Please try again in a moment.'}</p>
+                    <h2 className="text-lg font-semibold text-heading">We couldn&apos;t load your dashboard</h2>
+                    <p className="text-sm text-subtle">{error || 'Please try again in a moment.'}</p>
                     <button
+                        type="button"
                         onClick={() => window.location.reload()}
-                        className="mt-1 h-10 rounded-[14px] px-4 text-sm font-semibold text-white"
-                        style={{ backgroundColor: C.primary }}
+                        className="mt-1 h-10 rounded-control bg-brand-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-800"
                     >
                         Retry
                     </button>
@@ -198,55 +128,7 @@ export default function StudentDashboardPage() {
 
     return (
         <StudentLayout>
-            <div className="mx-auto max-w-[1440px] space-y-4 sm:space-y-6">
-                <Header m={model} onGrades={goGrades} onCalendar={goCalendar} showGrades />
-
-                {/* Row 1 — KPI strip */}
-                <KpiRow m={model} />
-
-                {/* Row 2 — Learning Journey · Focus · Streak */}
-                <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-3">
-                    <div className="min-w-0 xl:col-span-2">
-                        <LearningJourney m={model} onDetails={goCourses} />
-                    </div>
-                    <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
-                        <TodayFocus items={model.focus} onViewPlan={goCalendar} />
-                        <StreakCard m={model} />
-                        <MotivationCard name={model.student.firstName} />
-                    </div>
-                </div>
-
-                {/* Row 3 — Courses · Assignments · Schedule */}
-                <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2 xl:grid-cols-12">
-                    <div className="min-w-0 xl:col-span-5">
-                        <CourseProgressTable courses={model.courses} onOpen={goCourse} onViewAll={goCourses} />
-                    </div>
-                    <div className="min-w-0 xl:col-span-3">
-                        <AssignmentAnalytics m={model} onViewAll={goGrades} />
-                    </div>
-                    <div className="min-w-0 lg:col-span-2 xl:col-span-4">
-                        <UpcomingSchedule deadlines={model.deadlines} onCalendar={goCalendar} />
-                    </div>
-                </div>
-
-                {/* Row 4 — Performance · Attendance */}
-                <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-2 [&>*]:min-w-0">
-                    <PerformanceTrend trend={model.trend} />
-                    <AttendanceAnalytics a={model.attendance} />
-                </div>
-
-                {/* Row 5 — Activity · Insights */}
-                <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-2 [&>*]:min-w-0">
-                    <RecentActivity events={model.activity} onViewAll={goNotifications} />
-                    <LearningInsights insights={model.insights} scorePct={model.scorePct} />
-                </div>
-
-                {/* Row 6 — Mastery · Achievements */}
-                <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-2 [&>*]:min-w-0">
-                    <SubjectMastery courses={model.courses} />
-                    <Achievements achievements={model.achievements} completedCourses={model.completed} />
-                </div>
-            </div>
+            <StudentHome m={model} onCourse={goCourse} onCourses={goCourses} onGrades={goGrades} />
         </StudentLayout>
     );
 }
