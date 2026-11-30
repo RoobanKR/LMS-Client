@@ -5,9 +5,9 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import {
   Search, X, ChevronDown, ChevronRight,
   GraduationCap, Home, LayoutDashboard,
-  Layers, Library, File as FileIcon,
+  Layers,
   Crown, ArrowRight, ChevronsUpDown, ChevronsDownUp,
-  AlertTriangle, PanelLeftClose, FileText, FolderOpen,
+  AlertTriangle, PanelLeftClose, FileText, FolderOpen, Folder, CheckCircle2,
 } from "lucide-react"
 import { FONT_PRIMARY, FONT_INTER_IMPORT } from "./types/constants"
 import { CourseData, SelectedItem, SelectedItemType, TopicProgressMap, TopicStatus } from "./types/types"
@@ -31,18 +31,6 @@ const C = {
   textGhost:     "#94a3b8",
   gold:          "#F59E0B",
  font: FONT_PRIMARY
-}
-
-/* ─── Type icon helper — shape carries the level, not a text tag ───────────
-   Matches the upload-resources sidebar: module → shelf, submodule → folder,
-   topic → file, subtopic → plain file. Same icon for every node of a level,
-   regardless of title. */
-function getTypeIcon(type: SelectedItemType, size = 13) {
-  const props = { size, strokeWidth: 1.8 }
-  if (type === "module")    return <Library    {...props} />
-  if (type === "submodule") return <FolderOpen {...props} />
-  if (type === "topic")     return <FileText   {...props} />
-  return                           <FileIcon   {...props} />
 }
 
 /* ─── Pedagogy / Hours types ─────────────────────────────────────────────── */
@@ -127,17 +115,6 @@ const AnimCollapse: React.FC<{ open: boolean; children: React.ReactNode }> = ({ 
 }
 
 /* ─── Shared primitives ──────────────────────────────────────────────────── */
-const SectionLabel: React.FC<{ label: string }> = ({ label }) => (
-  <div style={{
-    fontFamily: C.font, fontSize: 11.5, fontWeight: 500,  // Reduced from 10.5/700
-    letterSpacing: "0.03em",  // Reduced from 0.04em
-    color: C.textGhost, padding: "16px 16px 8px",
-    marginTop: 4,
-  }}>
-    {label}
-  </div>
-)
-
 const Divider = () => (
   <div style={{ height: 1, background: C.surface, margin: "8px 12px 6px" }} />
 )
@@ -200,15 +177,49 @@ const NavItem: React.FC<{
   )
 }
 
-/* ─── Collapsible tree module row ────────────────────────────────────────── */
+/* ─── File-tree rows (folder / file language) ───────────────────────────────
+   Branch = chevron + folder (+ "01." number on modules) + title + done/total.
+   Leaf   = file icon + title. Children hang off one thin guide line with a
+   short horizontal tick per row, so depth reads at a glance. Selection is a
+   soft orange tint + orange text — no pills, dots or shadows. */
+const TREE = {
+  line:      "#E2E4E9",
+  rowHover:  "rgba(15,23,42,0.045)",
+  selBg:     "rgba(249,115,22,0.09)",
+  folder:    "#475569",
+  file:      "#94a3b8",
+}
+
+/** Wraps a child row so it gets the horizontal tick off the parent's guide line. */
+const TreeChild: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div style={{ position: "relative" }}>
+    <span aria-hidden style={{
+      position: "absolute", left: 0, top: 17, width: 10, height: 1,
+      background: TREE.line, pointerEvents: "none",
+    }} />
+    <div style={{ paddingLeft: 10 }}>{children}</div>
+  </div>
+)
+
+const Counter: React.FC<{ done: number; total: number; active?: boolean }> = ({ done, total, active }) => (
+  <span style={{
+    fontFamily: C.font, fontSize: 11.5, fontWeight: 500, flexShrink: 0,
+    color: done > 0 && done === total ? "#16a34a" : active ? C.accent : C.textFaint,
+    fontVariantNumeric: "tabular-nums",
+  }}>
+    {done}/{total}
+  </span>
+)
+
 const TreeModuleRow: React.FC<{
-  icon: React.ReactNode; label: string
-  isOpen: boolean; isActive?: boolean; depth?: number; onToggle: () => void
-  status?: TopicStatus
-}> = ({ icon, label, isOpen, isActive, depth = 0, onToggle, status }) => {
+  label: string; index?: number
+  isOpen: boolean; isActive?: boolean; onPath?: boolean; depth?: number; onToggle: () => void
+  progress?: { done: number; total: number }
+}> = ({ label, index, isOpen, isActive, onPath, depth = 0, onToggle, progress }) => {
   const [hover, setHover] = useState(false)
-  const pl = depth === 0 ? "8px 14px 8px 12px" : "6px 12px 6px 10px"
-  const iSize = depth === 0 ? 25 : 20
+  const top = depth === 0
+  const FolderIco = isOpen ? FolderOpen : Folder
+  const tint = isActive || onPath
   return (
     <div
       onClick={onToggle}
@@ -216,51 +227,43 @@ const TreeModuleRow: React.FC<{
       onMouseLeave={() => setHover(false)}
       title={label}
       style={{
-        display: "flex", alignItems: "center", gap: 10,
-        padding: pl, borderRadius: 10, margin: "0 8px",
+        display: "flex", alignItems: "center", gap: 8,
+        padding: top ? "7px 10px 7px 6px" : "6px 10px 6px 6px",
+        borderRadius: 8, margin: "1px 8px 1px 0",
         cursor: "pointer", userSelect: "none",
-        // Selected = white raised pill + orange text/icon; unselected rows
-        // stay plain (matches the upload-resources sidebar exactly).
-        background: isActive ? "#ffffff" : (hover ? "#E9EBF0" : "transparent"),
-        border: isActive ? "1px solid #E4E7EC" : "1px solid transparent",
-        boxShadow: isActive ? "0 1px 2px rgba(16,24,40,0.06)" : "none",
-        transition: "background 0.12s,border-color 0.12s,box-shadow 0.12s",
+        background: isActive ? TREE.selBg : hover ? TREE.rowHover : "transparent",
+        transition: "background 0.12s",
       }}
     >
-      <span style={{ color: isActive ? C.accent : C.textGhost, display: "flex", flexShrink: 0 }}>
-        {isOpen
-          ? <ChevronDown size={12} strokeWidth={2} />
-          : <ChevronRight size={12} strokeWidth={2} />}
+      <span style={{ color: C.textMuted, display: "flex", flexShrink: 0 }}>
+        {isOpen ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronRight size={14} strokeWidth={2} />}
       </span>
-      <div style={{
-        width: iSize, height: iSize,
-        borderRadius: depth === 0 ? 6 : 5, flexShrink: 0,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        background: "transparent",
-      }}>
-        <span style={{ color: isActive ? C.accent : C.textMuted, display: "flex" }}>
-          {icon}
-        </span>
-      </div>
+      <FolderIco
+        size={top ? 17 : 15} strokeWidth={1.8}
+        color={tint ? C.accent : TREE.folder}
+        fill={tint && !isOpen ? C.accent : "none"}
+        style={{ flexShrink: 0 }}
+      />
       <span style={{
-        fontFamily: C.font, flex: 1,
-        fontSize: depth === 0 ? 14 : 13.5,
-        fontWeight: isActive ? 500 : 400,
+        fontFamily: C.font, flex: 1, minWidth: 0,
+        fontSize: top ? 14 : 13.5,
+        fontWeight: top ? 600 : 500,
         color: isActive ? C.accent : C.text,
         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-        transition: "color 0.13s,font-weight 0.13s",
       }}>
+        {index !== undefined && (
+          <span style={{ color: C.textFaint, fontWeight: 500, marginRight: 6, fontVariantNumeric: "tabular-nums" }}>
+            {String(index + 1).padStart(2, "0")}.
+          </span>
+        )}
         {label}
       </span>
-      {status && <TopicStatusIndicator status={status} />}
+      {progress && progress.total > 0 && <Counter {...progress} active={tint} />}
     </div>
   )
 }
 
-/* ─── Phase dropdown row ─────────────────────────────────────────────────────
-   A phased course (Placement Training) is built per phase — Course Structure
-   and the Program Calendar pick a phase first, then its modules. The syllabus
-   mirrors that: one dropdown per phase holding that phase's modules. */
+/* ─── Phase header — a flat section title, not a boxed dropdown ──────────── */
 const PhaseRow: React.FC<{
   label: string; count: number; isOpen: boolean; onToggle: () => void
 }> = ({ label, count, isOpen, onToggle }) => {
@@ -275,89 +278,35 @@ const PhaseRow: React.FC<{
       title={label}
       style={{
         display: "flex", alignItems: "center", gap: 8,
-        width: "calc(100% - 16px)", margin: "4px 8px 2px", padding: "7px 12px",
-        border: `1px solid ${C.borderSub}`, borderRadius: 10,
-        background: hover ? "#E9EBF0" : C.surface,
+        width: "calc(100% - 8px)", margin: "6px 8px 2px 0", padding: "6px 10px 6px 6px",
+        border: "none", borderRadius: 8,
+        background: hover ? TREE.rowHover : "transparent",
         cursor: "pointer", userSelect: "none", textAlign: "left",
         fontFamily: C.font, transition: "background 0.12s",
       }}
     >
-      <Layers size={13} strokeWidth={1.9} color={C.accent} style={{ flexShrink: 0 }} />
+      <span style={{ color: C.textMuted, display: "flex", flexShrink: 0 }}>
+        {isOpen ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronRight size={14} strokeWidth={2} />}
+      </span>
+      <Layers size={15} strokeWidth={2} color={C.accent} style={{ flexShrink: 0 }} />
       <span style={{
-        flex: 1, fontSize: 13.5, fontWeight: 600, color: C.text,
+        flex: 1, fontSize: 14.5, fontWeight: 700, color: C.text,
         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
       }}>
         {label}
       </span>
-      <span style={{ fontSize: 11.5, color: C.textMuted, flexShrink: 0 }}>
+      <span style={{ fontSize: 12, color: C.textFaint, flexShrink: 0 }}>
         {count} {count === 1 ? "module" : "modules"}
-      </span>
-      <span style={{ color: C.textMuted, display: "flex", flexShrink: 0 }}>
-        {isOpen ? <ChevronDown size={13} strokeWidth={2} /> : <ChevronRight size={13} strokeWidth={2} />}
       </span>
     </button>
   )
 }
 
-/* ─── Leaf / subtopic row ────────────────────────────────────────────────── */
-const SubtopicRow: React.FC<{
-  title: string; isSelected: boolean; isCurrentTopic?: boolean; onClick: () => void
-  status?: TopicStatus
-}> = ({ title, isSelected, isCurrentTopic, onClick, status }) => {
-  const [hover, setHover] = useState(false)
-  return (
-    <div
-      onClick={onClick}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      title={title}
-      style={{
-        display: "flex", alignItems: "center", gap: 10,
-        paddingLeft: 14, paddingRight: 12, paddingTop: 8, paddingBottom: 8,
-        borderRadius: 10, margin: "0 8px 0 0",
-        cursor: "pointer", userSelect: "none",
-        // Selected = raised WHITE pill on the flat gray rail (matches the
-        // upload-resources / shell rails), not an orange-tinted block.
-        background: isSelected ? "#ffffff" : (hover ? "#E9EBF0" : "transparent"),
-        border: isSelected ? "1px solid #E4E7EC" : "1px solid transparent",
-        boxShadow: isSelected ? "0 1px 2px rgba(16,24,40,0.06)" : "none",
-        transition: "background 0.12s,border-color 0.12s,box-shadow 0.12s",
-      }}
-    >
-      <div style={{
-        width: 5, height: 5, borderRadius: "50%", flexShrink: 0, marginLeft: 2,
-        background: isSelected ? C.accent : "#cbd5e1",
-        transition: "background 0.13s",
-      }} />
-      <span style={{
-        fontFamily: C.font, fontSize: 13.5, flex: 1,  // Reduced from 12.5
-        fontWeight: isSelected ? 400 : 300,  // Reduced from 600/400
-        color: isSelected ? C.text : C.textFaint,
-        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-      }}>
-        {title}
-      </span>
-      {isCurrentTopic && (
-        <span style={{
-          fontFamily: C.font, fontSize: 11, fontWeight: 500,  // Reduced from 10/600
-          color: C.accent, background: C.accentLight,
-          padding: "2px 7px", borderRadius: 4, flexShrink: 0, whiteSpace: "nowrap",
-        }}>
-          Current Topic
-        </span>
-      )}
-      {status && <TopicStatusIndicator status={status} />}
-    </div>
-  )
-}
-
-/* ─── Leaf row (topic / subtopic — no expander) ─────────────────────────────
-   Selected = white pill + orange dot + orange bold text, exactly matching
-   the upload-resources sidebar's leaf styling. */
+/* ─── Leaf row (topic / subtopic — a "file") ──────────────────────────────── */
 const LeafRow: React.FC<{
-  title: string; icon: React.ReactNode; isSelected: boolean; isCurrentTopic?: boolean; onClick: () => void
-  status?: TopicStatus
-}> = ({ title, icon, isSelected, isCurrentTopic, onClick, status }) => {
+  title: string; isSelected: boolean; isCurrentTopic?: boolean; onClick: () => void
+  done?: boolean
+}> = ({ title, isSelected, isCurrentTopic, onClick, done }) => {
   const [hover, setHover] = useState(false)
   return (
     <div
@@ -366,45 +315,33 @@ const LeafRow: React.FC<{
       onMouseLeave={() => setHover(false)}
       title={title}
       style={{
-        display: "flex", alignItems: "center", gap: 9,
-        padding: "6px 10px", borderRadius: 10, margin: "0 8px",
+        display: "flex", alignItems: "center", gap: 8,
+        padding: "6px 10px 6px 6px", borderRadius: 8, margin: "1px 8px 1px 0",
         cursor: "pointer", userSelect: "none",
-        // White raised pill on the flat gray rail (shell language).
-        background: isSelected ? "#ffffff" : (hover ? "#E9EBF0" : "transparent"),
-        border: isSelected ? "1px solid #E4E7EC" : "1px solid transparent",
-        boxShadow: isSelected ? "0 1px 2px rgba(16,24,40,0.06)" : "none",
-        transition: "background 0.12s, box-shadow 0.12s, border-color 0.12s",
+        background: isSelected ? TREE.selBg : hover ? TREE.rowHover : "transparent",
+        transition: "background 0.12s",
       }}
     >
+      {done
+        ? <CheckCircle2 size={15} strokeWidth={2} color="#16a34a" style={{ flexShrink: 0 }} />
+        : <FileText size={15} strokeWidth={1.8} color={isSelected ? C.accent : TREE.file} style={{ flexShrink: 0 }} />}
       <span style={{
-        width: 4, height: 4, borderRadius: "50%", flexShrink: 0, marginLeft: 2,
-        background: isSelected ? C.accent : C.textGhost,
-      }} />
-      <div style={{
-        width: 20, height: 20, borderRadius: 5, flexShrink: 0,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        color: isSelected ? C.accent : C.textMuted,
-      }}>
-        {icon}
-      </div>
-      <span style={{
-        fontFamily: C.font, fontSize: 13.5, flex: 1,
-        fontWeight: isSelected ? 500 : 400,
-        color: isSelected ? C.accent : C.text,
+        fontFamily: C.font, fontSize: 13.5, flex: 1, minWidth: 0,
+        fontWeight: isSelected ? 600 : 400,
+        color: isSelected ? C.accent : C.textSub,
         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
       }}>
         {title}
       </span>
       {isCurrentTopic && (
         <span style={{
-          fontFamily: C.font, fontSize: 10.5, fontWeight: 500,
+          fontFamily: C.font, fontSize: 10.5, fontWeight: 600,
           color: C.accent, background: C.accentLight,
           padding: "2px 6px", borderRadius: 4, flexShrink: 0, whiteSpace: "nowrap",
         }}>
           Current
         </span>
       )}
-      {status && <TopicStatusIndicator status={status} />}
     </div>
   )
 }
@@ -662,36 +599,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
     g.items.some((m: any) => expandedModules.has(m._id) || selectedItem?.hierarchy?.[0] === m._id)
   const anyPhaseActive = !!phaseGroups?.some(hasActive)
 
-  // Recursive tree renderer — expandable when the node has children, file-leaf otherwise.
+  const childrenOf = (node: any): { list: any[]; childType: SelectedItemType } | null =>
+    node.subModules?.length ? { list: node.subModules, childType: "submodule" }
+    : node.topics?.length ? { list: node.topics, childType: "topic" }
+    : node.subTopics?.length ? { list: node.subTopics, childType: "subtopic" }
+    : null
+  const isDone = (id: string) => topicProgress?.[id]?.status === "completed"
+  // done/total over the leaves ("files") under a branch — the "0/10" counter.
+  const leafProgress = (node: any): { done: number; total: number } => {
+    const k = childrenOf(node)
+    if (!k) return { done: isDone(node._id) ? 1 : 0, total: 1 }
+    return k.list.reduce((a, c) => {
+      const p = leafProgress(c)
+      return { done: a.done + p.done, total: a.total + p.total }
+    }, { done: 0, total: 0 })
+  }
+  const totalLessons = filtered.reduce((s: number, m: any) => s + leafProgress(m).total, 0)
+
+  // Recursive tree renderer — folder when the node has children, file-leaf otherwise.
   const renderNode = (
     node: any,
     type: SelectedItemType,
     hierarchy: string[],
     depth: number,
+    index?: number,
   ): React.ReactNode => {
     const isSel = selectedItem?.id === node._id
-    // Server-driven; falls back to `not_started` (hollow ring) when the map
-    // is present but this node isn't listed — never lies with a green tick.
-    // When the prop itself is absent (unauthenticated preview) we render no
-    // indicator at all rather than a misleading hollow ring on every row.
-    const status: TopicStatus | undefined = topicProgress
-      ? (topicProgress[node._id]?.status || "not_started")
-      : undefined
-    const kids: { list: any[]; childType: SelectedItemType } | null =
-      node.subModules?.length ? { list: node.subModules, childType: "submodule" }
-      : node.topics?.length ? { list: node.topics, childType: "topic" }
-      : node.subTopics?.length ? { list: node.subTopics, childType: "subtopic" }
-      : null
+    const kids = childrenOf(node)
 
     if (!kids) {
       return (
         <LeafRow
           key={node._id}
           title={node.title}
-          icon={getTypeIcon(type)}
           isSelected={isSel}
           isCurrentTopic={node._id === currentTopicId}
-          status={status}
+          done={isDone(node._id)}
           onClick={() => sel(node._id, node.title, type, hierarchy, node.pedagogy)}
         />
       )
@@ -710,22 +653,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return (
       <div key={node._id} style={{ marginBottom: depth === 0 ? 2 : 0 }}>
         <TreeModuleRow
-          icon={getTypeIcon(type)}
           label={node.title}
+          index={index}
           isOpen={isOpen}
           isActive={isSel}
+          onPath={!isSel && !!selectedItem?.hierarchy?.includes(node._id)}
           depth={depth}
-          status={status}
+          progress={topicProgress ? leafProgress(node) : undefined}
           onToggle={() => {
             sel(node._id, node.title, type, hierarchy, node.pedagogy)
             toggle(node._id)
           }}
         />
         <AnimCollapse open={isOpen}>
-          <div style={{ marginLeft: 12, borderLeft: `1.5px solid ${C.border}` }}>
-            {kids.list.map((child: any) =>
-              renderNode(child, kids.childType, [...hierarchy, child._id], depth + 1),
-            )}
+          {/* Guide line sits under the chevron's centre; each child gets a tick. */}
+          <div style={{ marginLeft: 13, borderLeft: `1px solid ${TREE.line}`, paddingBottom: 2 }}>
+            {kids.list.map((child: any) => (
+              <TreeChild key={child._id}>
+                {renderNode(child, kids.childType, [...hierarchy, child._id], depth + 1)}
+              </TreeChild>
+            ))}
           </div>
         </AnimCollapse>
       </div>
@@ -745,8 +692,18 @@ ${FONT_INTER_IMPORT}          .sbd-scroll::-webkit-scrollbar{width:3px}
 
       {/* Modules → topics — no repeated course-name row, the course card above
           already names it (matches the upload-resources sidebar). */}
-      <SectionLabel label="Syllabus" />
-      <div style={{ paddingTop: 2 }}>
+      <div style={{
+        display: "flex", alignItems: "baseline", justifyContent: "space-between",
+        fontFamily: C.font, padding: "14px 18px 6px",
+      }}>
+        <span style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: C.textFaint }}>
+          Syllabus
+        </span>
+        <span style={{ fontSize: 12, color: C.textFaint }}>
+          {totalLessons} {totalLessons === 1 ? "lesson" : "lessons"}
+        </span>
+      </div>
+      <div style={{ paddingTop: 2, paddingLeft: 8 }}>
         {phaseGroups
           ? phaseGroups.map((g, gi) => {
               const open = sidebarSearch ? true : (phaseOpen[g.name] ?? (hasActive(g) || (!anyPhaseActive && gi === 0)))
@@ -760,13 +717,13 @@ ${FONT_INTER_IMPORT}          .sbd-scroll::-webkit-scrollbar{width:3px}
                   />
                   <AnimCollapse open={open}>
                     <div style={{ paddingTop: 2 }}>
-                      {g.items.map((m: any) => renderNode(m, "module", [m._id], 0))}
+                      {g.items.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, i))}
                     </div>
                   </AnimCollapse>
                 </div>
               )
             })
-          : filtered.map((m: any) => renderNode(m, "module", [m._id], 0))}
+          : filtered.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, i))}
       </div>
       <div style={{ height: 8 }} />
     </div>

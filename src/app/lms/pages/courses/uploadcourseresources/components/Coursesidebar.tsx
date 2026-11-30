@@ -7,8 +7,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  File as FileIcon,
   FileText,
+  Folder,
   FolderOpen,
   Layers,
   Library,
@@ -114,10 +114,8 @@ const NodeIcon = ({
   const c = color ?? toneFor(type).icon;
   const props = { size, strokeWidth: 1.8, color: c };
   if (type === "course")    return <BookOpen  {...props} />;
-  if (type === "module")    return <Library   {...props} />;
-  if (type === "submodule") return <FolderOpen {...props} />;
-  if (type === "topic")     return <FileText  {...props} />;
-  return <FileIcon {...props} />;
+  if (type === "module" || type === "submodule") return <Folder {...props} />;
+  return <FileText {...props} />;
 };
 
 /* ─── Font + global styles ──────────────────────────────────────────────────── */
@@ -140,23 +138,10 @@ const FontImport = () => (
     .sb-icon-btn:hover { background: #f4f5f7 !important; border-color: #e5e7eb !important; color: #E8640C !important; }
     .sb-chip-btn { transition: background .15s, border-color .15s, color .15s; }
     .sb-chip-btn:hover { background: #f4f5f7 !important; border-color: #e5e7eb !important; color: #E8640C !important; }
-    .sb-node-row { transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
-    /* Unselected hover — subtle neutral tint (per syllabus-sidebar spec). */
-    .sb-node-row:hover { background: #F8FAFC !important; }
-    /* Selected row is a raised white pill (matches the main admin sidebar);
-       hover keeps it white so the pill doesn't strobe between fills. */
-    .sb-node-row.sb-node-selected:hover { background: #ffffff !important; }
-    /* Slim tangerine active-rail on the left edge of the selected row. */
-    .sb-node-row.sb-node-selected::before {
-      content: "";
-      position: absolute;
-      left: -1px;
-      top: 8px;
-      bottom: 8px;
-      width: 3px;
-      background: #F97316;
-      border-radius: 0 3px 3px 0;
-    }
+    .sb-node-row { transition: background .12s ease; }
+    .sb-node-row:hover { background: rgba(15,23,42,0.045); }
+    .sb-node-row.sb-node-selected,
+    .sb-node-row.sb-node-selected:hover { background: rgba(249,115,22,0.09); }
   `}</style>
 );
 
@@ -259,34 +244,49 @@ const PhaseRow: React.FC<{
       title={label}
       style={{
         display: "flex", alignItems: "center", gap: 8,
-        width: "calc(100% - 16px)", margin: "4px 8px 2px", padding: "7px 10px",
-        border: "1px solid #E4E7EC", borderRadius: 10,
-        background: hover ? "#E9EBF0" : T.surface,
+        width: "calc(100% - 8px)", margin: "6px 8px 2px 0", padding: "6px 10px 6px 6px",
+        border: "none", borderRadius: 8,
+        background: hover ? "rgba(15,23,42,0.045)" : "transparent",
         cursor: "pointer", userSelect: "none", textAlign: "left",
         fontFamily: T.font, transition: "background .12s",
       }}
     >
-      <Layers size={13} strokeWidth={1.9} color={T.acc} style={{ flexShrink: 0 }} />
+      <span style={{ color: T.textFaint, display: "flex", flexShrink: 0 }}>
+        {isOpen ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronRight size={14} strokeWidth={2} />}
+      </span>
+      <Layers size={15} strokeWidth={2} color={T.acc} style={{ flexShrink: 0 }} />
       <span style={{
-        flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.text,
+        flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: 700, color: T.text,
         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
       }}>
         {label}
       </span>
-      <span style={{ fontSize: 11, color: T.textFaint, flexShrink: 0 }}>
+      <span style={{ fontSize: 12, color: T.textGhost, flexShrink: 0 }}>
         {count} {count === 1 ? "module" : "modules"}
-      </span>
-      <span style={{ color: T.textFaint, display: "flex", flexShrink: 0 }}>
-        {isOpen ? <ChevronDown size={13} strokeWidth={2} /> : <ChevronRight size={13} strokeWidth={2} />}
       </span>
     </button>
   );
 };
 
-/* ─── Tree node ─────────────────────────────────────────────────────────────── */
+/* ─── File-tree rows (same language as the student course sidebar) ─────────
+   Branch = chevron + folder (+ "01." number on modules) + title + lesson count.
+   Leaf   = file icon + title. Children hang off one thin guide line with a
+   short tick per row. Selection is a soft orange tint + orange text. */
+const TREE = {
+  line:   "#E2E4E9",
+  folder: "#475569",
+  file:   "#94A3B8",
+};
+
+/** Lessons ("files") under a node — the right-hand count on folder rows. */
+const leafCount = (node: CourseNode): number =>
+  node.children?.length ? node.children.reduce((s, c) => s + leafCount(c), 0) : 1;
+
 interface TreeNodeProps {
   node: CourseNode;
   depth: number;
+  /** Position among the top-level modules — rendered as "01.", "02.". */
+  index?: number;
   selectedNode: CourseNode | null;
   expandedNodes: Set<string>;
   onNodeSelect: (node: CourseNode) => void;
@@ -294,145 +294,111 @@ interface TreeNodeProps {
 }
 
 const TreeNode: React.FC<TreeNodeProps> = ({
-  node, depth, selectedNode, expandedNodes, onNodeSelect, onToggleNode,
+  node, depth, index, selectedNode, expandedNodes, onNodeSelect, onToggleNode,
 }) => {
-  const [hover, setHover] = useState(false);
-  const tone       = toneFor(node.type);
   const hasChildren = !!node.children?.length;
   const isExpanded  = expandedNodes.has(node.id);
   const isSelected  = selectedNode?.id === node.id;
-  const activeBranch = !isSelected && containsSelected(node, selectedNode?.id ?? null);
-  const isLeaf = !hasChildren;
+  const onPath      = !isSelected && containsSelected(node, selectedNode?.id ?? null);
+  const tint        = isSelected || onPath;
+  const top         = depth === 0;
+  const FolderIco   = isExpanded ? FolderOpen : Folder;
+  const lessons     = hasChildren ? leafCount(node) : 0;
 
   const select = () => {
     onNodeSelect(node);
     if (hasChildren && !isExpanded) onToggleNode(node.id);
   };
 
-  const indentPx = depth * 12;
-  // Sized to match the app's other sidebars (13px nav rows).
-  const iconBox   = depth === 0 ? 24 : 20;
-  const iconSize  = depth === 0 ? 15 : 13;
-  const fontSize  = depth === 0 ? 13.5 : 13;
-
   return (
     <div style={{ animation: "sbFadeIn .16s ease both" }}>
-      {/* Row */}
       <div
         className={`sb-node-row${isSelected ? " sb-node-selected" : ""}`}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
         onClick={select}
+        title={node.name}
         style={{
           display: "flex", alignItems: "center", gap: 8,
-          padding: "6px 10px 6px 0",
-          marginLeft: 8 + indentPx,
-          marginRight: 8,
-          borderRadius: 10,
-          // Selected pill — raised white on the gray rail (matches the main
-          // admin sidebar's selection idiom: white fill + hairline border +
-          // subtle shadow carry "selected"; the tangerine still appears in
-          // the icon/text tone and the slim ::before rail).
-          background: isSelected ? "#ffffff" : "transparent",
-          border: isSelected ? "1px solid #E4E7EC" : "1px solid transparent",
-          boxShadow: isSelected ? "0 1px 2px rgba(15, 23, 42, 0.04)" : "none",
-          cursor: "pointer",
-          userSelect: "none",
-          position: "relative",
+          padding: top ? "7px 10px 7px 6px" : "6px 10px 6px 6px",
+          margin: "1px 8px 1px 0",
+          borderRadius: 8,
+          cursor: "pointer", userSelect: "none",
         }}
       >
-        {/* Vertical tree line — light gray guide beside child syllabus items. */}
-        {depth > 0 && (
-          <span style={{
-            position: "absolute",
-            top: 0, bottom: 0, width: 1,
-            left: -indentPx + 4,
-            background: "#E2E8F0",
-          }} />
+        {hasChildren && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onToggleNode(node.id); }}
+            aria-label={isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`}
+            style={{
+              width: 14, height: 14, border: "none", background: "transparent", padding: 0,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              color: T.textFaint, cursor: "pointer", flexShrink: 0,
+            }}
+          >
+            {isExpanded ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronRight size={14} strokeWidth={2} />}
+          </button>
         )}
 
-        {/* Expand/collapse or dot */}
-        <div style={{
-          width: 20, height: 20, flexShrink: 0, marginLeft: 8,
-          display: "flex", alignItems: "center", justifyContent: "center",
-        }}>
-          {hasChildren ? (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onToggleNode(node.id); }}
-              style={{
-                width: 18, height: 18, borderRadius: 5, border: "none",
-                background: "transparent",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                cursor: "pointer", padding: 0,
-                color: isSelected ? T.acc : T.textFaint,
-                flexShrink: 0,
-                transition: "transform .15s ease, color .15s ease",
-                transform: isExpanded ? "rotate(0deg)" : "rotate(0deg)",
-              }}
-              aria-label={isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`}
-            >
-              {isExpanded
-                ? <ChevronDown size={12} strokeWidth={2} />
-                : <ChevronRight size={12} strokeWidth={2} />}
-            </button>
-          ) : (
-            <span style={{
-              width: isSelected ? 6 : 4, height: isSelected ? 6 : 4,
-              borderRadius: "50%",
-              background: isSelected ? "#F97316" : "#94A3B8",
-              display: "block",
-            }} />
-          )}
-        </div>
-
-        {/* Type icon */}
-        <div style={{
-          width: isSelected ? 18 : iconBox, height: isSelected ? 18 : iconBox,
-          flexShrink: 0,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          background: "transparent",
-          transition: "color .15s",
-        }}>
-          <NodeIcon
-            type={node.type}
-            size={isSelected ? 18 : iconSize + 2}
-            color={isSelected ? "#EA580C" : "#64748B"}
+        {hasChildren ? (
+          <FolderIco
+            size={top ? 17 : 15} strokeWidth={1.8}
+            color={tint ? T.acc : TREE.folder}
+            fill={tint && !isExpanded ? T.acc : "none"}
+            style={{ flexShrink: 0 }}
           />
-        </div>
+        ) : (
+          <FileText size={15} strokeWidth={1.8} color={isSelected ? T.acc : TREE.file} style={{ flexShrink: 0 }} />
+        )}
 
-        {/* Label */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{
-            fontFamily: T.font,
-            fontSize,
-            fontWeight: isSelected ? 600 : 500,
-            // Selected uses the strong-tangerine text tone; unselected keeps
-            // the neutral slate (T.textSub === #334155).
-            color: isSelected ? "#C2410C" : T.textSub,
-            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-            lineHeight: 1.3,
-            transition: "color .15s",
-          }}>
-            {node.name}
-          </div>
+        <span style={{
+          flex: 1, minWidth: 0,
+          fontFamily: T.font,
+          fontSize: top ? 14 : 13.5,
+          fontWeight: isSelected ? 600 : hasChildren ? (top ? 600 : 500) : 400,
+          color: isSelected ? T.acc : hasChildren ? T.text : T.textSub,
+          overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+        }}>
+          {index !== undefined && (
+            <span style={{ color: T.textGhost, fontWeight: 500, marginRight: 6, fontVariantNumeric: "tabular-nums" }}>
+              {String(index + 1).padStart(2, "0")}.
+            </span>
+          )}
+          {node.name}
+        </span>
 
-        </div>
+        {hasChildren && (
+          <span
+            title={`${lessons} ${lessons === 1 ? "lesson" : "lessons"}`}
+            style={{
+              fontFamily: T.font, fontSize: 11.5, fontWeight: 500, flexShrink: 0,
+              color: tint ? T.acc : T.textGhost, fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {lessons}
+          </span>
+        )}
       </div>
 
-      {/* Children */}
+      {/* Children — guide line under the chevron, a tick per child row. */}
       {hasChildren && isExpanded && (
-        <div style={{ animation: "sbFadeIn .16s ease both" }}>
+        <div style={{ marginLeft: 13, borderLeft: `1px solid ${TREE.line}`, paddingBottom: 2 }}>
           {node.children!.map((child) => (
-            <TreeNode
-              key={child.id}
-              node={child}
-              depth={depth + 1}
-              selectedNode={selectedNode}
-              expandedNodes={expandedNodes}
-              onNodeSelect={onNodeSelect}
-              onToggleNode={onToggleNode}
-            />
+            <div key={child.id} style={{ position: "relative" }}>
+              <span aria-hidden style={{
+                position: "absolute", left: 0, top: 17, width: 10, height: 1,
+                background: TREE.line, pointerEvents: "none",
+              }} />
+              <div style={{ paddingLeft: 10 }}>
+                <TreeNode
+                  node={child}
+                  depth={depth + 1}
+                  selectedNode={selectedNode}
+                  expandedNodes={expandedNodes}
+                  onNodeSelect={onNodeSelect}
+                  onToggleNode={onToggleNode}
+                />
+              </div>
+            </div>
           ))}
         </div>
       )}
@@ -756,7 +722,18 @@ export const CourseSidebar: React.FC<Props> = ({
         ) : roots.length ? (
           /* Tree */
           <div style={{ paddingTop: 6 }}>
-            <SectionLabel label="Syllabus" />
+            <div style={{
+              display: "flex", alignItems: "baseline", justifyContent: "space-between",
+              fontFamily: T.font, padding: "8px 18px 6px",
+            }}>
+              <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textGhost }}>
+                Syllabus
+              </span>
+              <span style={{ fontSize: 12, color: T.textGhost }}>
+                {(() => { const n = roots.reduce((t, r) => t + leafCount(r), 0); return `${n} ${n === 1 ? "lesson" : "lessons"}`; })()}
+              </span>
+            </div>
+            <div style={{ paddingLeft: 8 }}>
             {phaseGroups ? (() => {
               const hasActive = (items: CourseNode[]) => items.some((m) =>
                 expandedNodes.has(m.id) || m.id === selectedNode?.id || containsSelected(m, selectedNode?.id ?? null));
@@ -771,11 +748,12 @@ export const CourseSidebar: React.FC<Props> = ({
                       isOpen={open}
                       onToggle={() => setPhaseOpen((p) => ({ ...p, [g.name]: !open }))}
                     />
-                    {open && g.items.map((node) => (
+                    {open && g.items.map((node, i) => (
                       <TreeNode
                         key={node.id}
                         node={node}
                         depth={0}
+                        index={i}
                         selectedNode={selectedNode}
                         expandedNodes={expandedNodes}
                         onNodeSelect={onNodeSelect}
@@ -785,17 +763,19 @@ export const CourseSidebar: React.FC<Props> = ({
                   </div>
                 );
               });
-            })() : roots.map((node) => (
+            })() : roots.map((node, i) => (
               <TreeNode
                 key={node.id}
                 node={node}
                 depth={0}
+                index={i}
                 selectedNode={selectedNode}
                 expandedNodes={expandedNodes}
                 onNodeSelect={onNodeSelect}
                 onToggleNode={onToggleNode}
               />
             ))}
+            </div>
           </div>
         ) : (
           /* Empty state */
