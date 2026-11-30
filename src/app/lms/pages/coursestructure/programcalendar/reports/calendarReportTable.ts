@@ -49,7 +49,9 @@ export type CalendarReportTable = {
    schedule has no record that rows 2 and 3 are continuations rather than rows
    with nothing in them. ProgramCalendarContent hands that shape over here. */
 export type CalendarStructureActivity = {
-    type: 'iDo' | 'weDo' | 'youDo'
+    /** 'youDoTopic' = a row's own You Do (e.g. Practice): counted in that
+     *  row's hours, never an Assessment banner. */
+    type: 'iDo' | 'weDo' | 'youDo' | 'youDoTopic'
     activity: string
     hours: number
     /** Rows this cell covers, counted in structure rows (>= 1). */
@@ -315,7 +317,7 @@ function factsFor(
     startIndex: number,
     span: number,
     groups: Map<string, ScheduleGroup>,
-    types: readonly ('iDo' | 'weDo' | 'youDo')[],
+    types: readonly ('iDo' | 'weDo' | 'youDo' | 'youDoTopic')[],
 ): GroupFacts {
     let minutes = 0, start = '', end = ''
     for (let index = startIndex; index < startIndex + span && index < structure.length; index++) {
@@ -451,8 +453,8 @@ function buildStructureRows(
         if (merged && !startsBlock) return
         const span = merged ? blockSpan : 1
         const segments = segmentsFor(dataIndex, span)
-        const plannedFacts = factsFor(structure, dataIndex, span, planned, ['iDo', 'weDo'])
-        const actualFacts = factsFor(structure, dataIndex, span, actual, ['iDo', 'weDo'])
+        const plannedFacts = factsFor(structure, dataIndex, span, planned, ['iDo', 'weDo', 'youDoTopic'])
+        const actualFacts = factsFor(structure, dataIndex, span, actual, ['iDo', 'weDo', 'youDoTopic'])
         if (plan.comparison) {
             const plannedHours = hoursFromMinutes(plannedFacts.minutes)
             const actualHours = hoursFromMinutes(actualFacts.minutes)
@@ -532,7 +534,7 @@ function buildScheduleRows(
 
     const structure: CalendarStructureRow[] = entries.map((entry) => ({
         module: entry.item.module, subModule: entry.item.subModule, topic: entry.item.topic, subTopic: entry.item.subTopic,
-        activities: [{ type: entry.item.type as 'iDo' | 'weDo', activity: entry.item.activity, hours: 0, rowSpan: 1, continuation: false }],
+        activities: [{ type: entry.item.type as 'iDo' | 'weDo' | 'youDoTopic', activity: entry.item.activity, hours: 0, rowSpan: 1, continuation: false }],
     }))
     if (!structure.length) return []
     return buildStructureRows(structure, plan, planned, actual, view, source, courseStart)

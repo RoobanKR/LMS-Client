@@ -66,7 +66,7 @@ type TableRowItem = {
     rowIndex: number; rowId: string
 }
 type MergeInfo = { isMerged: true; isStart: boolean; rowSpan: number; value: number; type: 'iDo'|'weDo'|'youDo' } | { isMerged: false }
-type ContentItem = { module: string; subModule: string; topic: string; subTopic: string; activity: string; type: 'iDo'|'weDo'|'youDo'|'assessmentGap'; hours: number; gapDays?: number }
+type ContentItem = { module: string; subModule: string; topic: string; subTopic: string; activity: string; type: 'iDo'|'weDo'|'youDo'|'youDoTopic'|'assessmentGap'; hours: number; gapDays?: number }
 
 type DaySlot = {
     id: string; kind: 'session' | 'break'; name: string
@@ -87,6 +87,14 @@ type GenRow = ContentItem & {
     date: Date; startMins: number; endMins: number; slotName: string
 }
 type SchedItem = GenRow
+
+// A You Do hour is an ASSESSMENT (its own horizontal bar, scheduled after the
+// rows it covers) when the cell is merged over several rows or its activity is
+// named like one: Assessment / Assesment, Test Your Skills, Exam, Quiz, Mock.
+// Any other You Do on a single row (e.g. "Practice") is that topic's own
+// self-study time, type 'youDoTopic': scheduled with the topic and counted in
+// its Total Hours and dates, never shown as an Assessment.
+const ASSESSMENT_ACTIVITY = /asses|test|exam|quiz|mock/i
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -971,7 +979,8 @@ function ProgramCalendarScreen(
         return courseHours?.[row.moduleId!]?.[eT]?.[eS]?.[type]?.[activity]||0
     }
 
-    // You Do = the "Assessment" — shown as a full-width horizontal banner placed
+    // You Do assessments (merged cells, or activities named like an assessment —
+    // see ASSESSMENT_ACTIVITY) show as a full-width horizontal banner placed
     // AFTER the whole group's rows (grouped by module so it sits between modules).
     // Returns the combined hours + scheduled start/end dates for that block.
     const getYouDoCell = (ridx: number): { skip: boolean; total: number; rowSpan: number; start?: Date; end?: Date; dayHours: { date: Date; hours: number; startMins: number; endMins: number }[] } => {
@@ -993,13 +1002,14 @@ function ProgramCalendarScreen(
         if (anyMerge && !isStart) return { skip: true, total: 0, rowSpan: 1, dayHours: [] }   // continuation row of a merge
         if (!span || span < 1) span = 1
 
-        // sum You Do hours across the group's rows
+        // sum the group's Assessment hours. A single-row You Do that is not an
+        // assessment (e.g. Practice) is its topic's own time, not part of a bar.
         let total = 0
         for (let r = ridx; r < ridx + span && r < tableRows.length; r++) {
             acts.forEach(activity => {
                 const mi = isCellMerged(r, 'youDo', activity, pedagogyViews as any[], tableRows)
                 if (mi.isMerged) { if (mi.isStart) total += mi.value }
-                else total += getSingleHour(tableRows[r], 'youDo', activity)
+                else if (ASSESSMENT_ACTIVITY.test(activity)) total += getSingleHour(tableRows[r], 'youDo', activity)
             })
         }
         // date range across the group's rows — uses the YOU DO-only schedule so it
@@ -1023,11 +1033,15 @@ function ProgramCalendarScreen(
         const mergedSeen = new Set<string>()
 
         const pendingYouDoByEndRow: Record<number, ContentItem[]> = {}
+        // A row's own You Do (not an assessment) runs right after its I Do / We Do.
+        const topicYouDoByRow: Record<number, ContentItem[]> = {}
         tableRows.forEach((row, ridx) => {
             ;(activityTypes.youDo as string[]).forEach(activity => {
                 const mi = isCellMerged(ridx, 'youDo', activity, pedagogyViews as any[], tableRows)
                 if (mi.isMerged) {
-                    if (mi.isStart) {
+                    // A 0 h assessment schedules nothing, so it must not force
+                    // the next-working-day jump that follows an assessment.
+                    if (mi.isStart && mi.value > 0) {
                         const key = `youDo-${activity}-${mi.rowSpan}-${mi.value}-${ridx}`
                         if (!mergedSeen.has(key)) {
                             mergedSeen.add(key)
@@ -1037,7 +1051,11 @@ function ProgramCalendarScreen(
                     }
                 } else {
                     const v = getSingleHour(row, 'youDo', activity)
-                    if (v > 0) (pendingYouDoByEndRow[ridx] ||= []).push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type:'youDo', hours: v })
+                    if (v > 0) {
+                        const base = { module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, hours: v }
+                        if (ASSESSMENT_ACTIVITY.test(activity)) (pendingYouDoByEndRow[ridx] ||= []).push({ ...base, type:'youDo' })
+                        else (topicYouDoByRow[ridx] ||= []).push({ ...base, type:'youDoTopic' })
+                    }
                 }
             })
         })
@@ -1050,6 +1068,7 @@ function ProgramCalendarScreen(
                     else { const v=getSingleHour(row,type,activity); if (v>0) items.push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type, hours:v }) }
                 })
             })
+            if (topicYouDoByRow[ridx]) items.push(...topicYouDoByRow[ridx])
             if (pendingYouDoByEndRow[ridx]) {
                 // Gap BEFORE assessment: assessment starts N calendar days after preceding content
                 if (gapDays > 0) {
@@ -1090,7 +1109,7 @@ function ProgramCalendarScreen(
     // (see contentItems below), which is the same key as that row's own I Do/We Do
     // teaching hours — so without separating by type, a row's "Start/End Date" would
     // incorrectly absorb the multi-day span of the assessment scheduled on top of it.
-    function buildDateMaps(types: Array<'iDo'|'weDo'|'youDo'|'assessmentGap'>, rows?: GenRow[]) {
+    function buildDateMaps(types: Array<ContentItem['type']>, rows?: GenRow[]) {
         const dateMap: Record<string, { start: Date; end: Date }> = {}
         const dayMap: Record<string, { date: Date; hours: number; startMins: number; endMins: number }[]> = {}
         const useRows = rows ?? generated
@@ -1124,9 +1143,10 @@ function ProgramCalendarScreen(
         return { dateMap, dayMap }
     }
 
-    // Teaching schedule (I Do / We Do) — drives each row's own Start/End Date columns.
+    // Teaching schedule (I Do / We Do and the row's own You Do) — drives each
+    // row's own Start/End Date columns.
     const { dateMap: rowDateMap, dayMap: dayHoursMap } = useMemo(
-        () => buildDateMaps(['iDo', 'weDo']), [generated, tableRows])
+        () => buildDateMaps(['iDo', 'weDo', 'youDoTopic']), [generated, tableRows])
 
     // Assessment schedule (You Do) — drives the horizontal Assessment banner only.
     const { dateMap: youDoDateMap, dayMap: youDoDayHoursMap } = useMemo(
@@ -1179,10 +1199,22 @@ function ProgramCalendarScreen(
         return { span, isStart, anyMerged }
     }
 
-    // I Do + We Do hours across a block: the calendar's Total Hours cell.
-    // You Do is deliberately left out. It prints on its own Assessment row,
-    // so counting it here too showed it twice (the report read 38 where the
-    // calendar read 35).
+    // A row's own You Do hours: single-row You Do that is not an assessment
+    // (e.g. Practice). Scheduled with the topic, so it counts in its Total Hours.
+    const topicYouDoHours = (ridx: number): number => {
+        let total = 0
+        ;(activityTypes.youDo as string[]).forEach(activity => {
+            if (ASSESSMENT_ACTIVITY.test(activity)) return
+            const mi = isCellMerged(ridx, 'youDo', activity, pedagogyViews as any[], tableRows)
+            if (!mi.isMerged) total += getSingleHour(tableRows[ridx], 'youDo', activity)
+        })
+        return total
+    }
+
+    // I Do + We Do (+ each row's own You Do) across a block: the calendar's
+    // Total Hours cell. Assessment You Do is deliberately left out. It prints
+    // on its own Assessment row, so counting it here too showed it twice (the
+    // report read 38 where the calendar read 35).
     const teachingHoursOver = (ridx: number, span: number): number => {
         let total = 0
         for (let r = ridx; r < ridx + span && r < tableRows.length; r++) {
@@ -1193,6 +1225,7 @@ function ProgramCalendarScreen(
                     else total += getSingleHour(tableRows[r], type, activity)
                 })
             })
+            total += topicYouDoHours(r)
         }
         return total
     }
@@ -1352,7 +1385,9 @@ function ProgramCalendarScreen(
                         return
                     }
                     const hours = getSingleHour(row, type, activity)
-                    if (hours > 0) activities.push({ type, activity, hours, rowSpan: 1, continuation: false })
+                    // A single-row You Do that isn't an assessment is the topic's own time.
+                    const own = type === 'youDo' && !ASSESSMENT_ACTIVITY.test(activity)
+                    if (hours > 0) activities.push({ type: own ? 'youDoTopic' : type, activity, hours, rowSpan: 1, continuation: false })
                 })
             })
             return {
@@ -1439,11 +1474,8 @@ function ProgramCalendarScreen(
                 if (mi.isMerged) { if (mi.isStart) weDo += mi.value }
                 else weDo += getSingleHour(row, 'weDo', activity)
             })
-            ;(activityTypes.youDo as string[]).forEach(activity => {
-                const mi = isCellMerged(ridx, 'youDo', activity, pedagogyViews, tableRows)
-                if (mi.isMerged) { if (mi.isStart) youDo += mi.value }
-                else youDo += getSingleHour(row, 'youDo', activity)
-            })
+            // The row's own You Do; Assessment hours go on the banner row.
+            youDo = topicYouDoHours(ridx)
             // Hours + dates describe the row's whole teaching block, read over
             // the same span the calendar merges. Continuation rows of a block
             // carry nothing (scheduleSpan 0): the block's first row holds it
@@ -1528,7 +1560,7 @@ function ProgramCalendarScreen(
 
     // Actual calendar date maps (same logic as planned, uses actualGenerated).
     const { dateMap: actualRowDateMap, dayMap: actualDayHoursMap } = useMemo(
-        () => buildDateMaps(['iDo', 'weDo'], actualGenerated ?? []), [actualGenerated, tableRows])
+        () => buildDateMaps(['iDo', 'weDo', 'youDoTopic'], actualGenerated ?? []), [actualGenerated, tableRows])
     const { dateMap: actualYouDoDateMap, dayMap: actualYouDoDayHoursMap } = useMemo(
         () => buildDateMaps(['youDo'], actualGenerated ?? []), [actualGenerated, tableRows])
 
@@ -1576,11 +1608,8 @@ function ProgramCalendarScreen(
                 if (mi.isMerged) { if (mi.isStart) weDo += mi.value }
                 else weDo += getSingleHour(row, 'weDo', activity)
             })
-            ;(activityTypes.youDo as string[]).forEach(activity => {
-                const mi = isCellMerged(ridx, 'youDo', activity, pedagogyViews, tableRows)
-                if (mi.isMerged) { if (mi.isStart) youDo += mi.value }
-                else youDo += getSingleHour(row, 'youDo', activity)
-            })
+            // The row's own You Do; Assessment hours go on the banner row.
+            youDo = topicYouDoHours(ridx)
             // Same block rule as the planned builder, over the actual maps.
             const grp = scheduleGroupAt(ridx)
             const span = grp.anyMerged ? grp.span : 1
@@ -3034,7 +3063,7 @@ function ProgramCalendarScreen(
                 const dObj = new Date(date+'T00:00:00')
                 const blocks = (generated||[]).filter(r => isoDate(r.date)===date && r.module===item.module && r.subModule===item.subModule && r.topic===item.topic && r.subTopic===item.subTopic && r.activity===item.activity && r.type===item.type)
                     .sort((a,b)=>a.startMins-b.startMins)
-                const typeLabel = isAsmt ? 'Assessment' : item.type==='iDo' ? 'I Do' : 'We Do'
+                const typeLabel = isAsmt ? 'Assessment' : item.type==='iDo' ? 'I Do' : item.type==='youDoTopic' ? 'You Do' : 'We Do'
                 const headerBg = isAsmt ? 'bg-gradient-to-r from-success-500 to-success-700' : item.type==='iDo' ? 'bg-brand-700' : 'bg-brand-700'
                 const hierParts = [item.module, item.subModule, item.topic, item.subTopic].filter(v => v && v!=='-')
                 return (
@@ -3192,7 +3221,7 @@ function ProgramCalendarScreen(
                 dayItems.forEach(r => { if (!bySlot[r.slotName]) bySlot[r.slotName] = []; bySlot[r.slotName].push(r) })
                 const typeColor = (t: string) => t === 'youDo' ? 'bg-success-500' : t === 'iDo' ? 'bg-brand-500' : 'bg-brand-500'
                 const typeBg   = (t: string) => t === 'youDo' ? 'bg-success-50 border-success-500/30 text-success-700' : t === 'iDo' ? 'bg-brand-50 border-brand-200 text-brand-800' : 'bg-brand-50 border-brand-200 text-brand-800'
-                const typeLabel = (t: string) => t === 'youDo' ? 'Assessment' : t === 'iDo' ? 'I Do' : 'We Do'
+                const typeLabel = (t: string) => t === 'youDo' ? 'Assessment' : t === 'iDo' ? 'I Do' : t === 'youDoTopic' ? 'You Do' : 'We Do'
                 return (
                     <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
                         onClick={()=>setCalDayModal(null)}

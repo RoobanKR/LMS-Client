@@ -21,7 +21,7 @@ export type CalendarScheduleRow = {
     topic: string
     subTopic: string
     activity: string
-    type: 'iDo' | 'weDo' | 'youDo' | 'assessmentGap'
+    type: 'iDo' | 'weDo' | 'youDo' | 'youDoTopic' | 'assessmentGap'
     hours: number
     date: Date
     startMins: number
