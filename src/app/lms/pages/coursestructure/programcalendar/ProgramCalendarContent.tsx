@@ -1868,6 +1868,18 @@ function ProgramCalendarScreen(
         ? `${fmtDate(new Date(startDate + 'T00:00:00'))} – ${programEndDate ? fmtDate(programEndDate) : 'end date not set yet'}`
         : ''
 
+    // The days the schedule actually teaches on. The toolbar's end date comes
+    // from the generated schedule, so its Working Days count and list must too:
+    // the hours ÷ daily-hours estimate misses the next-day jump after every
+    // assessment and half-day holidays, so it ended before the real end date.
+    // Before a schedule exists, the estimate.
+    const programWorkingDays = useMemo((): Date[] => {
+        if (!generated?.length) return workingDaysList
+        const byDay = new Map<string, Date>()
+        generated.forEach(r => { const k = isoDate(r.date); if (!byDay.has(k)) byDay.set(k, new Date(k + 'T00:00:00')) })
+        return [...byDay.values()].sort((a, b) => a.getTime() - b.getTime())
+    }, [generated, workingDaysList])
+
     // Group generated rows by date for calendar grid views
     const scheduleByDate = useMemo(() => {
         if (!generated) return {} as Record<string, GenRow[]>
@@ -2197,7 +2209,7 @@ function ProgramCalendarScreen(
                                     canSave={Boolean(courseId && startDate && startDateDirty)}
                                     onSave={handleSaveStartDate}
                                     endDate={summary?.endDate || estimatedEndDate ? fmtDate((summary?.endDate || estimatedEndDate)!) : undefined}
-                                    workingDays={estimatedDays ?? 0}
+                                    workingDays={programWorkingDays.length || (estimatedDays ?? 0)}
                                     holidays={programHolidays.length}
                                     onWorkingDays={() => setShowWorkingDaysModal(true)}
                                     onHolidays={() => setShowHolidaysModal(true)}
@@ -3623,17 +3635,20 @@ function ProgramCalendarScreen(
                         className="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden">
                         <div className="px-5 py-4 bg-brand-700 text-white flex items-center justify-between">
                             <div>
-                                <p className="text-[11px] font-bold uppercase tracking-wider opacity-80">Holiday Management</p>
-                                <p className="text-[15px] font-extrabold mt-0.5">Working Days <span className="text-brand-200 text-[13px] font-semibold">({workingDaysList.length})</span></p>
+                                <p className="text-[11px] font-bold uppercase tracking-wider opacity-80">Program Calendar</p>
+                                <p className="text-[15px] font-extrabold mt-0.5">Working Days <span className="text-brand-200 text-[13px] font-semibold">({programWorkingDays.length})</span></p>
                             </div>
                             <button onClick={()=>setShowWorkingDaysModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
                         </div>
                         <div className="p-4 max-h-[60vh] overflow-y-auto">
-                            {workingDaysList.length === 0 ? (
+                            {programRangeLabel && programWorkingDays.length > 0 && (
+                                <p className="mb-2 text-[11px] font-semibold text-ink-500">Program dates: {programRangeLabel}</p>
+                            )}
+                            {programWorkingDays.length === 0 ? (
                                 <p className="text-center text-[13px] text-ink-400 py-6">No working days calculated yet. Set a start date and configure sessions.</p>
                             ) : (
                                 <div className="space-y-1.5">
-                                    {workingDaysList.map((d, i) => (
+                                    {programWorkingDays.map((d, i) => (
                                         <div key={i} className="flex items-center gap-3 rounded-lg border border-brand-100 bg-brand-50 px-3 py-2">
                                             <span className="h-6 w-6 rounded-full bg-brand-700 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">{i+1}</span>
                                             <span className="text-[13px] font-semibold text-brand-800">{d.toLocaleDateString('en-IN',{weekday:'short', day:'2-digit', month:'short', year:'numeric'})}</span>
