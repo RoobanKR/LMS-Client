@@ -1854,6 +1854,20 @@ function ProgramCalendarScreen(
         return { startDate: minDate, endDate: maxDate, totalWorkingDays: distinctDays.size, totalSessions: distinctSessions.size, totalHolidays: holidaysInRange.length, learningHours: Math.round(learningHours*10)/10 }
     }, [generated, displayHolidays])
 
+    // Holidays inside the program: start date → end date, the same end date
+    // the toolbar shows. The toolbar's Holidays count and its list show only
+    // these; the institute's other holidays (the rest of the year) don't
+    // apply to this program. With no end date yet, from the start date on.
+    const programEndDate: Date | null = summary?.endDate || estimatedEndDate || null
+    const programHolidays = useMemo((): Holiday[] => {
+        if (!startDate) return displayHolidays
+        const endIso = programEndDate ? isoDate(programEndDate) : null
+        return displayHolidays.filter(h => h.date >= startDate && (!endIso || h.date <= endIso))
+    }, [displayHolidays, startDate, programEndDate])
+    const programRangeLabel = startDate
+        ? `${fmtDate(new Date(startDate + 'T00:00:00'))} – ${programEndDate ? fmtDate(programEndDate) : 'end date not set yet'}`
+        : ''
+
     // Group generated rows by date for calendar grid views
     const scheduleByDate = useMemo(() => {
         if (!generated) return {} as Record<string, GenRow[]>
@@ -2184,7 +2198,7 @@ function ProgramCalendarScreen(
                                     onSave={handleSaveStartDate}
                                     endDate={summary?.endDate || estimatedEndDate ? fmtDate((summary?.endDate || estimatedEndDate)!) : undefined}
                                     workingDays={estimatedDays ?? 0}
-                                    holidays={displayHolidays.length}
+                                    holidays={programHolidays.length}
                                     onWorkingDays={() => setShowWorkingDaysModal(true)}
                                     onHolidays={() => setShowHolidaysModal(true)}
                                     restriction={evidenceLock
@@ -3643,16 +3657,19 @@ function ProgramCalendarScreen(
                         <div className="px-5 py-4 bg-danger-500 text-white flex items-center justify-between">
                             <div>
                                 <p className="text-[11px] font-bold uppercase tracking-wider opacity-80">Holiday Management</p>
-                                <p className="text-[15px] font-extrabold mt-0.5">Holidays <span className="text-danger-500/30 text-[13px] font-semibold">({holidays.length} + {sundayHolidaysInRange.filter(s=>!holidays.some(h=>h.date===s.date)).length} Sundays)</span></p>
+                                <p className="text-[15px] font-extrabold mt-0.5">Holidays <span className="text-danger-500/30 text-[13px] font-semibold">({programHolidays.filter(h=>!h.id?.startsWith('__sun__')).length} + {programHolidays.filter(h=>h.id?.startsWith('__sun__')).length} Sundays)</span></p>
                             </div>
                             <button onClick={()=>setShowHolidaysModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
                         </div>
                         <div className="p-4 max-h-[60vh] overflow-y-auto">
-                            {displayHolidays.length === 0 ? (
-                                <p className="text-center text-[13px] text-ink-400 py-6">No holidays added yet.</p>
+                            {programRangeLabel && (
+                                <p className="mb-2 text-[11px] font-semibold text-ink-500">Program dates: {programRangeLabel}</p>
+                            )}
+                            {programHolidays.length === 0 ? (
+                                <p className="text-center text-[13px] text-ink-400 py-6">{programRangeLabel ? 'No holidays between these dates.' : 'No holidays added yet.'}</p>
                             ) : (
                                 <div className="space-y-1.5">
-                                    {displayHolidays.map((h, i) => {
+                                    {programHolidays.map((h, i) => {
                                         const isAuto = h.id?.startsWith('__sun__')
                                         const d = new Date(h.date + 'T00:00:00')
                                         return (
