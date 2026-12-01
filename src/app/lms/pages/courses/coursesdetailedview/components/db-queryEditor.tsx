@@ -30,7 +30,7 @@ import { API_ORIGIN } from '@/lib/apiBase'
 // Queries run on real MySQL / PostgreSQL / MongoDB (a fresh database per run).
 import {
     engineForExercise, editorLanguageOf, fileExtensionOf, fileLanguageOf,
-    schemaProbe, sampleSchema, placeholderOf, runDbScript, summarizeRun, ENGINE_LABEL
+    schemaProbe, sampleSchema, placeholderOf, runDbScript, summarizeRun, ENGINE_LABEL, hasContent
 } from './dbCompiler'
 import type { DbEngine, DbRunResponse, DbSchema } from './dbCompiler'
 import { DbResultsView, DbSchemaPanel } from './DbResultsView'
@@ -714,7 +714,7 @@ const QuestionPanel = ({
                     </div>
                 )}
 
-                {question.sampleQuery && (
+                {hasContent(question.sampleQuery) && (
                     <div className={`mb-6 p-4 rounded-lg transition-all ${theme === 'dark' ? 'bg-gray-800' : 'bg-blue-50'}`}>
                         <div className="flex items-center gap-2 mb-3">
                             <Database size={16} className={theme === 'dark' ? 'text-blue-400' : 'text-blue-600'} />
@@ -728,7 +728,7 @@ const QuestionPanel = ({
                     </div>
                 )}
 
-                {question.sampleResult && (
+                {hasContent(question.sampleResult) && (
                     <div className={`mb-6 p-4 rounded-lg transition-all ${theme === 'dark' ? 'bg-gray-800' : 'bg-green-50'}`}>
                         <div className="flex items-center gap-2 mb-3">
                             <Table size={16} className={theme === 'dark' ? 'text-green-400' : 'text-green-600'} />

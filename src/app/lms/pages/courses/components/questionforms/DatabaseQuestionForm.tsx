@@ -18,7 +18,7 @@ import { buildQuestionHints } from './questionHints';
 import { CodeSetupSection, isStringSolutionEmpty } from './CodeSetupSection';
 import { API_ORIGIN } from '@/lib/apiBase'
 import {
-  dbEngineOf, ENGINE_LABEL, runDbScript, fetchSampleSetup, placeholderOf, fileExtensionOf,
+  dbEngineOf, ENGINE_LABEL, runDbScript, fetchSampleSetup, placeholderOf, fileExtensionOf, hasContent,
 } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
 import type { DbEngine, DbRunResponse } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
 import { DbResultsView } from '@/app/lms/pages/courses/coursesdetailedview/components/DbResultsView';
@@ -1243,13 +1243,15 @@ const PreviewModal: React.FC<{
                               <pre style={{ background: '#1e1e1e', color: '#d4d4d4', fontFamily: 'ui-monospace,monospace', fontSize: 12, padding: '12px 16px', borderRadius: 10, overflowX: 'auto', margin: 0, lineHeight: 1.6 }}>{q.sampleQuery}</pre>
                             </div>
                           )}
-                          {/* Expected Result */}
-                          <div>
-                            <p className="lms-section-label">Expected Result</p>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--lms-bg-white)', padding: '10px 12px', borderRadius: 8, border: '1.5px solid var(--lms-border)' }}>
-                              {srBlocksArray.map(renderBlock)}
+                          {/* Expected Result (optional) */}
+                          {hasContent(srBlocksArray) && (
+                            <div>
+                              <p className="lms-section-label">Expected Result</p>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--lms-bg-white)', padding: '10px 12px', borderRadius: 8, border: '1.5px solid var(--lms-border)' }}>
+                                {srBlocksArray.map(renderBlock)}
+                              </div>
                             </div>
-                          </div>
+                          )}
                           {/* Constraints */}
                           {q.constraints?.filter(c => c?.trim()).length > 0 && (
                             <div>
@@ -1592,10 +1594,12 @@ const SqlMockModal: React.FC<{
                 <pre style={{ background: '#f8f8f8', border: '1px solid #e5e5e5', borderRadius: 8, padding: '12px 14px', fontSize: 12.5, fontFamily: 'ui-monospace, monospace', color: '#1a1a2e', overflowX: 'auto', lineHeight: 1.6 }}>{q.sampleQuery}</pre>
               </div>
             )}
-            <div style={{ marginTop: 20 }}>
-              <p style={{ fontFamily: 'var(--lms-font)', fontSize: 11, fontWeight: 700, color: '#999', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Expected Result</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{srBlocks.map(renderBlock)}</div>
-            </div>
+            {hasContent(srBlocks) && (
+              <div style={{ marginTop: 20 }}>
+                <p style={{ fontFamily: 'var(--lms-font)', fontSize: 11, fontWeight: 700, color: '#999', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Expected Result</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{srBlocks.map(renderBlock)}</div>
+              </div>
+            )}
             {q?.constraints?.filter(c => c.trim()).length > 0 && (
               <div style={{ marginTop: 20 }}>
                 <p style={{ fontFamily: 'var(--lms-font)', fontSize: 11, fontWeight: 700, color: '#999', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Constraints</p>
@@ -2075,9 +2079,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     if (!descText && !descBlocks.some(b => b.type === 'image' || b.type === 'code')) e.description = 'Description is required';
     if (isStringSolutionEmpty(solutionCode)) e.solutionCode = 'Solution code is required';
     if (setupScript.trim() && utf8Bytes(setupScript) > SETUP_SCRIPT_MAX_BYTES) e.setupScript = 'Setup script must be 64 KB or smaller';
-    if (!sampleQuery.trim()) e.sampleQuery = 'Sample query is required';
-    const srText = sampleResultBlocks.filter(b => b.type === 'text').map(b => (b as any).value).join(' ').trim();
-    if (!srText && !sampleResultBlocks.some(b => b.type === 'image')) e.sampleResult = 'Expected result is required';
+    // Sample query and expected result are optional (grading runs the solution code).
 
     if (!isGeneral && isScoreEditable(currentDiff)) {
       const totalAllowed = totalMarksForDiff;
@@ -2095,7 +2097,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
       e.score = 'Score must be greater than 0';
     }
     return e;
-  }, [title, descBlocks, sampleQuery, sampleResultBlocks, isGeneral, isScoreEditable, currentDiff, totalMarksForDiff, getServerId, dbQuestions, currentIndex, isEditing, score, getDbQuestionsForDiff, usedMarks, getFixedScore, solutionCode, setupScript]);
+  }, [title, descBlocks, isGeneral, isScoreEditable, currentDiff, totalMarksForDiff, getServerId, dbQuestions, currentIndex, isEditing, score, getDbQuestionsForDiff, usedMarks, getFixedScore, solutionCode, setupScript]);
 
   useEffect(() => {
     if (touched.size > 0) setErrs(validate());
@@ -3073,7 +3075,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
             {/* Sample Query */}
             <div ref={sampleQuerySectionRef} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label className="lms-section-label" style={{ margin: 0 }}>Sample Query <span style={{ color: 'var(--lms-danger)' }}>*</span></label>
+                <label className="lms-section-label" style={{ margin: 0 }}>Sample Query <span style={{ fontWeight: 400, color: 'var(--lms-text-hint)', textTransform: 'none', letterSpacing: 0, fontSize: 11 }}>(Optional)</span></label>
                 {errs.sampleQuery && touched.has('sampleQuery') && (<span style={{ fontSize: 11, color: 'var(--lms-danger)', fontFamily: 'var(--lms-font)' }}>— {errs.sampleQuery}</span>)}
               </div>
               <textarea className={`lms-textarea mono${errs.sampleQuery && touched.has('sampleQuery') ? ' err' : ''}`} rows={5} placeholder={databaseType === 'mongodb' ? '// Example:\ndb.employees.find({ salary: { $gt: 50000 } })' : '-- Example:\nSELECT employee_id, name, department\nFROM employees\nWHERE salary > 50000;'} value={sampleQuery} onChange={e => { setSampleQuery(e.target.value); if (errs.sampleQuery && e.target.value.trim()) setErrs(p => { const n = { ...p }; delete n.sampleQuery; return n; }); }} onBlur={() => touch('sampleQuery')} style={{ borderRadius: 10, fontSize: 12.5, lineHeight: 1.7 }} />
@@ -3082,7 +3084,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
             {/* Expected Result */}
             <div ref={sampleResultSectionRef} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label className="lms-section-label" style={{ margin: 0 }}>Expected Result <span style={{ color: 'var(--lms-danger)' }}>*</span></label>
+                <label className="lms-section-label" style={{ margin: 0 }}>Expected Result <span style={{ fontWeight: 400, color: 'var(--lms-text-hint)', textTransform: 'none', letterSpacing: 0, fontSize: 11 }}>(Optional)</span></label>
                 {errs.sampleResult && touched.has('sampleResult') && (<span style={{ fontSize: 11, color: 'var(--lms-danger)', fontFamily: 'var(--lms-font)' }}>— {errs.sampleResult}</span>)}
               </div>
               <div onBlur={() => touch('sampleResult')}>

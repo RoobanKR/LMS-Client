@@ -180,3 +180,22 @@ export function summarizeRun(r: DbRunResponse): { ok: boolean; text: string } {
     if (last && last.kind === 'rows') return { ok: true, text: last.message || `${last.rowCount ?? 0} rows` }
     return { ok: true, text: `${r.results.length} statement${r.results.length === 1 ? '' : 's'} ran` }
 }
+
+/**
+ * Sample query / expected result are optional on a question. They are stored
+ * as a string or as editor blocks (an empty form still saves one blank text
+ * block), so "is there anything to show" needs more than a truthy check.
+ */
+export function hasContent(value: unknown): boolean {
+    if (typeof value === 'string') return value.trim().length > 0
+    if (Array.isArray(value)) {
+        return value.some((b: any) => {
+            if (!b) return false
+            if (typeof b === 'string') return b.trim().length > 0
+            if (b.type === 'image') return !!b.url
+            return typeof b.value === 'string' ? b.value.trim().length > 0 : !!b.value
+        })
+    }
+    if (value && typeof value === 'object') return hasContent((value as any).text ?? (value as any).value)
+    return false
+}
