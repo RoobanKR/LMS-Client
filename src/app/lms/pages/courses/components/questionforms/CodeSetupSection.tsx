@@ -369,7 +369,7 @@ export const CodeSetupSection: React.FC<CodeSetupSectionProps> = ({
     return language ? [language] : ['Python'];
   }, [languages, variant, language]);
 
-  const currentLang = variant === 'sql' ? 'SQL' : (language || langList[0] || 'Python');
+  const currentLang = variant === 'sql' ? (languageLabel || 'SQL') : (language || langList[0] || 'Python');
 
   const copy = (v: string) => {
     try { navigator.clipboard?.writeText(v); } catch { /* noop */ }

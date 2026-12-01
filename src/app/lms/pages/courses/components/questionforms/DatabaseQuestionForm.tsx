@@ -17,6 +17,11 @@ import GenerateProgFamilyAI from './GenerateProgFamilyAI';
 import { buildQuestionHints } from './questionHints';
 import { CodeSetupSection, isStringSolutionEmpty } from './CodeSetupSection';
 import { API_ORIGIN } from '@/lib/apiBase'
+import {
+  dbEngineOf, ENGINE_LABEL, runDbScript, fetchSampleSetup, placeholderOf, fileExtensionOf,
+} from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
+import type { DbEngine, DbRunResponse } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
+import { DbResultsView } from '@/app/lms/pages/courses/coursesdetailedview/components/DbResultsView';
 
 // ─── FONT INJECTION ────────────────────────────────────────────────────────────
 const injectFonts = (() => {
@@ -326,6 +331,11 @@ interface DBQuestion {
   // Code Setup — SQL: single-language string starter/solution.
   starterCode?: string;
   solutionCode?: string;
+  // What every run starts from: the tables + rows the setup script builds on
+  // a fresh database (empty → the sample company database), and the engine
+  // (unset → the exercise's language, else MySQL).
+  setupScript?: string;
+  databaseType?: DbEngine;
 }
 
 type ProgContentBlock =
@@ -406,32 +416,19 @@ const dbQuestionToFlow = (q: any): DBQuestion => ({
   isPreExisting: true,
   starterCode: typeof q.starterCode === 'string' ? q.starterCode : '',
   solutionCode: typeof q.solutionCode === 'string' ? q.solutionCode : '',
+  setupScript: typeof q.setupScript === 'string' ? q.setupScript : '',
+  databaseType: dbEngineOf(q.databaseType) || undefined,
 });
 
-// ─── SQL Result Table ──────────────────────────────────────────────────────────
-// The SqlResultTable component should be properly defined as a function component
-const SqlResultTable: React.FC<{ rows: Record<string, any>[]; columns: string[] }> = ({ rows, columns }) => {
-  return React.createElement('div', { style: { overflowX: 'auto' } },
-    React.createElement('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12, fontFamily: 'ui-monospace, monospace' } },
-      React.createElement('thead', null,
-        React.createElement('tr', { style: { background: '#7C2D12' } },
-          columns.map(col => React.createElement('th', { key: col, style: { padding: '5px 10px', textAlign: 'left', color: '#FED7AA', fontWeight: 700, borderRight: '1px solid #C2410C', whiteSpace: 'nowrap' } }, col))
-        )
-      ),
-      React.createElement('tbody', null,
-        rows.map((row, ri) => 
-          React.createElement('tr', { key: ri, style: { background: ri % 2 === 0 ? '#0f172a' : '#111827', borderBottom: '1px solid #7C2D12' } },
-            columns.map(col => 
-              React.createElement('td', { key: col, style: { padding: '4px 10px', color: '#e2e8f0', borderRight: '1px solid #7C2D12', whiteSpace: 'nowrap' } },
-                row[col] === null ? React.createElement('span', { style: { color: '#64748b', fontStyle: 'italic' } }, 'NULL') : String(row[col])
-              )
-            )
-          )
-        )
-      )
-    )
-  );
-};
+// ─── Database engine + setup script ────────────────────────────────────────────
+const DB_ENGINES: DbEngine[] = ['mysql', 'postgresql', 'mongodb'];
+// The server refuses a bigger setup script (it lives inside the course document).
+const SETUP_SCRIPT_MAX_BYTES = 64 * 1024;
+const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
+const setupPlaceholderOf = (e: DbEngine): string =>
+  e === 'mongodb'
+    ? "// Example:\ndb.products.insertMany([\n  { name: 'Pen', price: 1.5 },\n  { name: 'Book', price: 12 }\n]);"
+    : "-- Example:\nCREATE TABLE products (\n  id INT PRIMARY KEY,\n  name VARCHAR(100),\n  price DECIMAL(10, 2)\n);\nINSERT INTO products VALUES (1, 'Pen', 1.50), (2, 'Book', 12.00);";
 
 // ─── Image Upload Modal ────────────────────────────────────────────────────────
 const ImageUploadModal: React.FC<{
@@ -1495,50 +1492,47 @@ const EditExerciseConfirmDialog: React.FC<{
   </div>
 );
 
-// ─── Mock SQL Preview Modal ───────────────────────────────────────────────────
+// ─── Mock Preview Modal ──────────────────────────────────────────────────────
+// Each question as a student meets it, with a real runner: the editor starts
+// with the question's solution (else its sample query) and Run executes it on
+// a fresh database of the question's engine, after its setup script.
 const SqlMockModal: React.FC<{
   questions: DBQuestion[];
   exerciseIsGraded?: boolean;
+  defaultEngine: DbEngine;
   onClose: () => void;
-}> = ({ questions, exerciseIsGraded = true, onClose }) => {
+}> = ({ questions, exerciseIsGraded = true, defaultEngine, onClose }) => {
   const [idx, setIdx] = useState(0);
   const [sqlQuery, setSqlQuery] = useState('');
-  const [sqlOutput, setSqlOutput] = useState<{
-    type: 'idle' | 'running' | 'result' | 'error';
-    message?: string;
-    rows?: Record<string, any>[];
-    columns?: string[];
-    time?: number;
-  }>({ type: 'idle' });
+  const [runResult, setRunResult] = useState<DbRunResponse | null>(null);
+  const [running, setRunning] = useState(false);
+  // Bumped on every run and every question switch: a result that comes back
+  // for an older run (or another question) is dropped.
+  const runSeq = useRef(0);
 
   const q = questions[idx];
+  const engine: DbEngine = dbEngineOf(q?.databaseType) || defaultEngine;
   const ds = DS[q?.difficulty] || DS.medium;
   const descBlocks = q ? (Array.isArray(q.description) ? q.description : descToBlocks(q.description)) : [];
   const srBlocks = q ? (Array.isArray(q.sampleResult) ? q.sampleResult : descToBlocks(q.sampleResult)) : [];
 
   useEffect(() => {
-    if (q?.sampleQuery) setSqlQuery(q.sampleQuery);
-  }, [idx, q]);
+    runSeq.current++;
+    setSqlQuery((q?.solutionCode || '').trim() ? (q?.solutionCode || '') : (q?.sampleQuery || ''));
+    setRunResult(null);
+    setRunning(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idx, q?.__localId]);
 
   const runQuery = async () => {
-    const query = sqlQuery.trim();
-    if (!query) return;
-    setSqlOutput({ type: 'running' });
-    await new Promise(r => setTimeout(r, 600));
-    const upper = query.toUpperCase();
-    if (upper.includes('SELECT')) {
-      setSqlOutput({
-        type: 'result',
-        rows: [{ id: 1, name: 'Alice', dept: 'Engineering' }, { id: 2, name: 'Bob', dept: 'Marketing' }],
-        columns: ['id', 'name', 'dept'],
-        time: Math.round(Math.random() * 40 + 5),
-        message: '2 rows returned',
-      });
-    } else if (upper.match(/INSERT|UPDATE|DELETE/)) {
-      setSqlOutput({ type: 'result', message: `✓ ${Math.floor(Math.random() * 3) + 1} row(s) affected`, time: Math.round(Math.random() * 20 + 3) });
-    } else {
-      setSqlOutput({ type: 'result', message: '✓ Query executed successfully', time: 2 });
-    }
+    if (!q || !sqlQuery.trim()) return;
+    const seq = ++runSeq.current;
+    setRunning(true);
+    setRunResult(null);
+    const result = await runDbScript({ engine, script: sqlQuery, setup: q.setupScript });
+    if (seq !== runSeq.current) return;
+    setRunResult(result);
+    setRunning(false);
   };
 
   const renderBlock = (b: any, bi: number) => {
@@ -1559,7 +1553,7 @@ const SqlMockModal: React.FC<{
       <div style={{ flexShrink: 0, height: 44, borderBottom: '1px solid #e5e5e5', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', background: '#ffffff' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{ width: 26, height: 26, borderRadius: 6, background: 'var(--lms-orange)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Database size={13} style={{ color: 'white' }} /></div>
-          <span className="max-sm:hidden" style={{ fontSize: 12, fontWeight: 700, color: '#333', fontFamily: 'var(--lms-font)' }}>SQL Mock Preview</span>
+          <span className="max-sm:hidden" style={{ fontSize: 12, fontWeight: 700, color: '#333', fontFamily: 'var(--lms-font)' }}>Database Mock Preview</span>
         </div>
         <div className="max-md:flex-1 max-md:min-w-0 max-md:overflow-x-auto max-md:mx-2" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           {questions.map((_, i) => {
@@ -1587,6 +1581,7 @@ const SqlMockModal: React.FC<{
               <span style={{ fontFamily: 'var(--lms-font)', fontSize: 11, fontWeight: 600, color: '#999' }}>{idx + 1} / {questions.length}</span>
               <span style={{ ...ds.pill, fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 20, textTransform: 'capitalize' }}>{q?.difficulty}</span>
               {exerciseIsGraded && q?.score > 0 && <span style={{ fontSize: 10, color: '#999' }}>{q.score} pts</span>}
+              <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 20, background: 'var(--lms-info-bg)', color: 'var(--lms-info)', border: '1.5px solid var(--lms-info-bdr)' }}>{ENGINE_LABEL[engine]}</span>
             </div>
             <h2 style={{ fontFamily: 'var(--lms-font)', fontSize: 20, fontWeight: 800, color: '#1a1a2e', margin: '0 0 16px 0', lineHeight: 1.3 }}>{q?.title || 'Untitled'}</h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{descBlocks.map(renderBlock)}</div>
@@ -1610,37 +1605,27 @@ const SqlMockModal: React.FC<{
           </div>
         </div>
 
-        {/* Right: SQL Editor + Console */}
+        {/* Right: Editor + real results */}
         <div className="max-md:!flex-none max-md:h-[85dvh] max-md:min-h-[480px]" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#fefefe' }}>
           <div style={{ padding: '10px 14px', borderBottom: '1px solid #e5e5e5', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#ffffff' }}>
-            <span style={{ fontFamily: 'ui-monospace,monospace', fontSize: 11, color: '#999' }}>query.sql</span>
-            <button className="dbq-run-btn" onClick={runQuery} disabled={sqlOutput.type === 'running'}>
-              {sqlOutput.type === 'running' ? <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Running…</> : <><Play size={13} /> Run</>}
+            <span style={{ fontFamily: 'ui-monospace,monospace', fontSize: 11, color: '#999' }}>query.{fileExtensionOf(engine)} · {ENGINE_LABEL[engine]}</span>
+            <button className="dbq-run-btn" onClick={runQuery} disabled={running || !sqlQuery.trim()}>
+              {running ? <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Running…</> : <><Play size={13} /> Run</>}
             </button>
           </div>
-          <textarea value={sqlQuery} onChange={e => setSqlQuery(e.target.value)} placeholder="-- Write your SQL query here..." style={{
+          <textarea value={sqlQuery} onChange={e => setSqlQuery(e.target.value)} placeholder={placeholderOf(engine)} spellCheck={false} style={{
             flex: 0.55, background: '#fefefe', border: 'none', outline: 'none', color: '#1a1a2e',
             fontFamily: 'ui-monospace, "Courier New", monospace', fontSize: 13.5, lineHeight: 1.7,
             padding: '16px 18px', resize: 'none', boxSizing: 'border-box', borderBottom: '1px solid #e5e5e5',
           }} />
-          <div style={{ flex: 0.45, display: 'flex', flexDirection: 'column', background: '#fafafa' }}>
+          <div style={{ flex: 0.45, minHeight: 0, display: 'flex', flexDirection: 'column', background: '#fafafa' }}>
             <div style={{ padding: '8px 14px', borderBottom: '1px solid #e5e5e5', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div style={{ width: 7, height: 7, borderRadius: '50%', background: sqlOutput.type === 'running' ? '#16a34a' : '#ccc' }} />
+              <div style={{ width: 7, height: 7, borderRadius: '50%', background: running ? '#16a34a' : '#ccc' }} />
               <span style={{ fontSize: 10.5, fontWeight: 600, color: '#999' }}>Result</span>
-              <button onClick={() => setSqlOutput({ type: 'idle' })} style={{ marginLeft: 'auto', fontSize: 10, color: '#999', background: 'none', border: 'none', cursor: 'pointer' }}>clear</button>
+              <button onClick={() => { runSeq.current++; setRunResult(null); setRunning(false); }} style={{ marginLeft: 'auto', fontSize: 10, color: '#999', background: 'none', border: 'none', cursor: 'pointer' }}>clear</button>
             </div>
-            <div className="lms-sidebar-scroll" style={{ flex: 1, overflowY: 'auto', padding: '10px 14px' }}>
-              {sqlOutput.type === 'idle' && <span style={{ color: '#ccc', fontSize: 11, fontStyle: 'italic' }}>Run a query to see results...</span>}
-              {sqlOutput.type === 'running' && <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Loader2 size={14} style={{ animation: 'spin 1s linear infinite', color: '#16a34a' }} /><span>Running query...</span></div>}
-              {sqlOutput.type === 'result' && (
-                <div>
-                  {sqlOutput.message && <div style={{ color: '#16a34a', marginBottom: 8 }}>{sqlOutput.message}</div>}
-                  {sqlOutput.rows && sqlOutput.columns && sqlOutput.rows.length > 0 && (
-                    <SqlResultTable rows={sqlOutput.rows} columns={sqlOutput.columns} />
-                  )}
-                  {sqlOutput.time && <div style={{ fontSize: 10, color: '#999', marginTop: 8 }}>⏱ {sqlOutput.time}ms</div>}
-                </div>
-              )}
+            <div className="lms-sidebar-scroll" style={{ flex: 1, overflowY: 'auto' }}>
+              <DbResultsView result={runResult} engine={engine} running={running} />
             </div>
           </div>
         </div>
@@ -1667,6 +1652,16 @@ const DatabaseQuestionForm: React.FC<DatabaseQuestionFormProps> = ({
 }) => {
   injectFonts();
 
+  // The engine a question runs on when it has none of its own: the exercise's
+  // languages (Exercise Settings, e.g. ['PostgreSQL']), else MySQL.
+  const defaultEngine: DbEngine = dbEngineOf(
+    exerciseData?.fullExerciseData?.programmingSettings?.selectedLanguages,
+    exerciseData?.programmingSettings?.selectedLanguages,
+    exerciseData?.fullExerciseData?.exerciseInformation?.selectedLanguages,
+    exerciseData?.fullExerciseData?.programmingSettings?.selectedModule,
+    exerciseData?.programmingSettings?.selectedModule,
+  ) || 'mysql';
+
   // ── State ─────────────────────────────────────────────────────────────────
   const [dbQuestions, setDbQuestions] = useState<DBQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -1685,6 +1680,16 @@ const DatabaseQuestionForm: React.FC<DatabaseQuestionFormProps> = ({
   const [sampleQuery, setSampleQuery] = useState('');
   const [descBlocks, setDescBlocks] = useState<ProgContentBlock[]>([mkProgTextBlock()]);
   const [sampleResultBlocks, setSampleResultBlocks] = useState<ProgContentBlock[]>([mkProgTextBlock()]);
+  const [setupScript, setSetupScript] = useState('');
+  const [databaseType, setDatabaseType] = useState<DbEngine>(defaultEngine);
+
+  // "Run solution": the solution code on a fresh database (setup script first).
+  const [solutionRun, setSolutionRun] = useState<DbRunResponse | null>(null);
+  const [solutionRunning, setSolutionRunning] = useState(false);
+  const [loadingSample, setLoadingSample] = useState(false);
+  // Bumped on every run and whenever the form switches question: a result
+  // that arrives for an older run or another question is dropped.
+  const solutionRunSeq = useRef(0);
 
   // UI state
   const [showPreview, setShowPreview] = useState(false);
@@ -1715,6 +1720,7 @@ const DatabaseQuestionForm: React.FC<DatabaseQuestionFormProps> = ({
   const constraintsSectionRef = useRef<HTMLDivElement>(null);
   const sampleQuerySectionRef = useRef<HTMLDivElement>(null);
   const sampleResultSectionRef = useRef<HTMLDivElement>(null);
+  const setupSectionRef = useRef<HTMLDivElement>(null);
 
   // Editor formatting state
   const [editorState, setEditorState] = useState({
@@ -1988,10 +1994,15 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     setCurrentDiff(q.difficulty || currentDiff);
     setStarterCode(typeof (q as any).starterCode === 'string' ? (q as any).starterCode : '');
     setSolutionCode(typeof (q as any).solutionCode === 'string' ? (q as any).solutionCode : '');
+    setSetupScript(typeof q.setupScript === 'string' ? q.setupScript : '');
+    setDatabaseType(dbEngineOf(q.databaseType) || defaultEngine);
+    solutionRunSeq.current++;
+    setSolutionRun(null);
+    setSolutionRunning(false);
     setErrs({});
     setTouched(new Set());
     setIsEditMode(!!(q._id));
-  }, [currentDiff]);
+  }, [currentDiff, defaultEngine]);
 
   useEffect(() => {
     if (dbQuestions[currentIndex]) {
@@ -2049,11 +2060,13 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
       questionType: 'database',
       starterCode: starterCode || '',
       solutionCode: solutionCode || '',
+      setupScript: setupScript.trim() ? setupScript : '',
+      databaseType,
       isSaved: !!serverId || existing?.isSaved || false,
       isDirty: !!serverId,
       isPreExisting: !!serverId || existing?.isPreExisting || false,
     };
-  }, [title, descBlocks, currentDiff, score, sampleQuery, sampleResultBlocks, constraints, hint, extraHints, isGeneral, generalMPQ, isScoreEditable, getFixedScore, getServerId, starterCode, solutionCode]);
+  }, [title, descBlocks, currentDiff, score, sampleQuery, sampleResultBlocks, constraints, hint, extraHints, isGeneral, generalMPQ, isScoreEditable, getFixedScore, getServerId, starterCode, solutionCode, setupScript, databaseType]);
 
   const validate = useCallback((): Record<string, string> => {
     const e: Record<string, string> = {};
@@ -2061,6 +2074,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     const descText = descBlocks.filter(b => b.type === 'text').map(b => (b as any).value).join(' ').trim();
     if (!descText && !descBlocks.some(b => b.type === 'image' || b.type === 'code')) e.description = 'Description is required';
     if (isStringSolutionEmpty(solutionCode)) e.solutionCode = 'Solution code is required';
+    if (setupScript.trim() && utf8Bytes(setupScript) > SETUP_SCRIPT_MAX_BYTES) e.setupScript = 'Setup script must be 64 KB or smaller';
     if (!sampleQuery.trim()) e.sampleQuery = 'Sample query is required';
     const srText = sampleResultBlocks.filter(b => b.type === 'text').map(b => (b as any).value).join(' ').trim();
     if (!srText && !sampleResultBlocks.some(b => b.type === 'image')) e.sampleResult = 'Expected result is required';
@@ -2081,11 +2095,11 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
       e.score = 'Score must be greater than 0';
     }
     return e;
-  }, [title, descBlocks, sampleQuery, sampleResultBlocks, isGeneral, isScoreEditable, currentDiff, totalMarksForDiff, getServerId, dbQuestions, currentIndex, isEditing, score, getDbQuestionsForDiff, usedMarks, getFixedScore, solutionCode]);
+  }, [title, descBlocks, sampleQuery, sampleResultBlocks, isGeneral, isScoreEditable, currentDiff, totalMarksForDiff, getServerId, dbQuestions, currentIndex, isEditing, score, getDbQuestionsForDiff, usedMarks, getFixedScore, solutionCode, setupScript]);
 
   useEffect(() => {
     if (touched.size > 0) setErrs(validate());
-  }, [title, descBlocks, sampleQuery, sampleResultBlocks, score, constraints, touched, validate, solutionCode]);
+  }, [title, descBlocks, sampleQuery, sampleResultBlocks, score, constraints, touched, validate, solutionCode, setupScript]);
 
   const touch = (field: string) => setTouched(prev => new Set(prev).add(field));
 
@@ -2093,6 +2107,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     const order: { key: string; ref: React.RefObject<HTMLDivElement | null> }[] = [
       { key: 'title', ref: titleSectionRef },
       { key: 'description', ref: descSectionRef },
+      { key: 'setupScript', ref: setupSectionRef },
       { key: 'solutionCode', ref: codeSetupSectionRef },
       { key: 'sampleQuery', ref: sampleQuerySectionRef },
       { key: 'sampleResult', ref: sampleResultSectionRef },
@@ -2128,10 +2143,15 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
         JSON.stringify(descBlocks) !== JSON.stringify(currentQ.description) ||
         score !== currentQ.score ||
         sampleQuery.trim() !== currentQ.sampleQuery ||
-        JSON.stringify(sampleResultBlocks) !== JSON.stringify(currentQ.sampleResult);
+        JSON.stringify(sampleResultBlocks) !== JSON.stringify(currentQ.sampleResult) ||
+        // Code + run setup: editing only these must still save.
+        (starterCode || '') !== (currentQ.starterCode || '') ||
+        (solutionCode || '') !== (currentQ.solutionCode || '') ||
+        (setupScript.trim() ? setupScript : '') !== (currentQ.setupScript || '') ||
+        databaseType !== (dbEngineOf(currentQ.databaseType) || defaultEngine);
     }
     return false;
-  }, [dbQuestions, currentIndex, isEditMode, title, descBlocks, score, sampleQuery, sampleResultBlocks]);
+  }, [dbQuestions, currentIndex, isEditMode, title, descBlocks, score, sampleQuery, sampleResultBlocks, starterCode, solutionCode, setupScript, databaseType, defaultEngine]);
 
   const hasSavedQuestionsInSession = useMemo((): boolean =>
     dbQuestions.some(q => q.isSaved || q._id || serverIdMap.current.has(q.__localId)),
@@ -2155,13 +2175,18 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     setExtraHints([]);
     setStarterCode('');
     setSolutionCode('');
+    setSetupScript('');
+    setDatabaseType(defaultEngine);
+    solutionRunSeq.current++;
+    setSolutionRun(null);
+    setSolutionRunning(false);
     const defaultScore = isGeneral ? generalMPQ : (isScoreEditable(currentDiff) ? 0 : getFixedScore(currentDiff));
     setScore(defaultScore);
     setErrs({});
     setTouched(new Set());
     setIsEditMode(false);
     setShowClearConfirm(false);
-  }, [isGeneral, generalMPQ, isScoreEditable, currentDiff, getFixedScore]);
+  }, [isGeneral, generalMPQ, isScoreEditable, currentDiff, getFixedScore, defaultEngine]);
 
   const handleDeleteCurrentQuestion = useCallback(async () => {
     const currentQ = dbQuestions[currentIndex];
@@ -2294,6 +2319,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
         setDescBlocks([mkProgTextBlock()]); setSampleQuery(''); setSampleResultBlocks([mkProgTextBlock()]);
         setConstraints(['']); setHint(''); setExtraHints([]); setScore(generalMPQ);
         setStarterCode(''); setSolutionCode('');
+        setSetupScript(''); setDatabaseType(defaultEngine);
       } else {
         setSaveOk(true);
         setTimeout(() => setSaveOk(false), 2500);
@@ -2314,12 +2340,13 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
         setDescBlocks([mkProgTextBlock()]); setSampleQuery(''); setSampleResultBlocks([mkProgTextBlock()]);
         setConstraints(['']); setHint(''); setExtraHints([]); setScore(defaultScore);
         setStarterCode(''); setSolutionCode('');
+        setSetupScript(''); setDatabaseType(defaultEngine);
       } else {
         setSaveOk(true);
         setTimeout(() => setSaveOk(false), 2500);
       }
     }
-  }, [isEditing, isGeneral, getRemainingSlots, generalMPQ, currentDiff, isScoreEditable, getFixedScore, loadQuestionIntoForm]);
+  }, [isEditing, isGeneral, getRemainingSlots, generalMPQ, currentDiff, isScoreEditable, getFixedScore, loadQuestionIntoForm, defaultEngine]);
 
   // ─── ADD QUESTION VIA — Build from Scratch · Question Bank · Generate AI · Upload via Document ──
   const [showAddDropdown, setShowAddDropdown] = useState(false);
@@ -2395,6 +2422,11 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
         isSaved: false, isDirty: false, isPreExisting: false,
         starterCode: typeof q.starterCode === 'string' ? q.starterCode : '',
         solutionCode: typeof q.solutionCode === 'string' ? q.solutionCode : '',
+        // A question's own setup script, else the AI's schema + seed SQL.
+        setupScript: typeof q.setupScript === 'string' && q.setupScript.trim()
+          ? q.setupScript
+          : [q.schemaSql, q.seedSql].filter((s: any) => typeof s === 'string' && s.trim()).join('\n\n'),
+        databaseType: dbEngineOf(q.databaseType) || undefined,
       };
     });
     const newFlow = [...flow, ...mapped];
@@ -2404,6 +2436,38 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     if (mapped[0]) setTimeout(() => loadQuestionIntoForm(mapped[0]), 80);
     toast.success(`${mapped.length} question${mapped.length > 1 ? 's' : ''} imported from the document.`);
   }, [isGeneral, generalMPQ, currentDiff, isScoreEditable, getFixedScore, loadQuestionIntoForm]);
+
+  // ── Database setup: sample database + "Run solution" ──────────────────────
+  // Fills the setup script with the sample company database (employees +
+  // departments) for the chosen engine, as a starting point to edit.
+  const handleLoadSampleSetup = useCallback(async () => {
+    if (setupScript.trim() && !window.confirm('Replace the current setup script with the sample company database?')) return;
+    const forQuestion = dbQuestionsRef.current[currentIndexRef.current]?.__localId;
+    setLoadingSample(true);
+    try {
+      const sample = await fetchSampleSetup(databaseType);
+      if (dbQuestionsRef.current[currentIndexRef.current]?.__localId !== forQuestion) return; // moved to another question
+      if (!sample.trim()) { toast.error('Could not load the sample database. Please try again.'); return; }
+      setSetupScript(sample);
+      setSolutionRun(null);
+      if (errs.setupScript) setErrs(p => { const n = { ...p }; delete n.setupScript; return n; });
+    } finally {
+      setLoadingSample(false);
+    }
+  }, [setupScript, databaseType, errs.setupScript]);
+
+  // Runs the solution code on a fresh database: the setup script (or the
+  // sample company database when it is empty), then the solution.
+  const handleRunSolution = useCallback(async () => {
+    if (!solutionCode.trim()) { toast.warning('Write the solution code first.'); return; }
+    const seq = ++solutionRunSeq.current;
+    setSolutionRunning(true);
+    setSolutionRun(null);
+    const result = await runDbScript({ engine: databaseType, script: solutionCode, setup: setupScript });
+    if (seq !== solutionRunSeq.current) return; // switched question / engine meanwhile
+    setSolutionRun(result);
+    setSolutionRunning(false);
+  }, [solutionCode, databaseType, setupScript]);
 
   const handleDocumentSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2802,6 +2866,8 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
                     setScore(defaultScore);
                     setStarterCode('');
                     setSolutionCode('');
+                    setSetupScript('');
+                    setDatabaseType(defaultEngine);
                   }
                 }}
                 style={{
@@ -2917,7 +2983,57 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
               </div>
             </div>
 
-            {/* Code Setup — SQL */}
+            {/* Database — the engine every run uses, and the setup script that
+                builds its tables on a fresh database before each run */}
+            <div ref={setupSectionRef} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <label className="lms-section-label" htmlFor="dbq-engine" style={{ margin: 0 }}>Database</label>
+                <select
+                  id="dbq-engine"
+                  value={databaseType}
+                  onChange={e => {
+                    setDatabaseType(e.target.value as DbEngine);
+                    solutionRunSeq.current++;
+                    setSolutionRun(null);
+                    setSolutionRunning(false);
+                  }}
+                  className="lms-input"
+                  style={{ width: 'auto', minWidth: 160, padding: '6px 10px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  {DB_ENGINES.map(e => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}
+                </select>
+                <span style={{ fontSize: 11, color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
+                  Student scripts and the solution run on a real {ENGINE_LABEL[databaseType]} database.
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <label className="lms-section-label" htmlFor="dbq-setup" style={{ margin: 0 }}>
+                    Setup script (tables + sample data) <span style={{ fontWeight: 400, color: 'var(--lms-text-hint)', textTransform: 'none', letterSpacing: 0, fontSize: 11 }}>(Optional)</span>
+                  </label>
+                  {errs.setupScript && touched.has('setupScript') && (<span style={{ fontSize: 11, color: 'var(--lms-danger)', fontFamily: 'var(--lms-font)' }}>— {errs.setupScript}</span>)}
+                </div>
+                <button type="button" onClick={handleLoadSampleSetup} disabled={loadingSample} className="lms-btn lms-btn-slate" style={{ padding: '4px 10px', fontSize: 11 }}>
+                  {loadingSample ? <Loader2 size={11} className="animate-spin" /> : <Database size={11} />} Load sample database
+                </button>
+              </div>
+              <textarea
+                id="dbq-setup"
+                className={`lms-textarea mono${errs.setupScript && touched.has('setupScript') ? ' err' : ''}`}
+                rows={8}
+                spellCheck={false}
+                value={setupScript}
+                placeholder={setupPlaceholderOf(databaseType)}
+                onChange={e => { setSetupScript(e.target.value); setSolutionRun(null); }}
+                onBlur={() => touch('setupScript')}
+                style={{ borderRadius: 10, fontSize: 12.5, lineHeight: 1.6, resize: 'vertical' }}
+              />
+              <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5, color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
+                Runs before every student run, on a fresh database. Leave empty to use the sample company database (employees, departments).
+              </p>
+            </div>
+
+            {/* Code Setup — engine-labelled starter / solution */}
             <div ref={codeSetupSectionRef}>
               <CodeSetupSection
                 variant="sql"
@@ -2928,10 +3044,30 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
                   setSolutionCode(v);
                   if (errs.solutionCode && v.trim()) setErrs(p => { const n = { ...p }; delete n.solutionCode; return n; });
                 }}
-                languageLabel="SQL"
+                languageLabel={ENGINE_LABEL[databaseType]}
                 solutionError={touched.has('solutionCode') ? errs.solutionCode : undefined}
                 onSolutionBlur={() => touch('solutionCode')}
               />
+            </div>
+
+            {/* Run solution — the solution on a fresh database, setup script first */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: -8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <button type="button" className="dbq-run-btn" onClick={handleRunSolution} disabled={solutionRunning || !solutionCode.trim()}>
+                  {solutionRunning ? <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Running…</> : <><Play size={13} /> Run solution</>}
+                </button>
+                <span style={{ flex: 1, minWidth: 180, fontSize: 11, color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
+                  Runs the solution code on a fresh {ENGINE_LABEL[databaseType]} database, after {setupScript.trim() ? 'the setup script' : 'the sample company database'}. This is what student submissions are compared with.
+                </span>
+                {solutionRun && !solutionRunning && (
+                  <button type="button" onClick={() => setSolutionRun(null)} style={{ fontSize: 11, color: 'var(--lms-text-muted)', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'var(--lms-font)' }}>Clear</button>
+                )}
+              </div>
+              {(solutionRunning || solutionRun) && (
+                <div className="lms-sidebar-scroll" style={{ border: '1.5px solid var(--lms-border)', borderRadius: 'var(--lms-radius-md)', background: 'var(--lms-bg-surface)', maxHeight: 420, overflowY: 'auto' }}>
+                  <DbResultsView result={solutionRun} engine={databaseType} running={solutionRunning} />
+                </div>
+              )}
             </div>
 
             {/* Sample Query */}
@@ -2940,7 +3076,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
                 <label className="lms-section-label" style={{ margin: 0 }}>Sample Query <span style={{ color: 'var(--lms-danger)' }}>*</span></label>
                 {errs.sampleQuery && touched.has('sampleQuery') && (<span style={{ fontSize: 11, color: 'var(--lms-danger)', fontFamily: 'var(--lms-font)' }}>— {errs.sampleQuery}</span>)}
               </div>
-              <textarea className={`lms-textarea mono${errs.sampleQuery && touched.has('sampleQuery') ? ' err' : ''}`} rows={5} placeholder="-- Example:\nSELECT employee_id, name, department\nFROM employees\nWHERE salary > 50000;" value={sampleQuery} onChange={e => { setSampleQuery(e.target.value); if (errs.sampleQuery && e.target.value.trim()) setErrs(p => { const n = { ...p }; delete n.sampleQuery; return n; }); }} onBlur={() => touch('sampleQuery')} style={{ borderRadius: 10, fontSize: 12.5, lineHeight: 1.7 }} />
+              <textarea className={`lms-textarea mono${errs.sampleQuery && touched.has('sampleQuery') ? ' err' : ''}`} rows={5} placeholder={databaseType === 'mongodb' ? '// Example:\ndb.employees.find({ salary: { $gt: 50000 } })' : '-- Example:\nSELECT employee_id, name, department\nFROM employees\nWHERE salary > 50000;'} value={sampleQuery} onChange={e => { setSampleQuery(e.target.value); if (errs.sampleQuery && e.target.value.trim()) setErrs(p => { const n = { ...p }; delete n.sampleQuery; return n; }); }} onBlur={() => touch('sampleQuery')} style={{ borderRadius: 10, fontSize: 12.5, lineHeight: 1.7 }} />
             </div>
 
             {/* Expected Result */}
@@ -3390,12 +3526,17 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
                 questionType: 'database',
                 isSaved: false,
                 isDirty: false,
+                starterCode,
+                solutionCode,
+                setupScript,
+                databaseType,
               };
               return [...allDbQuestions, previewQ];
             }
             return allDbQuestions;
           })()}
           exerciseIsGraded={exerciseIsGraded}
+          defaultEngine={defaultEngine}
           onClose={() => setShowMockModal(false)}
         />
       )}
@@ -3448,6 +3589,9 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
       {/* ── AI Generation ── */}
       <GenerateProgFamilyAI
         formType="database"
+        // The engine the AI writes for — it also comes back as each question's
+        // databaseType (without it the prompt defaults every question to MySQL).
+        contextHint={ENGINE_LABEL[databaseType]}
         isOpen={showAIModal}
         onClose={() => setShowAIModal(false)}
         initialDifficulty={(isGeneral ? 'medium' : currentDiff) as any}
