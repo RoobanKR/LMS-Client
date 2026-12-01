@@ -7,7 +7,7 @@ import {
   GraduationCap, Home, LayoutDashboard,
   Layers,
   Crown, ArrowRight, ChevronsUpDown, ChevronsDownUp,
-  AlertTriangle, PanelLeftClose, FileText, FolderOpen, Folder, CheckCircle2,
+  AlertTriangle, PanelLeftClose, File as FileIcon, Folder, CheckCircle2,
 } from "lucide-react"
 import { FONT_PRIMARY, FONT_INTER_IMPORT } from "./types/constants"
 import { CourseData, SelectedItem, SelectedItemType, TopicProgressMap, TopicStatus } from "./types/types"
@@ -64,7 +64,7 @@ export function buildHoursMap(
    from the target screenshot. Fed by the server-authoritative
    `topicProgress` map (server/utils/topicCompletion.js), NEVER by
    selection or "opened" state. Selection remains a separate visual
-   (orange pill + orange text) so the two can never conflict.
+   (orange tint, black text) so the two can never conflict.
 
    Shapes carry meaning too so we don't rely on colour alone (spec):
      completed   → filled green circle with a check
@@ -178,15 +178,19 @@ const NavItem: React.FC<{
 }
 
 /* ─── File-tree rows (folder / file language) ───────────────────────────────
-   Branch = chevron + folder (+ "01." number on modules) + title + done/total.
-   Leaf   = file icon + title. Children hang off one thin guide line with a
-   short horizontal tick per row, so depth reads at a glance. Selection is a
-   soft orange tint + orange text — no pills, dots or shadows. */
+   Branch = chevron + filled folder (+ "01." number on modules) + title +
+   done/total. Leaf = page icon + title. Children hang off one thin guide line
+   with a short horizontal tick per row, so depth reads at a glance.
+   Selection is a soft orange tint with black text; the module holding the
+   selection gets a light gray row and an orange folder. */
 const TREE = {
   line:      "#E2E4E9",
   rowHover:  "rgba(15,23,42,0.045)",
-  selBg:     "rgba(249,115,22,0.09)",
-  folder:    "#475569",
+  pathBg:    "rgba(15,23,42,0.055)",
+  selBg:     "rgba(249,115,22,0.12)",
+  root:      "#1f2328",
+  chevron:   "#475569",
+  folder:    "#64748b",
   file:      "#94a3b8",
 }
 
@@ -201,10 +205,10 @@ const TreeChild: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 )
 
-const Counter: React.FC<{ done: number; total: number; active?: boolean }> = ({ done, total, active }) => (
+const Counter: React.FC<{ done: number; total: number }> = ({ done, total }) => (
   <span style={{
-    fontFamily: C.font, fontSize: 11.5, fontWeight: 500, flexShrink: 0,
-    color: done > 0 && done === total ? "#16a34a" : active ? C.accent : C.textFaint,
+    fontFamily: C.font, fontSize: 11.5, fontWeight: 400, flexShrink: 0,
+    color: done > 0 && done === total ? "#16a34a" : C.textMuted,
     fontVariantNumeric: "tabular-nums",
   }}>
     {done}/{total}
@@ -218,8 +222,8 @@ const TreeModuleRow: React.FC<{
 }> = ({ label, index, isOpen, isActive, onPath, depth = 0, onToggle, progress }) => {
   const [hover, setHover] = useState(false)
   const top = depth === 0
-  const FolderIco = isOpen ? FolderOpen : Folder
   const tint = isActive || onPath
+  const folderColor = tint ? C.accent : TREE.folder
   return (
     <div
       onClick={onToggle}
@@ -231,34 +235,33 @@ const TreeModuleRow: React.FC<{
         padding: top ? "7px 10px 7px 6px" : "6px 10px 6px 6px",
         borderRadius: 8, margin: "1px 8px 1px 0",
         cursor: "pointer", userSelect: "none",
-        background: isActive ? TREE.selBg : hover ? TREE.rowHover : "transparent",
+        background: isActive ? TREE.selBg : onPath ? TREE.pathBg : hover ? TREE.rowHover : "transparent",
         transition: "background 0.12s",
       }}
     >
-      <span style={{ color: C.textMuted, display: "flex", flexShrink: 0 }}>
+      <span style={{ color: TREE.chevron, display: "flex", flexShrink: 0 }}>
         {isOpen ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronRight size={14} strokeWidth={2} />}
       </span>
-      <FolderIco
+      <Folder
         size={top ? 17 : 15} strokeWidth={1.8}
-        color={tint ? C.accent : TREE.folder}
-        fill={tint && !isOpen ? C.accent : "none"}
+        color={folderColor} fill={folderColor}
         style={{ flexShrink: 0 }}
       />
       <span style={{
         fontFamily: C.font, flex: 1, minWidth: 0,
         fontSize: top ? 14 : 13.5,
-        fontWeight: top ? 600 : 500,
-        color: isActive ? C.accent : C.text,
+        fontWeight: 600,
+        color: C.text,
         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
       }}>
         {index !== undefined && (
-          <span style={{ color: C.textFaint, fontWeight: 500, marginRight: 6, fontVariantNumeric: "tabular-nums" }}>
+          <span style={{ marginRight: 6, fontVariantNumeric: "tabular-nums" }}>
             {String(index + 1).padStart(2, "0")}.
           </span>
         )}
         {label}
       </span>
-      {progress && progress.total > 0 && <Counter {...progress} active={tint} />}
+      {progress && progress.total > 0 && <Counter {...progress} />}
     </div>
   )
 }
@@ -324,11 +327,11 @@ const LeafRow: React.FC<{
     >
       {done
         ? <CheckCircle2 size={15} strokeWidth={2} color="#16a34a" style={{ flexShrink: 0 }} />
-        : <FileText size={15} strokeWidth={1.8} color={isSelected ? C.accent : TREE.file} style={{ flexShrink: 0 }} />}
+        : <FileIcon size={15} strokeWidth={1.8} color={isSelected ? C.accent : TREE.file} style={{ flexShrink: 0 }} />}
       <span style={{
         fontFamily: C.font, fontSize: 13.5, flex: 1, minWidth: 0,
-        fontWeight: isSelected ? 600 : 400,
-        color: isSelected ? C.accent : C.textSub,
+        fontWeight: isSelected ? 600 : 500,
+        color: isSelected ? C.text : C.textSub,
         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
       }}>
         {title}
@@ -693,13 +696,14 @@ ${FONT_INTER_IMPORT}          .sbd-scroll::-webkit-scrollbar{width:3px}
       {/* Modules → topics — no repeated course-name row, the course card above
           already names it (matches the upload-resources sidebar). */}
       <div style={{
-        display: "flex", alignItems: "baseline", justifyContent: "space-between",
-        fontFamily: C.font, padding: "14px 18px 6px",
+        display: "flex", alignItems: "center", gap: 8,
+        fontFamily: C.font, padding: "14px 18px 8px 14px",
       }}>
-        <span style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: C.textFaint }}>
-          Syllabus
+        <Folder size={18} strokeWidth={1.8} color={TREE.root} fill={TREE.root} style={{ flexShrink: 0 }} />
+        <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 700, color: C.text, letterSpacing: "-0.01em" }}>
+          Course
         </span>
-        <span style={{ fontSize: 12, color: C.textFaint }}>
+        <span style={{ fontSize: 12.5, color: C.textMuted, flexShrink: 0 }}>
           {totalLessons} {totalLessons === 1 ? "lesson" : "lessons"}
         </span>
       </div>

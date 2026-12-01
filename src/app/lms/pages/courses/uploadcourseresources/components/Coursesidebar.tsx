@@ -7,9 +7,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  FileText,
+  File as FileIcon,
   Folder,
-  FolderOpen,
   Layers,
   Library,
   Loader2,
@@ -114,8 +113,8 @@ const NodeIcon = ({
   const c = color ?? toneFor(type).icon;
   const props = { size, strokeWidth: 1.8, color: c };
   if (type === "course")    return <BookOpen  {...props} />;
-  if (type === "module" || type === "submodule") return <Folder {...props} />;
-  return <FileText {...props} />;
+  if (type === "module" || type === "submodule") return <Folder {...props} fill={c} />;
+  return <FileIcon {...props} />;
 };
 
 /* ─── Font + global styles ──────────────────────────────────────────────────── */
@@ -141,7 +140,9 @@ const FontImport = () => (
     .sb-node-row { transition: background .12s ease; }
     .sb-node-row:hover { background: rgba(15,23,42,0.045); }
     .sb-node-row.sb-node-selected,
-    .sb-node-row.sb-node-selected:hover { background: rgba(249,115,22,0.09); }
+    .sb-node-row.sb-node-selected:hover { background: rgba(249,115,22,0.12); }
+    .sb-node-row.sb-node-onpath,
+    .sb-node-row.sb-node-onpath:hover { background: rgba(15,23,42,0.055); }
   `}</style>
 );
 
@@ -269,13 +270,17 @@ const PhaseRow: React.FC<{
 };
 
 /* ─── File-tree rows (same language as the student course sidebar) ─────────
-   Branch = chevron + folder (+ "01." number on modules) + title + lesson count.
-   Leaf   = file icon + title. Children hang off one thin guide line with a
-   short tick per row. Selection is a soft orange tint + orange text. */
+   Branch = chevron + filled folder (+ "01." number on modules) + title +
+   lesson count. Leaf = page icon + title. Children hang off one thin guide
+   line with a short tick per row. Selection is a soft orange tint with black
+   text; the module holding the selection gets a light gray row and an orange
+   folder. */
 const TREE = {
-  line:   "#E2E4E9",
-  folder: "#475569",
-  file:   "#94A3B8",
+  line:    "#E2E4E9",
+  root:    "#1f2328",
+  chevron: "#475569",
+  folder:  "#64748B",
+  file:    "#94A3B8",
 };
 
 /** Lessons ("files") under a node — the right-hand count on folder rows. */
@@ -302,7 +307,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   const onPath      = !isSelected && containsSelected(node, selectedNode?.id ?? null);
   const tint        = isSelected || onPath;
   const top         = depth === 0;
-  const FolderIco   = isExpanded ? FolderOpen : Folder;
+  const folderColor = tint ? T.acc : TREE.folder;
   const lessons     = hasChildren ? leafCount(node) : 0;
 
   const select = () => {
@@ -313,7 +318,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   return (
     <div style={{ animation: "sbFadeIn .16s ease both" }}>
       <div
-        className={`sb-node-row${isSelected ? " sb-node-selected" : ""}`}
+        className={`sb-node-row${isSelected ? " sb-node-selected" : onPath ? " sb-node-onpath" : ""}`}
         onClick={select}
         title={node.name}
         style={{
@@ -332,7 +337,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
             style={{
               width: 14, height: 14, border: "none", background: "transparent", padding: 0,
               display: "flex", alignItems: "center", justifyContent: "center",
-              color: T.textFaint, cursor: "pointer", flexShrink: 0,
+              color: TREE.chevron, cursor: "pointer", flexShrink: 0,
             }}
           >
             {isExpanded ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronRight size={14} strokeWidth={2} />}
@@ -340,26 +345,25 @@ const TreeNode: React.FC<TreeNodeProps> = ({
         )}
 
         {hasChildren ? (
-          <FolderIco
+          <Folder
             size={top ? 17 : 15} strokeWidth={1.8}
-            color={tint ? T.acc : TREE.folder}
-            fill={tint && !isExpanded ? T.acc : "none"}
+            color={folderColor} fill={folderColor}
             style={{ flexShrink: 0 }}
           />
         ) : (
-          <FileText size={15} strokeWidth={1.8} color={isSelected ? T.acc : TREE.file} style={{ flexShrink: 0 }} />
+          <FileIcon size={15} strokeWidth={1.8} color={isSelected ? T.acc : TREE.file} style={{ flexShrink: 0 }} />
         )}
 
         <span style={{
           flex: 1, minWidth: 0,
           fontFamily: T.font,
           fontSize: top ? 14 : 13.5,
-          fontWeight: isSelected ? 600 : hasChildren ? (top ? 600 : 500) : 400,
-          color: isSelected ? T.acc : hasChildren ? T.text : T.textSub,
+          fontWeight: hasChildren || isSelected ? 600 : 500,
+          color: hasChildren || isSelected ? T.text : T.textSub,
           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
         }}>
           {index !== undefined && (
-            <span style={{ color: T.textGhost, fontWeight: 500, marginRight: 6, fontVariantNumeric: "tabular-nums" }}>
+            <span style={{ marginRight: 6, fontVariantNumeric: "tabular-nums" }}>
               {String(index + 1).padStart(2, "0")}.
             </span>
           )}
@@ -370,8 +374,8 @@ const TreeNode: React.FC<TreeNodeProps> = ({
           <span
             title={`${lessons} ${lessons === 1 ? "lesson" : "lessons"}`}
             style={{
-              fontFamily: T.font, fontSize: 11.5, fontWeight: 500, flexShrink: 0,
-              color: tint ? T.acc : T.textGhost, fontVariantNumeric: "tabular-nums",
+              fontFamily: T.font, fontSize: 11.5, fontWeight: 400, flexShrink: 0,
+              color: T.textFaint, fontVariantNumeric: "tabular-nums",
             }}
           >
             {lessons}
@@ -673,7 +677,7 @@ export const CourseSidebar: React.FC<Props> = ({
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{
                         fontFamily: T.font, fontSize: 12.5, fontWeight: 600,
-                        color: isSel ? T.acc : T.text,
+                        color: T.text,
                         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                       }}>
                         {node.name}
@@ -723,13 +727,14 @@ export const CourseSidebar: React.FC<Props> = ({
           /* Tree */
           <div style={{ paddingTop: 6 }}>
             <div style={{
-              display: "flex", alignItems: "baseline", justifyContent: "space-between",
-              fontFamily: T.font, padding: "8px 18px 6px",
+              display: "flex", alignItems: "center", gap: 8,
+              fontFamily: T.font, padding: "8px 18px 8px 14px",
             }}>
-              <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: T.textGhost }}>
-                Syllabus
+              <Folder size={18} strokeWidth={1.8} color={TREE.root} fill={TREE.root} style={{ flexShrink: 0 }} />
+              <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 700, color: T.text, letterSpacing: "-0.01em" }}>
+                Course
               </span>
-              <span style={{ fontSize: 12, color: T.textGhost }}>
+              <span style={{ fontSize: 12.5, color: T.textFaint, flexShrink: 0 }}>
                 {(() => { const n = roots.reduce((t, r) => t + leafCount(r), 0); return `${n} ${n === 1 ? "lesson" : "lessons"}`; })()}
               </span>
             </div>
