@@ -13,6 +13,7 @@ import dynamic from 'next/dynamic';
 import ExerciseInfoModals, { ExerciseInfoButtons } from '@/app/lms/pages/courses/coursesdetailedview/components/ExerciseInfoModals';
 import { Loading } from '@/components/loading-ui/loading';
 import { API_ORIGIN } from '@/lib/apiBase'
+import { engineForExercise, fileExtensionOf, fileLanguageOf } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
 
 const MCQQuestion = dynamic(() => import('./mcq'), {
   ssr: false,
@@ -451,7 +452,7 @@ const CombinedExerciseMixed = () => {
     }
   };
 
-  const submitSqlAnswer = async (query: string, result: any) => {
+  const submitSqlAnswer = async (query: string, _lastRun?: unknown) => {
     try {
       const currentQuestion = processedQuestions[currentQuestionIndex];
       if (!currentQuestion) return;
@@ -459,9 +460,13 @@ const CombinedExerciseMixed = () => {
       if (!token) { toast.error('Please login to submit'); return; }
       if (!query.trim()) { toast.warning('Please write a SQL query first'); return; }
 
+      // The engine the editor ran on (question's own, else the exercise's
+      // languages, else MySQL) — the server runs the submission on it too.
+      const engine = engineForExercise(exerciseData, currentQuestion);
+      const filename = `query.${fileExtensionOf(engine)}`;
       const files = [{
-        id: `sql-file-${Date.now()}`, filename: 'query.sql', content: query, language: 'sql',
-        path: '/query.sql', folderPath: '/', isEntryPoint: true,
+        id: `sql-file-${Date.now()}`, filename, content: query, language: fileLanguageOf(engine),
+        path: `/${filename}`, folderPath: '/', isEntryPoint: true,
         lastModified: new Date().toISOString(), size: Buffer.byteLength(query, 'utf8'),
       }];
 
@@ -472,10 +477,10 @@ const CombinedExerciseMixed = () => {
           courseId, exerciseId, questionId: currentQuestion._id,
           questionTitle: currentQuestion.title || 'SQL Question',
           exerciseName: exerciseData?.exerciseInformation?.exerciseName || 'SQL Exercise',
-          category, subcategory, selectedProgrammingLanguage: 'sql',
+          category, subcategory, selectedProgrammingLanguage: engine,
           nodeId, nodeName, nodeType, files, folders: [], status: 'submitted', score: 0,
-          attemptCount: 1, queryResult: result || null, studentId: studentId || 'unknown_student',
-          projectStructure: { totalFiles: 1, sqlFiles: 1, entryPoints: ['query.sql'], folderCount: 0, hasFolders: false, fileDistribution: { sql: 1 } },
+          attemptCount: 1, studentId: studentId || 'unknown_student',
+          projectStructure: { totalFiles: 1, sqlFiles: 1, entryPoints: [filename], folderCount: 0, hasFolders: false, fileDistribution: { [fileExtensionOf(engine)]: 1 } },
         }),
       });
       const data = await response.json();
@@ -966,6 +971,7 @@ const CombinedExerciseMixed = () => {
                 <SqlEditor
                   key={currentQuestion._id}
                   question={currentQuestion}
+                  exercise={exerciseData}
                   courseId={courseId}
                   category={category}
                   subcategory={subcategory}

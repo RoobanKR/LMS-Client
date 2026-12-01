@@ -66,7 +66,7 @@ export default function ProgramCalendarToolbar(props: Props) {
             <span aria-hidden="true">·</span>
             <button type="button" onClick={props.onWorkingDays} title="See every working day" className="rounded px-0.5 font-semibold text-info-700 underline decoration-info-700/30 underline-offset-4 hover:decoration-info-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20">{props.workingDays} working {props.workingDays === 1 ? 'day' : 'days'}</button>
             <span aria-hidden="true">·</span>
-            <button type="button" onClick={props.onHolidays} title="See every holiday" className="rounded px-0.5 font-semibold text-info-700 underline decoration-info-700/30 underline-offset-4 hover:decoration-info-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20">{props.holidays} {props.holidays === 1 ? 'holiday' : 'holidays'}</button>
+            <button type="button" onClick={props.onHolidays} title="See the holidays between the start and end dates" className="rounded px-0.5 font-semibold text-info-700 underline decoration-info-700/30 underline-offset-4 hover:decoration-info-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20">{props.holidays} {props.holidays === 1 ? 'holiday' : 'holidays'}</button>
         </div>}
         {/* Only the locked case gets a chip: it explains a disabled input. An
             admin can still edit, so their "admin correction only" note lives

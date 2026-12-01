@@ -1,0 +1,182 @@
+// Database exercises on real engines: MySQL, PostgreSQL and MongoDB.
+//
+// The student's script goes to the LMS server (POST /api/db/run), which hands
+// it to lms-dbcompiler. Every Run gets a fresh database of its own: the
+// question's setup script (or the sample company database: employees +
+// departments) and then the script. The database is wiped right after, so
+// two students can use the same names without ever seeing each other, and
+// running the same script twice never says "already exists".
+//
+// This replaces the old in-browser SQL emulator (EnhancedDatabaseManager).
+
+import { API_ORIGIN } from '@/lib/apiBase'
+import { getToken } from '@/lib/session'
+
+export type DbEngine = 'mysql' | 'postgresql' | 'mongodb'
+
+export interface DbStatementResult {
+    statement: string
+    line: number
+    durationMs?: number
+    /** rows: a result table · ok: a status message · value/output: MongoDB · error */
+    kind: 'rows' | 'ok' | 'error' | 'value' | 'output'
+    columns?: string[]
+    rows?: (string | number | null)[][]
+    rowCount?: number
+    truncated?: boolean
+    affectedRows?: number
+    insertId?: number
+    message?: string
+    error?: string
+    value?: unknown
+    /** MongoDB value printed the way mongosh shows it. */
+    display?: string
+    output?: string[]
+}
+
+export interface DbSchemaColumn { name: string; type?: string; key?: string }
+export interface DbSchemaTable { name: string; columns?: DbSchemaColumn[]; count?: number | null }
+export interface DbSchema { current?: string; databases: { name: string; tables: DbSchemaTable[] }[] }
+
+export interface DbRunResponse {
+    ok: boolean
+    engine?: DbEngine
+    setupError?: string | null
+    results: DbStatementResult[]
+    stopped?: 'timeout' | 'syntax' | 'limit' | 'connection' | 'output' | 'error' | null
+    schema?: DbSchema | null
+    database?: string | null
+    timing?: { queueMs: number; runMs: number }
+    error?: string
+}
+
+const NAMES: Record<string, DbEngine> = {
+    sql: 'mysql', mysql: 'mysql', mariadb: 'mysql',
+    postgresql: 'postgresql', postgres: 'postgresql', pg: 'postgresql', psql: 'postgresql',
+    mongodb: 'mongodb', mongo: 'mongodb', mongosh: 'mongodb',
+}
+
+/** The first recognisable engine among the candidates (strings or arrays of strings). */
+export function dbEngineOf(...candidates: unknown[]): DbEngine | null {
+    const flat = (v: unknown): unknown[] => (Array.isArray(v) ? v.flatMap(flat) : [v])
+    for (const c of candidates.flatMap(flat)) {
+        const e = NAMES[String(c ?? '').trim().toLowerCase()]
+        if (e) return e
+    }
+    return null
+}
+
+/** The engine a database question runs on: its own, else the exercise's languages, else MySQL. */
+export function engineForExercise(exercise: any, question?: any): DbEngine {
+    return dbEngineOf(
+        question?.databaseType,
+        exercise?.programmingSettings?.selectedLanguages,
+        exercise?.exerciseInformation?.selectedLanguages,
+        exercise?.selectedLanguages,
+    ) || 'mysql'
+}
+
+export const ENGINE_LABEL: Record<DbEngine, string> = { mysql: 'MySQL', postgresql: 'PostgreSQL', mongodb: 'MongoDB' }
+/** Monaco language id for the editor. */
+export const editorLanguageOf = (e: DbEngine) => (e === 'mongodb' ? 'javascript' : 'sql')
+/** Submitted file name extension and file language. */
+export const fileExtensionOf = (e: DbEngine) => (e === 'mongodb' ? 'js' : 'sql')
+export const fileLanguageOf = (e: DbEngine) => (e === 'mongodb' ? 'mongodb' : 'sql')
+/** A cheap script that only shows the setup's tables (before the first Run). */
+export const schemaProbe = (e: DbEngine) => (e === 'mongodb' ? 'db.getName()' : 'SELECT 1')
+/** Placeholder text for an empty editor. */
+export const placeholderOf = (e: DbEngine) =>
+    e === 'mongodb'
+        ? '// Write MongoDB shell commands, e.g.\n// db.employees.find({ salary: { $gt: 50000 } })\n'
+        : e === 'postgresql'
+            ? '-- Write PostgreSQL, e.g.\n-- SELECT first_name, salary FROM employees ORDER BY salary DESC;\n'
+            : '-- Write MySQL, e.g.\n-- SELECT first_name, salary FROM employees ORDER BY salary DESC;\n'
+
+function authHeaders(): Record<string, string> {
+    const token = getToken()
+    return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+}
+
+/**
+ * Runs a script on a fresh database. `setup` is the question's own setup
+ * script; without one the sample company database is loaded.
+ */
+export async function runDbScript({ engine, script, setup }: { engine: DbEngine; script: string; setup?: string | null }): Promise<DbRunResponse> {
+    try {
+        const res = await fetch(`${API_ORIGIN}/api/db/run`, {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({ engine, script, ...(setup && setup.trim() ? { setup } : { sample: true }) }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || data.ok === false) {
+            return { ok: false, results: [], error: data.error || `Could not run the query (HTTP ${res.status}).` }
+        }
+        return { ...data, ok: true, results: Array.isArray(data.results) ? data.results : [] }
+    } catch {
+        return { ok: false, results: [], error: 'Could not reach the server. Check your connection and try again.' }
+    }
+}
+
+/** The sample company database's setup script for an engine (for trainers). */
+export async function fetchSampleSetup(engine: DbEngine): Promise<string> {
+    try {
+        const res = await fetch(`${API_ORIGIN}/api/db/sample?engine=${engine}`, { headers: authHeaders() })
+        const data = await res.json().catch(() => ({}))
+        return typeof data.setup === 'string' ? data.setup : ''
+    } catch {
+        return ''
+    }
+}
+
+/**
+ * The sample company database's tables (what a question without its own
+ * setup starts with), so the schema panel can show them without a run.
+ */
+export function sampleSchema(engine: DbEngine): DbSchema {
+    if (engine === 'mongodb') {
+        return { current: 'company_db', databases: [{ name: 'company_db', tables: [{ name: 'departments', count: 3 }, { name: 'employees', count: 3 }] }] }
+    }
+    const pg = engine === 'postgresql'
+    const t = (mysqlType: string, pgType: string) => (pg ? pgType : mysqlType)
+    return {
+        current: 'company_db',
+        databases: [{
+            name: 'company_db',
+            tables: [
+                {
+                    name: 'departments',
+                    columns: [
+                        { name: 'id', type: t('int', 'integer'), key: 'PRI' },
+                        { name: 'name', type: t('varchar(100)', 'character varying') },
+                        { name: 'location', type: t('varchar(100)', 'character varying') },
+                    ],
+                },
+                {
+                    name: 'employees',
+                    columns: [
+                        { name: 'id', type: t('int', 'integer'), key: 'PRI' },
+                        { name: 'first_name', type: t('varchar(50)', 'character varying') },
+                        { name: 'last_name', type: t('varchar(50)', 'character varying') },
+                        { name: 'email', type: t('varchar(100)', 'character varying') },
+                        { name: 'department_id', type: t('int', 'integer') },
+                        { name: 'salary', type: t('decimal(10,2)', 'numeric') },
+                        { name: 'hire_date', type: 'date' },
+                    ],
+                },
+            ],
+        }],
+    }
+}
+
+/** One line for a toast: how the run went. */
+export function summarizeRun(r: DbRunResponse): { ok: boolean; text: string } {
+    if (!r.ok) return { ok: false, text: r.error || 'The query could not run.' }
+    if (r.setupError) return { ok: false, text: "The question's setup failed. Please tell your trainer." }
+    const errors = r.results.filter((x) => x.kind === 'error').length
+    if (r.stopped === 'timeout') return { ok: false, text: 'Stopped: a statement took too long.' }
+    if (errors) return { ok: false, text: `${errors} statement${errors === 1 ? '' : 's'} failed` }
+    const last = [...r.results].reverse().find((x) => x.kind === 'rows' || x.kind === 'value')
+    if (last && last.kind === 'rows') return { ok: true, text: last.message || `${last.rowCount ?? 0} rows` }
+    return { ok: true, text: `${r.results.length} statement${r.results.length === 1 ? '' : 's'} ran` }
+}
