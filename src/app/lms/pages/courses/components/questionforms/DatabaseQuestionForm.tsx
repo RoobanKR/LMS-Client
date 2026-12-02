@@ -15,7 +15,7 @@ import { toast } from 'react-toastify';
 import QuestionBankSelector from './mcq/QuestionBankSelector';
 import GenerateProgFamilyAI from './GenerateProgFamilyAI';
 import { buildQuestionHints } from './questionHints';
-import { CodeSetupSection, isStringSolutionEmpty } from './CodeSetupSection';
+import { CodeSetupSection } from './CodeSetupSection';
 import { API_ORIGIN } from '@/lib/apiBase'
 import {
   dbEngineOf, ENGINE_LABEL, runDbScript, fetchSampleSetup, placeholderOf, fileExtensionOf, hasContent,
@@ -2077,9 +2077,10 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     if (!title.trim()) e.title = 'Title is required';
     const descText = descBlocks.filter(b => b.type === 'text').map(b => (b as any).value).join(' ').trim();
     if (!descText && !descBlocks.some(b => b.type === 'image' || b.type === 'code')) e.description = 'Description is required';
-    if (isStringSolutionEmpty(solutionCode)) e.solutionCode = 'Solution code is required';
     if (setupScript.trim() && utf8Bytes(setupScript) > SETUP_SCRIPT_MAX_BYTES) e.setupScript = 'Setup script must be 64 KB or smaller';
-    // Sample query and expected result are optional (grading runs the solution code).
+    // Solution code, sample query and expected result are optional. With a
+    // solution the server auto-checks each submission against it; without one
+    // it saves the student's real output and the trainer marks it.
 
     if (!isGeneral && isScoreEditable(currentDiff)) {
       const totalAllowed = totalMarksForDiff;
@@ -2097,7 +2098,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
       e.score = 'Score must be greater than 0';
     }
     return e;
-  }, [title, descBlocks, isGeneral, isScoreEditable, currentDiff, totalMarksForDiff, getServerId, dbQuestions, currentIndex, isEditing, score, getDbQuestionsForDiff, usedMarks, getFixedScore, solutionCode, setupScript]);
+  }, [title, descBlocks, isGeneral, isScoreEditable, currentDiff, totalMarksForDiff, getServerId, dbQuestions, currentIndex, isEditing, score, getDbQuestionsForDiff, usedMarks, getFixedScore, setupScript]);
 
   useEffect(() => {
     if (touched.size > 0) setErrs(validate());

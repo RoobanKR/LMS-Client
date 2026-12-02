@@ -14,10 +14,6 @@ const ACCENT = "#F97316"
 const FONT = "'Poppins','Roboto',system-ui,-apple-system,sans-serif"
 
 interface CourseSidebarProps {
-  /** Shown in the brand card instead of the app name — mirrors the
-      upload-resources sidebar, which leads with the course, not "SmartCliff". */
-  courseName: string
-  moduleCount: number
   sidebarSearch: string
   onSearchChange: (v: string) => void
   onLogout: () => void
@@ -27,7 +23,7 @@ interface CourseSidebarProps {
 }
 
 export const CourseSidebar: React.FC<CourseSidebarProps> = ({
-  courseName, moduleCount, sidebarSearch, onSearchChange, onLogout, onCollapse, children,
+  sidebarSearch, onSearchChange, onLogout, onCollapse, children,
 }) => {
   const router = useRouter()
   const [info, setInfo] = useState({ name: "Student", role: "Student", letter: "S", enrolled: 0, streak: 0 })
@@ -111,13 +107,11 @@ export const CourseSidebar: React.FC<CourseSidebarProps> = ({
     // (floating-workspace language); the mobile drawer's own white wrapper
     // still provides a solid surface there.
     <div className="h-full w-full flex flex-col bg-transparent overflow-hidden" style={{ fontFamily: FONT }}>
-      {/* "← All courses" on its own row, then the course card with the
-          collapse button — Back and Collapse kept apart (shared with the
-          trainer's Upload Resources rail). Back goes to "My Courses" for a
-          student, the course list for staff (one route, role-aware). */}
+      {/* "← All courses" left, collapse button right (shared with the
+          trainer's Upload Resources rail); the course name heads the tree.
+          Back goes to "My Courses" for a student, the course list for staff
+          (one route, role-aware). */}
       <CourseRailHeader
-        courseName={courseName || "Course"}
-        moduleCount={moduleCount}
         onBack={() => router.push("/lms/pages/courses")}
         backTitle="Back to all courses"
         onCollapse={onCollapse}

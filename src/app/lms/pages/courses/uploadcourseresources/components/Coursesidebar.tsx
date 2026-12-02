@@ -439,7 +439,6 @@ export const CourseSidebar: React.FC<Props> = ({
   sidebarWidth,
   searchQuery,
   courseName,
-  moduleCount,
   onNodeSelect,
   onToggleNode,
   onSidebarWidthChange,
@@ -623,11 +622,9 @@ export const CourseSidebar: React.FC<Props> = ({
     >
       <FontImport />
 
-      {/* ── Header — "← All courses" on its own row, then the course card
-          with the collapse button (Back and Collapse kept apart). ── */}
+      {/* ── Header — "← All courses" left, collapse button right; the
+          course name heads the tree below (no separate course card). ── */}
       <CourseRailHeader
-        courseName={courseName || "Course"}
-        moduleCount={moduleCount}
         onBack={() => router.push(back.href)}
         backTitle={back.title}
         onCollapse={() => onSidebarWidthChange(COLLAPSED_W)}
@@ -726,17 +723,26 @@ export const CourseSidebar: React.FC<Props> = ({
         ) : roots.length ? (
           /* Tree */
           <div style={{ paddingTop: 6 }}>
+            {/* The course name heads the tree (no separate course card),
+                lesson count beneath so the name gets the full width. Long
+                names wrap to two lines rather than cut off. */}
             <div style={{
-              display: "flex", alignItems: "center", gap: 8,
+              display: "flex", alignItems: "flex-start", gap: 8,
               fontFamily: T.font, padding: "8px 18px 8px 14px",
             }}>
-              <Folder size={18} strokeWidth={1.8} color={TREE.root} fill={TREE.root} style={{ flexShrink: 0 }} />
-              <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 700, color: T.text, letterSpacing: "-0.01em" }}>
-                Course
-              </span>
-              <span style={{ fontSize: 12.5, color: T.textFaint, flexShrink: 0 }}>
-                {(() => { const n = roots.reduce((t, r) => t + leafCount(r), 0); return `${n} ${n === 1 ? "lesson" : "lessons"}`; })()}
-              </span>
+              <Folder size={18} strokeWidth={1.8} color={TREE.root} fill={TREE.root} style={{ flexShrink: 0, marginTop: 1 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div title={courseName || "Course"} style={{
+                  fontSize: 15, fontWeight: 700, color: T.text,
+                  letterSpacing: "-0.01em", lineHeight: "20px", overflowWrap: "anywhere",
+                  display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
+                }}>
+                  {courseName || "Course"}
+                </div>
+                <div style={{ fontSize: 12.5, lineHeight: "18px", color: T.textFaint, marginTop: 1 }}>
+                  {(() => { const n = roots.reduce((t, r) => t + leafCount(r), 0); return `${n} ${n === 1 ? "lesson" : "lessons"}`; })()}
+                </div>
+              </div>
             </div>
             <div style={{ paddingLeft: 8 }}>
             {phaseGroups ? (() => {

@@ -2423,8 +2423,6 @@ const getExercisesForActivity = (): any[] => {
       >
         {/* Course sidebar — image3 look, hierarchy only */}
         <CourseSidebar
-          courseName={courseData?.courseName || "Course"}
-          moduleCount={courseData?.modules?.length || 0}
           sidebarSearch={sidebarSearch}
           onSearchChange={setSidebarSearch}
           onLogout={() => { setSidebarOpen(false); setShowLogoutModal(true) }}
@@ -2464,8 +2462,6 @@ const getExercisesForActivity = (): any[] => {
           <div className="flex-1 min-h-0 flex flex-col relative" style={{ width: sidebarWidth }}>
             {/* Course sidebar — image3 look, hierarchy only */}
             <CourseSidebar
-              courseName={courseData?.courseName || "Course"}
-              moduleCount={courseData?.modules?.length || 0}
               sidebarSearch={sidebarSearch}
               onSearchChange={setSidebarSearch}
               onLogout={() => setShowLogoutModal(true)}

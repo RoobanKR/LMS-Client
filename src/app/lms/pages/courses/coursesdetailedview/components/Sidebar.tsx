@@ -618,6 +618,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }, { done: 0, total: 0 })
   }
   const totalLessons = filtered.reduce((s: number, m: any) => s + leafProgress(m).total, 0)
+  const courseName = courseData.courseName || "Course"
 
   // Recursive tree renderer — folder when the node has children, file-leaf otherwise.
   const renderNode = (
@@ -693,19 +694,26 @@ ${FONT_INTER_IMPORT}          .sbd-scroll::-webkit-scrollbar{width:3px}
         `
       }} />
 
-      {/* Modules → topics — no repeated course-name row, the course card above
-          already names it (matches the upload-resources sidebar). */}
+      {/* The course name heads the tree (the rail has no separate course
+          card; same as the upload-resources sidebar), lesson count beneath
+          so the name gets the full width. Long names wrap to two lines. */}
       <div style={{
-        display: "flex", alignItems: "center", gap: 8,
+        display: "flex", alignItems: "flex-start", gap: 8,
         fontFamily: C.font, padding: "14px 18px 8px 14px",
       }}>
-        <Folder size={18} strokeWidth={1.8} color={TREE.root} fill={TREE.root} style={{ flexShrink: 0 }} />
-        <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 700, color: C.text, letterSpacing: "-0.01em" }}>
-          Course
-        </span>
-        <span style={{ fontSize: 12.5, color: C.textMuted, flexShrink: 0 }}>
-          {totalLessons} {totalLessons === 1 ? "lesson" : "lessons"}
-        </span>
+        <Folder size={18} strokeWidth={1.8} color={TREE.root} fill={TREE.root} style={{ flexShrink: 0, marginTop: 1 }} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div title={courseName} style={{
+            fontSize: 15, fontWeight: 700, color: C.text,
+            letterSpacing: "-0.01em", lineHeight: "20px", overflowWrap: "anywhere",
+            display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
+          }}>
+            {courseName}
+          </div>
+          <div style={{ fontSize: 12.5, lineHeight: "18px", color: C.textMuted, marginTop: 1 }}>
+            {totalLessons} {totalLessons === 1 ? "lesson" : "lessons"}
+          </div>
+        </div>
       </div>
       <div style={{ paddingTop: 2, paddingLeft: 8 }}>
         {phaseGroups
