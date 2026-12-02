@@ -59,9 +59,11 @@ type Props = {
     defaultEnabled?: Set<string>
     /** Optional Excel exporter for reports whose sheet needs its own layout
      *  (the Program Calendar's merged, colour-coded workbook). It receives
-     *  the same table the preview built, so the ticked columns carry over.
-     *  Absent means the shared flat export. */
-    exportExcel?: (table: ReportTable, meta: ReportMeta, filename: string) => Promise<void>
+     *  the same table the preview built, so the ticked columns carry over,
+     *  and `fieldKeys` — the ticked fields' keys in the sheet's order — for
+     *  an exporter that lays out its own columns. Absent means the shared
+     *  flat export. */
+    exportExcel?: (table: ReportTable, meta: ReportMeta, filename: string, fieldKeys: string[]) => Promise<void>
     /** File name (no extension) for the PDF / Excel download. Absent means
      *  the generic "report-<date>". */
     filenameBase?: string
@@ -606,8 +608,11 @@ export function PrintPreviewModal({
             if (format === 'pdf') {
                 await exportDesignedPdf(effectiveFormat, table, meta, filename)
             } else if (format === 'excel') {
-                if (exportExcel) await exportExcel(table, meta, filename)
-                else await exportDesignedExcel(effectiveFormat, table, meta, filename)
+                if (exportExcel) {
+                    // The same columns as the preview / PDF, in the same order.
+                    const known = new Set(effectiveFields.map((row) => row.key))
+                    await exportExcel(table, meta, filename, fieldOrder.filter((key) => known.has(key) && enabledFields.has(key)))
+                } else await exportDesignedExcel(effectiveFormat, table, meta, filename)
             } else {
                 printDesignedReport(effectiveFormat, table, meta)
             }

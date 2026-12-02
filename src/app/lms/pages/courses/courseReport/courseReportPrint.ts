@@ -45,7 +45,11 @@ const STUDENT_FIELDS: FieldRow[] = [
   { key: "phase", label: "Phase", scope: "client", column: "Phase", dataKey: "phase" },
   { key: "batch", label: "Batch", scope: "client", column: "Batch", dataKey: "batch" },
   { key: "email", label: "Email", scope: "client", column: "Email", dataKey: "email" },
+  { key: "phone", label: "Contact Number", scope: "client", column: "Contact Number", dataKey: "phone" },
 ];
+
+/** The student's phone, as their profile has it ("" when none). */
+export const studentPhone = (s: ReportStudent) => String(s.participant?.user?.phone || "").trim();
 
 const QUESTION_FIELDS: FieldRow[] = [
   { key: "qNo", label: "Q. No.", scope: "service", column: "Q. No.", dataKey: "qNo" },
@@ -81,7 +85,7 @@ export const exerciseSummaryFields = (graded: boolean) =>
   graded ? LAYOUT_FIELDS["exercise-summary"] : withoutMarks(LAYOUT_FIELDS["exercise-summary"]);
 
 /** Field key for an activity's "completed / set" column. */
-const activityFieldKey = (activityKey: string) => `act_${activityKey.replace(/[^a-z0-9]+/gi, "_")}`;
+export const activityFieldKey =(activityKey: string) => `act_${activityKey.replace(/[^a-z0-9]+/gi, "_")}`;
 
 /** "Totals only" fields: the student, one "completed / set" column per
  *  activity — the course's own names (Practical, Practice…) — then marks. */
@@ -178,6 +182,7 @@ export const LAYOUT_FIELDS: Record<PrintLayout, { fields: FieldRow[]; defaults: 
       { key: "phase", label: "Phase", scope: "client", column: "Phase", dataKey: "client" },
       { key: "batch", label: "Batch", scope: "service", column: "Batch", dataKey: "batch", mergeGroup: true },
       { key: "email", label: "Email", scope: "service", column: "Email", dataKey: "email" },
+      { key: "phone", label: "Contact Number", scope: "service", column: "Contact Number", dataKey: "phone" },
       // One "completed / set" column per activity comes from studentTotalsFields().
       { key: "marks", label: "Total Marks", scope: "service", column: "Total Marks", dataKey: "marks" },
       { key: "percent", label: "Overall Percentage", scope: "service", column: "Overall %", dataKey: "percent" },
@@ -222,7 +227,7 @@ const studentCells = (s: ReportStudent, src: PrintSources) => {
   return {
     client: s.name,
     business: s.regNo || "—",
-    extras: { email: s.email || "—", phase: place.phase || "—", batch: place.batch || "—" },
+    extras: { email: s.email || "—", phone: studentPhone(s) || "—", phase: place.phase || "—", batch: place.batch || "—" },
   };
 };
 
@@ -369,6 +374,7 @@ export function studentTotalsBlocks(lines: StudentLine[], src: PrintSources, pha
       regNo: l.student.regNo || "—",
       student: l.student.name,
       email: l.student.email || "—",
+      phone: studentPhone(l.student) || "—",
       ...Object.fromEntries(Object.entries(t.activities).map(([k, c]) => [activityFieldKey(k), `${c.done} / ${c.total}`])),
       marks: `${round1(t.scored)} / ${round1(t.total)}`,
       percent: formatPercent(t.percent),

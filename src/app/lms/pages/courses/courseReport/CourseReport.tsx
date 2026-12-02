@@ -24,11 +24,11 @@ import {
 import { fetchReportPayload, liveBatches } from "./reportApi";
 import {
   exerciseBlocks, exerciseListBlocks, exerciseQuestionColumns, exerciseQuestionFields, exerciseSummaryFields, LAYOUT_FIELDS,
-  studentBlocks, studentTotalsBlocks, studentTotalsFields,
+  studentBlocks, studentPhone, studentTotalsBlocks, studentTotalsFields,
   type PrintLayout, type PrintSources, type StudentLine,
 } from "./courseReportPrint";
 import { usePrintSetup } from "./usePrintSetup";
-import { exportExerciseWorkbook, exportTotalsWorkbook, type CourseExcelBase } from "./courseReportExcel";
+import { exportExerciseWorkbook, exportTotalsWorkbook, type CourseExcelBase, type ExcelField } from "./courseReportExcel";
 import {
   Checkbox, Dash, PrintMenu, QuestionTable, SelectField, Stat, StatusChip, TD, TD_NUM, TH, TypeChip,
 } from "./ReportUi";
@@ -69,9 +69,10 @@ const EMPTY_RESULT: StudentResult = {
 interface PrintJob {
   layout: PrintLayout;
   blocks: ReportClientBlock[];
-  /** The laid-out workbook for Excel (courseReportExcel.ts); without it the
-   *  modal writes its flat table. */
-  excel?: (filename: string) => Promise<void>;
+  /** The laid-out workbook for Excel (courseReportExcel.ts), with the
+   *  columns ticked in the preview; without it the modal writes its flat
+   *  table. */
+  excel?: (filename: string, fields: ExcelField[]) => Promise<void>;
   /** Short on purpose — the default letterhead sets the title beside the
    *  scope line, so a long one runs into it. What the sheet is about goes
    *  in `subject`, which prints on the full-width line below. */
@@ -447,14 +448,20 @@ export default function CourseReport() {
     const degree = courseData?.studentType === "degree-program" ? String(courseData?.degree || "").trim() : "";
     return [client, degree].filter(Boolean).join(" - ") || courseName;
   })();
-  const excelBase = (filename: string): CourseExcelBase => ({
+  const excelBase = (filename: string, fields: ExcelField[]): CourseExcelBase => ({
     title: excelTitle,
     courseName,
     showPhase: phaseNames.length > 0,
     batchInfo: (id) => batchMeta.get(id),
-    phoneOf: (st) => String(st.participant?.user?.phone || "").trim(),
+    phoneOf: studentPhone,
     filename,
+    fields,
   });
+  /** The preview's ticked columns, each with the header it has there. */
+  const excelFields = (keys: string[]): ExcelField[] => {
+    const columnOf = new Map((printFields || []).map((f) => [f.key, f.column]));
+    return keys.map((key) => ({ key, label: columnOf.get(key) || key }));
+  };
   const linesOf = (list: ReportStudent[]) => studentLines(list, batchOptions, batchMeta);
 
   const visibleExercises = filteredExercises.filter((ex) => matches(q, ex.name, ex.location, ex.activity));
@@ -483,15 +490,16 @@ export default function CourseReport() {
       // Totals: one "completed / set" column per activity.
       fields: layout === "student-totals" ? studentTotalsFields(activityCols) : undefined,
       excel: layout === "student-totals"
-        ? (filename) => exportTotalsWorkbook({
-          ...excelBase(filename), lines: linesOf(chosen), totalsOf, exerciseCount: filteredExercises.length, activities: activityCols,
+        ? (filename, fields) => exportTotalsWorkbook({
+          ...excelBase(filename, fields), lines: linesOf(chosen), totalsOf, exerciseCount: filteredExercises.length, activities: activityCols,
         })
-        : (filename) => exportExerciseWorkbook({
-          ...excelBase(filename),
+        : (filename, fields) => exportExerciseWorkbook({
+          ...excelBase(filename, fields),
           exercises: filteredExercises,
           linesFor: (ex) => linesOf(chosen.filter((st) => appliesTo(ex, st))),
           resultOf,
-          questionsOf: layout === "student-questions" ? questionsOf : undefined,
+          questionsOf,
+          totalsOf,
         }),
       title: "Student Report",
       subject: "",
@@ -724,12 +732,13 @@ export default function CourseReport() {
               fields: layout === "exercise-questions"
                 ? exerciseQuestionFields(exerciseQuestionColumns(currentExercise, chosen, printSources), currentExercise.graded)
                 : exerciseSummaryFields(currentExercise.graded),
-              excel: (filename) => exportExerciseWorkbook({
-                ...excelBase(filename),
+              excel: (filename, fields) => exportExerciseWorkbook({
+                ...excelBase(filename, fields),
                 exercises: [currentExercise],
                 linesFor: () => linesOf(chosen),
                 resultOf,
-                questionsOf: layout === "exercise-questions" ? questionsOf : undefined,
+                questionsOf,
+                totalsOf,
               }),
               title: `${currentExercise.activity} Report`,
               subject: `Exercise: ${currentExercise.name}`,
@@ -764,12 +773,13 @@ export default function CourseReport() {
           onPrint={(layout) => setPrintJob({
             layout,
             blocks: studentBlocks(layout as "student-exercises" | "student-questions", [currentStudent], filteredExercises, printSources),
-            excel: (filename) => exportExerciseWorkbook({
-              ...excelBase(filename),
+            excel: (filename, fields) => exportExerciseWorkbook({
+              ...excelBase(filename, fields),
               exercises: filteredExercises.filter((ex) => appliesTo(ex, currentStudent)),
               linesFor: () => linesOf([currentStudent]),
               resultOf,
-              questionsOf: layout === "student-questions" ? questionsOf : undefined,
+              questionsOf,
+              totalsOf,
             }),
             title: "Student Report",
             subject: `Student: ${currentStudent.name}${currentStudent.regNo ? ` (${currentStudent.regNo})` : ""}`,
@@ -796,12 +806,13 @@ export default function CourseReport() {
             layout: "exercise-questions",
             blocks: exerciseBlocks("exercise-questions", exercise, [student], printSources),
             fields: exerciseQuestionFields(exerciseQuestionColumns(exercise, [student], printSources), exercise.graded),
-            excel: (filename) => exportExerciseWorkbook({
-              ...excelBase(filename),
+            excel: (filename, fields) => exportExerciseWorkbook({
+              ...excelBase(filename, fields),
               exercises: [exercise],
               linesFor: () => linesOf([student]),
               resultOf,
               questionsOf,
+              totalsOf,
             }),
             title: `${exercise.activity} Report`,
             subject: `Exercise: ${exercise.name}   |   Student: ${student.name}`,
@@ -831,8 +842,9 @@ export default function CourseReport() {
         noFillerRows
         // The totals sheet merges Phase / Batch but numbers every student.
         serialPerRow={printJob?.layout === "student-totals"}
-        // Student sheets download as the laid-out workbook.
-        exportExcel={printJob?.excel ? (_table, _meta, filename) => printJob.excel!(filename) : undefined}
+        // Student sheets download as the laid-out workbook, with the
+        // columns ticked here — the same as the PDF.
+        exportExcel={printJob?.excel ? (_table, _meta, filename, keys) => printJob.excel!(filename, excelFields(keys)) : undefined}
       />
     </div>
   );
