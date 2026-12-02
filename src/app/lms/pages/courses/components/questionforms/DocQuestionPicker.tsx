@@ -67,12 +67,15 @@ interface DocQuestionPickerProps {
   existingQuestions?: any[];
   /** The quota's name in messages ("Manual" → "open Manual slots"); '' for plain slots. */
   slotWord?: string;
+  /** The exercise's question count and how many questions it holds, to say
+   *  why only some of the document fits (general exercises). */
+  limitInfo?: { configured: number; used: number };
   onConfirm: (selected: any[]) => void;
   onClose: () => void;
 }
 
 const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
-  questions, selectionQuota, existingQuestions, slotWord = 'Manual', onConfirm, onClose,
+  questions, selectionQuota, existingQuestions, slotWord = 'Manual', limitInfo, onConfirm, onClose,
 }) => {
   const slots = slotWord ? `${slotWord} slot` : 'slot';
 
@@ -125,6 +128,26 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
 
   // Pre-tick as many as the open slots allow — mirrors the assessment-side picker.
   const [selected, setSelected] = useState<Set<string>>(fillSlots);
+
+  // When the document holds more new questions than the exercise can take,
+  // say so — and why — instead of silently pre-ticking only the first few.
+  const fitCount = fillSlots().size;
+  const overflow = selectable.length - fitCount;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const overflowNote = (() => {
+    if (!selectionQuota || overflow <= 0) return '';
+    const lead = fitCount
+      ? `Only ${fitCount} of the ${plural(selectable.length, 'new question')} can be added`
+      : `None of the ${plural(selectable.length, 'new question')} can be added`;
+    if (selectionQuota.mode === 'difficulty') {
+      const open = (['easy', 'medium', 'hard'] as Diff[]).map(d => `${capFor(d) ?? 0} ${d}`).join(', ');
+      return `${lead}: open slots are ${open}, and each question goes to its own level (the level being added, when the document gives none). To add the rest, raise the counts in Edit Exercise, then upload again.`;
+    }
+    const why = limitInfo && limitInfo.configured > 0
+      ? `this exercise is set to ${plural(limitInfo.configured, 'question')} and already has ${limitInfo.used}`
+      : `no more open ${slots}s`;
+    return `${lead}: ${why}. To add the rest, raise the question count in Edit Exercise, then upload again.`;
+  })();
 
   const selectedByDiff = useMemo(() => {
     const counts: Record<Diff, number> = { easy: 0, medium: 0, hard: 0 };
@@ -220,6 +243,13 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
               <X size={15} />
             </button>
           </div>
+
+          {overflowNote && (
+            <div role="note" className="px-4 py-2 text-[11px] leading-snug"
+              style={{ background: '#fff8eb', borderBottom: '1px solid #fde7c2', color: '#92400e' }}>
+              {overflowNote}
+            </div>
+          )}
 
           {/* Rows */}
           <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5" style={{ scrollbarWidth: 'thin' }}>

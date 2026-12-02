@@ -1819,17 +1819,17 @@ const DatabaseQuestionForm: React.FC<DatabaseQuestionFormProps> = ({
     return !!(currentQ?._id || currentQ?.isSaved || serverIdMap.current.has(currentQ?.__localId || ''));
   }, [dbQuestions, currentIndex, serverIdMap]);
 
-  // Questions holding a slot: every question in the flow, the open one judged
-  // by the form as it is now — saved, or with something typed. An untouched
-  // empty one holds none (an import fills it in place), and the open question
-  // counts once, under the level it is set to now.
-  const getCreatedCount = useCallback((d?: 'easy' | 'medium' | 'hard'): number =>
-    dbQuestions.filter((q, i) => {
-      const isOpen = i === currentIndex;
-      if (d && (isOpen ? currentDiff : q.difficulty) !== d) return false;
-      return !isOpen || currentAlreadySaved || currentFormHasContent;
-    }).length,
-  [dbQuestions, currentIndex, currentDiff, currentAlreadySaved, currentFormHasContent]);
+  // Questions holding a slot: every other question in the flow, plus the open
+  // one when it is saved or has something typed — judged by the form as it is
+  // now, under the level it is set to now. An untouched empty one holds none
+  // (an import fills it in place). The open question may sit just past the
+  // flow's end (a new question after the saved ones), so it is not looked up
+  // in the flow.
+  const getCreatedCount = useCallback((d?: 'easy' | 'medium' | 'hard'): number => {
+    const others = dbQuestions.filter((q, i) => i !== currentIndex && (!d || q.difficulty === d)).length;
+    const openHolds = (currentAlreadySaved || currentFormHasContent) && (!d || currentDiff === d);
+    return others + (openHolds ? 1 : 0);
+  }, [dbQuestions, currentIndex, currentDiff, currentAlreadySaved, currentFormHasContent]);
 
   // Get used marks including current unsaved question
   const getDbMarksUsedForDiff = useCallback((d: 'easy' | 'medium' | 'hard'): number => {
@@ -1971,7 +1971,14 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
 
 
 
-  const initialFlow = useMemo(() => buildInitialFlow(), [buildInitialFlow]);
+  // The flow is built ONCE, from the exercise as the form opened — the same as
+  // ProgrammingQuestionForm. AddQuestionForm re-fetches the exercise after
+  // every save and passes it back in; rebuilding the flow from that threw away
+  // every question still under review (a document import of 18 kept only the
+  // first 2: Q1 saved, the refresh dropped Q3–Q18). Saved ids reach the flow
+  // through registerSavedId instead.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const initialFlow = useMemo(() => buildInitialFlow(), []);
 
   useEffect(() => {
     setDbQuestions(initialFlow.questions);
@@ -3630,6 +3637,10 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
           selectionQuota={importQuota()}
           existingQuestions={[...(exerciseData?.fullExerciseData?.questions || []), ...dbQuestions]}
           slotWord=""
+          limitInfo={{
+            configured: isGeneral ? generalQuestionCount : getConfiguredDiffs().reduce((s, d) => s + getQuotaForDiff(d), 0),
+            used: getCreatedCount(),
+          }}
           onClose={() => setDocPickerQs(null)}
           onConfirm={(selected) => {
             setDocPickerQs(null);
