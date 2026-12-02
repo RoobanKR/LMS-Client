@@ -5,7 +5,9 @@
 // same SelectionQuota contract the Question Bank picker uses). A question
 // already in the exercise (same title or same description — e.g. the same
 // document uploaded again) is listed as "Already added" and cannot be ticked,
-// so a second upload offers only the questions not yet taken. The confirmed
+// so a second upload offers only the questions not yet taken. A row shows its
+// difficulty only on a level-based exercise and only when the document states
+// one (otherwise it is just the level being added, or medium). The confirmed
 // subset flows into the form's review-then-save funnel exactly like bank
 // picks, so the trainer still reviews each question (Save & Next).
 import React, { useMemo, useState } from 'react';
@@ -101,6 +103,9 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
     return Math.max(0, selectionQuota.remainingByDifficulty[d] ?? 0);
   };
   const totalCap = selectionQuota?.mode === 'general' ? Math.max(0, selectionQuota.remainingTotal) : null;
+  // Difficulty means something only on a level-based exercise, and only when
+  // the document gave it.
+  const showLevel = (q: any) => selectionQuota?.mode === 'difficulty' && !!q.difficultyDeclared;
 
   /** As many of the not-yet-added questions as the open slots allow, in document order. */
   const fillSlots = (): Set<string> => {
@@ -260,7 +265,7 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
                       style={{ color: '#6b7280', background: '#eceef2' }}>
                       Already added
                     </span>
-                  ) : (
+                  ) : showLevel(q) && (
                     <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0 capitalize"
                       style={{ color: ds.color, background: ds.bg }}>
                       {d}

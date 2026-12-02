@@ -333,6 +333,7 @@ function parseProgrammingBlocks(raw: string): ParsedProgrammingQuestion[] {
       title: title || 'Untitled Programming Question',
       description,
       difficulty: normalizeDifficulty(difficultyRaw),
+      difficultyDeclared: isDeclaredDifficulty(difficultyRaw),
       constraints,
       testCases: orderTestCases(testCases),
     }));

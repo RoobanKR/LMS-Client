@@ -1769,7 +1769,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[], sourceTag?: st
       // being added here.
       setDocPickerQs(parsed.map((q, i) => ({
         ...q,
-        difficulty: q.difficultyDeclared ? q.difficulty : (isGeneral ? 'medium' : currentDiff),
+        difficulty: isGeneral ? 'medium' : (q.difficultyDeclared ? q.difficulty : currentDiff),
         _previewId: `doc-${i}`,
       })));
     } catch (err: any) {

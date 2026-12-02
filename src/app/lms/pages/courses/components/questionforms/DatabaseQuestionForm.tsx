@@ -2425,7 +2425,8 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     };
     const mapped: DBQuestion[] = incoming.map((q) => {
       const dl = String(q.difficulty || q.mcqQuestionDifficulty || '').toLowerCase();
-      const diff = (['easy', 'medium', 'hard'].includes(dl) ? dl : currentDiff) as 'easy' | 'medium' | 'hard';
+      // A general exercise has no levels: everything it holds is medium.
+      const diff = (isGeneral ? 'medium' : ['easy', 'medium', 'hard'].includes(dl) ? dl : currentDiff) as 'easy' | 'medium' | 'hard';
       const defaultScore = isGeneral ? generalMPQ : (isScoreEditable(diff) ? 0 : getFixedScore(diff));
       const sampleResult = Array.isArray(q.sampleResult) ? q.sampleResult : toBlocks(incomingAsText(q.sampleResult));
       return {
@@ -2522,11 +2523,12 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
       }
       // Pick in the popup: capped at the exercise's open slots (the server
       // refuses a question past them), questions already added greyed out.
-      // The document's own level wins; a question it leaves unlabeled takes
-      // the level being added here.
+      // A general exercise keeps every question at medium. On a level-based
+      // one the document's own level wins; a question it leaves unlabeled
+      // takes the level being added here.
       setDocPickerQs(parsed.map((q, i) => ({
         ...q,
-        difficulty: q.difficultyDeclared ? q.difficulty : (isGeneral ? 'medium' : currentDiff),
+        difficulty: isGeneral ? 'medium' : (q.difficultyDeclared ? q.difficulty : currentDiff),
         _previewId: `doc-${i}`,
       })));
     } catch (err: any) {
