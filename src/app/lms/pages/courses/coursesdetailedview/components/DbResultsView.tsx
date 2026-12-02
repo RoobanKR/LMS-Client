@@ -32,7 +32,7 @@ function ChainNote({ chain }: { chain: DbChainInfo }) {
             {chain.missing.length > 0 && (
                 <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-300">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>This question builds on {listOf(chain.missing)}. Submit {chain.missing.length === 1 ? "that answer" : "those answers"} first, then run this one again.</span>
+                    <span>This question builds on {listOf(chain.missing)}. Run {chain.missing.length === 1 ? "that question" : "those questions"} first, then run this one again.</span>
                 </div>
             )}
         </div>
@@ -135,9 +135,9 @@ export function DbResultsView({ result, engine, running }: { result: DbRunRespon
     if (!result) {
         return (
             <div className="p-4 text-sm text-gray-500 dark:text-gray-400">
-                Press <b>Run</b>. Your script runs on a real {ENGINE_LABEL[engine]} database that starts fresh every time:
-                the question&apos;s tables first (and your answers to the earlier questions, when this one builds on them),
-                then your statements.
+                Press <b>Run</b>. Your script runs on a real {ENGINE_LABEL[engine]} database of your own. It starts empty
+                (or with the question&apos;s tables), then what you ran for the earlier questions when this one builds on
+                them, then your statements.
             </div>
         )
     }

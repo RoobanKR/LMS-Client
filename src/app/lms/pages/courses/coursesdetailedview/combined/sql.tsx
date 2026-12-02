@@ -2,10 +2,11 @@
 //
 // Runs on a real MySQL / PostgreSQL / MongoDB server through the LMS API
 // (components/dbCompiler.ts). Every Run gets a fresh database of its own: the
-// question's setup script (or the sample company database: employees +
-// departments) and then the script, so runs never leak into each other and
-// running the same script twice never says "already exists". This replaced
-// the in-browser SQL emulator (EnhancedDatabaseManager).
+// question's setup script (none: an empty database) and then the script, so
+// runs never leak into each other and running the same script twice never
+// says "already exists". A question that builds on the earlier ones first
+// replays the student's own work on them. This replaced the in-browser SQL
+// emulator (EnhancedDatabaseManager).
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react"
@@ -37,6 +38,7 @@ import { toast, ToastContainer } from 'react-toastify'
 import 'react-toastify/dist/ReactToastify.css'
 import {
     engineForExercise, editorLanguageOf, ENGINE_LABEL, runDbScript, summarizeRun, schemaProbe, placeholderOf,
+    rememberRun, earlierRuns,
 } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler'
 import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler'
 import { DbResultsView, DbSchemaPanel } from '@/app/lms/pages/courses/coursesdetailedview/components/DbResultsView'
@@ -623,11 +625,18 @@ export default function SqlEditor({
     subcategory,
 }: SqlEditorProps) {
     // Which real database every run uses, and what it starts with: the
-    // question's setup script, or (empty) the sample company database.
+    // question's setup script, or (none) an empty database.
     const engine: DbEngine = engineForExercise(exercise, question)
     const setup = question?.setupScript || ''
-    const runContext: DbRunContext = {
+    const baseContext: DbRunContext = {
         courseId, exerciseId: exercise?._id, questionId: question?._id, nodeId, nodeType, category, subcategory,
+    }
+    // The earlier questions' last runs (kept in this browser) travel with each
+    // run, so running Q1 is enough for Q2 to continue from it.
+    const runContext = (): DbRunContext => {
+        const all: any[] = Array.isArray(exercise?.questions) ? exercise.questions : []
+        const at = all.findIndex((q) => q?._id === question?._id)
+        return { ...baseContext, earlier: earlierRuns(baseContext, (at > 0 ? all.slice(0, at) : []).map((q) => q?._id)) }
     }
     // Past the first question, with no setup of its own, a question may
     // continue from the earlier ones: its tables come from the server.
@@ -663,7 +672,7 @@ export default function SqlEditor({
     useEffect(() => {
         if (!showDatabaseControls) return
         let alive = true
-        runDbScript({ engine, script: schemaProbe(engine), setup, context: mayContinue ? runContext : null }).then((r) => {
+        runDbScript({ engine, script: schemaProbe(engine), setup, context: mayContinue ? runContext() : null }).then((r) => {
             if (alive && r.ok && r.schema) setSchema((prev) => prev ?? r.schema ?? null)
         })
         return () => { alive = false }
@@ -731,7 +740,9 @@ export default function SqlEditor({
 
     // One run: a fresh database, the setup, then this script. Never throws.
     const execute = async (script: string): Promise<DbRunResponse> => {
-        const result = await runDbScript({ engine, script, setup, context: runContext })
+        const result = await runDbScript({ engine, script, setup, context: runContext() })
+        // The questions after this one continue from what it just ran.
+        if (result.ok && !result.setupError) rememberRun(baseContext, script)
         if (result.schema) setSchema(result.schema)
         const summary = summarizeRun(result)
         const lastRows = [...result.results].reverse().find(r => r.kind === 'rows')
@@ -1066,7 +1077,7 @@ export default function SqlEditor({
                             <DbSchemaPanel schema={schema} engine={engine} onPickTable={readOnly ? undefined : handlePickTable} />
                         </div>
                         <div className={`px-3 py-2 border-t text-[11px] ${currentTheme === 'dark' ? 'border-gray-700 bg-gray-800 text-gray-400' : 'border-gray-200 bg-gray-50 text-gray-500'}`}>
-                            {setup.trim() ? "The question's own tables" : 'Sample company database'} · fresh every run
+                            {setup.trim() ? "The question's own tables" : 'Your own database'} · fresh every run
                         </div>
                     </div>
                 )}
@@ -1159,7 +1170,7 @@ export default function SqlEditor({
                 }`}>
                 <div className="flex items-center gap-4">
                     <span>{isRunning ? 'Executing...' : 'Ready'}</span>
-                    <span>{ENGINE_LABEL[engine]} · {setup.trim() ? "question's tables" : 'sample company database'}</span>
+                    <span>{ENGINE_LABEL[engine]} · {setup.trim() ? "question's tables" : 'your own database'}</span>
                     <span>Tab: {queryTabs.find(t => t.id === activeTab)?.name}</span>
                     <span>Total Tabs: {queryTabs.length}</span>
                     {question && (

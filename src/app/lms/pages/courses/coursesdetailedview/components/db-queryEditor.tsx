@@ -30,7 +30,8 @@ import { API_ORIGIN } from '@/lib/apiBase'
 // Queries run on real MySQL / PostgreSQL / MongoDB (a fresh database per run).
 import {
     engineForExercise, editorLanguageOf, fileExtensionOf, fileLanguageOf,
-    schemaProbe, sampleSchema, placeholderOf, runDbScript, summarizeRun, ENGINE_LABEL, hasContent
+    schemaProbe, emptySchema, placeholderOf, runDbScript, summarizeRun, ENGINE_LABEL, hasContent,
+    rememberRun, earlierRuns
 } from './dbCompiler'
 import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from './dbCompiler'
 import { DbResultsView, DbSchemaPanel } from './DbResultsView'
@@ -80,7 +81,7 @@ interface QuestionType {
     isDatabase?: boolean
     // 'mysql' | 'postgresql' | 'mongodb' (else the exercise's language)
     databaseType?: string
-    // Runs before the student's script on every run (else the sample company DB)
+    // Runs before the student's script on every run (else an empty database)
     setupScript?: string
 }
 interface DBQueryEditorProps {
@@ -931,11 +932,16 @@ export default function DBQueryEditorPage({
 
     // Where this question sits (the same values the submission sends): a
     // question that builds on the earlier ones continues, server-side, from
-    // the student's own saved answers to them.
-    const runContext: DbRunContext = {
+    // the student's own work on them — their last run of each (kept in this
+    // browser, sent along), else their submitted answer.
+    const baseContext: DbRunContext = {
         courseId, exerciseId: exerciseData?._id, questionId: currentQuestion?._id,
         nodeId: nodeId || '', nodeType: nodeType || '', category: category || 'We_Do', subcategory: subcategory || '',
     }
+    const runContext = (): DbRunContext => ({
+        ...baseContext,
+        earlier: earlierRuns(baseContext, questions.slice(0, currentQuestionIndex).map((q: any) => q?._id)),
+    })
     // Past the first question, with no setup of its own, a question may continue from the earlier ones.
     const mayContinue = currentQuestionIndex > 0 && !currentQuestion?.setupScript?.trim()
 
@@ -959,16 +965,16 @@ export default function DBQueryEditorPage({
     // background run (setup only); its results are not shown.
     useEffect(() => {
         let cancelled = false
-        // A question on the sample company database: its tables are known,
-        // no run needed (keeps 100 students opening a page off the servers).
-        // One that may continue from the earlier questions shows the tables
-        // the student's own earlier answers made, so it is asked for.
+        // A question with no setup starts on an empty database: nothing to
+        // show, no run needed (keeps 100 students opening a page off the
+        // servers). One that may continue from the earlier questions shows
+        // the tables the student's own earlier work made, so it is asked for.
         if (!currentQuestion?.setupScript?.trim() && !mayContinue) {
-            setLastSchema(sampleSchema(engine))
+            setLastSchema(emptySchema())
             return
         }
         setLastSchema(null)
-        runDbScript({ engine, script: schemaProbe(engine), setup: currentQuestion?.setupScript, context: mayContinue ? runContext : null }).then((r) => {
+        runDbScript({ engine, script: schemaProbe(engine), setup: currentQuestion?.setupScript, context: mayContinue ? runContext() : null }).then((r) => {
             const schema = r.schema
             // A real run that finished first keeps its schema.
             if (!cancelled && schema) setLastSchema(prev => prev ?? schema)
@@ -1066,7 +1072,9 @@ export default function DBQueryEditorPage({
     const runScript = async (tabId: string, script: string, successTitle: string) => {
         setRunningTab(tabId)
         try {
-            const result = await runDbScript({ engine, script, setup: currentQuestion?.setupScript, context: runContext })
+            const result = await runDbScript({ engine, script, setup: currentQuestion?.setupScript, context: runContext() })
+            // The questions after this one continue from what it just ran.
+            if (result.ok && !result.setupError) rememberRun(baseContext, script)
             const summary = summarizeRun(result)
 
             setQueryResults(prev => ({

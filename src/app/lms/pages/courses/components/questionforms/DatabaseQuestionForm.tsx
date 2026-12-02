@@ -334,7 +334,7 @@ interface DBQuestion {
   starterCode?: string;
   solutionCode?: string;
   // What every run starts from: the tables + rows the setup script builds on
-  // a fresh database (empty → the sample company database), and the engine
+  // a fresh database (empty → an empty database), and the engine
   // (unset → the exercise's language, else MySQL).
   setupScript?: string;
   databaseType?: DbEngine;
@@ -399,6 +399,26 @@ const DS: Record<string, { text: string; bg: string; border: string; dot: string
 };
 
 const mkLocalId = () => `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+/**
+ * What a run of question `idx` starts from, for the trainer's Run solution
+ * and the mock preview: its own setup script; else — a question without one
+ * builds on the earlier ones, as a student's database does (server
+ * services/dbChain.js) — the earlier questions' SOLUTIONS in order, from the
+ * nearest one that has a setup script (its setup first) or the first one.
+ */
+function chainedSetup(list: { setupScript?: string; solutionCode?: string; databaseType?: string }[], idx: number, ownSetup: string | undefined, engine: DbEngine): string {
+  if (ownSetup && ownSetup.trim()) return ownSetup;
+  const parts: string[] = [];
+  for (let i = idx - 1; i >= 0; i--) {
+    const q = list[i];
+    if (!q || (q.databaseType && dbEngineOf(q.databaseType) !== engine)) continue;
+    const solution = typeof q.solutionCode === 'string' ? q.solutionCode.trim() : '';
+    if (solution) parts.unshift(solution);
+    if (q.setupScript && q.setupScript.trim()) { parts.unshift(q.setupScript); break; }
+  }
+  return parts.join('\n;\n');
+}
 const fmtMark = (n: number): string => parseFloat(n.toFixed(2)).toString();
 
 const dbQuestionToFlow = (q: any): DBQuestion => ({
@@ -1533,7 +1553,7 @@ const SqlMockModal: React.FC<{
     const seq = ++runSeq.current;
     setRunning(true);
     setRunResult(null);
-    const result = await runDbScript({ engine, script: sqlQuery, setup: q.setupScript });
+    const result = await runDbScript({ engine, script: sqlQuery, setup: chainedSetup(questions, idx, q.setupScript, engine) });
     if (seq !== runSeq.current) return;
     setRunResult(result);
     setRunning(false);
@@ -2505,14 +2525,19 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     }
   }, [setupScript, databaseType, errs.setupScript]);
 
-  // Runs the solution code on a fresh database: the setup script (or the
-  // sample company database when it is empty), then the solution.
+  // Runs the solution code on a fresh database: the setup script (nothing
+  // when it is empty), then the solution.
   const handleRunSolution = useCallback(async () => {
     if (!solutionCode.trim()) { toast.warning('Write the solution code first.'); return; }
     const seq = ++solutionRunSeq.current;
     setSolutionRunning(true);
     setSolutionRun(null);
-    const result = await runDbScript({ engine: databaseType, script: solutionCode, setup: setupScript });
+    // A question without a setup runs after the earlier questions' solutions,
+    // the database a student has at this point.
+    const result = await runDbScript({
+      engine: databaseType, script: solutionCode,
+      setup: chainedSetup(dbQuestionsRef.current, currentIndexRef.current, setupScript, databaseType),
+    });
     if (seq !== solutionRunSeq.current) return; // switched question / engine meanwhile
     setSolutionRun(result);
     setSolutionRunning(false);
@@ -3102,7 +3127,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
                 style={{ borderRadius: 10, fontSize: 12.5, lineHeight: 1.6, resize: 'vertical' }}
               />
               <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5, color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
-                Runs before every student run, on a fresh database. Leave empty to use the sample company database (employees, departments).
+                Runs before every student run, on a fresh database. Leave empty to start from an empty database — or click Load sample database for employees and departments. Questions without a setup build on each other: each continues from the student&apos;s own work on the earlier ones.
               </p>
             </div>
 
@@ -3130,7 +3155,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
                   {solutionRunning ? <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Running…</> : <><Play size={13} /> Run solution</>}
                 </button>
                 <span style={{ flex: 1, minWidth: 180, fontSize: 11, color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
-                  Runs the solution code on a fresh {ENGINE_LABEL[databaseType]} database, after {setupScript.trim() ? 'the setup script' : 'the sample company database'}. This is what student submissions are compared with.
+                  Runs the solution code on a fresh {ENGINE_LABEL[databaseType]} database, {setupScript.trim() ? 'after the setup script' : 'that starts empty'}. This is what student submissions are compared with.
                 </span>
                 {solutionRun && !solutionRunning && (
                   <button type="button" onClick={() => setSolutionRun(null)} style={{ fontSize: 11, color: 'var(--lms-text-muted)', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'var(--lms-font)' }}>Clear</button>

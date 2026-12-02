@@ -2,10 +2,12 @@
 //
 // The student's script goes to the LMS server (POST /api/db/run), which hands
 // it to lms-dbcompiler. Every Run gets a fresh database of its own: the
-// question's setup script (or the sample company database: employees +
-// departments) and then the script. The database is wiped right after, so
-// two students can use the same names without ever seeing each other, and
-// running the same script twice never says "already exists".
+// question's setup script (none: an empty database) and then the script. The
+// database is wiped right after, so two students can use the same names
+// without ever seeing each other, and running the same script twice never
+// says "already exists". A question that builds on the earlier ones first
+// replays the student's own work on them (server-side, see dbChain.js), so
+// Q2 sees the schema Q1 created.
 //
 // This replaces the old in-browser SQL emulator (EnhancedDatabaseManager).
 
@@ -69,10 +71,36 @@ export interface DbRunContext {
     nodeType?: string
     category?: string
     subcategory?: string
+    /** The student's last run of each earlier question, by question id (see earlierRuns). */
+    earlier?: Record<string, string>
 }
 
-const fullContext = (c?: DbRunContext | null): c is Required<Omit<DbRunContext, 'subcategory'>> & DbRunContext =>
+const fullContext = (c?: DbRunContext | null): c is DbRunContext & { courseId: string; exerciseId: string; questionId: string } =>
     !!c && !!(c.courseId && c.exerciseId && c.questionId && c.nodeId && c.nodeType && c.category)
+
+// The last script a student ran for each question, kept in this browser, so
+// running Q1 is enough for Q2 to continue from it (a submission is not needed).
+const runKey = (c: DbRunContext, questionId: string) => `lms_dbrun:${c.courseId}:${c.exerciseId}:${questionId}`
+
+/** Remember the script this question just ran, for the questions after it. */
+export function rememberRun(context: DbRunContext | null | undefined, script: string): void {
+    if (!fullContext(context) || !script.trim()) return
+    try { localStorage.setItem(runKey(context, context.questionId), script) } catch { /* storage off: submissions still carry over */ }
+}
+
+/** The remembered last runs of these (earlier) questions, by question id. */
+export function earlierRuns(context: DbRunContext | null | undefined, questionIds: (string | undefined)[]): Record<string, string> {
+    const out: Record<string, string> = {}
+    if (!context?.courseId || !context.exerciseId) return out
+    for (const id of questionIds) {
+        if (!id) continue
+        try {
+            const script = localStorage.getItem(runKey(context, id))
+            if (script && script.trim()) out[id] = script
+        } catch { /* storage off */ }
+    }
+    return out
+}
 
 const NAMES: Record<string, DbEngine> = {
     sql: 'mysql', mysql: 'mysql', mariadb: 'mysql',
@@ -123,9 +151,9 @@ function authHeaders(): Record<string, string> {
 
 /**
  * Runs a script on a fresh database. `setup` is the question's own setup
- * script; without one the sample company database is loaded. With a student's
- * `context`, a question that builds on the earlier ones first replays the
- * student's own saved answers to them (server-side), so Q2 sees Q1's schema.
+ * script; without one the database starts empty. With a student's `context`,
+ * a question that builds on the earlier ones first replays the student's own
+ * work on them (server-side), so Q2 sees Q1's schema.
  */
 export async function runDbScript({ engine, script, setup, context }: {
     engine: DbEngine; script: string; setup?: string | null; context?: DbRunContext | null
@@ -136,7 +164,7 @@ export async function runDbScript({ engine, script, setup, context }: {
             headers: authHeaders(),
             body: JSON.stringify({
                 engine, script,
-                ...(setup && setup.trim() ? { setup } : { sample: true }),
+                ...(setup && setup.trim() ? { setup } : {}),
                 ...(fullContext(context) ? { context } : {}),
             }),
         })
@@ -162,43 +190,12 @@ export async function fetchSampleSetup(engine: DbEngine): Promise<string> {
 }
 
 /**
- * The sample company database's tables (what a question without its own
- * setup starts with), so the schema panel can show them without a run.
+ * What a question without its own setup starts with — an empty database
+ * (the runner's default, "practice") — so the schema panel shows it without
+ * a run, and then only what the student creates.
  */
-export function sampleSchema(engine: DbEngine): DbSchema {
-    if (engine === 'mongodb') {
-        return { current: 'company_db', databases: [{ name: 'company_db', tables: [{ name: 'departments', count: 3 }, { name: 'employees', count: 3 }] }] }
-    }
-    const pg = engine === 'postgresql'
-    const t = (mysqlType: string, pgType: string) => (pg ? pgType : mysqlType)
-    return {
-        current: 'company_db',
-        databases: [{
-            name: 'company_db',
-            tables: [
-                {
-                    name: 'departments',
-                    columns: [
-                        { name: 'id', type: t('int', 'integer'), key: 'PRI' },
-                        { name: 'name', type: t('varchar(100)', 'character varying') },
-                        { name: 'location', type: t('varchar(100)', 'character varying') },
-                    ],
-                },
-                {
-                    name: 'employees',
-                    columns: [
-                        { name: 'id', type: t('int', 'integer'), key: 'PRI' },
-                        { name: 'first_name', type: t('varchar(50)', 'character varying') },
-                        { name: 'last_name', type: t('varchar(50)', 'character varying') },
-                        { name: 'email', type: t('varchar(100)', 'character varying') },
-                        { name: 'department_id', type: t('int', 'integer') },
-                        { name: 'salary', type: t('decimal(10,2)', 'numeric') },
-                        { name: 'hire_date', type: 'date' },
-                    ],
-                },
-            ],
-        }],
-    }
+export function emptySchema(): DbSchema {
+    return { current: 'practice', databases: [{ name: 'practice', tables: [] }] }
 }
 
 /** One line for a toast: how the run went. */
