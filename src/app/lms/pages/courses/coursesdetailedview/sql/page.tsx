@@ -122,8 +122,11 @@ const handleBack = () => {
   const exerciseInfo = exerciseData?.exerciseInformation || exerciseData || {};
   const security = exerciseData?.securitySettings || {};
 
-  const entityId = exerciseData?.nodeId || exerciseData?.context?.entityId || "";
-  const entityType = exerciseData?.nodeType || exerciseData?.context?.entityType || "topics";
+  // The node the exercise sits under: the URL carries it, and so does the
+  // stored context (`context.nodeId`). Without it the server cannot find the
+  // exercise, and a question cannot continue from the earlier ones.
+  const entityId = searchParams.get('nodeId') || exerciseData?.nodeId || exerciseData?.context?.nodeId || exerciseData?.context?.entityId || "";
+  const entityType = searchParams.get('nodeType') || exerciseData?.nodeType || exerciseData?.context?.nodeType || exerciseData?.context?.entityType || "topics";
 
   return (
     <div className="w-full h-screen h-dvh bg-[#1e1e1e] overflow-hidden">
