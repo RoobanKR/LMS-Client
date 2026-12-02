@@ -2401,11 +2401,19 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     loadQuestionIntoForm(newQ);
   }, [isGeneral, getRemainingSlots, currentDiff, generalMPQ, isScoreEditable, getFixedScore, loadQuestionIntoForm]);
 
-  // Map incoming questions (Question Bank · Generate AI · Document) → DBQuestion.
-  const handleIncomingDBQuestions = useCallback((incoming: any[]) => {
+  // Map incoming questions (Question Bank · Generate AI · Document) → DBQuestion
+  // and add them to the flow, opening the first. The untouched empty question
+  // the form opens on is replaced by them rather than left in front, so a
+  // document with Q1–Q18 gives exactly 18 questions.
+  const handleIncomingDBQuestions = useCallback((incoming: any[], via: 'bank' | 'ai' | 'document' = 'bank') => {
     if (!incoming?.length) return;
     const flow = dbQuestionsRef.current;
-    const toBlocks = (s: string) => [{ ...mkProgTextBlock(), value: s || '' }];
+    // One text block per line, so a question's points stay separate lines
+    // (a text block's own line breaks are not shown to students).
+    const toBlocks = (s: string) => {
+      const lines = String(s || '').split('\n').map(l => l.trimEnd()).filter(l => l.trim());
+      return lines.length ? lines.map(value => ({ ...mkProgTextBlock(), value })) : [mkProgTextBlock()];
+    };
     const mapped: DBQuestion[] = incoming.map((q) => {
       const dl = String(q.difficulty || q.mcqQuestionDifficulty || '').toLowerCase();
       const diff = (['easy', 'medium', 'hard'].includes(dl) ? dl : currentDiff) as 'easy' | 'medium' | 'hard';
@@ -2432,13 +2440,34 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
         databaseType: dbEngineOf(q.databaseType) || undefined,
       };
     });
-    const newFlow = [...flow, ...mapped];
+    const idx = currentIndexRef.current;
+    const openIsBlank = !!flow[idx] && !currentAlreadySaved && !currentFormHasContent
+      && !descBlocks.some(b => b.type !== 'text')
+      && !solutionCode.trim() && !setupScript.trim() && !starterCode.trim();
+    let newFlow: DBQuestion[];
+    let startIdx: number;
+    if (openIsBlank) {
+      newFlow = [...flow.slice(0, idx), ...mapped, ...flow.slice(idx + 1)];
+      startIdx = idx;
+    } else {
+      // Keep what is typed in the open question, then add after the rest.
+      newFlow = [...flow];
+      if (flow[idx]) newFlow[idx] = snapshotForm();
+      newFlow.push(...mapped);
+      startIdx = flow.length;
+    }
     dbQuestionsRef.current = newFlow; setDbQuestions(newFlow);
-    const startIdx = flow.length;
     setCurrentIndex(startIdx); currentIndexRef.current = startIdx;
-    if (mapped[0]) setTimeout(() => loadQuestionIntoForm(mapped[0]), 80);
-    toast.success(`${mapped.length} question${mapped.length > 1 ? 's' : ''} imported from the document.`);
-  }, [isGeneral, generalMPQ, currentDiff, isScoreEditable, getFixedScore, loadQuestionIntoForm]);
+    const first = mapped[0];
+    if (first?.difficulty) { setCurrentDiff(first.difficulty); setDifficulty(first.difficulty); }
+    if (first) setTimeout(() => loadQuestionIntoForm(first), 80);
+    const n = mapped.length;
+    const what = `${n} question${n > 1 ? 's' : ''}`;
+    toast.success(via === 'document' ? `${what} filled in from the document. Check each one and save.`
+      : via === 'ai' ? `${what} generated.`
+      : `${what} added from the Question Bank.`);
+  }, [isGeneral, generalMPQ, currentDiff, isScoreEditable, getFixedScore, loadQuestionIntoForm,
+      currentAlreadySaved, currentFormHasContent, descBlocks, solutionCode, setupScript, starterCode, snapshotForm]);
 
   // ── Database setup: sample database + "Run solution" ──────────────────────
   // Fills the setup script with the sample company database (employees +
@@ -2479,10 +2508,15 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     try {
       const parsed = await parseDatabaseFile(file);
       if (!parsed.length) {
-        toast.warning('No questions found — the document needs Title:, Description:, Difficulty:, Query: and Result: lines.');
+        toast.warning('No questions found — number them Q1, Q2 … (or 1, 2 …), or use Title:, Description:, Query: and Result: lines.');
         return;
       }
-      handleIncomingDBQuestions(parsed as any[]);
+      // The document's own level wins; a question it leaves unlabeled takes
+      // the level being added here.
+      handleIncomingDBQuestions(parsed.map(q => ({
+        ...q,
+        difficulty: q.difficultyDeclared ? q.difficulty : (isGeneral ? 'medium' : currentDiff),
+      })), 'document');
     } catch (err: any) {
       toast.error(err?.message || 'Upload failed — could not read the file.');
     }
@@ -3578,7 +3612,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
             tabType={tabType}
             onClose={() => setShowBankSelector(false)}
             onBack={() => { setShowBankSelector(false); setShowAddDropdown(true); }}
-            onSelect={(qs) => { setShowBankSelector(false); handleIncomingDBQuestions(qs as any[]); }}
+            onSelect={(qs) => { setShowBankSelector(false); handleIncomingDBQuestions(qs as any[], 'bank'); }}
             existingQuestionIds={(exerciseData?.fullExerciseData?.questions || []).map((q: any) => q._id)}
             existingQuestions={exerciseData?.fullExerciseData?.questions || []}
             filterByType="database"
@@ -3609,7 +3643,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
           hierarchyData?.subtopicName  && { name: hierarchyData.subtopicName,  type: 'subtopic' },
         ].filter(Boolean) as { name: string; type: string }[]}
         exerciseName={exerciseName}
-        onGenerated={(qs) => handleIncomingDBQuestions(qs as any[])}
+        onGenerated={(qs) => handleIncomingDBQuestions(qs as any[], 'ai')}
       />
     </div>
   );

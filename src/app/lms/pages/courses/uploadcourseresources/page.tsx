@@ -848,8 +848,9 @@ export default function DynamicLMSCoordinator() {
   // resourcesType and courseName — is present and byte-identical in the light
   // projection, verified against the heavy one on three courses
   // (896,864 -> 7,507 / 116,324 -> 6,659 / 513,920 -> 11,953 bytes).
-  // Its `modules` tree is only read by findModuleForNode below, which is
-  // defined and never called; the light tree carries the same node ids anyway.
+  // Its `modules` tree is read by parentsOfNode below, so a topic with no
+  // skills of its own inherits its module's (every node carries its
+  // testConfiguration here).
   // The heavy ["course", id] entry is deliberately left alone — reviewSubmission
   // and other pages still rely on it.
   const { data: courseStructureResponse, isFetching: isCourseStructureFetching } = useQuery({
@@ -1250,71 +1251,47 @@ export default function DynamicLMSCoordinator() {
     database: []
   });
 
-  // Function to find the module for the selected node
-  const findModuleForNode = useCallback((node: CourseNode | null): any | null => {
-    if (!node || !courseStructureResponse?.data?.modules) return null;
-
-    const modules = courseStructureResponse.data.modules;
-
-    // Helper to search recursively for the module containing this node
-    const findModuleInTree = (module: any, targetId: string): any | null => {
-      // Check if this module matches
-      if (module._id === targetId) return module;
-
-      // Check topics in module
-      if (module.topics) {
-        for (const topic of module.topics) {
-          if (topic._id === targetId) return module;
-          if (topic.subTopics) {
-            for (const subtopic of topic.subTopics) {
-              if (subtopic._id === targetId) return module;
-            }
-          }
-        }
+  // The node's parents, nearest first (topic → sub-module → module), read off
+  // the light course tree - every node there carries its testConfiguration.
+  const parentsOfNode = useCallback((nodeId: string): any[] => {
+    const modules: any[] = courseStructureResponse?.data?.modules || [];
+    const walk = (node: any, path: any[]): any[] | null => {
+      if (String(node?._id) === nodeId) return path;
+      const children = [...(node?.subModules || []), ...(node?.topics || []), ...(node?.subTopics || [])];
+      for (const child of children) {
+        const found = walk(child, [node, ...path]);
+        if (found) return found;
       }
-
-      // Check submodules
-      if (module.subModules) {
-        for (const submodule of module.subModules) {
-          if (submodule._id === targetId) return module;
-          if (submodule.topics) {
-            for (const topic of submodule.topics) {
-              if (topic._id === targetId) return module;
-              if (topic.subTopics) {
-                for (const subtopic of topic.subTopics) {
-                  if (subtopic._id === targetId) return module;
-                }
-              }
-            }
-          }
-        }
-      }
-
       return null;
     };
-
-    // Search through all modules
     for (const module of modules) {
-      const found = findModuleInTree(module, node.id);
+      const found = walk(module, []);
       if (found) return found;
     }
+    return [];
+  }, [courseStructureResponse]);
 
-    return null;
-  }, [courseStructureResponse, selectedNode]);
-
-  // Extract skill set from the selected node's own testConfiguration (flat format)
+  // Skill set for the selected node: its own testConfiguration (flat format).
+  // A node with no skills of its own takes its nearest parent's, so skills set
+  // on a module in Course Structure apply to its topics until a topic is given
+  // skills of its own.
   useEffect(() => {
-    if (selectedNode) {
-      const tc = selectedNode.originalData?.testConfiguration;
-      setConfiguredLanguages({
-        coreProgram: (tc?.coreProgram ?? []).filter(Boolean),
-        frontend: (tc?.frontend ?? []).filter(Boolean),
-        database: (tc?.database ?? []).filter(Boolean),
-      });
-    } else {
+    if (!selectedNode) {
       setConfiguredLanguages({ coreProgram: [], frontend: [], database: [] });
+      return;
     }
-  }, [selectedNode]);
+    const hasSkills = (tc: any) =>
+      !!tc && [tc.coreProgram, tc.frontend, tc.database].some(list => Array.isArray(list) && list.some(Boolean));
+    const own = selectedNode.originalData?.testConfiguration;
+    const tc = hasSkills(own)
+      ? own
+      : parentsOfNode(selectedNode.id).find(parent => hasSkills(parent?.testConfiguration))?.testConfiguration;
+    setConfiguredLanguages({
+      coreProgram: (tc?.coreProgram ?? []).filter(Boolean),
+      frontend: (tc?.frontend ?? []).filter(Boolean),
+      database: (tc?.database ?? []).filter(Boolean),
+    });
+  }, [selectedNode, parentsOfNode]);
   const setActiveTabPersistent = (tab: "I_Do" | "We_Do" | "You_Do" | null) => { setActiveTab(tab); if (tab) setLS("lms_selected_tab", tab); else delLS("lms_selected_tab"); };
   const setActiveSubcategoryPersistent = (sub: string) => { setActiveSubcategory(sub); setLS("lms_selected_subcategory", sub); };
   const setSelectedNodePersistent = (node: CourseNode | null) => {

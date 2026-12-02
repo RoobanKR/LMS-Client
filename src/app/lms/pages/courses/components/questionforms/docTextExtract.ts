@@ -24,6 +24,20 @@ export const DOC_ACCEPT =
 /** Human-readable list of what those inputs take - keep UI copy in sync with DOC_ACCEPT. */
 export const DOC_ACCEPT_LABEL = '.txt, .docx or .pdf';
 
+export interface ExtractOptions {
+  /**
+   * .docx only: start every Word list item's line with a level mark,
+   * "\u0001L<n>\u0001 " (n = 0 for the outermost level). Word keeps a list's
+   * own numbering ("1.", "a.") out of the text, so without this a document
+   * numbered by Word reads as unnumbered lines. Opt-in: only the database
+   * parser asks for it; every other caller gets exactly the text it always did.
+   */
+  listLevels?: boolean;
+}
+
+/** The mark {@link ExtractOptions.listLevels} puts at the start of a list item's line. */
+export const LIST_LEVEL_MARK = /^\u0001L(\d)\u0001 ?/;
+
 // pdf.js build already used by pdfView.tsx / pdf-viewer.tsx - same version so
 // the browser serves one cached copy for all three.
 const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
@@ -70,8 +84,8 @@ const decodeXmlEntities = (s: string): string =>
  * `<w:tabs>` element inside a paragraph's properties, and the lazy scan to the
  * next `</w:t>` swallows a screenful of raw XML into the text.
  */
-export function docxXmlToText(xml: string): string {
-  return paragraphsToText(liftLevelColumns(dataTablesToRows(xml)));
+export function docxXmlToText(xml: string, opts?: ExtractOptions): string {
+  return paragraphsToText(liftLevelColumns(dataTablesToRows(xml)), opts);
 }
 
 // ── Data tables ──────────────────────────────────────────────────────────────
@@ -213,12 +227,23 @@ function markExponents(xml: string): string {
   });
 }
 
-function paragraphsToText(xml: string): string {
+/** "\u0001L<n>\u0001 " for a Word list item (numId 0 switches numbering off), else "". */
+function listLevelMark(paraXml: string): string {
+  const pPr = paraXml.match(/<w:pPr(?:\s[^>]*)?>[\s\S]*?<\/w:pPr>/)?.[0] ?? '';
+  const numPr = pPr.match(/<w:numPr(?:\s[^>]*)?>[\s\S]*?<\/w:numPr>/)?.[0];
+  if (!numPr || /<w:numId\s+w:val="0"/.test(numPr)) return '';
+  const level = Math.min(9, Number(numPr.match(/<w:ilvl\s+w:val="(\d+)"/)?.[1] ?? 0));
+  return `\u0001L${level}\u0001 `;
+}
+
+function paragraphsToText(xml: string, opts?: ExtractOptions): string {
   const lines: string[] = [];
   const paraRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>|<w:p\s*\/>/g;
 
   let para: RegExpExecArray | null;
   while ((para = paraRe.exec(xml)) !== null) {
+    // Read before the properties are dropped below - the list level lives there.
+    const mark = opts?.listLevels ? listLevelMark(para[1] || '') : '';
     // Drop the properties blocks - they hold no text but do hold look-alike tags.
     // Exponents are marked first, while the run properties still say which
     // runs are superscript.
@@ -236,7 +261,8 @@ function paragraphsToText(xml: string): string {
       else text += '\n'; // <w:br/> - a hard line break inside the paragraph
     }
 
-    lines.push(stripInvisibles(text).trimEnd());
+    const line = stripInvisibles(text).trimEnd();
+    lines.push(mark && line.trim() ? mark + line : line);
   }
 
   return lines.join('\n');
@@ -248,7 +274,7 @@ const isZip = (buf: ArrayBuffer): boolean => {
   return b.length === 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
 };
 
-async function extractDocxText(file: File): Promise<string> {
+async function extractDocxText(file: File, opts?: ExtractOptions): Promise<string> {
   const buf = await file.arrayBuffer();
   if (!isZip(buf)) {
     // Legacy binary .doc (or a mislabelled file) - no client-side reader.
@@ -262,7 +288,7 @@ async function extractDocxText(file: File): Promise<string> {
   const entry = zip.file('word/document.xml');
   if (!entry) throw new Error('That .docx has no readable document body.');
 
-  return docxXmlToText(await entry.async('string'));
+  return docxXmlToText(await entry.async('string'), opts);
 }
 
 // ─── PDF ─────────────────────────────────────────────────────────────────────
@@ -376,11 +402,11 @@ async function extractPdfText(file: File): Promise<string> {
  * Read an uploaded question document as plain text with its line structure
  * intact. Supports .txt (and any text/* file), .docx and .pdf.
  */
-export async function extractDocumentText(file: File): Promise<string> {
+export async function extractDocumentText(file: File, opts?: ExtractOptions): Promise<string> {
   const name = (file.name || '').toLowerCase();
   const type = (file.type || '').toLowerCase();
 
-  if (name.endsWith('.docx') || type.includes('wordprocessingml')) return extractDocxText(file);
+  if (name.endsWith('.docx') || type.includes('wordprocessingml')) return extractDocxText(file, opts);
   if (name.endsWith('.pdf') || type === 'application/pdf') return extractPdfText(file);
   if (name.endsWith('.doc') || type === 'application/msword') {
     throw new Error('Old binary .doc files are not supported. Re-save as .docx and upload again.');

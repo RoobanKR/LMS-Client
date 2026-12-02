@@ -358,9 +358,9 @@ export const ExerciseDetailsStep: React.FC<ExerciseDetailsStepProps> = ({
           <span>{combinedTotal} marks total</span>
         </div>}
     </FormRow>}
-    <FormRow label="Skills" help="Skills are configured in Topic Settings">
+    <FormRow label="Skills" help="The topic's skills — or its module's, when the topic has none of its own">
       <div className={styles.inlineControls}>
-        {allLangs.length === 0 && <span className={styles.fieldNote}>No skills configured. Set them in Topic Settings.</span>}
+        {allLangs.length === 0 && <span className={styles.fieldNote}>No skills configured. Set them on the module or topic in Course Structure.</span>}
         {allLangs.map(language => <span key={language.name} className={styles.skill}>
           {language.icon && <img src={language.icon} alt="" onError={event => { event.currentTarget.style.display = 'none'; }} />}
           {skillLabel(language.name)}
