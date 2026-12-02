@@ -13,6 +13,8 @@ import { parseDatabaseFile } from '@/app/lms/pages/courses/components/questionfo
 import { DOC_ACCEPT, DOC_ACCEPT_LABEL } from '@/app/lms/pages/courses/components/questionforms/docTextExtract';
 import { toast } from 'react-toastify';
 import QuestionBankSelector from './mcq/QuestionBankSelector';
+import type { SelectionQuota } from './mcq/QuestionBankSelector';
+import DocQuestionPicker from './DocQuestionPicker';
 import GenerateProgFamilyAI from './GenerateProgFamilyAI';
 import { buildQuestionHints } from './questionHints';
 import { CodeSetupSection } from './CodeSetupSection';
@@ -1817,12 +1819,17 @@ const DatabaseQuestionForm: React.FC<DatabaseQuestionFormProps> = ({
     return !!(currentQ?._id || currentQ?.isSaved || serverIdMap.current.has(currentQ?.__localId || ''));
   }, [dbQuestions, currentIndex, serverIdMap]);
 
-  // Get created count including the current unsaved question if it has content
-  const getCreatedCount = useCallback((d?: 'easy' | 'medium' | 'hard'): number => {
-    const savedCount = getDbQuestionsForDiff(d).length;
-    const shouldCountCurrent = !currentAlreadySaved && currentFormHasContent && (!d || currentDiff === d);
-    return savedCount + (shouldCountCurrent ? 1 : 0);
-  }, [getDbQuestionsForDiff, currentAlreadySaved, currentFormHasContent, currentDiff]);
+  // Questions holding a slot: every question in the flow, the open one judged
+  // by the form as it is now — saved, or with something typed. An untouched
+  // empty one holds none (an import fills it in place), and the open question
+  // counts once, under the level it is set to now.
+  const getCreatedCount = useCallback((d?: 'easy' | 'medium' | 'hard'): number =>
+    dbQuestions.filter((q, i) => {
+      const isOpen = i === currentIndex;
+      if (d && (isOpen ? currentDiff : q.difficulty) !== d) return false;
+      return !isOpen || currentAlreadySaved || currentFormHasContent;
+    }).length,
+  [dbQuestions, currentIndex, currentDiff, currentAlreadySaved, currentFormHasContent]);
 
   // Get used marks including current unsaved question
   const getDbMarksUsedForDiff = useCallback((d: 'easy' | 'medium' | 'hard'): number => {
@@ -2369,6 +2376,8 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     return () => document.removeEventListener('mousedown', close, true);
   }, [showAddDropdown]);
   const docInputRef = useRef<HTMLInputElement>(null);
+  // Questions read from an uploaded document, waiting in the pick popup.
+  const [docPickerQs, setDocPickerQs] = useState<any[] | null>(null);
 
   // Collapse any text-ish shape (string | {text} | {contentBlocks} | block[]) to
   // plain text, so bank/AI questions AND document questions all map cleanly.
@@ -2511,15 +2520,32 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
         toast.warning('No questions found — number them Q1, Q2 … (or 1, 2 …), or use Title:, Description:, Query: and Result: lines.');
         return;
       }
+      // Pick in the popup: capped at the exercise's open slots (the server
+      // refuses a question past them), questions already added greyed out.
       // The document's own level wins; a question it leaves unlabeled takes
       // the level being added here.
-      handleIncomingDBQuestions(parsed.map(q => ({
+      setDocPickerQs(parsed.map((q, i) => ({
         ...q,
         difficulty: q.difficultyDeclared ? q.difficulty : (isGeneral ? 'medium' : currentDiff),
-      })), 'document');
+        _previewId: `doc-${i}`,
+      })));
     } catch (err: any) {
       toast.error(err?.message || 'Upload failed — could not read the file.');
     }
+  };
+
+  // The cap for the document pick popup and the Question Bank picker: the open
+  // slots the header shows, per level on a level-based exercise. No count
+  // configured means no cap (the server's rule).
+  const importQuota = (): SelectionQuota | undefined => {
+    if (isGeneral) return generalQuestionCount > 0 ? { mode: 'general', remainingTotal: getRemainingSlots() } : undefined;
+    if (!(['easy', 'medium', 'hard'] as const).some(d => getQuotaForDiff(d) > 0)) return undefined;
+    return {
+      mode: 'difficulty',
+      remainingByDifficulty: {
+        easy: getRemainingSlots('easy'), medium: getRemainingSlots('medium'), hard: getRemainingSlots('hard'),
+      },
+    };
   };
 
   const handleSaveAndContinue = useCallback(async () => {
@@ -2659,9 +2685,10 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     if (!currentQ) return getRemainingSlots(currentDiff) === 1;
     if (currentIndex < dbQuestions.length - 1) return false;
     const alreadySaved = !!(getServerId(currentQ) || currentQ.isSaved);
-    const slots = getRemainingSlots(currentDiff);
+    // Slots open before this question takes one (once typed in, it already holds one).
+    const slots = getRemainingSlots(currentDiff) + (!alreadySaved && currentFormHasContent ? 1 : 0);
     return alreadySaved ? slots === 0 : slots === 1;
-  }, [dbQuestions, currentIndex, getRemainingSlots, currentDiff, getServerId]);
+  }, [dbQuestions, currentIndex, getRemainingSlots, currentDiff, getServerId, currentFormHasContent]);
 
   const anyFormFieldHasContent = useMemo((): boolean => {
     const descText = descBlocks.filter(b => b.type === 'text').map(b => (b as any).value).join(' ').trim();
@@ -3594,6 +3621,21 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
         <EditExerciseConfirmDialog exerciseName={exerciseName} onConfirm={handleEditExerciseConfirm} onCancel={() => setShowEditExerciseConfirm(false)} />
       )}
 
+      {/* ── Upload via Document: pick which questions to fill in ── */}
+      {docPickerQs && (
+        <DocQuestionPicker
+          questions={docPickerQs}
+          selectionQuota={importQuota()}
+          existingQuestions={[...(exerciseData?.fullExerciseData?.questions || []), ...dbQuestions]}
+          slotWord=""
+          onClose={() => setDocPickerQs(null)}
+          onConfirm={(selected) => {
+            setDocPickerQs(null);
+            handleIncomingDBQuestions(selected, 'document');
+          }}
+        />
+      )}
+
       {/* ── Question Bank Selector ── */}
       {showBankSelector && (
         <div className="fixed inset-0 z-[9999]">
@@ -3616,6 +3658,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
             existingQuestionIds={(exerciseData?.fullExerciseData?.questions || []).map((q: any) => q._id)}
             existingQuestions={exerciseData?.fullExerciseData?.questions || []}
             filterByType="database"
+            selectionQuota={importQuota()}
             // Filling one difficulty's slot → list that difficulty only.
             initialDifficultyFilter={isGeneral ? undefined : currentDiff}
             lockDifficulty={!isGeneral}

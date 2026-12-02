@@ -3305,6 +3305,9 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
       {docPickerQs && (
         <DocQuestionPicker
           questions={docPickerQs}
+          // Already in the exercise or this form (e.g. the same document
+          // uploaded again): listed, greyed out, never added twice.
+          existingQuestions={[...(exerciseData.fullExerciseData?.questions || []), ...flowQuestions]}
           selectionQuota={isGeneral
             ? { mode: 'general' as const, remainingTotal: getActiveSourceRemaining('scratch') }
             : {

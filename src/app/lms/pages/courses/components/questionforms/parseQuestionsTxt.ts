@@ -202,6 +202,8 @@ export interface ParsedProgrammingQuestion {
    *  paper without one gets its first visible test case here instead. */
   sampleInput?: string;
   sampleOutput?: string;
+  /** A numbered sheet's own number for the question - "Q3", or "3". */
+  docLabel?: string;
 }
 
 /**
@@ -1399,6 +1401,7 @@ function parseNumberedProgrammingQuestions(raw: string): ParsedProgrammingQuesti
       difficultyDeclared: isDeclaredDifficulty(q.difficulty),
       constraints: q.fields.filter(f => /^constraints?$/.test(f.key)).flatMap(f => f.lines),
       testCases: orderTestCases(testCases),
+      docLabel: q.label,
       ...(marks ? { marks: Number(marks[1]) } : {}),
       ...(sample ? { sampleInput: sample.input, sampleOutput: sample.output } : {}),
     });

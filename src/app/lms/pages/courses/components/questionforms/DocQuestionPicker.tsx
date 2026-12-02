@@ -1,12 +1,15 @@
-// DocQuestionPicker — selection step between "parse an uploaded .txt" and
+// DocQuestionPicker — selection step between "parse an uploaded document" and
 // "inject into the question form". Lists every parsed question with a
-// checkbox; ticking is clamped to the remaining MANUAL quota (overall count
-// for general configs, per-difficulty caps for levelBased/selectionLevel —
-// the same SelectionQuota contract the Question Bank picker uses). The
-// confirmed subset flows into the form's review-then-save funnel exactly
-// like bank picks, so the trainer still reviews each question (Save & Next).
+// checkbox; ticking is clamped to the remaining quota (overall count for
+// general configs, per-difficulty caps for levelBased/selectionLevel — the
+// same SelectionQuota contract the Question Bank picker uses). A question
+// already in the exercise (same title or same description — e.g. the same
+// document uploaded again) is listed as "Already added" and cannot be ticked,
+// so a second upload offers only the questions not yet taken. The confirmed
+// subset flows into the form's review-then-save funnel exactly like bank
+// picks, so the trainer still reviews each question (Save & Next).
 import React, { useMemo, useState } from 'react';
-import { X, FileText, CheckSquare, Square, FlaskConical, EyeOff } from 'lucide-react';
+import { X, FileText, CheckSquare, Square, FlaskConical, EyeOff, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { SelectionQuota } from './mcq/QuestionBankSelector';
 
@@ -25,40 +28,72 @@ const DIFF_STYLE: Record<Diff, { color: string; bg: string }> = {
   hard: { color: '#dc2626', bg: 'rgba(220,38,38,0.09)' },
 };
 
+/** Plain text of a title / description in any stored shape: string, content blocks, {text}. */
+function plainText(v: any): string {
+  if (v == null) return '';
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) {
+    return v.map(b => (typeof b === 'string' ? b : (!b?.type || b.type === 'text') ? (b?.value ?? b?.text ?? '') : '')).join(' ');
+  }
+  if (typeof v === 'object') return plainText(v.contentBlocks?.length ? v.contentBlocks : (v.text ?? v.value ?? ''));
+  return String(v);
+}
+
+/** Comparison key for a title / description: lower-case words, no markup, bullets or closing punctuation. */
+export function questionMatchKey(v: any): string {
+  return plainText(v)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/[•●▪◦…]/g, ' ')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[\s.:;,!?]+$/, '');
+}
+
+// A description this short ("Solve it.") says too little to call two questions the same.
+const MIN_DESC_KEY = 12;
+
 interface DocQuestionPickerProps {
   /** Parsed questions; each must carry a stable `_previewId`. */
   questions: any[];
-  /** Remaining manual-slot caps. Omitted → no cap (legacy exercises). */
+  /** Remaining slot caps. Omitted → no cap (legacy exercises). */
   selectionQuota?: SelectionQuota;
+  /** Questions already in the exercise or the open form; a parsed question
+   *  with the same title or description is shown as "Already added". */
+  existingQuestions?: any[];
+  /** The quota's name in messages ("Manual" → "open Manual slots"); '' for plain slots. */
+  slotWord?: string;
   onConfirm: (selected: any[]) => void;
   onClose: () => void;
 }
 
 const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
-  questions, selectionQuota, onConfirm, onClose,
+  questions, selectionQuota, existingQuestions, slotWord = 'Manual', onConfirm, onClose,
 }) => {
-  // Greedily pre-tick as many as the open slots allow (document order,
-  // per level) — mirrors the assessment-side picker's behavior.
-  const [selected, setSelected] = useState<Set<string>>(() => {
-    const sel = new Set<string>();
-    const counts: Record<Diff, number> = { easy: 0, medium: 0, hard: 0 };
-    for (const q of questions) {
-      if (selectionQuota?.mode === 'general' && sel.size >= Math.max(0, selectionQuota.remainingTotal)) break;
-      if (selectionQuota?.mode === 'difficulty') {
-        const d = diffOf(q.difficulty);
-        if (counts[d] >= Math.max(0, selectionQuota.remainingByDifficulty[d] ?? 0)) continue;
-        counts[d]++;
-      }
-      sel.add(q._previewId);
-    }
-    return sel;
-  });
+  const slots = slotWord ? `${slotWord} slot` : 'slot';
 
-  const selectedByDiff = useMemo(() => {
-    const counts: Record<Diff, number> = { easy: 0, medium: 0, hard: 0 };
-    questions.forEach(q => { if (selected.has(q._previewId)) counts[diffOf(q.difficulty)]++; });
-    return counts;
-  }, [questions, selected]);
+  // Parsed questions that are already in the exercise / form.
+  const addedIds = useMemo(() => {
+    const titles = new Set<string>();
+    const descs = new Set<string>();
+    for (const q of existingQuestions || []) {
+      if (!q || q.isActive === false) continue;
+      const t = questionMatchKey(q.title ?? q.mcqQuestionTitle);
+      if (t) titles.add(t);
+      const d = questionMatchKey(q.description);
+      if (d.length >= MIN_DESC_KEY) descs.add(d);
+    }
+    const out = new Set<string>();
+    for (const q of questions) {
+      const t = questionMatchKey(q.title);
+      const d = questionMatchKey(q.description);
+      if ((t && titles.has(t)) || (d.length >= MIN_DESC_KEY && descs.has(d))) out.add(q._previewId);
+    }
+    return out;
+  }, [questions, existingQuestions]);
+  const selectable = questions.filter(q => !addedIds.has(q._previewId));
 
   const capFor = (d: Diff): number | null => {
     if (!selectionQuota) return null;
@@ -67,14 +102,45 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
   };
   const totalCap = selectionQuota?.mode === 'general' ? Math.max(0, selectionQuota.remainingTotal) : null;
 
+  /** As many of the not-yet-added questions as the open slots allow, in document order. */
+  const fillSlots = (): Set<string> => {
+    const sel = new Set<string>();
+    const counts: Record<Diff, number> = { easy: 0, medium: 0, hard: 0 };
+    for (const q of selectable) {
+      if (totalCap !== null && sel.size >= totalCap) break;
+      if (selectionQuota?.mode === 'difficulty') {
+        const d = diffOf(q.difficulty);
+        if (counts[d] >= (capFor(d) ?? 0)) continue;
+        counts[d]++;
+      }
+      sel.add(q._previewId);
+    }
+    return sel;
+  };
+
+  // Pre-tick as many as the open slots allow — mirrors the assessment-side picker.
+  const [selected, setSelected] = useState<Set<string>>(fillSlots);
+
+  const selectedByDiff = useMemo(() => {
+    const counts: Record<Diff, number> = { easy: 0, medium: 0, hard: 0 };
+    questions.forEach(q => { if (selected.has(q._previewId)) counts[diffOf(q.difficulty)]++; });
+    return counts;
+  }, [questions, selected]);
+
   const toggle = (q: any) => {
     const id = q._previewId;
+    if (addedIds.has(id)) {
+      toast('Already in this exercise — it is not added again.', { icon: 'ℹ️', id: 'doc-cap' });
+      return;
+    }
     setSelected(prev => {
       const next = new Set(prev);
       if (next.has(id)) { next.delete(id); return next; }
 
       if (totalCap !== null && next.size >= totalCap) {
-        toast(`Only ${totalCap} open Manual slot${totalCap === 1 ? '' : 's'} — deselect one to swap.`, { icon: 'ℹ️', id: 'doc-cap' });
+        toast(totalCap
+          ? `Only ${totalCap} open ${slots}${totalCap === 1 ? '' : 's'} — deselect one to swap.`
+          : `All ${slots}s are already used.`, { icon: 'ℹ️', id: 'doc-cap' });
         return prev;
       }
       if (selectionQuota?.mode === 'difficulty') {
@@ -87,7 +153,7 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
           toast(
             open.length
               ? `This exercise has no open ${d} slots. Open: ${open.join(', ')}.`
-              : 'All Manual slots are already used.',
+              : `All ${slots}s are already used.`,
             { icon: 'ℹ️', id: 'doc-cap' },
           );
           return prev;
@@ -105,19 +171,9 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
   };
 
   const selectAll = () => {
-    const next = new Set<string>();
-    const counts: Record<Diff, number> = { easy: 0, medium: 0, hard: 0 };
-    for (const q of questions) {
-      if (totalCap !== null && next.size >= totalCap) break;
-      if (selectionQuota?.mode === 'difficulty') {
-        const d = diffOf(q.difficulty);
-        if (counts[d] >= (capFor(d) ?? 0)) continue;
-        counts[d]++;
-      }
-      next.add(q._previewId);
-    }
-    if (next.size < questions.length) {
-      toast(`Selected ${next.size} of ${questions.length} — the rest exceed the open Manual slots.`, { icon: 'ℹ️', id: 'doc-cap' });
+    const next = fillSlots();
+    if (next.size < selectable.length) {
+      toast(`Selected ${next.size} of ${selectable.length} — the rest exceed the open ${slots}s.`, { icon: 'ℹ️', id: 'doc-cap' });
     }
     setSelected(next);
   };
@@ -147,7 +203,9 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
               <div className="min-w-0">
                 <div className="text-[13px] font-bold" style={{ color: '#1a1a2e' }}>Select questions to import</div>
                 <div className="text-[10.5px]" style={{ color: '#8b8b9e' }}>
-                  {questions.length} parsed from document — imports use the Manual quota
+                  {questions.length} found in the document
+                  {addedIds.size > 0 && ` · ${addedIds.size} already added`}
+                  {slotWord && ` — imports use the ${slotWord} quota`}
                 </div>
               </div>
             </div>
@@ -161,20 +219,32 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
           {/* Rows */}
           <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5" style={{ scrollbarWidth: 'thin' }}>
             {questions.map(q => {
-              const isSel = selected.has(q._previewId);
+              const isAdded = addedIds.has(q._previewId);
+              const isSel = !isAdded && selected.has(q._previewId);
               const d = diffOf(q.difficulty);
               const ds = DIFF_STYLE[d];
               const tcs = Array.isArray(q.testCases) ? q.testCases : [];
               const hidden = tcs.filter((t: any) => t?.isHidden).length;
               return (
-                <button key={q._previewId} onClick={() => toggle(q)}
+                <button key={q._previewId} onClick={() => toggle(q)} aria-disabled={isAdded}
+                  title={isAdded ? 'Already in this exercise' : undefined}
                   className="w-full text-left rounded-lg px-2.5 py-2 flex items-center gap-2.5 transition-all"
-                  style={{ border: `1px solid ${isSel ? '#F27757' : '#ecedf1'}`, background: isSel ? 'rgba(242,119,87,0.04)' : '#fff', cursor: 'pointer' }}>
-                  {isSel
-                    ? <CheckSquare size={15} className="flex-shrink-0" style={{ color: '#F27757' }} />
-                    : <Square size={15} className="flex-shrink-0" style={{ color: '#cfcfda' }} />}
+                  style={{
+                    border: `1px solid ${isSel ? '#F27757' : '#ecedf1'}`,
+                    background: isAdded ? '#f7f7fa' : isSel ? 'rgba(242,119,87,0.04)' : '#fff',
+                    cursor: isAdded ? 'not-allowed' : 'pointer',
+                    opacity: isAdded ? 0.6 : 1,
+                  }}>
+                  {isAdded
+                    ? <CheckCircle2 size={15} className="flex-shrink-0" style={{ color: '#9ca3af' }} />
+                    : isSel
+                      ? <CheckSquare size={15} className="flex-shrink-0" style={{ color: '#F27757' }} />
+                      : <Square size={15} className="flex-shrink-0" style={{ color: '#cfcfda' }} />}
                   <div className="flex-1 min-w-0">
-                    <div className="text-[12px] font-semibold truncate" style={{ color: '#1a1a2e' }}>{q.title || 'Untitled question'}</div>
+                    <div className="text-[12px] font-semibold truncate" style={{ color: '#1a1a2e' }}>
+                      {q.docLabel && <span style={{ color: '#8b8b9e', fontWeight: 600, marginRight: 6 }}>{q.docLabel}</span>}
+                      {q.title || 'Untitled question'}
+                    </div>
                     {(tcs.length > 0 || typeof q.marks === 'number') && (
                       <div className="flex items-center gap-2 mt-0.5 text-[10px]" style={{ color: '#8b8b9e' }}>
                         {tcs.length > 0 && <span className="inline-flex items-center gap-1"><FlaskConical size={9} />{tcs.length} test case{tcs.length === 1 ? '' : 's'}</span>}
@@ -185,10 +255,17 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
                       </div>
                     )}
                   </div>
-                  <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0 capitalize"
-                    style={{ color: ds.color, background: ds.bg }}>
-                    {d}
-                  </span>
+                  {isAdded ? (
+                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0"
+                      style={{ color: '#6b7280', background: '#eceef2' }}>
+                      Already added
+                    </span>
+                  ) : (
+                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0 capitalize"
+                      style={{ color: ds.color, background: ds.bg }}>
+                      {d}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -209,8 +286,11 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
             </button>
             <button
               onClick={() => {
-                if (selected.size === 0) { toast('Tick at least one question.', { icon: 'ℹ️', id: 'doc-cap' }); return; }
-                onConfirm(questions.filter(q => selected.has(q._previewId)));
+                if (selected.size === 0) {
+                  toast(selectable.length ? 'Tick at least one question.' : 'Every question in this document is already in the exercise.', { icon: 'ℹ️', id: 'doc-cap' });
+                  return;
+                }
+                onConfirm(questions.filter(q => selected.has(q._previewId) && !addedIds.has(q._previewId)));
               }}
               className="text-[11px] font-bold px-3 py-1.5 rounded-lg text-white transition-all"
               style={{ background: selected.size ? '#F27757' : '#f3c1b2', cursor: selected.size ? 'pointer' : 'not-allowed', border: 'none' }}>

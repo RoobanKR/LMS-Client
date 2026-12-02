@@ -2801,6 +2801,7 @@ const QuestionsTest: React.FC<QuestionsTestProps> = ({
           // level-based assessment (each question keeps the level the
           // document gives it), assessment-wide otherwise.
           selectionQuota={progDocSelectionQuota()}
+          existingQuestions={buildAddQExerciseData()?.fullExerciseData?.questions || []}
           onClose={() => { setDocPickerQuestions(null); backToSourceChooser(); }}
           onConfirm={(selected) => {
             setDocPickerQuestions(null);
