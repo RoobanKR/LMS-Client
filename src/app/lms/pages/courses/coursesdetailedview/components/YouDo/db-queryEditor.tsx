@@ -37,6 +37,7 @@ import {
 } from '../dbCompiler'
 import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from '../dbCompiler'
 import { DbResultsView, DbSchemaPanel } from '../DbResultsView'
+import DbTopBar, { DbScoreLine, maxMarksOf, useDbSubmissions, useDbTrail } from '../DbTopBar'
 
 // Types
 interface QueryHistoryItem {
@@ -427,7 +428,10 @@ const QuestionPanel = ({
     isCollapsed,
     theme = "light",
     allowPrevAtStart = false,
-    allowNextAtEnd = false
+    allowNextAtEnd = false,
+    isGraded = true,
+    myScore = null,
+    engineLabel = 'SQL'
 }: {
     question: any
     currentQuestionIndex: number
@@ -442,6 +446,9 @@ const QuestionPanel = ({
     theme?: "light" | "dark"
     allowPrevAtStart?: boolean
     allowNextAtEnd?: boolean
+    isGraded?: boolean
+    myScore?: number | null
+    engineLabel?: string
 }) => {
     const [showHint, setShowHint] = useState(false)
     const [showSolution, setShowSolution] = useState(false)
@@ -659,12 +666,14 @@ const QuestionPanel = ({
 
     return (
         <div className={`h-full flex flex-col ${theme === 'dark' ? 'bg-gray-900 border-gray-700' : 'bg-white border-gray-300'} border-r`}>
-            <div className={`p-4 border-b max-sm:p-3 ${theme === 'dark' ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-gray-50'}`}>
-                <div className="flex items-center justify-between mb-2 max-sm:flex-wrap max-sm:gap-2">
+            {/* Previous / Next and the list of problems live in the top bar. */}
+            <div className={`px-4 py-3 border-b max-sm:p-3 ${theme === 'dark' ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-white'}`}>
+                <div className="flex items-center justify-between max-sm:flex-wrap max-sm:gap-2">
                     <div className="flex items-center gap-2">
                        
                         <h3 className={`text-sm font-semibold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
                             Question {currentQuestionIndex + 1}
+                            <span className={`ml-1 font-normal ${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>of {totalQuestions}</span>
                         </h3>
                     </div>
                     <div className="flex items-center gap-2">
@@ -692,28 +701,6 @@ const QuestionPanel = ({
                             </span>
                         ) : null}
                     </div>
-                </div>
-
-                <div className="flex items-center gap-4 mt-2">
-                    <button
-                        onClick={onPrevious}
-                        disabled={currentQuestionIndex === 0 && !allowPrevAtStart}
-                        className={`p-1.5 rounded hover:scale-110 transition-all ${theme === 'dark' ? 'hover:bg-gray-700' : 'hover:bg-gray-200'} disabled:opacity-50 disabled:cursor-not-allowed`}
-                        title="Previous Question"
-                    >
-                        <ChevronLeft size={16} />
-                    </button>
-                    <span className={`text-sm ${theme === 'dark' ? 'text-gray-300' : 'text-gray-600'}`}>
-                        {currentQuestionIndex + 1} / {totalQuestions}
-                    </span>
-                    <button
-                        onClick={onNext}
-                        disabled={currentQuestionIndex === totalQuestions - 1 && !allowNextAtEnd}
-                        className={`p-1.5 rounded hover:scale-110 transition-all ${theme === 'dark' ? 'hover:bg-gray-700' : 'hover:bg-gray-200'} disabled:opacity-50 disabled:cursor-not-allowed`}
-                        title="Next Question"
-                    >
-                        <ChevronRightIcon size={16} />
-                    </button>
                 </div>
             </div>
 
@@ -824,10 +811,9 @@ const QuestionPanel = ({
                 )}
             </div>
 
-            <div className={`p-4 border-t ${theme === 'dark' ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-gray-100'}`}>
-                <div className="text-xs text-center" style={{ color: theme === 'dark' ? '#9ca3af' : '#6b7280' }}>
-                    Points: {question.points || question.score || 10} • SQL Practice Question
-                </div>
+            {/* Graded: the student's score out of the question's marks; practice: no marks at all. */}
+            <div className={`px-4 py-2.5 border-t ${theme === 'dark' ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-gray-50'}`}>
+                <DbScoreLine graded={isGraded} got={myScore} max={maxMarksOf(question)} engineLabel={engineLabel} theme={theme} />
             </div>
 
             <ImageModal 
@@ -1085,6 +1071,15 @@ export default function DBQueryEditorPage({
 
     // MySQL / PostgreSQL / MongoDB: the question's own engine, else the exercise's.
     const engine = engineForExercise(exerciseData, currentQuestion)
+
+    // The top bar (Kalvi's manner): where the exercise sits, its name, the
+    // problems with their status, and the score on a graded exercise.
+    const isGradedExercise = exerciseData?.isGraded !== false
+    const exerciseTitle = exerciseData?.exerciseInformation?.exerciseName || nodeName || exerciseData?.title || 'Database exercise'
+    const trail = useDbTrail(category, subcategory)
+    const submissions = useDbSubmissions({ courseId, exerciseId: exerciseData?._id, category, questionIds: questions.map((q: any) => q?._id) })
+    const solvedSet = new Set<number>(questions.flatMap((q: any, i: number) => (submissions.status[String(q?._id)]?.submitted ? [i] : [])))
+    const myScore = submissions.status[String(currentQuestion?._id)]?.score ?? null
 
     // Where this question sits (the same values the submission sends): a
     // question that builds on the earlier ones continues, server-side, from
@@ -1455,6 +1450,8 @@ export default function DBQueryEditorPage({
             if (response.data.success) {
                 saveUserAttempts(currentQuestion._id)
                 live.answerSaved(currentQuestion._id, undefined, 0)
+                const serverScore = response.data?.data?.score
+                submissions.mark(currentQuestion._id, typeof serverScore === 'number' ? serverScore : null)
 
                 showToast({
                     type: 'success',
@@ -1737,6 +1734,22 @@ export default function DBQueryEditorPage({
         }
     }
 
+    // A question picked from the Problems list.
+    const goToQuestion = (index: number) => {
+        if (index === currentQuestionIndex || index < 0 || index >= questions.length) return
+        live.questionChanged(questions[currentQuestionIndex]?._id || null, questions[index]?._id || null)
+        setCurrentQuestionIndex(index)
+        const starter = questions[index]?.starterCode;
+        setQueryTabs([{
+            id: 'tab-1',
+            name: `Query ${index + 1}`,
+            query: starter || questionHeader(index, 'Question'),
+            isDirty: false
+        }])
+        setActiveTab('tab-1')
+        setQueryResults({})
+    }
+
     const toggleQuestionPanel = () => {
         setIsQuestionCollapsed(!isQuestionCollapsed)
     }
@@ -1857,134 +1870,40 @@ export default function DBQueryEditorPage({
 
             {/* Proctor → student messaging is now a header bell (see Top Navigation Bar). */}
 
-            {/* Top Navigation Bar */}
-            <div className={`flex items-center justify-between px-3 py-2 border-b transition-colors max-lg:flex-wrap max-lg:gap-2 ${currentTheme === 'dark'
-                ? 'border-gray-700 bg-gray-800'
-                : 'border-gray-300 bg-gray-100'
-                }`}>
-                <div className="flex items-center gap-2 max-sm:flex-wrap max-sm:min-w-0">
-                    <button
-                        onClick={onBack}
-                        className={`p-1.5 rounded hover:scale-110 transition-all max-sm:p-2 ${currentTheme === 'dark'
-                            ? 'hover:bg-gray-700 text-gray-400'
-                            : 'hover:bg-gray-200 text-gray-600'
-                            }`}
-                        title="Back"
-                    >
-                        <ArrowLeft className="w-4 h-4" />
-                    </button>
-
-                    <div className="flex items-center gap-1">
-                        <button
-                            onClick={() => setShowHistory(!showHistory)}
-                            className={`p-1.5 rounded hover:scale-110 transition-all max-sm:p-2 ${currentTheme === 'dark'
-                                ? 'hover:bg-gray-700 text-gray-400'
-                                : 'hover:bg-gray-200 text-gray-600'
-                                }`}
-                            title={showHistory ? "Hide History" : "Show History"}
-                        >
-                            <History className="w-4 h-4" />
-                        </button>
-                        <button
-                            onClick={() => setLayout(layout === 'horizontal' ? 'vertical' : 'horizontal')}
-                            className={`p-1.5 rounded hover:scale-110 transition-all max-lg:hidden ${currentTheme === 'dark'
-                                ? 'hover:bg-gray-700 text-gray-400'
-                                : 'hover:bg-gray-200 text-gray-600'
-                                }`}
-                            title="Toggle Layout"
-                        >
-                            {layout === 'horizontal' ? <SplitSquareHorizontal className="w-4 h-4" /> : <SplitSquareVertical className="w-4 h-4" />}
-                        </button>
-
-                        <div className="ml-2">
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 ml-4 max-sm:ml-0 max-sm:min-w-0">
-                        <span className={`text-xs ${currentTheme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>Database:</span>
-                        <span
-                            className={`text-xs border rounded px-2 py-1 max-sm:py-1.5 ${currentTheme === 'dark'
-                                ? 'border-gray-600 bg-gray-700 text-gray-300'
-                                : 'border-gray-300 bg-white text-gray-900'
-                                }`}
-                            title="Every run starts from a fresh database"
-                        >
-                            {ENGINE_LABEL[engine]}
-                        </span>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-2 max-lg:flex-wrap max-lg:ml-auto max-sm:ml-0">
-                    {/* Proctor message notification (ephemeral, test-only) — standalone only */}
-                    {!embedded && (
-                        <TestMessageBell assessmentId={exerciseData?._id ? String(exerciseData._id) : ""} />
-                    )}
-                    <button
-                        onClick={loadPreviousSubmission}
-                        disabled={isLoadingPrevious}
-                        className={`px-3 py-1 text-xs rounded flex items-center gap-1 hover:scale-105 transition-all ${currentTheme === 'dark'
-                            ? 'bg-gray-700 hover:bg-gray-600 text-gray-300'
-                            : 'bg-gray-200 hover:bg-gray-300 text-gray-700'
-                            } disabled:opacity-50 disabled:cursor-not-allowed`}
-                        title="Load Previous Submission"
-                    >
-                        {isLoadingPrevious ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <History className="w-3.5 h-3.5" />}
-                        {isLoadingPrevious ? 'Loading...' : 'Load Previous'}
-                    </button>
-
-                    <button
-                        onClick={clearResults}
-                        className={`px-3 py-1 text-xs rounded flex items-center gap-1 hover:scale-105 transition-all ${currentTheme === 'dark'
-                            ? 'bg-gray-700 hover:bg-gray-600 text-gray-300'
-                            : 'bg-gray-200 hover:bg-gray-300 text-gray-700'
-                            }`}
-                    >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Clear Results
-                    </button>
-
-                    <button
-                        onClick={runQuery}
-                        disabled={isRunning}
-                        className="px-3 py-1 text-xs rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1 hover:scale-105 transition-all"
-                    >
-                        {isRunning ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                            <Play className="w-3.5 h-3.5" />
-                        )}
-                        Run Query
-                    </button>
-
-                    <button
-                        onClick={runAllQueries}
-                        disabled={isRunning}
-                        className={`px-3 py-1 text-xs rounded flex items-center gap-1 hover:scale-105 transition-all ${currentTheme === 'dark'
-                            ? 'bg-purple-700 hover:bg-purple-600 text-white'
-                            : 'bg-purple-600 hover:bg-purple-700 text-white'
-                            } disabled:opacity-50 disabled:cursor-not-allowed`}
-                    >
-                        <Play className="w-3.5 h-3.5" />
-                        Run All
-                    </button>
-                    <button
-                        onClick={handleSubmit}
-                        disabled={isSubmitting || isSubmitDisabled()}
-                        className={`px-3 py-1 text-xs rounded flex items-center gap-1 hover:scale-105 transition-all ${isSubmitDisabled()
-                            ? 'bg-gray-400 cursor-not-allowed text-gray-700 opacity-50'
-                            : 'bg-green-600 hover:bg-green-700 text-white'
-                            } ${isSubmitting ? 'opacity-50 cursor-wait' : ''}`}
-                        title={isSubmitDisabled() ? `Maximum attempts reached (${Math.max(previousAttempts, userAttempts[currentQuestion._id] || 0)}/${exerciseData?.questionBehavior?.maxAttempts})` : 'Submit your answer'}
-                    >
-                        {isSubmitting ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                            <CheckCircle className="w-3.5 h-3.5" />
-                        )}
-                        {isSubmitDisabled() ? 'Max Attempts Reached' : (embedded ? 'Submit Answer' : 'Submit')}
-                    </button>
-                </div>
-            </div>
+            {/* Top bar (Kalvi's manner): where it sits › its name and engine; the
+                problems (list + Previous / Next); tools; Run / Run all / Submit. */}
+            <DbTopBar
+                trail={trail}
+                title={exerciseTitle}
+                engineLabel={ENGINE_LABEL[engine]}
+                theme={currentTheme}
+                onBack={onBack}
+                problems={questions.map((q: any, i: number) => ({ id: q?._id ?? i, title: q?.title || `Question ${i + 1}`, difficulty: q?.difficulty }))}
+                currentIndex={currentQuestionIndex}
+                solved={solvedSet}
+                onSelect={goToQuestion}
+                onPrev={handlePreviousQuestion}
+                onNext={handleNextQuestion}
+                prevDisabled={currentQuestionIndex === 0 && !onCrossPrev}
+                nextDisabled={currentQuestionIndex >= questions.length - 1 && !onCrossNext}
+                crossNav={!!onCrossPrev || !!onCrossNext}
+                historyOpen={showHistory}
+                onToggleHistory={() => setShowHistory(!showHistory)}
+                layout={layout}
+                onToggleLayout={() => setLayout(layout === 'horizontal' ? 'vertical' : 'horizontal')}
+                onLoadPrevious={loadPreviousSubmission}
+                loadingPrevious={isLoadingPrevious}
+                onClear={clearResults}
+                onRun={runQuery}
+                onRunAll={runAllQueries}
+                running={isRunning}
+                onSubmit={handleSubmit}
+                submitting={isSubmitting}
+                submitDisabled={isSubmitDisabled()}
+                submitLabel={isSubmitDisabled() ? 'Max attempts reached' : (embedded ? 'Submit answer' : 'Submit')}
+                submitTitle={isSubmitDisabled() ? `Maximum attempts reached (${Math.max(previousAttempts, userAttempts[currentQuestion._id] || 0)}/${exerciseData?.questionBehavior?.maxAttempts})` : 'Submit your answer'}
+                extra={!embedded ? <TestMessageBell assessmentId={exerciseData?._id ? String(exerciseData._id) : ""} /> : null}
+            />
 
             {/* Main Content Area — phones: one scroll column (question →
                 navigator bar → editor → results); lg+: unchanged split. */}
@@ -1999,6 +1918,9 @@ export default function DBQueryEditorPage({
                         onNext={handleNextQuestion}
                         allowPrevAtStart={!!onCrossPrev}
                         allowNextAtEnd={!!onCrossNext}
+                        isGraded={isGradedExercise}
+                        myScore={myScore}
+                        engineLabel={ENGINE_LABEL[engine]}
                         userAttempts={Math.max(
                             userAttempts[currentQuestion._id] || 0,
                             previousAttempts
@@ -2119,12 +2041,14 @@ export default function DBQueryEditorPage({
                 <div className="flex items-center gap-4 max-lg:flex-wrap max-lg:gap-x-3 max-lg:gap-y-1">
                     <span className="max-md:hidden">Query History: {queryHistory.length} items</span>
                     <span className="max-md:hidden">Total Tabs: {queryTabs.length}</span>
-                    <span>
-                        Attempts: {Math.max(
-                            previousAttempts,
-                            userAttempts[currentQuestion._id] || 0
-                        )}/{exerciseData?.questionBehavior?.maxAttempts || 3}
-                    </span>
+                    {exerciseData?.questionBehavior?.attemptLimitEnabled && (
+                        <span>
+                            Attempts: {Math.max(
+                                previousAttempts,
+                                userAttempts[currentQuestion._id] || 0
+                            )}/{exerciseData?.questionBehavior?.maxAttempts || 3}
+                        </span>
+                    )}
                     {isSubmitDisabled() && (
                         <span className="text-red-500 font-medium">Max Attempts Reached</span>
                     )}
