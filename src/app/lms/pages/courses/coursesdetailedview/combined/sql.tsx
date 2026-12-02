@@ -38,7 +38,7 @@ import 'react-toastify/dist/ReactToastify.css'
 import {
     engineForExercise, editorLanguageOf, ENGINE_LABEL, runDbScript, summarizeRun, schemaProbe, placeholderOf,
 } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler'
-import type { DbEngine, DbRunResponse, DbSchema } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler'
+import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler'
 import { DbResultsView, DbSchemaPanel } from '@/app/lms/pages/courses/coursesdetailedview/components/DbResultsView'
 
 // Types
@@ -612,12 +612,26 @@ export default function SqlEditor({
 
     // The exercise's languages pick the engine when the question has none
     exercise,
-    registerSubmit
+    registerSubmit,
+
+    // Where the question sits — lets a question that builds on the earlier
+    // ones continue from the student's own answers to them.
+    courseId,
+    nodeId,
+    nodeType,
+    category,
+    subcategory,
 }: SqlEditorProps) {
     // Which real database every run uses, and what it starts with: the
     // question's setup script, or (empty) the sample company database.
     const engine: DbEngine = engineForExercise(exercise, question)
     const setup = question?.setupScript || ''
+    const runContext: DbRunContext = {
+        courseId, exerciseId: exercise?._id, questionId: question?._id, nodeId, nodeType, category, subcategory,
+    }
+    // Past the first question, with no setup of its own, a question may
+    // continue from the earlier ones: its tables come from the server.
+    const mayContinue = currentQuestionIndex > 0 && !setup.trim()
     const startQuery = initialQuery ?? placeholderOf(engine)
     const currentTheme: "light" | "dark" = theme === "dark" ? "dark" : "light"
 
@@ -649,11 +663,12 @@ export default function SqlEditor({
     useEffect(() => {
         if (!showDatabaseControls) return
         let alive = true
-        runDbScript({ engine, script: schemaProbe(engine), setup }).then((r) => {
+        runDbScript({ engine, script: schemaProbe(engine), setup, context: mayContinue ? runContext : null }).then((r) => {
             if (alive && r.ok && r.schema) setSchema((prev) => prev ?? r.schema ?? null)
         })
         return () => { alive = false }
-    }, [engine, setup, showDatabaseControls])
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [engine, setup, showDatabaseControls, mayContinue, question?._id])
 
     const showToast = (notification: Omit<ToastNotification, 'id'>) => {
         const id = Date.now().toString()
@@ -716,7 +731,7 @@ export default function SqlEditor({
 
     // One run: a fresh database, the setup, then this script. Never throws.
     const execute = async (script: string): Promise<DbRunResponse> => {
-        const result = await runDbScript({ engine, script, setup })
+        const result = await runDbScript({ engine, script, setup, context: runContext })
         if (result.schema) setSchema(result.schema)
         const summary = summarizeRun(result)
         const lastRows = [...result.results].reverse().find(r => r.kind === 'rows')

@@ -34,7 +34,7 @@ import {
     engineForExercise, editorLanguageOf, fileExtensionOf, fileLanguageOf,
     schemaProbe, sampleSchema, placeholderOf, runDbScript, summarizeRun, ENGINE_LABEL, hasContent
 } from '../dbCompiler'
-import type { DbEngine, DbRunResponse, DbSchema } from '../dbCompiler'
+import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from '../dbCompiler'
 import { DbResultsView, DbSchemaPanel } from '../DbResultsView'
 
 // Types
@@ -1085,6 +1085,16 @@ export default function DBQueryEditorPage({
     // MySQL / PostgreSQL / MongoDB: the question's own engine, else the exercise's.
     const engine = engineForExercise(exerciseData, currentQuestion)
 
+    // Where this question sits (the same values the submission sends): a
+    // question that builds on the earlier ones continues, server-side, from
+    // the student's own saved answers to them.
+    const runContext: DbRunContext = {
+        courseId, exerciseId: exerciseData?._id, questionId: currentQuestion?._id,
+        nodeId: nodeId || '', nodeType: nodeType || '', category: category || 'We_Do', subcategory: subcategory || '',
+    }
+    // Past the first question, with no setup of its own, a question may continue from the earlier ones.
+    const mayContinue = currentQuestionIndex > 0 && !currentQuestion?.setupScript?.trim()
+
     // First lines of a question's editor, as a comment in that question's language.
     const questionHeader = (index: number, fallbackTitle: string) =>
         `${engineForExercise(exerciseData, questions[index]) === 'mongodb' ? '//' : '--'} Question ${index + 1}: ${questions[index]?.title || fallbackTitle}\n\n`
@@ -1110,18 +1120,21 @@ export default function DBQueryEditorPage({
         let cancelled = false
         // A question on the sample company database: its tables are known,
         // no run needed (keeps 100 students opening a page off the servers).
-        if (!currentQuestion?.setupScript?.trim()) {
+        // One that may continue from the earlier questions shows the tables
+        // the student's own earlier answers made, so it is asked for.
+        if (!currentQuestion?.setupScript?.trim() && !mayContinue) {
             setLastSchema(sampleSchema(engine))
             return
         }
         setLastSchema(null)
-        runDbScript({ engine, script: schemaProbe(engine), setup: currentQuestion?.setupScript }).then((r) => {
+        runDbScript({ engine, script: schemaProbe(engine), setup: currentQuestion?.setupScript, context: mayContinue ? runContext : null }).then((r) => {
             const schema = r.schema
             // A real run that finished first keeps its schema.
             if (!cancelled && schema) setLastSchema(prev => prev ?? schema)
         })
         return () => { cancelled = true }
-    }, [currentQuestion?._id, engine, currentQuestion?.setupScript])
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentQuestion?._id, engine, currentQuestion?.setupScript, mayContinue])
 
     useEffect(() => {
         if (currentQuestion && currentQuestion._id) {
@@ -1212,7 +1225,7 @@ export default function DBQueryEditorPage({
     const runScript = async (tabId: string, script: string, successTitle: string) => {
         setRunningTab(tabId)
         try {
-            const result = await runDbScript({ engine, script, setup: currentQuestion?.setupScript })
+            const result = await runDbScript({ engine, script, setup: currentQuestion?.setupScript, context: runContext })
             const summary = summarizeRun(result)
 
             setQueryResults(prev => ({

@@ -48,7 +48,31 @@ export interface DbRunResponse {
     database?: string | null
     timing?: { queueMs: number; runMs: number }
     error?: string
+    /** A question that builds on the earlier ones: which of the student's own
+     *  earlier answers ran first, which of them failed, which are not saved yet. */
+    chain?: DbChainInfo | null
 }
+
+export interface DbChainInfo {
+    replayed: string[]
+    failed: { label: string; error: string }[]
+    missing: string[]
+}
+
+/** Where a question sits, so the server can continue from the student's own
+ *  earlier answers in the same exercise (questions that build on each other). */
+export interface DbRunContext {
+    courseId?: string
+    exerciseId?: string
+    questionId?: string
+    nodeId?: string
+    nodeType?: string
+    category?: string
+    subcategory?: string
+}
+
+const fullContext = (c?: DbRunContext | null): c is Required<Omit<DbRunContext, 'subcategory'>> & DbRunContext =>
+    !!c && !!(c.courseId && c.exerciseId && c.questionId && c.nodeId && c.nodeType && c.category)
 
 const NAMES: Record<string, DbEngine> = {
     sql: 'mysql', mysql: 'mysql', mariadb: 'mysql',
@@ -99,14 +123,22 @@ function authHeaders(): Record<string, string> {
 
 /**
  * Runs a script on a fresh database. `setup` is the question's own setup
- * script; without one the sample company database is loaded.
+ * script; without one the sample company database is loaded. With a student's
+ * `context`, a question that builds on the earlier ones first replays the
+ * student's own saved answers to them (server-side), so Q2 sees Q1's schema.
  */
-export async function runDbScript({ engine, script, setup }: { engine: DbEngine; script: string; setup?: string | null }): Promise<DbRunResponse> {
+export async function runDbScript({ engine, script, setup, context }: {
+    engine: DbEngine; script: string; setup?: string | null; context?: DbRunContext | null
+}): Promise<DbRunResponse> {
     try {
         const res = await fetch(`${API_ORIGIN}/api/db/run`, {
             method: 'POST',
             headers: authHeaders(),
-            body: JSON.stringify({ engine, script, ...(setup && setup.trim() ? { setup } : { sample: true }) }),
+            body: JSON.stringify({
+                engine, script,
+                ...(setup && setup.trim() ? { setup } : { sample: true }),
+                ...(fullContext(context) ? { context } : {}),
+            }),
         })
         const data = await res.json().catch(() => ({}))
         if (!res.ok || data.ok === false) {
