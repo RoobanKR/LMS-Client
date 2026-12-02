@@ -11,12 +11,17 @@
 // chips beside it, so "‹ n of N ›" stays centred), and what to do with the file
 // is on the right. On a narrower viewer (under 820 px) the pager moves under
 // the name; under 480 px everything stacks. The pager's box takes a number:
-// Enter or leaving it goes to that slide or page.
+// Enter or leaving it goes to that slide or page. In full view of slides the
+// bar floats over the slide (`float`), so the slide fills the screen, and
+// fades away while the mouse rests (`away`).
 import React, { Fragment, useState } from "react"
 import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react"
 
 const CSS = `
   .vb-wrap { container-type: inline-size; flex-shrink: 0; position: relative; z-index: 5; }
+  .vb-wrap.vb-float { position: absolute; top: 0; left: 0; right: 0; z-index: 20; transition: opacity .3s ease; }
+  .vb-wrap.vb-float.vb-away { opacity: 0; pointer-events: none; }
+  .vb-wake { position: absolute; top: 0; left: 0; right: 0; height: 32px; z-index: 21; }
   .vb-bar {
     display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
     align-items: center; column-gap: 12px; row-gap: 8px;
@@ -129,6 +134,9 @@ export default function ViewerBar({
   subtitle,
   pager,
   actions,
+  float,
+  away,
+  onHover,
 }: {
   /** Where the file is: Course › Module › Topic › I Do › Learning Resources › PPT. */
   trail?: Array<string | null | undefined | false>
@@ -136,22 +144,36 @@ export default function ViewerBar({
   subtitle?: string
   pager?: ViewerPager | null
   actions?: React.ReactNode
+  /** Full view of slides (as Kalvi): the bar lies over the top of the file, which fills the screen. */
+  float?: boolean
+  /** With `float`: the bar has stepped aside (the mouse rested). */
+  away?: boolean
+  /** The mouse came onto the bar (true) or left it (false), so it can stay while the mouse is on it. */
+  onHover?: (over: boolean) => void
 }) {
   return (
-    <div className="vb-wrap">
-      <style>{CSS}</style>
-      <header className="vb-bar">
-        <Trail items={trail} keep={3} />
-        <div className="vb-title">
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <h2 className="vb-name" title={title}>{title}</h2>
-            {subtitle && <p className="vb-sub">{subtitle}</p>}
+    <>
+      <div className={`vb-wrap${float ? " vb-float" : ""}${float && away ? " vb-away" : ""}`}
+        onPointerEnter={onHover && (() => onHover(true))} onPointerLeave={onHover && (() => onHover(false))}>
+        <style>{CSS}</style>
+        <header className="vb-bar">
+          <Trail items={trail} keep={3} />
+          <div className="vb-title">
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <h2 className="vb-name" title={title}>{title}</h2>
+              {subtitle && <p className="vb-sub">{subtitle}</p>}
+            </div>
           </div>
-        </div>
-        <div className="vb-mid">{pager && <Pager {...pager} />}</div>
-        <div className="vb-actions">{actions}</div>
-      </header>
-    </div>
+          <div className="vb-mid">{pager && <Pager {...pager} />}</div>
+          <div className="vb-actions">{actions}</div>
+        </header>
+      </div>
+      {/* While the bar is away: a strip along the top edge of the screen. A slideshow's frame keeps
+          the mouse's moves to itself, so this is where the mouse coming up is seen (its moves reach
+          the viewer's listeners), bringing the bar back. It covers only the crumbs' row, which has
+          nothing to click, so a tap that brings the bar back can't land on a button. */}
+      {float && away && <div className="vb-wake" aria-hidden="true" />}
+    </>
   )
 }
 

@@ -775,6 +775,33 @@ export default function PPTViewer({
   const { pdfFlex, aiFlexActual, notesFlexActual } = computeLayout()
   const currentImageUrl = safeSlideImages[currentSlide - 1]
 
+  // ── Full view (as Kalvi): the slides fill the screen. Kept on top of the page, the bar
+  // left a strip of the screen wider than 16:9 under it, so the slide stood between two
+  // black bands. Now the bar lies over the slide's top and steps aside once the mouse has
+  // rested 2.5 s; a move (over the slideshow's frame: up at the screen's top edge), a click
+  // or a key brings it back, and it stays while the mouse is on it. With notes, the AI or
+  // a quiz open it keeps its place above them.
+  const floatBar = isFullscreen && !notesOpen && !aiOpen && !activeMcqGroup
+  const [barAway, setBarAway] = useState(false)
+  const barHover = useRef(false)
+  const barTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wakeBar = useCallback(() => {
+    setBarAway(false)
+    if (barTimer.current) clearTimeout(barTimer.current)
+    if (floatBar && !barHover.current) barTimer.current = setTimeout(() => setBarAway(true), 2500)
+  }, [floatBar])
+  useEffect(() => {
+    wakeBar()
+    if (!floatBar) return
+    const events = ["pointermove", "pointerdown", "keydown"] as const
+    events.forEach(ev => window.addEventListener(ev, wakeBar))
+    return () => {
+      if (barTimer.current) clearTimeout(barTimer.current)
+      events.forEach(ev => window.removeEventListener(ev, wakeBar))
+    }
+  }, [floatBar, wakeBar])
+  const onBarHover = useCallback((over: boolean) => { barHover.current = over; wakeBar() }, [wakeBar])
+
   // ── The bar over the slides (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›.
   // Slide images and the LibreOffice show; Office Online has its own controls
   // and the Office / Google page fallback has no slides to count.
@@ -815,11 +842,14 @@ export default function PPTViewer({
         }}
       >
         {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
-            what to do with it. It stays in full view too. */}
+            what to do with it. In full view it floats over the slide (floatBar). */}
         <ViewerBar
           trail={hierarchy}
           title={title}
           pager={pager}
+          float={floatBar}
+          away={barAway}
+          onHover={onBarHover}
           actions={
             <>
               {/* Download — only for a file whose Allow Download is on */}
