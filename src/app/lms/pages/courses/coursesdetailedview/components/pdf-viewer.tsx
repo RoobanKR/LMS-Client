@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  X, Download, ZoomIn, ZoomOut, Maximize, Minimize,
-  FileText, HelpCircle, Check, ChevronRight, ChevronLeft,
-  Sparkles, MessageCircle, Menu, BookOpen, Book,
+  X, Download, Maximize, Minimize,
+  FileText, HelpCircle, Check,
+  Sparkles, MessageCircle, BookOpen, Book,
 } from "lucide-react"
 import NotesPanel from "./notes-panel"
 import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
+import ViewerBar, { BarButton, BarClose, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
 import AnchorNoteIndicator, { hasAnchoredNotes } from "./AnchorNoteIndicator"
 import { fetchNotesByResource, type Note } from "../api/notesPanelService"
 import {
@@ -449,40 +450,6 @@ interface PDFViewerProps {
   // for a file whose Allow Download is on.
   onDownload?: () => void
 }
-
-// ─── TOOLBAR CHIP ─────────────────────────────────────────────────────────────
-function ToolbarBtn({
-  children,
-  onClick,
-  active,
-  activeClass = "active-purple",
-  className = "",
-  title,
-  disabled,
-  style,
-}: {
-  children: React.ReactNode
-  onClick?: () => void
-  active?: boolean
-  activeClass?: string
-  className?: string
-  title?: string
-  disabled?: boolean
-  style?: React.CSSProperties
-}) {
-  return (
-    <button
-      className={`pdf-toolbar-btn${active?" "+activeClass:""}${className?" "+className:""}`}
-      onClick={onClick}
-      title={title}
-      disabled={disabled}
-      style={style}
-    >
-      {children}
-    </button>
-  )
-}
-
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
 function PanelHeader({
   children,
@@ -529,12 +496,9 @@ export default function PDFViewer({
   const [pdfDoc, setPdfDoc] = useState<any>(null)
   const [totalPages, setTotalPages] = useState(0)
   const [currentPage, setCurrentPage] = useState(1)
-  const [pageInput, setPageInput] = useState("1")
   const [scale, setScale] = useState(1.4)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [showNavConfirm, setShowNavConfirm] = useState(false)
-  const [pendingNavCrumb, setPendingNavCrumb] = useState<{ crumb: string; index: number } | null>(null)
 
   // ── Panel visibility
   const [aiOpen, setAiOpen] = useState(false)
@@ -795,24 +759,9 @@ export default function PDFViewer({
     if (next<currentPage) {
       triggeredPages.current.forEach(pg => { if (pg>=next) triggeredPages.current.delete(pg) })
     }
-    setPageInput(String(next))
     const el = pageRefs.current[next-1]
     if (el) el.scrollIntoView({ behavior:"smooth", block:"center" })
     else setCurrentPage(next)
-  }
-
-  // Keep input in sync when page changes via scroll
-  useEffect(() => { setPageInput(String(currentPage)) }, [currentPage])
-
-  const commitPageInput = () => {
-    const n = parseInt(pageInput, 10)
-    if (!isNaN(n)) scrollToPage(n)
-    else setPageInput(String(currentPage))
-  }
-
-  const handlePageInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") { e.currentTarget.blur(); commitPageInput() }
-    if (e.key === "Escape") { setPageInput(String(currentPage)); e.currentTarget.blur() }
   }
 
   // ── Resize logic
@@ -860,16 +809,21 @@ export default function PDFViewer({
     }
   }, [aiOpen, notesOpen, aiFlex, notesFlex])
 
-  // ── Keyboard
+  // ── Keyboard: → ↓ PageDown next page, ← ↑ PageUp back, F full view.
+  // Not while typing (the page box, notes, AI chat) or in a quiz.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (activeMcqGroup) return
+      if (activeMcqGroup || e.ctrlKey || e.metaKey || e.altKey) return
+      const t = e.target as HTMLElement
+      if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
       if (e.key==="Escape" && isFullscreen) document.exitFullscreen?.()
-      if (e.key==="ArrowRight"||e.key==="ArrowDown") { e.preventDefault(); scrollToPage(currentPage+1) }
-      if (e.key==="ArrowLeft"||e.key==="ArrowUp") { e.preventDefault(); scrollToPage(currentPage-1) }
+      if (e.key==="ArrowRight"||e.key==="ArrowDown"||e.key==="PageDown") { e.preventDefault(); scrollToPage(currentPage+1) }
+      if (e.key==="ArrowLeft"||e.key==="ArrowUp"||e.key==="PageUp") { e.preventDefault(); scrollToPage(currentPage-1) }
+      if (e.key==="f"||e.key==="F") { e.preventDefault(); handleFullscreen() }
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage, totalPages, isFullscreen, activeMcqGroup])
 
   useEffect(() => {
@@ -928,6 +882,40 @@ export default function PDFViewer({
 
   const { pdfFlex, aiFlexActual, notesFlexActual } = computeLayout()
 
+  // ── The bar over the pages (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›
+  const pageNotes = notesEnabled && fileId ? resourceNotes.filter(n => n.anchor?.page === currentPage) : []
+  const pager: ViewerPager | null = loadError ? null : {
+    word: "Page",
+    page: currentPage,
+    total: totalPages,
+    onPage: scrollToPage,
+    onPrev: () => scrollToPage(currentPage - 1),
+    onNext: () => scrollToPage(currentPage + 1),
+    atStart: currentPage <= 1,
+    atEnd: currentPage >= totalPages,
+    disabled: !totalPages || !!activeMcqGroup,
+    zoom: {
+      value: scale, min: 0.5, max: 3,
+      onIn: () => setScale(z => Math.min(3, +(z + 0.25).toFixed(2))),
+      onOut: () => setScale(z => Math.max(0.5, +(z - 0.25).toFixed(2))),
+    },
+    chips: (
+      <>
+        {(activeMcqGroup || pagesWithMcqs.has(currentPage)) && <QuizChip open={!!activeMcqGroup} />}
+        <NoteChip count={pageNotes.length} word="Page" page={currentPage}
+          onClick={() => { setPendingFilterNoteId(pageNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
+        {completionPct > 0 && (
+          <span title={`${Math.round(completionPct)}% read`} style={{ display:"inline-flex", alignItems:"center", gap:5 }}>
+            <span style={{ width:44, height:4, background:"#e2e0db", borderRadius:99, overflow:"hidden" }}>
+              <span style={{ display:"block", height:"100%", width:`${completionPct}%`, background:"#3E8E5A", borderRadius:99, transition:"width .6s" }} />
+            </span>
+            <span style={{ fontSize:11, fontWeight:600, color:"#6b6f76" }}>{Math.round(completionPct)}%</span>
+          </span>
+        )}
+      </>
+    ),
+  }
+
   return (
     <>
       <style>{GLOBAL_STYLES}</style>
@@ -941,104 +929,30 @@ export default function PDFViewer({
           fontFamily:"'Poppins','Google Sans','Segoe UI',system-ui,sans-serif",
         }}
       >
-        {/* ── TOP TOOLBAR ──────────────────────────────────────────────────── */}
-       {!isFullscreen && (
-  <div className="pdf-topbar" style={{
-    display:"flex", alignItems:"center",
-    padding:"10px 12px 0 12px", gap:8, flexShrink:0,
-  }}>
-    {/* ── Breadcrumbs */}
-    <div className="pdf-crumbs" style={{
-      display:"flex", alignItems:"center", gap:4,
-      flex:1, minWidth:0, overflow:"hidden",
-    }}>
-      {/* File icon */}
-      <div style={{ width:22,height:22,borderRadius:6,background:"linear-gradient(135deg,#F97316,#EA580C)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0 }}>
-        <FileText size={11} style={{ color:"white" }} />
-      </div>
-
-      {/* Hierarchy breadcrumbs */}
-      {hierarchy.length > 0 ? (
-        <>
-          {hierarchy.map((crumb, idx) => (
-            <React.Fragment key={idx}>
-              <button
-                onClick={() => { setPendingNavCrumb({ crumb, index: idx }); setShowNavConfirm(true) }}
-                style={{ background:"none",border:"none",cursor:"pointer",fontSize:12,fontWeight:500,color:"#4B5563",padding:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:120,flexShrink:1,transition:"color 0.15s" }}
-                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color="#111827" }}
-                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color="#4B5563" }}
-              >
-                {crumb}
-              </button>
-              {idx < hierarchy.length - 1 && (
-                <ChevronRight size={12} style={{ color:"#9ca3af", flexShrink:0 }} />
+        {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
+            what to do with it. It stays in full view too. */}
+        <ViewerBar
+          trail={hierarchy}
+          title={fileName}
+          pager={pager}
+          actions={
+            <>
+              {/* Download — only for a file whose Allow Download is on */}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
+              {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
+              {showNotesButton && (
+                <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
+                  title={notesOpen ? "Close notes" : "Your notes on this file"} />
               )}
-            </React.Fragment>
-          ))}
-          {/* File name at end */}
-          <ChevronRight size={12} style={{ color:"#9ca3af", flexShrink:0 }} />
-          <span style={{
-            fontSize:12, fontWeight:700, color:"#111827",
-            overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap",
-            maxWidth:200, flexShrink:0,
-          }}>
-            {fileName}
-          </span>
-        </>
-      ) : (
-        <span style={{ fontSize:12,fontWeight:700,color:"#111827",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap" }}>
-          {fileName}
-        </span>
-      )}
-    </div>
-
-    {/* ── Right actions */}
-    <div style={{ display:"flex",alignItems:"center",gap:6,flexShrink:0 }}>
-      {showAIButton && (
-        <ToolbarBtn onClick={handleAIToggle} active={aiOpen} activeClass="active-purple">
-          <Sparkles size={12} /> AI Assistant
-        </ToolbarBtn>
-      )}
-
-      {showNotesButton && (
-        <ToolbarBtn onClick={handleNotesToggle} active={notesOpen} activeClass="active-blue">
-          <BookOpen size={12} /> Notes
-        </ToolbarBtn>
-      )}
-
-      <ToolbarBtn
-        onClick={toggleDictionary}
-        active={dictionaryOn}
-        activeClass="active-purple"
-        title={dictionaryOn ? "Dictionary on — hover any word to see its meaning" : "Dictionary off — click to enable hover meanings"}
-      >
-        <Book size={12} /> Dictionary
-      </ToolbarBtn>
-
-      <div style={{ width:1,height:22,background:"rgba(0,0,0,0.1)" }} />
-
-      {/* Download — only for a file whose Allow Download is on */}
-{onDownload && (
-  <ToolbarBtn onClick={onDownload} className="icon-only" title="Download">
-    <Download size={13} />
-  </ToolbarBtn>
-)}
-
-      <ToolbarBtn onClick={handleFullscreen} className="icon-only" title="Toggle fullscreen">
-        <Maximize size={13} />
-      </ToolbarBtn>
-      <button
-        onClick={handleClose}
-        style={{ display:"flex",alignItems:"center",justifyContent:"center",width:32,height:32,borderRadius:9,border:"none",cursor:"pointer",background:"#FEF2F2",color:"#DC2626",flexShrink:0,transition:"all 0.15s" }}
-        title="Close"
-        onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background="#FEE2E2" }}
-        onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background="#FEF2F2" }}
-      >
-        <X size={15} />
-      </button>
-    </div>
-  </div>
-)}
+              <BarButton icon={<Book size={14} />} label="Dictionary" on={dictionaryOn} onClick={toggleDictionary} extra
+                title={dictionaryOn ? "Dictionary on — hover any word to see its meaning" : "Dictionary off — click to enable hover meanings"} />
+              <BarButton icon={isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
+                label={isFullscreen ? "Exit full view" : "Full view"}
+                title={isFullscreen ? "Exit full view (Esc)" : "Full view (F)"} onClick={handleFullscreen} iconOnly />
+              <BarClose onClick={handleClose} />
+            </>
+          }
+        />
 
         {/* ── THREE-PANEL ROW ───────────────────────────────────────────────── */}
         <div
@@ -1046,9 +960,9 @@ export default function PDFViewer({
           className="pdf-panels-row"
           style={{
             flex:1, display:"flex",
-            padding: GAP, gap:0,
+            padding: isFullscreen ? 0 : GAP, gap:0,
             minHeight:0, overflow:"hidden",
-            paddingTop: isFullscreen ? GAP : GAP,
+            background: isFullscreen ? "#101114" : undefined,
           }}
         >
           {/* ─── LEFT: AI Panel ─────────────────────────────────────────── */}
@@ -1124,8 +1038,8 @@ export default function PDFViewer({
             </>
           )}
 
-          {/* ─── CENTER: PDF Panel ──────────────────────────────────────── */}
-          <div className="panel-card" style={{ flex: pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative" }}>
+          {/* ─── CENTER: the pages, straight on the grey stage (as Kalvi) ─── */}
+          <div style={{ flex: pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:"column", overflow:"hidden" }}>
             {/* Contextual notes indicator — pinned to the panel (not scrolled with content) */}
             {notesEnabled && fileId && resourceNotes.length > 0 && (
               <AnchorNoteIndicator
@@ -1142,102 +1056,13 @@ export default function PDFViewer({
                 }}
               />
             )}
-            {/* PDF Panel Header — 3 columns */}
-            <div className="panel-header-neutral" style={{ display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 14px",flexShrink:0,borderRadius:"14px 14px 0 0",gap:8 }}>
-              {/* Left: filename */}
-              <div style={{ display:"flex",alignItems:"center",gap:7,flex:1,minWidth:0 }}>
-                <div style={{ width:22,height:22,borderRadius:6,background:"#F3F4F6",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0 }}>
-                  <FileText size={11} style={{ color:"#9ca3af" }} />
-                </div>
-                <span style={{ fontSize:12,fontWeight:600,color:"#6b7280",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap" }}>{fileName}</span>
-              </div>
-              {/* Center: page navigation */}
-              <div style={{ display:"flex",alignItems:"center",gap:6,flexShrink:0 }}>
-                <button
-                  onClick={() => scrollToPage(currentPage-1)}
-                  disabled={currentPage<=1||!!activeMcqGroup}
-                  style={{ background:"none",border:"1.5px solid currentColor",cursor:(currentPage<=1||!!activeMcqGroup)?"not-allowed":"pointer",color:currentPage<=1?"#D1D5DB":"#6b7280",display:"flex",alignItems:"center",padding:"3px 8px",borderRadius:6,fontSize:11,fontWeight:600,transition:"all 0.15s" }}
-                >
-                  Prev
-                </button>
-                {pagesWithMcqs.has(currentPage) && (
-                  <div style={{ width:7,height:7,borderRadius:"50%",background:"#F97316",boxShadow:"0 0 0 2px rgba(249,115,22,0.25)",flexShrink:0 }} title="Quiz on this page" />
-                )}
-                <input
-                  className="pdf-page-input"
-                  type="number"
-                  min={1}
-                  max={totalPages||1}
-                  value={pageInput}
-                  onChange={e => setPageInput(e.target.value)}
-                  onBlur={commitPageInput}
-                  onKeyDown={handlePageInputKeyDown}
-                  disabled={!!activeMcqGroup}
-                />
-                <span style={{ fontSize:12,color:"#9ca3af",fontWeight:500 }}>/ {totalPages||"—"}</span>
-                {notesEnabled && fileId && (() => {
-                  const pageNotes = resourceNotes.filter(n => n.anchor?.page === currentPage)
-                  if (pageNotes.length === 0) return null
-                  return (
-                    <button
-                      title={`${pageNotes.length} note${pageNotes.length>1?'s':''} on page ${currentPage} — click to open`}
-                      onClick={() => { setPendingFilterNoteId(pageNotes[0]._id); setNotesOpen(true); onNotesStateChange?.(true) }}
-                      style={{ display:"flex",alignItems:"center",gap:4,padding:"3px 8px",background:"#FFF7ED",border:"1px solid #FED7AA",borderRadius:8,fontSize:10,fontWeight:700,color:"#EA580C",cursor:"pointer",animation:"pulse 2.5s infinite" }}
-                    >
-                      <span style={{ width:6,height:6,borderRadius:"50%",background:"#F97316" }} />
-                      {pageNotes.length} note{pageNotes.length>1?'s':''}
-                    </button>
-                  )
-                })()}
-                <button
-                  onClick={() => scrollToPage(currentPage+1)}
-                  disabled={currentPage>=totalPages||!!activeMcqGroup}
-                  style={{ background:"none",border:"1.5px solid currentColor",cursor:(currentPage>=totalPages||!!activeMcqGroup)?"not-allowed":"pointer",color:currentPage>=totalPages?"#D1D5DB":"#6b7280",display:"flex",alignItems:"center",padding:"3px 8px",borderRadius:6,fontSize:11,fontWeight:600,transition:"all 0.15s" }}
-                >
-                  Next
-                </button>
-                {activeMcqGroup && (
-                  <span style={{ display:"flex",alignItems:"center",gap:4,padding:"3px 10px",background:"#F97316",borderRadius:8,fontSize:11,fontWeight:700,color:"white",animation:"pulse 2s infinite" }}>
-                    <HelpCircle size={11} /> Quiz…
-                  </span>
-                )}
-              </div>
-              {/* Right: zoom + progress */}
-              <div style={{ display:"flex",alignItems:"center",gap:6,flex:1,justifyContent:"flex-end" }}>
-                {completionPct > 0 && (
-                  <div style={{ display:"flex",alignItems:"center",gap:5 }} title={`${Math.round(completionPct)}% complete`}>
-                    <div style={{ width:44,height:4,background:"rgba(0,0,0,0.1)",borderRadius:99,overflow:"hidden" }}>
-                      <div style={{ height:"100%",background:"linear-gradient(90deg,#F97316,#EA580C)",borderRadius:99,width:`${completionPct}%`,transition:"width 0.6s" }} />
-                    </div>
-                    <span style={{ fontSize:10,color:"#6b7280",fontWeight:700 }}>{Math.round(completionPct)}%</span>
-                  </div>
-                )}
-                <button onClick={() => setScale(z=>Math.max(0.5,+(z-0.25).toFixed(2)))}
-                  style={{ background:"none",border:"none",cursor:"pointer",color:"#6b7280",display:"flex",padding:"3px 5px",borderRadius:6,transition:"all 0.15s" }}
-                  onMouseEnter={e=>(e.currentTarget.style.background="#f3f4f6")}
-                  onMouseLeave={e=>(e.currentTarget.style.background="none")}
-                >
-                  <ZoomOut size={13} />
-                </button>
-                <span style={{ fontSize:12,color:"#374151",minWidth:38,textAlign:"center",fontWeight:600 }}>{Math.round(scale*100)}%</span>
-                <button onClick={() => setScale(z=>Math.min(3,+(z+0.25).toFixed(2)))}
-                  style={{ background:"none",border:"none",cursor:"pointer",color:"#6b7280",display:"flex",padding:"3px 5px",borderRadius:6,transition:"all 0.15s" }}
-                  onMouseEnter={e=>(e.currentTarget.style.background="#f3f4f6")}
-                  onMouseLeave={e=>(e.currentTarget.style.background="none")}
-                >
-                  <ZoomIn size={13} />
-                </button>
-              </div>
-            </div>
-
             <div
               ref={scrollRef}
               style={{
                 flex:1, overflowY:"auto", overflowX:"auto",
                 display:"flex", flexDirection:"column", alignItems:"center",
-                gap:18, padding:"18px 16px",
-                background:"#EAECF0",
-                borderRadius:"0 0 14px 14px",
+                gap:18, padding: isFullscreen ? "18px 0" : "8px 6px",
+                background:"transparent",
                 position:"relative",
                 scrollbarWidth:"thin",
                 scrollbarColor:"rgba(0,0,0,0.15) transparent",
@@ -1386,57 +1211,6 @@ export default function PDFViewer({
             </>
           )}
         </div>
-
-        {/* Fullscreen exit button */}
-        {isFullscreen && (
-          <button onClick={() => document.exitFullscreen?.()}
-            style={{
-              position:"fixed",top:16,right:16,zIndex:2100,
-              display:"flex",alignItems:"center",gap:6,
-              padding:"9px 18px",background:"rgba(0,0,0,0.7)",color:"white",
-              border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,
-              cursor:"pointer",fontSize:13,fontWeight:600,
-              backdropFilter:"blur(8px)",
-            }}
-          >
-            <Minimize size={15} /> Exit Fullscreen
-          </button>
-        )}
-
-        {/* ── Navigation Confirmation Dialog */}
-        {showNavConfirm && (
-          <div style={{ position:"fixed",inset:0,zIndex:4000,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,0.45)",backdropFilter:"blur(6px)" }}>
-            <div style={{ background:"white",borderRadius:18,padding:"32px",width:380,maxWidth:"calc(100vw - 32px)",boxShadow:"0 24px 64px rgba(0,0,0,0.2)",border:"1px solid rgba(0,0,0,0.06)",animation:"slideUp 0.2s ease-out" }}>
-              <div style={{ width:48,height:48,borderRadius:14,background:"#FEF3C7",display:"flex",alignItems:"center",justifyContent:"center",marginBottom:16 }}>
-                <span style={{ fontSize:22 }}>⚠️</span>
-              </div>
-              <h3 style={{ fontSize:16,fontWeight:700,color:"#111827",margin:"0 0 8px" }}>Navigate away?</h3>
-              <p style={{ fontSize:13,color:"#6b7280",margin:"0 0 24px",lineHeight:1.6 }}>Are you sure you want to navigate away from this document?</p>
-              <div style={{ display:"flex",gap:10,justifyContent:"flex-end" }}>
-                <button
-                  onClick={() => { setShowNavConfirm(false); setPendingNavCrumb(null) }}
-                  style={{ padding:"9px 20px",borderRadius:10,border:"1.5px solid #E5E7EB",background:"white",color:"#374151",fontSize:13,fontWeight:600,cursor:"pointer",transition:"all 0.15s" }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background="#F9FAFB" }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background="white" }}
-                >
-                  No, stay
-                </button>
-                <button
-                  onClick={() => {
-                    setShowNavConfirm(false)
-                    if (pendingNavCrumb) onBreadcrumbNavigate?.(pendingNavCrumb.crumb, pendingNavCrumb.index)
-                    handleClose()
-                  }}
-                  style={{ padding:"9px 20px",borderRadius:10,border:"none",background:"linear-gradient(135deg,#F97316,#EA580C)",color:"white",fontSize:13,fontWeight:600,cursor:"pointer",transition:"all 0.15s",boxShadow:"0 4px 12px rgba(249,115,22,0.3)" }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.opacity="0.9" }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.opacity="1" }}
-                >
-                  Yes, leave
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </>
   )

@@ -1585,6 +1585,20 @@ const getExercisesForActivity = (): any[] => {
     }
   }
 
+  // Where an open file is, across the top of its viewer (ViewerBar, as Kalvi):
+  // Course › Module › Topic › I Do › Learning Resources › PPT
+  const viewerTrail = (kind: string): string[] => {
+    const tabKey = ({ "i-do": "I_Do", "we-do": "We_Do", "you-do": "You_Do" } as Record<string, "I_Do" | "We_Do" | "You_Do">)[selectedMethod]
+    const activity = tabKey ? subcategories[tabKey]?.find(s => s.key === selectedActivity)?.label : undefined
+    return [
+      courseData?.courseName,
+      ...currentHierarchy,
+      tabKey ? METHOD_CFG[selectedMethod as keyof typeof METHOD_CFG]?.label : undefined,
+      activity || selectedActivity || undefined,
+      kind,
+    ].filter((x): x is string => typeof x === "string" && !!x.trim())
+  }
+
   const getAvailableResourceTypes = (): ResourceType[] => {
     if (!selectedMethod || !selectedActivity || !selectedItem?.pedagogy) return []
     const types: ResourceType[] = []
@@ -3388,7 +3402,7 @@ const getExercisesForActivity = (): any[] => {
           aiChatEnabled={courseData?.resourcesType?.iDo?.word?.aiChat ?? true}
           aiSummaryEnabled={courseData?.resourcesType?.iDo?.word?.aiSummary ?? true}
           notesEnabled={courseData?.resourcesType?.iDo?.notes?.enabled ?? true}
-          hierarchy={[courseData?.courseName, ...currentHierarchy].filter(Boolean)}
+          hierarchy={viewerTrail("Word")}
           currentItemTitle={selectedItem?.title}
           onNotesClick={() => setShowNotesPanel(true)}
           onNotesStateChange={v => setShowNotesPanel(v)}
@@ -3470,7 +3484,7 @@ const getExercisesForActivity = (): any[] => {
             showNotesPanel={showNotesPanel}
             {...viewerFeaturesFor("ppt")}
             viewerMode={(courseData?.resourcesType?.iDo?.ppt as { viewer?: PptViewerMode } | undefined)?.viewer}
-            hierarchy={currentHierarchy}
+            hierarchy={viewerTrail("PPT")}
             currentItemTitle={selectedItem?.title}
             initialMcqs={activeViewer.resource.mcqQuestions || []}
             fileId={activeViewer.resource.id}
@@ -3501,7 +3515,7 @@ const getExercisesForActivity = (): any[] => {
             fileId={activeViewer.resource.id}
             courseId={courseId}
             {...viewerFeaturesFor("pdf")}
-            hierarchy={[courseData?.courseName, ...currentHierarchy].filter(Boolean)}
+            hierarchy={viewerTrail("PDF")}
             currentItemTitle={selectedItem?.title}
             onNotesClick={() => setShowNotesPanel(true)}
             onNotesStateChange={v => setShowNotesPanel(v)}

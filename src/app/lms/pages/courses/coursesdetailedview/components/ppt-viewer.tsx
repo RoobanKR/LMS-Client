@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  X, Download, ZoomIn, ZoomOut, Maximize, Minimize,
-  FileText, HelpCircle, Check, ChevronRight, ChevronLeft,
+  X, Download, Maximize, Minimize,
+  FileText, HelpCircle, Check,
   Sparkles, MessageCircle, BookOpen,
 } from "lucide-react"
 import NotesPanel from "./notes-panel"
@@ -13,6 +13,7 @@ import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
 import { API_ORIGIN } from '@/lib/apiBase'
 import PptShowFrame, { pptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "../../components/PptShowFrame"
+import ViewerBar, { BarButton, BarClose, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
 
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -362,36 +363,6 @@ interface PPTViewerProps {
   onDownload?: () => void
 }
 
-// ─── TOOLBAR BUTTON ───────────────────────────────────────────────────────────
-function ToolbarBtn({
-  children,
-  onClick,
-  active,
-  activeClass = "active-purple",
-  className = "",
-  title,
-  disabled,
-}: {
-  children: React.ReactNode
-  onClick?: () => void
-  active?: boolean
-  activeClass?: string
-  className?: string
-  title?: string
-  disabled?: boolean
-}) {
-  return (
-    <button
-      className={`ppt-toolbar-btn${active ? " " + activeClass : ""}${className ? " " + className : ""}`}
-      onClick={onClick}
-      title={title}
-      disabled={disabled}
-    >
-      {children}
-    </button>
-  )
-}
-
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
 function PanelHeader({
   children,
@@ -514,12 +485,9 @@ export default function PPTViewer({
   // ── Viewer state
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [currentSlide, setCurrentSlide] = useState(1)
-  const [pageInput, setPageInput] = useState("1")
   const [imgLoaded, setImgLoaded] = useState(false)
   const [imgError, setImgError] = useState(false)
   const [slideScale, setSlideScale] = useState(1.2)
-  const [showNavConfirm, setShowNavConfirm] = useState(false)
-  const [pendingNavCrumb, setPendingNavCrumb] = useState<{ crumb: string; index: number } | null>(null)
 
   // ── Iframe fallback state (used when no slideImages)
   const [iframeLoading, setIframeLoading] = useState(true)
@@ -650,8 +618,8 @@ export default function PPTViewer({
       return
     }
     const clamped = Math.max(1, Math.min(totalSlides || 1, n))
+    if (clamped === currentSlide) return
     setCurrentSlide(clamped)
-    setPageInput(String(clamped))
     setImgLoaded(false)
     setImgError(false)
   }, [totalSlides, isLibreShow, currentSlide])
@@ -659,11 +627,6 @@ export default function PPTViewer({
   // animations to play, so "first/last" come from the show itself.
   const atFirstSlide = isLibreShow ? !showState?.canPrev : currentSlide <= 1
   const atLastSlide = isLibreShow ? !showState?.canNext : currentSlide >= totalSlides
-
-  // ── Keep pageInput in sync when slide changes via keyboard/buttons
-  useEffect(() => {
-    setPageInput(String(currentSlide))
-  }, [currentSlide])
 
   // ── Preload adjacent slides so flips are instant
   useEffect(() => {
@@ -680,7 +643,6 @@ export default function PPTViewer({
   // ── Reset on new slideImages
   useEffect(() => {
     setCurrentSlide(1)
-    setPageInput("1")
     setImgLoaded(false)
     setImgError(false)
     triggeredSlides.current.clear()
@@ -695,23 +657,6 @@ export default function PPTViewer({
       setActiveMcqGroup({ slide: currentSlide, questions: slideQuestions })
     }
   }, [currentSlide, mcqQuestions, activeMcqGroup])
-
-  // ── Page input handlers
-  const handlePageInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setPageInput(e.target.value)
-  }
-
-  const commitPageInput = () => {
-    const n = parseInt(pageInput, 10)
-    if (!isNaN(n)) goToSlide(n)
-    else setPageInput(String(currentSlide))
-  }
-
-  const handlePageInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") { e.currentTarget.blur(); commitPageInput() }
-    if (e.key === "Escape") { setPageInput(String(currentSlide)); e.currentTarget.blur() }
-  }
-
 
   // ── Fullscreen
   const handleFullscreen = async () => {
@@ -779,18 +724,30 @@ export default function PPTViewer({
     }
   }, [aiOpen, notesOpen, aiFlex, notesFlex])
 
-  // ── Keyboard navigation
+  // ── Keyboard, as Kalvi: → ↓ PageDown Space next, ← ↑ PageUp back, F full
+  // view. Not while typing (the slide box, notes, AI chat) or in a quiz.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (activeMcqGroup) return
-      if ((e.target as HTMLElement).tagName === "INPUT") return
+      if (activeMcqGroup || e.ctrlKey || e.metaKey || e.altKey) return
+      const t = e.target as HTMLElement
+      if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
       if (e.key === "Escape" && isFullscreen) document.exitFullscreen?.()
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); goToSlide(currentSlide + 1) }
-      if (e.key === "ArrowLeft"  || e.key === "ArrowUp")   { e.preventDefault(); goToSlide(currentSlide - 1) }
+      const next = ["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)
+      const back = ["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)
+      // Space on a focused button presses that button instead
+      if ((next || back) && !(e.key === " " && t.tagName === "BUTTON")) {
+        e.preventDefault()
+        if (next && !atLastSlide) goToSlide(currentSlide + 1)
+        if (back && !atFirstSlide) goToSlide(currentSlide - 1)
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault()
+        handleFullscreen()
+      }
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
-  }, [activeMcqGroup, isFullscreen, currentSlide, goToSlide])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMcqGroup, isFullscreen, currentSlide, goToSlide, atFirstSlide, atLastSlide])
 
   useEffect(() => {
     const fn = () => setIsFullscreen(!!document.fullscreenElement)
@@ -818,6 +775,32 @@ export default function PPTViewer({
   const { pdfFlex, aiFlexActual, notesFlexActual } = computeLayout()
   const currentImageUrl = safeSlideImages[currentSlide - 1]
 
+  // ── The bar over the slides (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›.
+  // Slide images and the LibreOffice show; Office Online has its own controls
+  // and the Office / Google page fallback has no slides to count.
+  const slideNotes = notesEnabled && fileId ? resourceNotes.filter(n => n.anchor?.page === currentSlide) : []
+  const pagerShown = isLibreShow || (!showMode && (useImageMode || autoConverting))
+  const pager: ViewerPager | null = pagerShown ? {
+    word: "Slide",
+    page: currentSlide,
+    total: totalSlides,
+    onPage: goToSlide,
+    onPrev: () => goToSlide(currentSlide - 1),
+    onNext: () => goToSlide(currentSlide + 1),
+    atStart: atFirstSlide,
+    atEnd: atLastSlide,
+    disabled: !totalSlides || !!activeMcqGroup,
+    // Zoom is for slide images only: the show sizes itself to the stage
+    zoom: !showMode && useImageMode ? { value: slideScale, min: 0.5, max: 3, onIn: handleZoomIn, onOut: handleZoomOut } : undefined,
+    chips: (
+      <>
+        {(activeMcqGroup || (totalSlides > 0 && slidesWithMcqs.has(currentSlide))) && <QuizChip open={!!activeMcqGroup} />}
+        <NoteChip count={slideNotes.length} word="Slide" page={currentSlide}
+          onClick={() => { setPendingFilterNoteId(slideNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
+      </>
+    ),
+  } : null
+
   return (
     <>
       <style>{GLOBAL_STYLES}</style>
@@ -831,80 +814,34 @@ export default function PPTViewer({
           fontFamily: "'Poppins','Google Sans','Segoe UI',system-ui,sans-serif",
         }}
       >
-        {/* ── TOP TOOLBAR ──────────────────────────────────────────────────── */}
-        {!isFullscreen && (
-          <div className="ppt-topbar" style={{ display:"flex", alignItems:"center", padding:"10px 12px 0 12px", gap:8, flexShrink:0 }}>
-
-            {/* Breadcrumbs */}
-            <div className="ppt-crumbs" style={{ display:"flex",alignItems:"center",gap:4,flex:1,minWidth:0,overflow:"hidden" }}>
-              <div style={{ width:22,height:22,borderRadius:6,background:"linear-gradient(135deg,#F97316,#EA580C)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0 }}>
-                <FileText size={11} style={{ color:"white" }} />
-              </div>
-              {hierarchy.length > 0 ? (
-                <>
-                  {hierarchy.map((crumb, idx) => (
-                    <React.Fragment key={idx}>
-                      <button
-                        onClick={() => { setPendingNavCrumb({ crumb, index: idx }); setShowNavConfirm(true) }}
-                        style={{ background:"none",border:"none",cursor:"pointer",fontSize:12,fontWeight:500,color:"#4B5563",padding:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:120,flexShrink:1,transition:"color 0.15s" }}
-                        onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color="#111827" }}
-                        onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color="#4B5563" }}
-                      >
-                        {crumb}
-                      </button>
-                      {idx < hierarchy.length - 1 && <ChevronRight size={12} style={{ color:"#9ca3af",flexShrink:0 }} />}
-                    </React.Fragment>
-                  ))}
-                  <ChevronRight size={12} style={{ color:"#9ca3af",flexShrink:0 }} />
-                  <span style={{ fontSize:12,fontWeight:700,color:"#111827",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:200,flexShrink:0 }}>{title}</span>
-                </>
-              ) : (
-                <span style={{ fontSize:12,fontWeight:700,color:"#111827",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap" }}>{title}</span>
-              )}
-            </div>
-
-            {/* Right actions */}
-            <div style={{ display:"flex",alignItems:"center",gap:6,flexShrink:0 }}>
-              {showAIButton && (
-                <ToolbarBtn onClick={handleAIToggle} active={aiOpen} activeClass="active-purple">
-                  <Sparkles size={12} /> AI Assistant
-                </ToolbarBtn>
-              )}
-              {showNotesButton && (
-                <ToolbarBtn onClick={handleNotesToggle} active={notesOpen} activeClass="active-blue">
-                  <BookOpen size={12} /> Notes
-                </ToolbarBtn>
-              )}
-
-              <div style={{ width:1,height:22,background:"rgba(0,0,0,0.1)" }} />
-
+        {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
+            what to do with it. It stays in full view too. */}
+        <ViewerBar
+          trail={hierarchy}
+          title={title}
+          pager={pager}
+          actions={
+            <>
               {/* Download — only for a file whose Allow Download is on */}
-{onDownload && (
-  <ToolbarBtn onClick={onDownload} className="icon-only" title="Download">
-    <Download size={13} />
-  </ToolbarBtn>
-)}
-              <ToolbarBtn onClick={handleFullscreen} className="icon-only" title="Toggle fullscreen">
-                <Maximize size={13} />
-              </ToolbarBtn>
-              <button
-                onClick={onClose}
-                style={{ display:"flex",alignItems:"center",justifyContent:"center",width:32,height:32,borderRadius:9,border:"none",cursor:"pointer",background:"#FEF2F2",color:"#DC2626",flexShrink:0,transition:"all 0.15s" }}
-                title="Close"
-                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background="#FEE2E2" }}
-                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background="#FEF2F2" }}
-              >
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-        )}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
+              {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
+              {showNotesButton && (
+                <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
+                  title={notesOpen ? "Close notes" : "Your notes on this file"} />
+              )}
+              <BarButton icon={isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
+                label={isFullscreen ? "Exit full view" : "Full view"}
+                title={isFullscreen ? "Exit full view (Esc)" : "Full view (F)"} onClick={handleFullscreen} iconOnly />
+              <BarClose onClick={onClose} />
+            </>
+          }
+        />
 
         {/* ── THREE-PANEL ROW ────────────────────────────────────────────────── */}
         <div
           ref={panelsRowRef}
           className="ppt-panels-row"
-          style={{ flex:1, display:"flex", padding:GAP, gap:0, minHeight:0, overflow:"hidden", paddingTop:GAP }}
+          style={{ flex:1, display:"flex", padding: isFullscreen ? 0 : GAP, gap:0, minHeight:0, overflow:"hidden", background: isFullscreen ? "#101114" : undefined }}
         >
           {/* LEFT: AI Panel */}
           {aiOpen && showAIButton && (
@@ -945,8 +882,8 @@ export default function PPTViewer({
             </>
           )}
 
-          {/* CENTER: Slide Image Panel */}
-          <div className="panel-card" style={{ flex:pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative" }}>
+          {/* CENTER: the slides, straight on the grey stage (as Kalvi) */}
+          <div style={{ flex:pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:"column", overflow:"hidden" }}>
             {/* Contextual notes indicator — pinned to panel (not scrolled with slide) */}
             {notesEnabled && fileId && resourceNotes.length > 0 && (
               <AnchorNoteIndicator
@@ -962,90 +899,8 @@ export default function PPTViewer({
                 }}
               />
             )}
-            {/* Panel header — 3 columns. Not for a framed deck (LibreOffice /
-                Office Online): it would hold only the file name, which the
-                breadcrumb row already shows — the slide gets the height. */}
-            {!showMode && <div className="panel-header-neutral" style={{ display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 14px",flexShrink:0,borderRadius:"14px 14px 0 0",gap:8 }}>
-              {/* Left: filename */}
-              <div style={{ display:"flex",alignItems:"center",gap:7,flex:1,minWidth:0 }}>
-                <div style={{ width:22,height:22,borderRadius:6,background:"#F3F4F6",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0 }}>
-                  <FileText size={11} style={{ color:"#9ca3af" }} />
-                </div>
-                <span style={{ fontSize:12,fontWeight:600,color:"#6b7280",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap" }}>{title}</span>
-              </div>
-              {/* Center: slide navigation — not for a deck shown in a frame (LibreOffice / Office Online), which has its own controls */}
-              {!showMode && <div style={{ display:"flex",alignItems:"center",gap:6,flexShrink:0 }}>
-                <button
-                  onClick={() => goToSlide(currentSlide - 1)}
-                  disabled={!useImageMode||atFirstSlide||!!activeMcqGroup}
-                  style={{ background:"none",border:"1.5px solid currentColor",cursor:(!useImageMode||atFirstSlide||!!activeMcqGroup)?"not-allowed":"pointer",color:(!useImageMode||atFirstSlide)?"#D1D5DB":"#6b7280",display:"flex",alignItems:"center",padding:"3px 8px",borderRadius:6,fontSize:11,fontWeight:600,transition:"all 0.15s" }}
-                >
-                  Prev
-                </button>
-                {useImageMode && slidesWithMcqs.has(currentSlide) && (
-                  <div style={{ width:7,height:7,borderRadius:"50%",background:"#F97316",boxShadow:"0 0 0 2px rgba(249,115,22,0.25)",flexShrink:0 }} title="Quiz on this slide" />
-                )}
-                <input
-                  className="slide-page-input"
-                  type="number"
-                  min={1}
-                  max={totalSlides||1}
-                  value={pageInput}
-                  onChange={handlePageInputChange}
-                  onBlur={commitPageInput}
-                  onKeyDown={handlePageInputKeyDown}
-                  disabled={!useImageMode||!!activeMcqGroup}
-                />
-                <span style={{ fontSize:12,color:"#9ca3af",fontWeight:500 }}>/ {useImageMode?(totalSlides||"—"):"—"}</span>
-                {notesEnabled && fileId && (() => {
-                  const slideNotes = resourceNotes.filter(n => n.anchor?.page === currentSlide)
-                  if (slideNotes.length === 0) return null
-                  return (
-                    <button
-                      title={`${slideNotes.length} note${slideNotes.length>1?'s':''} on slide ${currentSlide} — click to open`}
-                      onClick={() => { setPendingFilterNoteId(slideNotes[0]._id); setNotesOpen(true); onNotesStateChange?.(true) }}
-                      style={{ display:"flex",alignItems:"center",gap:4,padding:"3px 8px",background:"#FFF7ED",border:"1px solid #FED7AA",borderRadius:8,fontSize:10,fontWeight:700,color:"#EA580C",cursor:"pointer",animation:"pulse 2.5s infinite" }}
-                    >
-                      <span style={{ width:6,height:6,borderRadius:"50%",background:"#F97316" }} />
-                      {slideNotes.length} note{slideNotes.length>1?'s':''}
-                    </button>
-                  )
-                })()}
-                <button
-                  onClick={() => goToSlide(currentSlide + 1)}
-                  disabled={!useImageMode||atLastSlide||!!activeMcqGroup}
-                  style={{ background:"none",border:"1.5px solid currentColor",cursor:(!useImageMode||atLastSlide||!!activeMcqGroup)?"not-allowed":"pointer",color:(!useImageMode||atLastSlide)?"#D1D5DB":"#6b7280",display:"flex",alignItems:"center",padding:"3px 8px",borderRadius:6,fontSize:11,fontWeight:600,transition:"all 0.15s" }}
-                >
-                  Next
-                </button>
-                {activeMcqGroup && (
-                  <span style={{ display:"flex",alignItems:"center",gap:4,padding:"3px 10px",background:"#F97316",borderRadius:8,fontSize:11,fontWeight:700,color:"white",animation:"pulse 2s infinite" }}>
-                    <HelpCircle size={11} /> Quiz…
-                  </span>
-                )}
-              </div>}
-              {/* Right: zoom (slide images only — a framed deck has its own) + Google Viewer switch */}
-              <div style={{ display:"flex",alignItems:"center",gap:2,flex:1,justifyContent:"flex-end" }}>
-                {!showMode && <>
-                <button onClick={handleZoomOut} disabled={slideScale<=0.5} style={{ background:"none",border:"none",cursor:slideScale<=0.5?"not-allowed":"pointer",color:slideScale<=0.5?"#D1D5DB":"#6b7280",display:"flex",padding:"3px 5px",borderRadius:6,transition:"all 0.15s" }}>
-                  <ZoomOut size={13} />
-                </button>
-                <span style={{ fontSize:12,color:"#374151",minWidth:38,textAlign:"center",fontWeight:600 }}>{Math.round(slideScale*100)}%</span>
-                <button onClick={handleZoomIn} disabled={slideScale>=3} style={{ background:"none",border:"none",cursor:slideScale>=3?"not-allowed":"pointer",color:slideScale>=3?"#D1D5DB":"#6b7280",display:"flex",padding:"3px 5px",borderRadius:6,transition:"all 0.15s" }}>
-                  <ZoomIn size={13} />
-                </button>
-                </>}
-                {!useImageMode && !useGoogleViewer && isDirectPPT && iframeError && (
-                  <button onClick={() => { setUseGoogleViewer(true); setIframeLoading(true); setIframeError(null) }}
-                    style={{ fontSize:11,padding:"3px 8px",background:"#FEF3C7",color:"#D97706",borderRadius:20,border:"none",cursor:"pointer",marginLeft:6 }}>
-                    Google
-                  </button>
-                )}
-              </div>
-            </div>}
-
-            {/* Slide display area — a framed deck gets less padding, none in fullscreen */}
-            <div style={{ flex:1, overflow:"auto", display:"flex", alignItems:"center", justifyContent:"center", padding: showMode ? (isFullscreen ? 0 : "8px") : "18px 16px", background: showMode && isFullscreen ? "#000" : "#EAECF0", borderRadius: showMode ? 14 : "0 0 14px 14px", position:"relative" }}>
+            {/* Slide display area — the grey stage, dark and edge to edge in full view */}
+            <div style={{ flex:1, overflow:"auto", display:"flex", alignItems:"center", justifyContent:"center", padding: isFullscreen ? 0 : 6, background: isFullscreen ? "#101114" : "transparent", position:"relative" }}>
 
               {/* Auto-converting spinner */}
               {autoConverting && (
@@ -1237,50 +1092,6 @@ export default function PPTViewer({
             </>
           )}
         </div>
-
-        {/* Fullscreen exit */}
-        {isFullscreen && (
-          <button onClick={() => document.exitFullscreen?.()}
-            style={{ position:"fixed",top:16,right:16,zIndex:2100,display:"flex",alignItems:"center",gap:6,padding:"9px 18px",background:"rgba(0,0,0,0.7)",color:"white",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,cursor:"pointer",fontSize:13,fontWeight:600,backdropFilter:"blur(8px)" }}
-          >
-            <Minimize size={15} /> Exit Fullscreen
-          </button>
-        )}
-
-        {/* ── Navigation Confirmation Dialog */}
-        {showNavConfirm && (
-          <div style={{ position:"fixed",inset:0,zIndex:4000,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,0.45)",backdropFilter:"blur(6px)" }}>
-            <div style={{ background:"white",borderRadius:18,padding:"32px",width:380,maxWidth:"calc(100vw - 32px)",boxShadow:"0 24px 64px rgba(0,0,0,0.2)",border:"1px solid rgba(0,0,0,0.06)",animation:"slideUp 0.2s ease-out" }}>
-              <div style={{ width:48,height:48,borderRadius:14,background:"#FEF3C7",display:"flex",alignItems:"center",justifyContent:"center",marginBottom:16 }}>
-                <span style={{ fontSize:22 }}>⚠️</span>
-              </div>
-              <h3 style={{ fontSize:16,fontWeight:700,color:"#111827",margin:"0 0 8px" }}>Navigate away?</h3>
-              <p style={{ fontSize:13,color:"#6b7280",margin:"0 0 24px",lineHeight:1.6 }}>Are you sure you want to navigate away from this document?</p>
-              <div style={{ display:"flex",gap:10,justifyContent:"flex-end" }}>
-                <button
-                  onClick={() => { setShowNavConfirm(false); setPendingNavCrumb(null) }}
-                  style={{ padding:"9px 20px",borderRadius:10,border:"1.5px solid #E5E7EB",background:"white",color:"#374151",fontSize:13,fontWeight:600,cursor:"pointer",transition:"all 0.15s" }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background="#F9FAFB" }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background="white" }}
-                >
-                  No, stay
-                </button>
-                <button
-                  onClick={() => {
-                    setShowNavConfirm(false)
-                    if (pendingNavCrumb) onBreadcrumbNavigate?.(pendingNavCrumb.crumb, pendingNavCrumb.index)
-                    onClose()
-                  }}
-                  style={{ padding:"9px 20px",borderRadius:10,border:"none",background:"linear-gradient(135deg,#F97316,#EA580C)",color:"white",fontSize:13,fontWeight:600,cursor:"pointer",transition:"all 0.15s",boxShadow:"0 4px 12px rgba(249,115,22,0.3)" }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.opacity="0.9" }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.opacity="1" }}
-                >
-                  Yes, leave
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </>
   )
