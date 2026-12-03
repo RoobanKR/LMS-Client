@@ -1,6 +1,6 @@
 "use client"
 
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react"
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react"
 import { FileText } from "lucide-react"
 import { API_ORIGIN } from "@/lib/apiBase"
 
@@ -15,6 +15,24 @@ export type PptViewerMode = "default" | "libreoffice" | "office"
 
 export const pptShowMode = (mode?: string | null): "libreoffice" | "office" | null =>
   mode === "libreoffice" || mode === "office" ? mode : null
+
+// A deck bigger than this opens in Office Online even on a LibreOffice course:
+// its slideshow is one SVG about three times the deck's size (a 5 MB deck made
+// a 16 MB show), and LibreOffice seldom builds one that big in its time limit.
+const SHOW_MAX_DECK_BYTES = 40 * 1024 * 1024
+
+// The viewer a deck is really shown with. On a LibreOffice course, a deck too
+// big for a slideshow, or one whose slideshow can't be built, falls back to
+// Office Online (PptShowFrame calls onUnavailable) instead of an error page.
+// Render PptShowFrame with key={mode} so the fallback starts a fresh frame.
+export function usePptShowMode(viewerMode: string | null | undefined, pptUrl: string) {
+  const configured = pptShowMode(viewerMode)
+  const [officeFor, setOfficeFor] = useState<string | null>(null)
+  const mode: "libreoffice" | "office" | null =
+    configured === "libreoffice" && officeFor === pptUrl ? "office" : configured
+  const fallBackToOffice = useCallback(() => setOfficeFor(pptUrl), [pptUrl])
+  return [mode, fallBackToOffice] as const
+}
 
 export interface PptShowState { slide: number; total: number; canNext: boolean; canPrev: boolean }
 export interface PptShowHandle { next: () => void; prev: () => void; goTo: (slide: number) => void }
@@ -36,10 +54,14 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   mode: "libreoffice" | "office"
   title?: string
   onState?: (state: PptShowState) => void
-}>(function PptShowFrame({ pptUrl, mode, title, onState }, ref) {
+  // LibreOffice mode: this deck gets no slideshow (too big, or it can't be built)
+  onUnavailable?: () => void
+}>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable }, ref) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const onStateRef = useRef(onState)
   onStateRef.current = onState
+  const onUnavailableRef = useRef(onUnavailable)
+  onUnavailableRef.current = onUnavailable
   const [showUrl, setShowUrl] = useState(mode === "libreoffice" ? showUrlCache[pptUrl] || "" : "")
   // final = the server remembered this deck as one it can't show — nothing to retry
   const [error, setError] = useState<{ message: string; final: boolean } | null>(null)
@@ -75,6 +97,12 @@ const PptShowFrame = forwardRef<PptShowHandle, {
     let timer: ReturnType<typeof setTimeout> | undefined
     const startedAt = Date.now()
     setError(null)
+    // No slideshow for this deck: the viewer shows it in Office Online when it
+    // can (usePptShowMode), otherwise this says why.
+    const unavailable = (message: string, final: boolean) => {
+      if (onUnavailableRef.current) onUnavailableRef.current()
+      else setError({ message, final })
+    }
     // The server answers within ~20 s — { pending: true } while LibreOffice is
     // still converting (a big deck takes minutes) — so ask again until the
     // slideshow or a failure comes back.
@@ -89,8 +117,9 @@ const PptShowFrame = forwardRef<PptShowHandle, {
         if (cancelled) return
         if (data?.success && data.showUrl) { showUrlCache[pptUrl] = data.showUrl; setShowUrl(data.showUrl) }
         else if (data?.pending && Date.now() - startedAt < SHOW_MAX_WAIT_MS) timer = setTimeout(ask, 2000)
-        else if (data?.pending) setError({ message: "The slideshow is taking too long to prepare. Try again later.", final: false })
-        else if (data?.error) setError({ message: data.error, final: !!data.failed })
+        else if (data?.pending) unavailable("The slideshow is taking too long to prepare. Try again later.", false)
+        else if (data?.error && data.failed) unavailable(data.error, true)
+        else if (data?.error) setError({ message: data.error, final: false })
         // Not JSON: a gateway page (502 / 504) while the server restarts or stalls
         else setError({
           message: res.status >= 502 && res.status <= 504
@@ -102,7 +131,17 @@ const PptShowFrame = forwardRef<PptShowHandle, {
         if (!cancelled) setError({ message: "Couldn't reach the server. Check the connection and try again.", final: false })
       }
     }
-    ask()
+    // A deck too big for a slideshow goes straight to Office Online. The file
+    // server sends the size (with CORS) on HEAD; without it, ask as before.
+    const start = async () => {
+      if (onUnavailableRef.current) {
+        const head = await fetch(pptUrl, { method: "HEAD" }).catch(() => null)
+        if (cancelled) return
+        if (Number(head?.headers.get("content-length") || 0) > SHOW_MAX_DECK_BYTES) { onUnavailableRef.current?.(); return }
+      }
+      ask()
+    }
+    start()
     return () => { cancelled = true; clearTimeout(timer) }
   }, [mode, pptUrl, retry])
 

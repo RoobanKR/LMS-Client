@@ -12,7 +12,7 @@ import { fetchNotesByResource, type Note } from "../api/notesPanelService"
 import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
 import { API_ORIGIN } from '@/lib/apiBase'
-import PptShowFrame, { pptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "../../components/PptShowFrame"
+import PptShowFrame, { usePptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "../../components/PptShowFrame"
 import ViewerBar, { BarButton, BarClose, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
 
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
@@ -432,7 +432,7 @@ export default function PPTViewer({
   // LibreOffice / Office Online show the deck in a frame (PptShowFrame) instead
   // of slide images. The LibreOffice show reports its slide back, so the
   // counter, slide MCQs and progress run off that.
-  const showMode = pptShowMode(viewerMode)
+  const [showMode, showInOffice] = usePptShowMode(viewerMode, pptUrl)
   const isLibreShow = showMode === "libreoffice"
   const showRef = useRef<PptShowHandle>(null)
   const [showState, setShowState] = useState<PptShowState | null>(null)
@@ -1016,7 +1016,7 @@ export default function PPTViewer({
 
               {/* LibreOffice slideshow / Office Online (Course Setup › PPT › Viewer) */}
               {showMode && (
-                <PptShowFrame ref={showRef} pptUrl={pptUrl} mode={showMode} title={title}
+                <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showInOffice}
                   onState={s => { setShowState(s); setCurrentSlide(s.slide) }} />
               )}
 
