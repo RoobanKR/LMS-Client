@@ -16,7 +16,7 @@ import {
   Layers,
 } from "lucide-react"
 import { API_ORIGIN } from '@/lib/apiBase'
-import PptShowFrame, { pptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "./PptShowFrame"
+import PptShowFrame, { usePptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "./PptShowFrame"
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
 let _uid = 0
@@ -848,7 +848,7 @@ export default function PPTViewer({
   // LibreOffice / Office Online show the deck in a frame (PptShowFrame) instead
   // of slide images. The LibreOffice show reports its slide back, so slide
   // numbers (and MCQs added on a slide) match the student side.
-  const showMode = pptShowMode(viewerMode)
+  const [showMode, showInOffice] = usePptShowMode(viewerMode, pptUrl)
   const isLibreShow = showMode === "libreoffice"
   const showRef = useRef<PptShowHandle>(null)
   const [showState, setShowState] = useState<PptShowState | null>(null)
@@ -1449,7 +1449,7 @@ export default function PPTViewer({
       </button>
     </div>
   ) : showMode ? (
-    <PptShowFrame ref={showRef} pptUrl={pptUrl} mode={showMode} title={title}
+    <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showInOffice}
       onState={s => { setShowState(s); setCurrentSlide(s.slide) }} />
   ) : (
     <SlideCanvas

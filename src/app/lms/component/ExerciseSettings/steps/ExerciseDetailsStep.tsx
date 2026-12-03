@@ -189,6 +189,8 @@ interface ExerciseDetailsStepProps {
   savedSteps: Set<string>;
   /** "assignment" (We Do) or "practice" (You Do > Practice) - drives the labels. */
   noun?: 'assignment' | 'practice';
+  /** Extra rows shown before Instructions (e.g. Database exercises' "Database starts from"). */
+  extraRows?: React.ReactNode;
 }
 
 export const ExerciseDetailsStep: React.FC<ExerciseDetailsStepProps> = ({
@@ -204,6 +206,7 @@ export const ExerciseDetailsStep: React.FC<ExerciseDetailsStepProps> = ({
   steps,
   savedSteps,
   noun = 'assignment',
+  extraRows = null,
 }) => {
   const isCombined = formData.exerciseType === 'Combined';
   const combinedTotal = formData.totalMarksMCQ + formData.totalMarksProgramming;
@@ -358,9 +361,9 @@ export const ExerciseDetailsStep: React.FC<ExerciseDetailsStepProps> = ({
           <span>{combinedTotal} marks total</span>
         </div>}
     </FormRow>}
-    <FormRow label="Skills" help="Skills are configured in Topic Settings">
+    <FormRow label="Skills" help="The topic's skills — or its module's, when the topic has none of its own">
       <div className={styles.inlineControls}>
-        {allLangs.length === 0 && <span className={styles.fieldNote}>No skills configured. Set them in Topic Settings.</span>}
+        {allLangs.length === 0 && <span className={styles.fieldNote}>No skills configured. Set them on the module or topic in Course Structure.</span>}
         {allLangs.map(language => <span key={language.name} className={styles.skill}>
           {language.icon && <img src={language.icon} alt="" onError={event => { event.currentTarget.style.display = 'none'; }} />}
           {skillLabel(language.name)}
@@ -388,6 +391,7 @@ export const ExerciseDetailsStep: React.FC<ExerciseDetailsStepProps> = ({
         {runtimesFailed && <p className={styles.fieldNote}>Couldn't load the installed versions. Code runs on the default version.</p>}
       </FormRow>;
     })}
+    {extraRows}
     <FormRow label="Instructions" help="Optional guidance shown on the student pre-start page" editor>
       <TipTapEditor value={formData.instructions || ''}
         onChange={(value: string) => setFormData((previous: any) => ({ ...previous, instructions: value }))}

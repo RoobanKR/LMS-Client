@@ -6,9 +6,38 @@
 // ended with.
 
 import { useState } from "react"
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, Database, Table as TableIcon, XCircle } from "lucide-react"
-import type { DbEngine, DbRunResponse, DbSchema, DbStatementResult } from "./dbCompiler"
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, Database, Link2, Table as TableIcon, XCircle } from "lucide-react"
+import type { DbChainInfo, DbEngine, DbRunResponse, DbSchema, DbStatementResult } from "./dbCompiler"
 import { ENGINE_LABEL } from "./dbCompiler"
+
+const listOf = (labels: string[]) =>
+    labels.length <= 2 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`
+
+/** A question that builds on the earlier ones: what ran before the script, and what didn't. */
+function ChainNote({ chain }: { chain: DbChainInfo }) {
+    return (
+        <div className="space-y-1.5">
+            {chain.replayed.length > 0 && (
+                <p className="flex items-center gap-1.5 text-[11.5px] text-gray-500 dark:text-gray-400">
+                    <Link2 className="w-3.5 h-3.5 shrink-0" />
+                    Continued from your answers to {listOf(chain.replayed)}.
+                </p>
+            )}
+            {chain.failed.map((f, k) => (
+                <div key={`f${k}`} className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Your answer to {f.label} failed when it ran first, so what it should create is missing here.<br /><code className="font-mono">{f.error}</code></span>
+                </div>
+            ))}
+            {chain.missing.length > 0 && (
+                <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>This question builds on {listOf(chain.missing)}. Run {chain.missing.length === 1 ? "that question" : "those questions"} first, then run this one again.</span>
+                </div>
+            )}
+        </div>
+    )
+}
 
 const ROWS_SHOWN = 100
 
@@ -106,8 +135,9 @@ export function DbResultsView({ result, engine, running }: { result: DbRunRespon
     if (!result) {
         return (
             <div className="p-4 text-sm text-gray-500 dark:text-gray-400">
-                Press <b>Run</b>. Your script runs on a real {ENGINE_LABEL[engine]} database that starts fresh every time:
-                the question&apos;s tables first, then your statements.
+                Press <b>Run</b>. Your script runs on a real {ENGINE_LABEL[engine]} database of your own. It starts empty
+                (or with the question&apos;s tables), then what you ran for the earlier questions when this one builds on
+                them, then your statements.
             </div>
         )
     }
@@ -120,6 +150,7 @@ export function DbResultsView({ result, engine, running }: { result: DbRunRespon
     }
     return (
         <div className="p-3 space-y-2">
+            {result.chain && <ChainNote chain={result.chain} />}
             {result.setupError && (
                 <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-300">
                     <AlertTriangle className="w-4 h-4 shrink-0" />

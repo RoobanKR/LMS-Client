@@ -23,7 +23,7 @@
 // into the editor by difficulty.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { extractDocumentText } from './docTextExtract';
+import { extractDocumentText, LIST_LEVEL_MARK } from './docTextExtract';
 import { flattenArrayLines, normalizeStdinInputWithFormat, normalizeStdinOutput } from './testCaseStdin';
 
 export interface ParsedQuestionOption {
@@ -202,6 +202,8 @@ export interface ParsedProgrammingQuestion {
    *  paper without one gets its first visible test case here instead. */
   sampleInput?: string;
   sampleOutput?: string;
+  /** A numbered sheet's own number for the question - "Q3", or "3". */
+  docLabel?: string;
 }
 
 /**
@@ -331,6 +333,7 @@ function parseProgrammingBlocks(raw: string): ParsedProgrammingQuestion[] {
       title: title || 'Untitled Programming Question',
       description,
       difficulty: normalizeDifficulty(difficultyRaw),
+      difficultyDeclared: isDeclaredDifficulty(difficultyRaw),
       constraints,
       testCases: orderTestCases(testCases),
     }));
@@ -975,22 +978,50 @@ export function parseProgrammingDoc(raw: string): ParsedProgrammingQuestion[] {
 
 /**
  * Parse programming questions out of a document. Assessment papers
- * ("Problem Statement" / "Test Cases" sections) are tried first; anything else
- * falls back to the simpler `Title:/Description:/Input:/Output:` block format.
+ * ("Problem Statement" / "Test Cases" sections) are tried first; then a
+ * hands-on sheet numbered Q1, Q2 ... (one question per number, see
+ * splitNumberedSheet); anything else falls back to the simpler
+ * `Title:/Description:/Input:/Output:` block format.
  */
 export function parseProgrammingTxt(raw: string): ParsedProgrammingQuestion[] {
-  const fromDoc = parseProgrammingDoc(raw);
-  return fromDoc.length ? fromDoc : parseProgrammingBlocks(raw);
+  // List-level marks (ExtractOptions.listLevels) are read by the numbered-sheet
+  // splitter only; the paper and block parsers get the text as they always did.
+  const plain = raw.replace(LIST_LEVEL_MARKS, '');
+  const fromDoc = parseProgrammingDoc(plain);
+  if (fromDoc.length) return fromDoc;
+  // Q1, Q2 labels mark the questions whatever else the sheet holds. Plain
+  // 1, 2 numbering does only on a sheet with no Title: / Input: / Output:
+  // labels - in a block-format paper it is a question's own step list.
+  const qLabels = plain.split('\n').filter(l => SHEET_Q_MARKER.test(l.trim())).length;
+  const blockLabels = /^\s*(?:title|input|output|expected(?:\s*output)?)\s*:/im.test(plain);
+  if (qLabels >= 2 || !blockLabels) {
+    const fromSheet = parseNumberedProgrammingQuestions(raw);
+    if (fromSheet.length) return fromSheet;
+  }
+  return parseProgrammingBlocks(plain);
 }
 
 /** Read an uploaded document (.txt / .docx / .pdf) and parse it. */
 export async function parseProgrammingFile(file: File): Promise<ParsedProgrammingQuestion[]> {
-  return parseProgrammingTxt(await extractDocumentText(file));
+  return parseProgrammingTxt(await extractDocumentText(file, { listLevels: true }));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// DATABASE parser — SQL questions carry a sample query + expected result.
+// DATABASE parser — one question per numbered item of a hands-on / lab sheet,
+// or per labelled block.
 //
+// Numbered sheet (the common case):
+//   Regions Table                                  <- section heading
+//   Q2: Create a table named regions with:         <- question ("Q1", "Q2" ...)
+//     region_id as primary key (INT, not null).    <- its points
+//     region_name with a maximum of 25 characters.
+// With no "Q1"-style labels the sheet's own 1, 2, 3 numbering marks the
+// questions - typed ("1.", "2)") or Word's automatic list numbering, which
+// the .docx reader passes on as list levels (ExtractOptions.listLevels).
+// Inside a question, Difficulty: / Query: / Result: / Solution: /
+// Constraint: lines fill those fields.
+//
+// Labelled blocks (one blank line between questions):
 //   Title: Top customers
 //   Description: Find the top 5 customers by revenue.
 //   Difficulty: Medium
@@ -1004,14 +1035,21 @@ export interface ParsedDatabaseQuestion {
   title: string;
   description: string;
   difficulty: 'easy' | 'medium' | 'hard';
+  /** True when the document states the level; otherwise the form's level applies. */
+  difficultyDeclared: boolean;
   sampleQuery: string;
   sampleResult: string;
   constraints: string[];
+  /** Reference solution, when the document carries one ("Solution:" / "Answer:"). */
+  solutionCode: string;
+  /** The document's own number for the question - "Q3", or "3". */
+  docLabel: string;
 }
 
-export function parseDatabaseTxt(raw: string): ParsedDatabaseQuestion[] {
-  if (!raw || !raw.trim()) return [];
+const isDeclaredDifficulty = (raw?: string): boolean => !!raw && !!DIFF_MAP[raw.trim().toLowerCase()];
 
+/** Title: / Description: / Query: / Result: blocks, one blank line apart. */
+function parseLabeledDatabaseBlocks(raw: string): ParsedDatabaseQuestion[] {
   const blocks = raw
     .replace(/\r\n/g, '\n')
     .split(/\n\s*\n+/)
@@ -1055,16 +1093,335 @@ export function parseDatabaseTxt(raw: string): ParsedDatabaseQuestion[] {
       title: title || 'Untitled Database Question',
       description,
       difficulty: normalizeDifficulty(difficultyRaw),
+      difficultyDeclared: isDeclaredDifficulty(difficultyRaw),
       sampleQuery,
       sampleResult,
       constraints,
+      solutionCode: '',
+      docLabel: '',
     });
   }
 
   return out;
 }
 
+// "Q1:", "Q.2)", "Q 3 -", "Question 4:", "Ques 5." - the question's own label.
+const SHEET_Q_MARKER = /^(?:q|ques|question)\s*\.?\s*(?:no\.?\s*)?(\d{1,3})(?:\s*[:.)\]\-–—]+\s*|\s+|$)(.*)$/i;
+// "1.", "2)" - a typed question number, used when no line carries a Q label.
+const SHEET_N_MARKER = /^(\d{1,3})\s*[.)]\s+(\S.*)$/;
+// Field labels inside a numbered question.
+const DB_FIELD = /^(difficulty|level|sample\s*query|query|sql|sample\s*(?:result|output)|expected\s*(?:result|output)?|result|output|solution|answer|constraints?)\s*:\s*(.*)$/i;
+const SHEET_BULLET = /^[•●▪◦*-]\s+/;
+const SHEET_SMALL_WORD = /^(?:a|an|and|as|at|by|for|in|of|on|or|the|to|with|&|-|–)$/i;
+// Section names too vague to title a question with.
+const SHEET_GENERIC_HEADING = /^(?:part|section|unit|exercise|task|set|module|lab|hands[\s-]?on)\b/i;
+const SHEET_MARKS = /\(\s*\d+(?:\.\d+)?\s*marks?\s*\)|\[\s*\d+(?:\.\d+)?\s*marks?\s*\]/gi;
+const LIST_LEVEL_MARKS = new RegExp(LIST_LEVEL_MARK.source, 'gm');
+
+interface SheetLine { text: string; level: number | null; bulleted: boolean }
+interface SheetStart { label: string; text: string }
+
+/**
+ * A short Title-Case line with no closing punctuation: "Regions Table", "Job
+ * History Data". Never a "Label: value" line ("Output: 30", "Topic: SQL").
+ */
+function isHeadingLike(s: string): boolean {
+  const t = s.trim();
+  if (!t || t.length > 60 || t.includes(':') || /[.;,?!]$/.test(t)) return false;
+  const words = t.split(/\s+/);
+  if (words.length > 7) return false;
+  return words.every((w, i) => !/[a-z]/i.test(w) || /^[A-Z0-9("']/.test(w) || (i > 0 && SHEET_SMALL_WORD.test(w)));
+}
+
+function shortTitle(s: string, max = 90): string {
+  const t = s.replace(/\s+/g, ' ').replace(/\s*:\s*$/, '').trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.-]+$/, '')}…`;
+}
+
+function toSheetLines(raw: string): SheetLine[] {
+  return raw.replace(/\r\n?/g, '\n').split('\n').map(line => {
+    const mark = line.match(LIST_LEVEL_MARK);
+    let text = (mark ? line.slice(mark[0].length) : line).trim();
+    const bulleted = SHEET_BULLET.test(text);
+    if (bulleted) text = text.replace(SHEET_BULLET, '').trim();
+    return { text, level: mark ? Number(mark[1]) : null, bulleted };
+  });
+}
+
+/** The list level most of these lines sit at (null when they are not list items). */
+function commonLevel(lines: SheetLine[], idxs: number[]): number | null {
+  const counts = new Map<number, number>();
+  for (const i of idxs) {
+    const level = lines[i].level;
+    if (level !== null) counts.set(level, (counts.get(level) || 0) + 1);
+  }
+  let best: number | null = null;
+  counts.forEach((n, level) => {
+    if (best === null || n > (counts.get(best) || 0) || (n === counts.get(best) && level < best)) best = level;
+  });
+  return best;
+}
+
+/** Which lines open a question: Q labels, else typed 1, 2 ..., else Word's list numbering. */
+function findSheetQuestionStarts(lines: SheetLine[]): { starts: Map<number, SheetStart>; qLevel: number | null } {
+  const starts = new Map<number, SheetStart>();
+
+  // 1. "Q1:", "Q2:" - the author's own question labels win.
+  lines.forEach((l, i) => {
+    const m = l.text.match(SHEET_Q_MARKER);
+    if (m) starts.set(i, { label: `Q${Number(m[1])}`, text: m[2].trim() });
+  });
+  if (starts.size) return { starts, qLevel: commonLevel(lines, Array.from(starts.keys())) };
+
+  // 2. Typed "1.", "2)" - one running sequence from the first "1.", so a
+  //    question's own numbered sub-list is not taken for more questions.
+  const firstOne = lines.findIndex(l => Number(l.text.match(SHEET_N_MARKER)?.[1]) === 1);
+  let expect: number | null = null;
+  lines.forEach((l, i) => {
+    if (firstOne >= 0 && i < firstOne) return;
+    const m = l.text.match(SHEET_N_MARKER);
+    if (!m || (expect !== null && Number(m[1]) !== expect)) return;
+    starts.set(i, { label: m[1], text: m[2].trim() });
+    expect = Number(m[1]) + 1;
+  });
+  if (starts.size >= 2) return { starts, qLevel: commonLevel(lines, Array.from(starts.keys())) };
+  starts.clear();
+
+  // 3. Word's automatic numbering: the outermost list level whose items read
+  //    like questions; a shallower level of short titles holds section headings.
+  const byLevel = new Map<number, number[]>();
+  lines.forEach((l, i) => {
+    if (l.level !== null && l.text) byLevel.set(l.level, [...(byLevel.get(l.level) || []), i]);
+  });
+  const levels = Array.from(byLevel.keys()).sort((a, b) => a - b);
+  for (const level of levels) {
+    const idxs = byLevel.get(level) || [];
+    if (idxs.filter(i => isHeadingLike(lines[i].text)).length / idxs.length >= 0.5) continue;
+    if (idxs.length < 2) break;
+    idxs.forEach((i, k) => starts.set(i, { label: String(k + 1), text: lines[i].text }));
+    return { starts, qLevel: level };
+  }
+  return { starts, qLevel: null };
+}
+
+/** One question of a numbered sheet, before it becomes a database or programming question. */
+interface SheetQuestion {
+  /** The sheet's own number for it: "Q3", or "3". */
+  label: string;
+  /** The section heading right above it ('' when none, or too vague to title with). */
+  heading: string;
+  /** Section text between that heading and the question. */
+  intro: string[];
+  /** The question line, its "Q3:" / "3." number removed. */
+  first: string;
+  /** Its following lines; `sub` marks a sub-point (deeper list level, or a bullet). */
+  points: { text: string; sub: boolean }[];
+  /** Labelled fields ("Query:", "Input:" ...) in sheet order, labels lower-cased. */
+  fields: { key: string; lines: string[] }[];
+  /** The level the sheet states for it, as written ('' when none). */
+  difficulty: string;
+}
+
+/**
+ * Split a hands-on / lab sheet into its numbered questions (Q labels, else
+ * 1, 2 numbering - see findSheetQuestionStarts). Shared by the database and
+ * programming parsers. `fieldRe` names the labelled lines that fill fields
+ * instead of the description: group 1 is the label, group 2 the value written
+ * on the same line; "Difficulty:" / "Level:" set the question's level.
+ */
+function splitNumberedSheet(raw: string, fieldRe: RegExp): SheetQuestion[] {
+  const lines = toSheetLines(raw);
+  const { starts, qLevel } = findSheetQuestionStarts(lines);
+  if (!starts.size) return [];
+
+  const nextNonEmpty = (i: number): number => {
+    for (let j = i + 1; j < lines.length; j++) if (lines[j].text) return j;
+    return -1;
+  };
+  // The sheet's first line is its own title ("SQL Practice"), not a section.
+  const firstLine = nextNonEmpty(-1);
+  const isHeading = (i: number): boolean => {
+    const l = lines[i];
+    if (qLevel !== null && l.level !== null && l.level < qLevel) return true;
+    if (i === firstLine) return false;
+    const next = nextNonEmpty(i);
+    return next >= 0 && starts.has(next) && isHeadingLike(l.text);
+  };
+
+  const out: SheetQuestion[] = [];
+  const finish = (q: SheetQuestion | null) => {
+    if (!q || (!q.first && !q.points.length)) return;
+    if (!q.first) q.first = q.points.shift()?.text || '';
+    out.push({ ...q, heading: SHEET_GENERIC_HEADING.test(q.heading) ? '' : q.heading });
+  };
+
+  let cur: SheetQuestion | null = null;
+  // The field lines are going into; null while they belong to the description.
+  let field: { key: string; lines: string[] } | null = null;
+  let heading = '';
+  let afterHeading = false;
+  let intro: string[] = [];
+  // A section with text but no numbered question in it: that text is the
+  // question - never dropped.
+  const flushSection = () => {
+    if (!afterHeading || !intro.length) return;
+    finish({
+      label: String(out.length + 1), heading, intro: [], first: intro[0],
+      points: intro.slice(1).map(text => ({ text, sub: false })), fields: [], difficulty: '',
+    });
+    intro = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const start = starts.get(i);
+    if (start) {
+      finish(cur);
+      let text = start.text;
+      let difficulty = '';
+      // "(Easy)" / "[Hard]" on the question line states its level too.
+      const tag = text.match(/[[(]\s*(easy|medium|hard)\s*[\])]/i);
+      if (tag) { difficulty = tag[1]; text = text.replace(tag[0], '').replace(/\s{2,}/g, ' ').trim(); }
+      cur = { label: start.label, heading, intro, first: text, points: [], fields: [], difficulty };
+      field = null;
+      heading = ''; intro = []; afterHeading = false;
+      continue;
+    }
+    if (!l.text) continue;
+    if (isHeading(i)) {
+      finish(cur);
+      cur = null; field = null;
+      flushSection();
+      heading = l.text; intro = []; afterHeading = true;
+      continue;
+    }
+    if (!cur) {
+      // Text between a section heading and its first question introduces
+      // that question; anything before the first heading is the sheet's
+      // header (hands-on no., topic, date) and is left out.
+      if (afterHeading) intro.push(l.text);
+      continue;
+    }
+    const f = l.text.match(fieldRe);
+    const key = f ? f[1].toLowerCase().replace(/\s+/g, ' ') : '';
+    if (f && !(key === 'level' && !isDeclaredDifficulty(f[2]))) {
+      const value = f[2].trim();
+      if (key === 'difficulty' || key === 'level') { cur.difficulty = value; field = null; continue; }
+      field = { key, lines: value ? [value] : [] };
+      cur.fields.push(field);
+      continue;
+    }
+    if (field) { field.lines.push(l.text); continue; }
+    if (!cur.first) { cur.first = l.text; continue; }
+    cur.points.push({ text: l.text, sub: l.bulleted || (qLevel !== null && l.level !== null && l.level > qLevel) });
+  }
+  finish(cur);
+  flushSection();
+  return out;
+}
+
+/** A sheet question's title: its section heading, else its own first line. */
+const sheetTitle = (q: SheetQuestion): string =>
+  q.heading || shortTitle(q.first.replace(SHEET_MARKS, '')) || `Question ${q.label}`;
+
+/** The text of every field whose label matches `keys`, in sheet order. */
+const sheetField = (q: SheetQuestion, keys: RegExp): string =>
+  q.fields.filter(f => keys.test(f.key)).map(f => f.lines.join('\n')).join('\n').trim();
+
+function parseNumberedDatabaseQuestions(raw: string): ParsedDatabaseQuestion[] {
+  return splitNumberedSheet(raw, DB_FIELD).map(q => {
+    // A line ending in ":" ("... with the following:") introduces a list.
+    const listy = /:\s*$/.test(q.first);
+    return {
+      questionType: 'database' as const,
+      title: sheetTitle(q),
+      // Plain lines: the form turns each into a text block of its own.
+      description: [...q.intro, q.first, ...q.points.map(p => (p.sub || listy ? `• ${p.text}` : p.text))]
+        .filter(Boolean).join('\n'),
+      difficulty: normalizeDifficulty(q.difficulty),
+      difficultyDeclared: isDeclaredDifficulty(q.difficulty),
+      sampleQuery: sheetField(q, /^(?:sample query|query|sql)$/),
+      sampleResult: sheetField(q, /^(?:sample (?:result|output)|expected(?: (?:result|output))?|result|output)$/),
+      constraints: q.fields.filter(f => /^constraints?$/.test(f.key)).flatMap(f => f.lines),
+      solutionCode: sheetField(q, /^(?:solution|answer)$/),
+      docLabel: q.label,
+    };
+  });
+}
+
+// Field labels inside a numbered programming question.
+const PROG_FIELD = /^(difficulty|level|sample\s*input|sample\s*output|hidden\s*input|hidden\s*output|input|output|expected\s*output|expected|constraints?)\s*:\s*(.*)$/i;
+
+function parseNumberedProgrammingQuestions(raw: string): ParsedProgrammingQuestion[] {
+  return splitNumberedSheet(raw, PROG_FIELD).map(q => {
+    // Input: / Output: pairs are test cases; a "Sample" pair is also the
+    // worked example shown with the question.
+    const testCases: ParsedTestCase[] = [];
+    let sample: { input: string; output: string } | null = null;
+    let pending: { input: string; hidden: boolean; sample: boolean } | null = null;
+    for (const f of q.fields) {
+      const text = f.lines.join('\n').trim();
+      if (/input$/.test(f.key)) {
+        pending = { input: text, hidden: f.key.startsWith('hidden'), sample: f.key.startsWith('sample') };
+      } else if (/output$|^expected$/.test(f.key)) {
+        const input = pending?.input ?? '';
+        if (!sample && (f.key.startsWith('sample') || pending?.sample)) sample = { input, output: text };
+        testCases.push({
+          input, expectedOutput: text, isSample: false,
+          isHidden: f.key.startsWith('hidden') || !!pending?.hidden,
+          points: 1, explanation: '', sequence: 0,
+        });
+        pending = null;
+      }
+    }
+
+    // The description is an HTML block: the question, its points as a list.
+    const listy = /:\s*$/.test(q.first);
+    const html = [...q.intro, q.first].map(l => `<p>${escapeHtml(l)}</p>`);
+    let items: string[] = [];
+    const flushList = () => {
+      if (items.length) html.push(`<ul>${items.map(t => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`);
+      items = [];
+    };
+    for (const p of q.points) {
+      if (p.sub || listy) { items.push(p.text); continue; }
+      flushList();
+      html.push(`<p>${escapeHtml(p.text)}</p>`);
+    }
+    flushList();
+
+    const marks = q.first.match(/[([]\s*(\d+(?:\.\d+)?)\s*marks?\s*[)\]]/i);
+    return withSample({
+      questionType: 'programming',
+      title: sheetTitle(q),
+      description: html.join(''),
+      difficulty: normalizeDifficulty(q.difficulty),
+      difficultyDeclared: isDeclaredDifficulty(q.difficulty),
+      constraints: q.fields.filter(f => /^constraints?$/.test(f.key)).flatMap(f => f.lines),
+      testCases: orderTestCases(testCases),
+      docLabel: q.label,
+      ...(marks ? { marks: Number(marks[1]) } : {}),
+      ...(sample ? { sampleInput: sample.input, sampleOutput: sample.output } : {}),
+    });
+  });
+}
+
+export function parseDatabaseTxt(raw: string): ParsedDatabaseQuestion[] {
+  if (!raw || !raw.trim()) return [];
+  const plain = raw.replace(LIST_LEVEL_MARKS, '');
+  // A sheet of "Q1:", "Q2:" questions - even when it also has a Title: line.
+  const qLabels = plain.split('\n').filter(l => SHEET_Q_MARKER.test(l.trim())).length;
+  if (qLabels >= 2) return parseNumberedDatabaseQuestions(raw);
+  // The labelled layout: Title: / Description: / Query: / Result: blocks.
+  if (/^\s*title\s*:/im.test(plain)) return parseLabeledDatabaseBlocks(plain);
+  const numbered = parseNumberedDatabaseQuestions(raw);
+  return numbered.length ? numbered : parseLabeledDatabaseBlocks(plain);
+}
+
 /** Read an uploaded document (.txt / .docx / .pdf) and parse it. */
 export async function parseDatabaseFile(file: File): Promise<ParsedDatabaseQuestion[]> {
-  return parseDatabaseTxt(await extractDocumentText(file));
+  return parseDatabaseTxt(await extractDocumentText(file, { listLevels: true }));
 }

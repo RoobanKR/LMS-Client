@@ -2482,6 +2482,7 @@ const addBtnDisabled = isAddingQuestions || (() => {
         <DocQuestionPicker
           questions={docPickerQuestions}
           selectionQuota={bankSelectionQuota}
+          existingQuestions={questions}
           onClose={() => setDocPickerQuestions(null)}
           onConfirm={(selected) => {
             setDocPickerQuestions(null);

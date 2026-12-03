@@ -1585,6 +1585,20 @@ const getExercisesForActivity = (): any[] => {
     }
   }
 
+  // Where an open file is, across the top of its viewer (ViewerBar, as Kalvi):
+  // Course › Module › Topic › I Do › Learning Resources › PPT
+  const viewerTrail = (kind: string): string[] => {
+    const tabKey = ({ "i-do": "I_Do", "we-do": "We_Do", "you-do": "You_Do" } as Record<string, "I_Do" | "We_Do" | "You_Do">)[selectedMethod]
+    const activity = tabKey ? subcategories[tabKey]?.find(s => s.key === selectedActivity)?.label : undefined
+    return [
+      courseData?.courseName,
+      ...currentHierarchy,
+      tabKey ? METHOD_CFG[selectedMethod as keyof typeof METHOD_CFG]?.label : undefined,
+      activity || selectedActivity || undefined,
+      kind,
+    ].filter((x): x is string => typeof x === "string" && !!x.trim())
+  }
+
   const getAvailableResourceTypes = (): ResourceType[] => {
     if (!selectedMethod || !selectedActivity || !selectedItem?.pedagogy) return []
     const types: ResourceType[] = []
@@ -1664,7 +1678,7 @@ const getExercisesForActivity = (): any[] => {
     const catP = mk[selectedMethod] || 'We_Do'
     const eid = exercise?._id
     const cname = courseData?.courseName || ""
-    const stored = { ...exercise, questions: qs, courseId, courseName: cname, context: { courseId, nodeId: selectedItem?.id, nodeTitle: selectedItem?.title, method: selectedMethod, activity: selectedActivity }, storedAt: new Date().toISOString() }
+    const stored = { ...exercise, questions: qs, courseId, courseName: cname, context: { courseId, nodeId: selectedItem?.id, nodeType: selectedItem?.type, nodeTitle: selectedItem?.title, method: selectedMethod, activity: selectedActivity }, storedAt: new Date().toISOString() }
 
     // You Do → route to youdo/* pages; We Do / I Do → existing pages.
     // You Do > Practice is an assignment in all but name - We Do pages too.
@@ -1687,7 +1701,7 @@ const getExercisesForActivity = (): any[] => {
 
     if (exercise.exerciseType === "Combined") nav('combined', 'currentCombinedExercise', { exerciseName: exercise.exerciseInformation?.exerciseName || 'Combined Exercise', nodeId: selectedItem?.id || '', nodeName: selectedItem?.title || '', nodeType: selectedItem?.type || '', hierarchy: currentHierarchy.join(',') })
     else if (exercise.programmingSettings?.selectedModule === 'Frontend') nav('frontend', 'currentFrontendExercise', { exerciseName: exercise.exerciseInformation?.exerciseName || 'Frontend Exercise', nodeId: selectedItem?.id || '', nodeName: selectedItem?.title || '', nodeType: selectedItem?.type || '', hierarchy: currentHierarchy.join(',') })
-    else if (exercise.programmingSettings?.selectedModule === 'Database') { toast.info("Opening SQL Exercise...", { autoClose: 2000 }); nav('sql', 'currentSQLExercise', { exerciseName: exercise.exerciseInformation?.exerciseName || 'SQL Exercise' }) }
+    else if (exercise.programmingSettings?.selectedModule === 'Database') { toast.info("Opening SQL Exercise...", { autoClose: 2000 }); nav('sql', 'currentSQLExercise', { exerciseName: exercise.exerciseInformation?.exerciseName || 'SQL Exercise', nodeId: selectedItem?.id || '', nodeName: selectedItem?.title || '', nodeType: selectedItem?.type || '', hierarchy: currentHierarchy.join(',') }) }
     else if (exercise.exerciseType === "MCQ") nav('mcq', 'currentMCQExercise', { exerciseName: exercise.exerciseInformation?.exerciseName || 'MCQ Exercise', nodeId: selectedItem?.id || '', nodeName: selectedItem?.title || '', nodeType: selectedItem?.type || '', hierarchy: currentHierarchy.join(',') })
     else if (exercise.exerciseType === "Other") nav('others', 'currentOthersExercise', { exerciseName: exercise.exerciseInformation?.exerciseName || 'Other Exercise', nodeId: selectedItem?.id || '', nodeName: selectedItem?.title || '', nodeType: selectedItem?.type || '', hierarchy: currentHierarchy.join(',') })
     else {
@@ -2423,8 +2437,6 @@ const getExercisesForActivity = (): any[] => {
       >
         {/* Course sidebar — image3 look, hierarchy only */}
         <CourseSidebar
-          courseName={courseData?.courseName || "Course"}
-          moduleCount={courseData?.modules?.length || 0}
           sidebarSearch={sidebarSearch}
           onSearchChange={setSidebarSearch}
           onLogout={() => { setSidebarOpen(false); setShowLogoutModal(true) }}
@@ -2464,8 +2476,6 @@ const getExercisesForActivity = (): any[] => {
           <div className="flex-1 min-h-0 flex flex-col relative" style={{ width: sidebarWidth }}>
             {/* Course sidebar — image3 look, hierarchy only */}
             <CourseSidebar
-              courseName={courseData?.courseName || "Course"}
-              moduleCount={courseData?.modules?.length || 0}
               sidebarSearch={sidebarSearch}
               onSearchChange={setSidebarSearch}
               onLogout={() => setShowLogoutModal(true)}
@@ -3392,7 +3402,7 @@ const getExercisesForActivity = (): any[] => {
           aiChatEnabled={courseData?.resourcesType?.iDo?.word?.aiChat ?? true}
           aiSummaryEnabled={courseData?.resourcesType?.iDo?.word?.aiSummary ?? true}
           notesEnabled={courseData?.resourcesType?.iDo?.notes?.enabled ?? true}
-          hierarchy={[courseData?.courseName, ...currentHierarchy].filter(Boolean)}
+          hierarchy={viewerTrail("Word")}
           currentItemTitle={selectedItem?.title}
           onNotesClick={() => setShowNotesPanel(true)}
           onNotesStateChange={v => setShowNotesPanel(v)}
@@ -3474,7 +3484,7 @@ const getExercisesForActivity = (): any[] => {
             showNotesPanel={showNotesPanel}
             {...viewerFeaturesFor("ppt")}
             viewerMode={(courseData?.resourcesType?.iDo?.ppt as { viewer?: PptViewerMode } | undefined)?.viewer}
-            hierarchy={currentHierarchy}
+            hierarchy={viewerTrail("PPT")}
             currentItemTitle={selectedItem?.title}
             initialMcqs={activeViewer.resource.mcqQuestions || []}
             fileId={activeViewer.resource.id}
@@ -3505,7 +3515,7 @@ const getExercisesForActivity = (): any[] => {
             fileId={activeViewer.resource.id}
             courseId={courseId}
             {...viewerFeaturesFor("pdf")}
-            hierarchy={[courseData?.courseName, ...currentHierarchy].filter(Boolean)}
+            hierarchy={viewerTrail("PDF")}
             currentItemTitle={selectedItem?.title}
             onNotesClick={() => setShowNotesPanel(true)}
             onNotesStateChange={v => setShowNotesPanel(v)}

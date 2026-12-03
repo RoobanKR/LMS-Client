@@ -1769,7 +1769,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[], sourceTag?: st
       // being added here.
       setDocPickerQs(parsed.map((q, i) => ({
         ...q,
-        difficulty: q.difficultyDeclared ? q.difficulty : (isGeneral ? 'medium' : currentDiff),
+        difficulty: isGeneral ? 'medium' : (q.difficultyDeclared ? q.difficulty : currentDiff),
         _previewId: `doc-${i}`,
       })));
     } catch (err: any) {
@@ -3305,6 +3305,14 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
       {docPickerQs && (
         <DocQuestionPicker
           questions={docPickerQs}
+          // Already in the exercise or this form (e.g. the same document
+          // uploaded again): listed, greyed out, never added twice.
+          existingQuestions={[...(exerciseData.fullExerciseData?.questions || []), ...flowQuestions]}
+          // Why only some of the document fits (a Custom mix caps by its
+          // Manual slice instead, which the notice names generically).
+          limitInfo={isGeneral && !useCustomDist
+            ? { configured: generalQuestionCount, used: getCreatedCount() }
+            : undefined}
           selectionQuota={isGeneral
             ? { mode: 'general' as const, remainingTotal: getActiveSourceRemaining('scratch') }
             : {

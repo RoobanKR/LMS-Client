@@ -13,14 +13,16 @@ import { parseDatabaseFile } from '@/app/lms/pages/courses/components/questionfo
 import { DOC_ACCEPT, DOC_ACCEPT_LABEL } from '@/app/lms/pages/courses/components/questionforms/docTextExtract';
 import { toast } from 'react-toastify';
 import QuestionBankSelector from './mcq/QuestionBankSelector';
+import type { SelectionQuota } from './mcq/QuestionBankSelector';
+import DocQuestionPicker from './DocQuestionPicker';
 import GenerateProgFamilyAI from './GenerateProgFamilyAI';
 import { buildQuestionHints } from './questionHints';
-import { CodeSetupSection, isStringSolutionEmpty } from './CodeSetupSection';
+import { CodeSetupSection } from './CodeSetupSection';
 import { API_ORIGIN } from '@/lib/apiBase'
 import {
-  dbEngineOf, ENGINE_LABEL, runDbScript, fetchSampleSetup, placeholderOf, fileExtensionOf,
+  dbEngineOf, ENGINE_LABEL, runDbScript, fetchSampleSetup, placeholderOf, fileExtensionOf, hasContent, fetchDbStart,
 } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
-import type { DbEngine, DbRunResponse } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
+import type { DbEngine, DbRunResponse, DbStartInfo } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
 import { DbResultsView } from '@/app/lms/pages/courses/coursesdetailedview/components/DbResultsView';
 
 // ─── FONT INJECTION ────────────────────────────────────────────────────────────
@@ -332,7 +334,7 @@ interface DBQuestion {
   starterCode?: string;
   solutionCode?: string;
   // What every run starts from: the tables + rows the setup script builds on
-  // a fresh database (empty → the sample company database), and the engine
+  // a fresh database (empty → an empty database), and the engine
   // (unset → the exercise's language, else MySQL).
   setupScript?: string;
   databaseType?: DbEngine;
@@ -397,6 +399,30 @@ const DS: Record<string, { text: string; bg: string; border: string; dot: string
 };
 
 const mkLocalId = () => `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+/**
+ * What a run of question `idx` starts from, for the trainer's Run solution
+ * and the mock preview: its own setup script; else — a question without one
+ * builds on the earlier ones, as a student's database does (server
+ * services/dbChain.js) — the earlier questions' SOLUTIONS in order, from the
+ * nearest one that has a setup script (its setup first) or the first one —
+ * which starts on the exercise's starting database (`start`: "Database starts
+ * from" in Exercise Settings, built by the server; '' = an empty database).
+ */
+function chainedSetup(list: { setupScript?: string; solutionCode?: string; databaseType?: string }[], idx: number, ownSetup: string | undefined, engine: DbEngine, start = ''): string {
+  if (ownSetup && ownSetup.trim()) return ownSetup;
+  const parts: string[] = [];
+  let reset = false;
+  for (let i = idx - 1; i >= 0; i--) {
+    const q = list[i];
+    if (!q || (q.databaseType && dbEngineOf(q.databaseType) !== engine)) continue;
+    const solution = typeof q.solutionCode === 'string' ? q.solutionCode.trim() : '';
+    if (solution) parts.unshift(solution);
+    if (q.setupScript && q.setupScript.trim()) { parts.unshift(q.setupScript); reset = true; break; }
+  }
+  if (!reset && start.trim()) parts.unshift(start);
+  return parts.join('\n;\n');
+}
 const fmtMark = (n: number): string => parseFloat(n.toFixed(2)).toString();
 
 const dbQuestionToFlow = (q: any): DBQuestion => ({
@@ -1243,13 +1269,15 @@ const PreviewModal: React.FC<{
                               <pre style={{ background: '#1e1e1e', color: '#d4d4d4', fontFamily: 'ui-monospace,monospace', fontSize: 12, padding: '12px 16px', borderRadius: 10, overflowX: 'auto', margin: 0, lineHeight: 1.6 }}>{q.sampleQuery}</pre>
                             </div>
                           )}
-                          {/* Expected Result */}
-                          <div>
-                            <p className="lms-section-label">Expected Result</p>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--lms-bg-white)', padding: '10px 12px', borderRadius: 8, border: '1.5px solid var(--lms-border)' }}>
-                              {srBlocksArray.map(renderBlock)}
+                          {/* Expected Result (optional) */}
+                          {hasContent(srBlocksArray) && (
+                            <div>
+                              <p className="lms-section-label">Expected Result</p>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--lms-bg-white)', padding: '10px 12px', borderRadius: 8, border: '1.5px solid var(--lms-border)' }}>
+                                {srBlocksArray.map(renderBlock)}
+                              </div>
                             </div>
-                          </div>
+                          )}
                           {/* Constraints */}
                           {q.constraints?.filter(c => c?.trim()).length > 0 && (
                             <div>
@@ -1500,8 +1528,10 @@ const SqlMockModal: React.FC<{
   questions: DBQuestion[];
   exerciseIsGraded?: boolean;
   defaultEngine: DbEngine;
+  /** The exercise's starting database ("Database starts from"); '' = empty. */
+  startScript?: string;
   onClose: () => void;
-}> = ({ questions, exerciseIsGraded = true, defaultEngine, onClose }) => {
+}> = ({ questions, exerciseIsGraded = true, defaultEngine, startScript = '', onClose }) => {
   const [idx, setIdx] = useState(0);
   const [sqlQuery, setSqlQuery] = useState('');
   const [runResult, setRunResult] = useState<DbRunResponse | null>(null);
@@ -1529,7 +1559,7 @@ const SqlMockModal: React.FC<{
     const seq = ++runSeq.current;
     setRunning(true);
     setRunResult(null);
-    const result = await runDbScript({ engine, script: sqlQuery, setup: q.setupScript });
+    const result = await runDbScript({ engine, script: sqlQuery, setup: chainedSetup(questions, idx, q.setupScript, engine, startScript) });
     if (seq !== runSeq.current) return;
     setRunResult(result);
     setRunning(false);
@@ -1592,10 +1622,12 @@ const SqlMockModal: React.FC<{
                 <pre style={{ background: '#f8f8f8', border: '1px solid #e5e5e5', borderRadius: 8, padding: '12px 14px', fontSize: 12.5, fontFamily: 'ui-monospace, monospace', color: '#1a1a2e', overflowX: 'auto', lineHeight: 1.6 }}>{q.sampleQuery}</pre>
               </div>
             )}
-            <div style={{ marginTop: 20 }}>
-              <p style={{ fontFamily: 'var(--lms-font)', fontSize: 11, fontWeight: 700, color: '#999', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Expected Result</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{srBlocks.map(renderBlock)}</div>
-            </div>
+            {hasContent(srBlocks) && (
+              <div style={{ marginTop: 20 }}>
+                <p style={{ fontFamily: 'var(--lms-font)', fontSize: 11, fontWeight: 700, color: '#999', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Expected Result</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{srBlocks.map(renderBlock)}</div>
+              </div>
+            )}
             {q?.constraints?.filter(c => c.trim()).length > 0 && (
               <div style={{ marginTop: 20 }}>
                 <p style={{ fontFamily: 'var(--lms-font)', fontSize: 11, fontWeight: 700, color: '#999', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Constraints</p>
@@ -1661,6 +1693,21 @@ const DatabaseQuestionForm: React.FC<DatabaseQuestionFormProps> = ({
     exerciseData?.fullExerciseData?.programmingSettings?.selectedModule,
     exerciseData?.programmingSettings?.selectedModule,
   ) || 'mysql';
+
+  // "Database starts from" (Exercise Settings): the database this exercise's
+  // questions start on, built by the server from the chosen exercise's answer
+  // queries. The trainer's Run solution and the preview start there too, as
+  // the students' runs and the auto-check do.
+  const startsFromId: string = exerciseData?.fullExerciseData?.dbStartsFrom?.exerciseId || '';
+  const [startInfo, setStartInfo] = useState<DbStartInfo | null>(null);
+  useEffect(() => {
+    const nodeId = exerciseData?.nodeId;
+    const exerciseId = exerciseData?.exerciseId || exerciseData?._id;
+    if (!startsFromId || !nodeId || !exerciseId) { setStartInfo(null); return; }
+    let live = true;
+    fetchDbStart({ nodeId, exerciseId, engine: defaultEngine }).then(r => { if (live) setStartInfo(r); });
+    return () => { live = false; };
+  }, [startsFromId, exerciseData?.nodeId, exerciseData?.exerciseId, exerciseData?._id, defaultEngine]);
 
   // ── State ─────────────────────────────────────────────────────────────────
   const [dbQuestions, setDbQuestions] = useState<DBQuestion[]>([]);
@@ -1813,12 +1860,17 @@ const DatabaseQuestionForm: React.FC<DatabaseQuestionFormProps> = ({
     return !!(currentQ?._id || currentQ?.isSaved || serverIdMap.current.has(currentQ?.__localId || ''));
   }, [dbQuestions, currentIndex, serverIdMap]);
 
-  // Get created count including the current unsaved question if it has content
+  // Questions holding a slot: every other question in the flow, plus the open
+  // one when it is saved or has something typed — judged by the form as it is
+  // now, under the level it is set to now. An untouched empty one holds none
+  // (an import fills it in place). The open question may sit just past the
+  // flow's end (a new question after the saved ones), so it is not looked up
+  // in the flow.
   const getCreatedCount = useCallback((d?: 'easy' | 'medium' | 'hard'): number => {
-    const savedCount = getDbQuestionsForDiff(d).length;
-    const shouldCountCurrent = !currentAlreadySaved && currentFormHasContent && (!d || currentDiff === d);
-    return savedCount + (shouldCountCurrent ? 1 : 0);
-  }, [getDbQuestionsForDiff, currentAlreadySaved, currentFormHasContent, currentDiff]);
+    const others = dbQuestions.filter((q, i) => i !== currentIndex && (!d || q.difficulty === d)).length;
+    const openHolds = (currentAlreadySaved || currentFormHasContent) && (!d || currentDiff === d);
+    return others + (openHolds ? 1 : 0);
+  }, [dbQuestions, currentIndex, currentDiff, currentAlreadySaved, currentFormHasContent]);
 
   // Get used marks including current unsaved question
   const getDbMarksUsedForDiff = useCallback((d: 'easy' | 'medium' | 'hard'): number => {
@@ -1960,7 +2012,14 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
 
 
 
-  const initialFlow = useMemo(() => buildInitialFlow(), [buildInitialFlow]);
+  // The flow is built ONCE, from the exercise as the form opened — the same as
+  // ProgrammingQuestionForm. AddQuestionForm re-fetches the exercise after
+  // every save and passes it back in; rebuilding the flow from that threw away
+  // every question still under review (a document import of 18 kept only the
+  // first 2: Q1 saved, the refresh dropped Q3–Q18). Saved ids reach the flow
+  // through registerSavedId instead.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const initialFlow = useMemo(() => buildInitialFlow(), []);
 
   useEffect(() => {
     setDbQuestions(initialFlow.questions);
@@ -2073,11 +2132,10 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     if (!title.trim()) e.title = 'Title is required';
     const descText = descBlocks.filter(b => b.type === 'text').map(b => (b as any).value).join(' ').trim();
     if (!descText && !descBlocks.some(b => b.type === 'image' || b.type === 'code')) e.description = 'Description is required';
-    if (isStringSolutionEmpty(solutionCode)) e.solutionCode = 'Solution code is required';
     if (setupScript.trim() && utf8Bytes(setupScript) > SETUP_SCRIPT_MAX_BYTES) e.setupScript = 'Setup script must be 64 KB or smaller';
-    if (!sampleQuery.trim()) e.sampleQuery = 'Sample query is required';
-    const srText = sampleResultBlocks.filter(b => b.type === 'text').map(b => (b as any).value).join(' ').trim();
-    if (!srText && !sampleResultBlocks.some(b => b.type === 'image')) e.sampleResult = 'Expected result is required';
+    // Solution code, sample query and expected result are optional. With a
+    // solution the server auto-checks each submission against it; without one
+    // it saves the student's real output and the trainer marks it.
 
     if (!isGeneral && isScoreEditable(currentDiff)) {
       const totalAllowed = totalMarksForDiff;
@@ -2095,7 +2153,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
       e.score = 'Score must be greater than 0';
     }
     return e;
-  }, [title, descBlocks, sampleQuery, sampleResultBlocks, isGeneral, isScoreEditable, currentDiff, totalMarksForDiff, getServerId, dbQuestions, currentIndex, isEditing, score, getDbQuestionsForDiff, usedMarks, getFixedScore, solutionCode, setupScript]);
+  }, [title, descBlocks, isGeneral, isScoreEditable, currentDiff, totalMarksForDiff, getServerId, dbQuestions, currentIndex, isEditing, score, getDbQuestionsForDiff, usedMarks, getFixedScore, setupScript]);
 
   useEffect(() => {
     if (touched.size > 0) setErrs(validate());
@@ -2366,6 +2424,8 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     return () => document.removeEventListener('mousedown', close, true);
   }, [showAddDropdown]);
   const docInputRef = useRef<HTMLInputElement>(null);
+  // Questions read from an uploaded document, waiting in the pick popup.
+  const [docPickerQs, setDocPickerQs] = useState<any[] | null>(null);
 
   // Collapse any text-ish shape (string | {text} | {contentBlocks} | block[]) to
   // plain text, so bank/AI questions AND document questions all map cleanly.
@@ -2398,14 +2458,23 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     loadQuestionIntoForm(newQ);
   }, [isGeneral, getRemainingSlots, currentDiff, generalMPQ, isScoreEditable, getFixedScore, loadQuestionIntoForm]);
 
-  // Map incoming questions (Question Bank · Generate AI · Document) → DBQuestion.
-  const handleIncomingDBQuestions = useCallback((incoming: any[]) => {
+  // Map incoming questions (Question Bank · Generate AI · Document) → DBQuestion
+  // and add them to the flow, opening the first. The untouched empty question
+  // the form opens on is replaced by them rather than left in front, so a
+  // document with Q1–Q18 gives exactly 18 questions.
+  const handleIncomingDBQuestions = useCallback((incoming: any[], via: 'bank' | 'ai' | 'document' = 'bank') => {
     if (!incoming?.length) return;
     const flow = dbQuestionsRef.current;
-    const toBlocks = (s: string) => [{ ...mkProgTextBlock(), value: s || '' }];
+    // One text block per line, so a question's points stay separate lines
+    // (a text block's own line breaks are not shown to students).
+    const toBlocks = (s: string) => {
+      const lines = String(s || '').split('\n').map(l => l.trimEnd()).filter(l => l.trim());
+      return lines.length ? lines.map(value => ({ ...mkProgTextBlock(), value })) : [mkProgTextBlock()];
+    };
     const mapped: DBQuestion[] = incoming.map((q) => {
       const dl = String(q.difficulty || q.mcqQuestionDifficulty || '').toLowerCase();
-      const diff = (['easy', 'medium', 'hard'].includes(dl) ? dl : currentDiff) as 'easy' | 'medium' | 'hard';
+      // A general exercise has no levels: everything it holds is medium.
+      const diff = (isGeneral ? 'medium' : ['easy', 'medium', 'hard'].includes(dl) ? dl : currentDiff) as 'easy' | 'medium' | 'hard';
       const defaultScore = isGeneral ? generalMPQ : (isScoreEditable(diff) ? 0 : getFixedScore(diff));
       const sampleResult = Array.isArray(q.sampleResult) ? q.sampleResult : toBlocks(incomingAsText(q.sampleResult));
       return {
@@ -2429,13 +2498,34 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
         databaseType: dbEngineOf(q.databaseType) || undefined,
       };
     });
-    const newFlow = [...flow, ...mapped];
+    const idx = currentIndexRef.current;
+    const openIsBlank = !!flow[idx] && !currentAlreadySaved && !currentFormHasContent
+      && !descBlocks.some(b => b.type !== 'text')
+      && !solutionCode.trim() && !setupScript.trim() && !starterCode.trim();
+    let newFlow: DBQuestion[];
+    let startIdx: number;
+    if (openIsBlank) {
+      newFlow = [...flow.slice(0, idx), ...mapped, ...flow.slice(idx + 1)];
+      startIdx = idx;
+    } else {
+      // Keep what is typed in the open question, then add after the rest.
+      newFlow = [...flow];
+      if (flow[idx]) newFlow[idx] = snapshotForm();
+      newFlow.push(...mapped);
+      startIdx = flow.length;
+    }
     dbQuestionsRef.current = newFlow; setDbQuestions(newFlow);
-    const startIdx = flow.length;
     setCurrentIndex(startIdx); currentIndexRef.current = startIdx;
-    if (mapped[0]) setTimeout(() => loadQuestionIntoForm(mapped[0]), 80);
-    toast.success(`${mapped.length} question${mapped.length > 1 ? 's' : ''} imported from the document.`);
-  }, [isGeneral, generalMPQ, currentDiff, isScoreEditable, getFixedScore, loadQuestionIntoForm]);
+    const first = mapped[0];
+    if (first?.difficulty) { setCurrentDiff(first.difficulty); setDifficulty(first.difficulty); }
+    if (first) setTimeout(() => loadQuestionIntoForm(first), 80);
+    const n = mapped.length;
+    const what = `${n} question${n > 1 ? 's' : ''}`;
+    toast.success(via === 'document' ? `${what} filled in from the document. Check each one and save.`
+      : via === 'ai' ? `${what} generated.`
+      : `${what} added from the Question Bank.`);
+  }, [isGeneral, generalMPQ, currentDiff, isScoreEditable, getFixedScore, loadQuestionIntoForm,
+      currentAlreadySaved, currentFormHasContent, descBlocks, solutionCode, setupScript, starterCode, snapshotForm]);
 
   // ── Database setup: sample database + "Run solution" ──────────────────────
   // Fills the setup script with the sample company database (employees +
@@ -2456,18 +2546,23 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     }
   }, [setupScript, databaseType, errs.setupScript]);
 
-  // Runs the solution code on a fresh database: the setup script (or the
-  // sample company database when it is empty), then the solution.
+  // Runs the solution code on a fresh database: the setup script (nothing
+  // when it is empty), then the solution.
   const handleRunSolution = useCallback(async () => {
     if (!solutionCode.trim()) { toast.warning('Write the solution code first.'); return; }
     const seq = ++solutionRunSeq.current;
     setSolutionRunning(true);
     setSolutionRun(null);
-    const result = await runDbScript({ engine: databaseType, script: solutionCode, setup: setupScript });
+    // A question without a setup runs after the earlier questions' solutions,
+    // the database a student has at this point.
+    const result = await runDbScript({
+      engine: databaseType, script: solutionCode,
+      setup: chainedSetup(dbQuestionsRef.current, currentIndexRef.current, setupScript, databaseType, startInfo?.script || ''),
+    });
     if (seq !== solutionRunSeq.current) return; // switched question / engine meanwhile
     setSolutionRun(result);
     setSolutionRunning(false);
-  }, [solutionCode, databaseType, setupScript]);
+  }, [solutionCode, databaseType, setupScript, startInfo]);
 
   const handleDocumentSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2476,13 +2571,36 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     try {
       const parsed = await parseDatabaseFile(file);
       if (!parsed.length) {
-        toast.warning('No questions found — the document needs Title:, Description:, Difficulty:, Query: and Result: lines.');
+        toast.warning('No questions found — number them Q1, Q2 … (or 1, 2 …), or use Title:, Description:, Query: and Result: lines.');
         return;
       }
-      handleIncomingDBQuestions(parsed as any[]);
+      // Pick in the popup: capped at the exercise's open slots (the server
+      // refuses a question past them), questions already added greyed out.
+      // A general exercise keeps every question at medium. On a level-based
+      // one the document's own level wins; a question it leaves unlabeled
+      // takes the level being added here.
+      setDocPickerQs(parsed.map((q, i) => ({
+        ...q,
+        difficulty: isGeneral ? 'medium' : (q.difficultyDeclared ? q.difficulty : currentDiff),
+        _previewId: `doc-${i}`,
+      })));
     } catch (err: any) {
       toast.error(err?.message || 'Upload failed — could not read the file.');
     }
+  };
+
+  // The cap for the document pick popup and the Question Bank picker: the open
+  // slots the header shows, per level on a level-based exercise. No count
+  // configured means no cap (the server's rule).
+  const importQuota = (): SelectionQuota | undefined => {
+    if (isGeneral) return generalQuestionCount > 0 ? { mode: 'general', remainingTotal: getRemainingSlots() } : undefined;
+    if (!(['easy', 'medium', 'hard'] as const).some(d => getQuotaForDiff(d) > 0)) return undefined;
+    return {
+      mode: 'difficulty',
+      remainingByDifficulty: {
+        easy: getRemainingSlots('easy'), medium: getRemainingSlots('medium'), hard: getRemainingSlots('hard'),
+      },
+    };
   };
 
   const handleSaveAndContinue = useCallback(async () => {
@@ -2622,9 +2740,10 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     if (!currentQ) return getRemainingSlots(currentDiff) === 1;
     if (currentIndex < dbQuestions.length - 1) return false;
     const alreadySaved = !!(getServerId(currentQ) || currentQ.isSaved);
-    const slots = getRemainingSlots(currentDiff);
+    // Slots open before this question takes one (once typed in, it already holds one).
+    const slots = getRemainingSlots(currentDiff) + (!alreadySaved && currentFormHasContent ? 1 : 0);
     return alreadySaved ? slots === 0 : slots === 1;
-  }, [dbQuestions, currentIndex, getRemainingSlots, currentDiff, getServerId]);
+  }, [dbQuestions, currentIndex, getRemainingSlots, currentDiff, getServerId, currentFormHasContent]);
 
   const anyFormFieldHasContent = useMemo((): boolean => {
     const descText = descBlocks.filter(b => b.type === 'text').map(b => (b as any).value).join(' ').trim();
@@ -3029,7 +3148,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
                 style={{ borderRadius: 10, fontSize: 12.5, lineHeight: 1.6, resize: 'vertical' }}
               />
               <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5, color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
-                Runs before every student run, on a fresh database. Leave empty to use the sample company database (employees, departments).
+                Runs before every student run, on a fresh database. Leave empty to start from an empty database — or click Load sample database for employees and departments. Questions without a setup build on each other: each continues from the student&apos;s own work on the earlier ones.
               </p>
             </div>
 
@@ -3057,8 +3176,17 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
                   {solutionRunning ? <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Running…</> : <><Play size={13} /> Run solution</>}
                 </button>
                 <span style={{ flex: 1, minWidth: 180, fontSize: 11, color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
-                  Runs the solution code on a fresh {ENGINE_LABEL[databaseType]} database, after {setupScript.trim() ? 'the setup script' : 'the sample company database'}. This is what student submissions are compared with.
+                  Runs the solution code on a fresh {ENGINE_LABEL[databaseType]} database, {setupScript.trim()
+                    ? 'after the setup script'
+                    : startInfo?.script
+                      ? `that starts where “${startInfo.from[startInfo.from.length - 1] || 'the chosen exercise'}” ends`
+                      : 'that starts empty'}. This is what student submissions are compared with.
                 </span>
+                {!setupScript.trim() && startInfo && (startInfo.error || startInfo.missing.length > 0) && (
+                  <span role="alert" style={{ flexBasis: '100%', fontSize: 11, color: '#B45309', fontFamily: 'var(--lms-font)' }}>
+                    {startInfo.error || `No answer query yet in ${startInfo.missing.join(', ')}, so those changes are not in the starting database.`}
+                  </span>
+                )}
                 {solutionRun && !solutionRunning && (
                   <button type="button" onClick={() => setSolutionRun(null)} style={{ fontSize: 11, color: 'var(--lms-text-muted)', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'var(--lms-font)' }}>Clear</button>
                 )}
@@ -3073,7 +3201,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
             {/* Sample Query */}
             <div ref={sampleQuerySectionRef} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label className="lms-section-label" style={{ margin: 0 }}>Sample Query <span style={{ color: 'var(--lms-danger)' }}>*</span></label>
+                <label className="lms-section-label" style={{ margin: 0 }}>Sample Query <span style={{ fontWeight: 400, color: 'var(--lms-text-hint)', textTransform: 'none', letterSpacing: 0, fontSize: 11 }}>(Optional)</span></label>
                 {errs.sampleQuery && touched.has('sampleQuery') && (<span style={{ fontSize: 11, color: 'var(--lms-danger)', fontFamily: 'var(--lms-font)' }}>— {errs.sampleQuery}</span>)}
               </div>
               <textarea className={`lms-textarea mono${errs.sampleQuery && touched.has('sampleQuery') ? ' err' : ''}`} rows={5} placeholder={databaseType === 'mongodb' ? '// Example:\ndb.employees.find({ salary: { $gt: 50000 } })' : '-- Example:\nSELECT employee_id, name, department\nFROM employees\nWHERE salary > 50000;'} value={sampleQuery} onChange={e => { setSampleQuery(e.target.value); if (errs.sampleQuery && e.target.value.trim()) setErrs(p => { const n = { ...p }; delete n.sampleQuery; return n; }); }} onBlur={() => touch('sampleQuery')} style={{ borderRadius: 10, fontSize: 12.5, lineHeight: 1.7 }} />
@@ -3082,7 +3210,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
             {/* Expected Result */}
             <div ref={sampleResultSectionRef} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label className="lms-section-label" style={{ margin: 0 }}>Expected Result <span style={{ color: 'var(--lms-danger)' }}>*</span></label>
+                <label className="lms-section-label" style={{ margin: 0 }}>Expected Result <span style={{ fontWeight: 400, color: 'var(--lms-text-hint)', textTransform: 'none', letterSpacing: 0, fontSize: 11 }}>(Optional)</span></label>
                 {errs.sampleResult && touched.has('sampleResult') && (<span style={{ fontSize: 11, color: 'var(--lms-danger)', fontFamily: 'var(--lms-font)' }}>— {errs.sampleResult}</span>)}
               </div>
               <div onBlur={() => touch('sampleResult')}>
@@ -3537,6 +3665,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
           })()}
           exerciseIsGraded={exerciseIsGraded}
           defaultEngine={defaultEngine}
+          startScript={startInfo?.script || ''}
           onClose={() => setShowMockModal(false)}
         />
       )}
@@ -3557,6 +3686,25 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
         <EditExerciseConfirmDialog exerciseName={exerciseName} onConfirm={handleEditExerciseConfirm} onCancel={() => setShowEditExerciseConfirm(false)} />
       )}
 
+      {/* ── Upload via Document: pick which questions to fill in ── */}
+      {docPickerQs && (
+        <DocQuestionPicker
+          questions={docPickerQs}
+          selectionQuota={importQuota()}
+          existingQuestions={[...(exerciseData?.fullExerciseData?.questions || []), ...dbQuestions]}
+          slotWord=""
+          limitInfo={{
+            configured: isGeneral ? generalQuestionCount : getConfiguredDiffs().reduce((s, d) => s + getQuotaForDiff(d), 0),
+            used: getCreatedCount(),
+          }}
+          onClose={() => setDocPickerQs(null)}
+          onConfirm={(selected) => {
+            setDocPickerQs(null);
+            handleIncomingDBQuestions(selected, 'document');
+          }}
+        />
+      )}
+
       {/* ── Question Bank Selector ── */}
       {showBankSelector && (
         <div className="fixed inset-0 z-[9999]">
@@ -3575,10 +3723,11 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
             tabType={tabType}
             onClose={() => setShowBankSelector(false)}
             onBack={() => { setShowBankSelector(false); setShowAddDropdown(true); }}
-            onSelect={(qs) => { setShowBankSelector(false); handleIncomingDBQuestions(qs as any[]); }}
+            onSelect={(qs) => { setShowBankSelector(false); handleIncomingDBQuestions(qs as any[], 'bank'); }}
             existingQuestionIds={(exerciseData?.fullExerciseData?.questions || []).map((q: any) => q._id)}
             existingQuestions={exerciseData?.fullExerciseData?.questions || []}
             filterByType="database"
+            selectionQuota={importQuota()}
             // Filling one difficulty's slot → list that difficulty only.
             initialDifficultyFilter={isGeneral ? undefined : currentDiff}
             lockDifficulty={!isGeneral}
@@ -3606,7 +3755,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
           hierarchyData?.subtopicName  && { name: hierarchyData.subtopicName,  type: 'subtopic' },
         ].filter(Boolean) as { name: string; type: string }[]}
         exerciseName={exerciseName}
-        onGenerated={(qs) => handleIncomingDBQuestions(qs as any[])}
+        onGenerated={(qs) => handleIncomingDBQuestions(qs as any[], 'ai')}
       />
     </div>
   );

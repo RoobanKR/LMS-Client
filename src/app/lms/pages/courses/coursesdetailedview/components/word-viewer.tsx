@@ -3,13 +3,13 @@
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
   X, Download, Maximize, Minimize, FileText,
-  ChevronRight, ChevronLeft, Sparkles, MessageCircle,
+  Sparkles, MessageCircle,
   BookOpen, RefreshCw, ExternalLink, AlertCircle, Loader2,
-  ZoomIn, ZoomOut,
 } from "lucide-react"
 import NotesPanel from "./notes-panel"
 import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
+import ViewerBar, { BarButton, BarClose, type ViewerPager } from "./ViewerBar"
 import { API_ORIGIN } from '@/lib/apiBase'
 
 // ─── STYLES ───────────────────────────────────────────────────────────────────
@@ -152,31 +152,6 @@ interface WordViewerProps {
   onDownload?: () => void
 }
 
-// ─── TOOLBAR BUTTON ───────────────────────────────────────────────────────────
-function ToolbarBtn({
-  children, onClick, active, activeClass = "active-purple",
-  className = "", title, style,
-}: {
-  children: React.ReactNode
-  onClick?: () => void
-  active?: boolean
-  activeClass?: string
-  className?: string
-  title?: string
-  style?: React.CSSProperties
-}) {
-  return (
-    <button
-      className={`wv-toolbar-btn${active ? " " + activeClass : ""}${className ? " " + className : ""}`}
-      onClick={onClick}
-      title={title}
-      style={style}
-    >
-      {children}
-    </button>
-  )
-}
-
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
 function PanelHeader({
   children, bgClass, onClose,
@@ -221,7 +196,6 @@ export default function WordViewer({
   const [convertError, setConvertError] = useState<string | null>(null)
   const [retryCount, setRetryCount] = useState(0)
   const [currentPage, setCurrentPage] = useState(1)
-  const [pageInput, setPageInput] = useState("1")
   const [imgLoaded, setImgLoaded] = useState(false)
   const [imgError, setImgError] = useState(false)
   const [pageScale, setPageScale] = useState(1)
@@ -235,8 +209,6 @@ export default function WordViewer({
   const [loadError, setLoadError] = useState(false)
   const [iframeKey, setIframeKey] = useState(0)
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const [showNavConfirm, setShowNavConfirm] = useState(false)
-  const [pendingNavCrumb, setPendingNavCrumb] = useState<{ crumb: string; index: number } | null>(null)
 
   // ── Panel state
   const [aiOpen, setAiOpen] = useState(false)
@@ -300,13 +272,11 @@ export default function WordViewer({
   // ── Page navigation helpers
   const goToPage = useCallback((n: number) => {
     const clamped = Math.max(1, Math.min(totalPages || 1, n))
+    if (clamped === currentPage) return
     setCurrentPage(clamped)
-    setPageInput(String(clamped))
     setImgLoaded(false)
     setImgError(false)
-  }, [totalPages])
-
-  useEffect(() => { setPageInput(String(currentPage)) }, [currentPage])
+  }, [totalPages, currentPage])
 
   // ── Preload adjacent page images
   useEffect(() => {
@@ -317,21 +287,10 @@ export default function WordViewer({
     if (prev) { new window.Image().src = prev }
   }, [useImageMode, currentPage, pageImages])
 
-  const commitPageInput = () => {
-    const n = parseInt(pageInput, 10)
-    if (!isNaN(n)) goToPage(n)
-    else setPageInput(String(currentPage))
-  }
-
-  const handlePageInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") { e.currentTarget.blur(); commitPageInput() }
-    if (e.key === "Escape") { setPageInput(String(currentPage)); e.currentTarget.blur() }
-  }
-
   // ── Reset on fileUrl change
   useEffect(() => {
     setLoading(true); setLoadError(false); setEngine("ms"); setIframeKey(k => k + 1)
-    setPageImages([]); setCurrentPage(1); setPageInput("1"); setConvertError(null)
+    setPageImages([]); setCurrentPage(1); setConvertError(null)
   }, [fileUrl])
 
   // ── Show notes panel from outside
@@ -356,17 +315,22 @@ export default function WordViewer({
     return () => document.removeEventListener("fullscreenchange", fn)
   }, [])
 
-  // ── Keyboard navigation (image mode only)
+  // ── Keyboard: → PageDown next page, ← PageUp back (page images only — ↑ ↓
+  // scroll the page, as Kalvi), F full view. Not while typing (the page box,
+  // notes, AI chat).
   useEffect(() => {
-    if (!useImageMode) return
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === "INPUT") return
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); goToPage(currentPage + 1) }
-      if (e.key === "ArrowLeft"  || e.key === "ArrowUp")   { e.preventDefault(); goToPage(currentPage - 1) }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const t = e.target as HTMLElement
+      if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
+      if (useImageMode && (e.key === "ArrowRight" || e.key === "PageDown")) { e.preventDefault(); goToPage(currentPage + 1) }
+      if (useImageMode && (e.key === "ArrowLeft"  || e.key === "PageUp"))   { e.preventDefault(); goToPage(currentPage - 1) }
+      if (e.key === "f" || e.key === "F") { e.preventDefault(); handleFullscreen() }
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
-  }, [useImageMode, currentPage, goToPage])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useImageMode, currentPage, goToPage, isFullscreen])
 
   // ── Compute panel layout
   const computeLayout = useCallback(() => {
@@ -457,6 +421,25 @@ export default function WordViewer({
   const { docFlex, aiFlexActual, notesFlexActual } = computeLayout()
   const viewerUrl = buildViewerUrl(fileUrl, engine)
 
+  // ── The bar over the pages (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›
+  // over the page images; the Office / Google fallback pages itself.
+  const pager: ViewerPager | null = useImageMode || converting ? {
+    word: "Page",
+    page: currentPage,
+    total: totalPages,
+    onPage: goToPage,
+    onPrev: () => goToPage(currentPage - 1),
+    onNext: () => goToPage(currentPage + 1),
+    atStart: currentPage <= 1,
+    atEnd: currentPage >= totalPages,
+    disabled: !useImageMode,
+    zoom: useImageMode ? {
+      value: pageScale, min: 0.5, max: 3,
+      onIn: () => setPageScale(s => Math.min(3, s + 0.25)),
+      onOut: () => setPageScale(s => Math.max(0.5, s - 0.25)),
+    } : undefined,
+  } : null
+
   return (
     <>
       <style>{GLOBAL_STYLES}</style>
@@ -470,112 +453,43 @@ export default function WordViewer({
           fontFamily: "'Poppins','Google Sans','Segoe UI',system-ui,sans-serif",
         }}
       >
-        {/* ── TOP TOOLBAR ────────────────────────────────────────────────────── */}
-        {!isFullscreen && (
-          <div className="wv-topbar" style={{ display:"flex", alignItems:"center", padding:"10px 12px 0 12px", gap:8, flexShrink:0 }}>
-
-            {/* Breadcrumb */}
-            <div className="wv-crumbs" style={{
-              display:"flex", alignItems:"center", gap:4,
-              flex:1, minWidth:0, overflow:"hidden",
-            }}>
-              <div style={{ width:22, height:22, borderRadius:6, background:"linear-gradient(135deg,#F97316,#FB923C)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
-                <FileText size={11} style={{ color:"white" }} />
-              </div>
-              {hierarchy.length > 0 ? (
-                <>
-                  {hierarchy.map((crumb, idx) => (
-                    <React.Fragment key={idx}>
-                      <button
-                        onClick={() => { setPendingNavCrumb({ crumb, index: idx }); setShowNavConfirm(true) }}
-                        style={{ background:"none",border:"none",cursor:"pointer",fontSize:12,fontWeight:500,color:"#4B5563",padding:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:120,flexShrink:1,transition:"color 0.15s" }}
-                        onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color="#111827" }}
-                        onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color="#4B5563" }}
-                      >
-                        {crumb}
-                      </button>
-                      {idx < hierarchy.length - 1 && (
-                        <ChevronRight size={12} style={{ color:"#9ca3af", flexShrink:0 }} />
-                      )}
-                    </React.Fragment>
-                  ))}
-                  <ChevronRight size={12} style={{ color:"#9ca3af", flexShrink:0 }} />
-                  <span style={{ fontSize:12, fontWeight:700, color:"#111827", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", maxWidth:200, flexShrink:0 }}>
-                    {fileName}
-                  </span>
-                </>
-              ) : (
-                <span style={{ fontSize:12, fontWeight:700, color:"#111827", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
-                  {fileName}
-                </span>
-              )}
-            </div>
-
-            {/* Right actions */}
-            <div style={{ display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
-
-              {/* Engine badge + reload — only in iframe fallback mode */}
+        {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
+            what to do with it. It stays in full view too. */}
+        <ViewerBar
+          trail={hierarchy}
+          title={fileName}
+          subtitle={!useImageMode && !converting && !convertError ? `Shown with ${engine === "ms" ? "Office Online" : "Google Docs"}` : undefined}
+          pager={pager}
+          actions={
+            <>
+              {/* Office / Google fallback: reload it, or open the file in a new tab */}
               {!useImageMode && !converting && (
                 <>
-                  <div className="wv-engine-badge" style={{
-                    padding:"5px 10px", borderRadius:8, background:"white", fontSize:11, fontWeight:600, color:"#6b7280",
-                    boxShadow:"0 1px 2px rgba(0,0,0,0.06),0 0 0 1px rgba(0,0,0,0.06)", whiteSpace:"nowrap",
-                  }}>
-                    {engine === "ms" ? "Office Online" : "Google Docs"}
-                  </div>
-                  <ToolbarBtn onClick={handleReload} className="icon-only" title="Reload document">
-                    <RefreshCw size={13} />
-                  </ToolbarBtn>
-                  <a href={fileUrl} target="_blank" rel="noopener noreferrer" title="Open in new tab" className="wv-toolbar-btn icon-only">
-                    <ExternalLink size={13} />
-                  </a>
+                  <BarButton icon={<RefreshCw size={14} />} label="Reload" title="Reload document" onClick={handleReload} extra />
+                  <BarButton icon={<ExternalLink size={14} />} label="New tab" title="Open in new tab" extra
+                    onClick={() => window.open(fileUrl, "_blank", "noopener,noreferrer")} />
                 </>
               )}
-
-              <div style={{ width:1, height:22, background:"rgba(0,0,0,0.1)" }} />
-
-              {showAIButton && (
-                <ToolbarBtn onClick={handleAIToggle} active={aiOpen} activeClass="active-purple">
-                  <Sparkles size={12} /> AI Assistant
-                </ToolbarBtn>
-              )}
-
-              {notesEnabled && (
-                <ToolbarBtn onClick={handleNotesToggle} active={notesOpen} activeClass="active-blue">
-                  <BookOpen size={12} /> Notes
-                </ToolbarBtn>
-              )}
-
-              <div style={{ width:1, height:22, background:"rgba(0,0,0,0.1)" }} />
-
               {/* Download — only for a file whose Allow Download is on */}
-{onDownload && (
-  <ToolbarBtn onClick={onDownload} className="icon-only" title="Download">
-    <Download size={13} />
-  </ToolbarBtn>
-)}
-
-              <ToolbarBtn onClick={handleFullscreen} className="icon-only" title="Toggle fullscreen">
-                <Maximize size={13} />
-              </ToolbarBtn>
-              <button
-                onClick={handleClose}
-                style={{ display:"flex",alignItems:"center",justifyContent:"center",width:32,height:32,borderRadius:9,border:"none",cursor:"pointer",background:"#FEF2F2",color:"#DC2626",flexShrink:0,transition:"all 0.15s" }}
-                title="Close"
-                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background="#FEE2E2" }}
-                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background="#FEF2F2" }}
-              >
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-        )}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
+              {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
+              {notesEnabled && (
+                <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
+                  title={notesOpen ? "Close notes" : "Your notes on this file"} />
+              )}
+              <BarButton icon={isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
+                label={isFullscreen ? "Exit full view" : "Full view"}
+                title={isFullscreen ? "Exit full view (Esc)" : "Full view (F)"} onClick={handleFullscreen} iconOnly />
+              <BarClose onClick={handleClose} />
+            </>
+          }
+        />
 
         {/* ── THREE-PANEL ROW ────────────────────────────────────────────────── */}
         <div
           ref={panelsRowRef}
           className="wv-panels-row"
-          style={{ flex:1, display:"flex", padding:GAP, gap:0, minHeight:0, overflow:"hidden", paddingTop:GAP }}
+          style={{ flex:1, display:"flex", padding: isFullscreen ? 0 : GAP, gap:0, minHeight:0, overflow:"hidden", background: isFullscreen ? "#101114" : undefined }}
         >
           {/* ─── LEFT: AI Panel ─────────────────────────────────────────── */}
           {aiOpen && showAIButton && (
@@ -640,76 +554,11 @@ export default function WordViewer({
             </>
           )}
 
-          {/* ─── CENTER: Document Panel ──────────────────────────────────── */}
-          <div className="wv-panel-card" style={{ flex: docFlex, minWidth:0, transition:"flex 0.05s", position:"relative" }}>
-
-            {/* Panel header — 3 columns */}
-            <div className="wv-panel-header-neutral" style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 14px", flexShrink:0, borderRadius:"14px 14px 0 0", gap:8 }}>
-              {/* Left: filename */}
-              <div style={{ display:"flex", alignItems:"center", gap:7, flex:1, minWidth:0 }}>
-                <div style={{ width:22, height:22, borderRadius:6, background:"#F3F4F6", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
-                  <FileText size={11} style={{ color:"#9ca3af" }} />
-                </div>
-                <span style={{ fontSize:12, fontWeight:600, color:"#6b7280", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
-                  {fileName}
-                </span>
-              </div>
-              {/* Center: page navigation (image mode) or engine label (iframe mode) */}
-              <div style={{ display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
-                {useImageMode ? (
-                  <>
-                    <button
-                      onClick={() => goToPage(currentPage - 1)}
-                      disabled={currentPage<=1}
-                      style={{ background:"none",border:"1.5px solid currentColor",cursor:currentPage<=1?"not-allowed":"pointer",color:currentPage<=1?"#D1D5DB":"#6b7280",display:"flex",alignItems:"center",padding:"3px 8px",borderRadius:6,fontSize:11,fontWeight:600,transition:"all 0.15s" }}
-                    >
-                      Prev
-                    </button>
-                    <input
-                      className="wv-page-input"
-                      type="number"
-                      min={1}
-                      max={totalPages}
-                      value={pageInput}
-                      onChange={e => setPageInput(e.target.value)}
-                      onBlur={commitPageInput}
-                      onKeyDown={handlePageInputKeyDown}
-                    />
-                    <span style={{ fontSize:12,color:"#9ca3af",fontWeight:500 }}>/ {totalPages}</span>
-                    <button
-                      onClick={() => goToPage(currentPage + 1)}
-                      disabled={currentPage>=totalPages}
-                      style={{ background:"none",border:"1.5px solid currentColor",cursor:currentPage>=totalPages?"not-allowed":"pointer",color:currentPage>=totalPages?"#D1D5DB":"#6b7280",display:"flex",alignItems:"center",padding:"3px 8px",borderRadius:6,fontSize:11,fontWeight:600,transition:"all 0.15s" }}
-                    >
-                      Next
-                    </button>
-                  </>
-                ) : (
-                  <span style={{ fontSize:11, color:"#9ca3af", fontWeight:500 }}>
-                    {converting ? "Converting…" : engine === "ms" ? "Office Online" : "Google Docs"}
-                  </span>
-                )}
-              </div>
-              {/* Right: zoom controls (image mode only) */}
-              <div style={{ display:"flex", alignItems:"center", gap:2, flex:1, justifyContent:"flex-end" }}>
-                {useImageMode && (
-                  <>
-                    <button onClick={() => setPageScale(s => Math.max(0.5, s - 0.25))} disabled={pageScale<=0.5}
-                      style={{ background:"none",border:"none",cursor:pageScale<=0.5?"not-allowed":"pointer",color:pageScale<=0.5?"#D1D5DB":"#6b7280",display:"flex",padding:"3px 5px",borderRadius:6,transition:"all 0.15s" }}>
-                      <ZoomOut size={13} />
-                    </button>
-                    <span style={{ fontSize:12,color:"#374151",minWidth:38,textAlign:"center",fontWeight:600 }}>{Math.round(pageScale*100)}%</span>
-                    <button onClick={() => setPageScale(s => Math.min(3, s + 0.25))} disabled={pageScale>=3}
-                      style={{ background:"none",border:"none",cursor:pageScale>=3?"not-allowed":"pointer",color:pageScale>=3?"#D1D5DB":"#6b7280",display:"flex",padding:"3px 5px",borderRadius:6,transition:"all 0.15s" }}>
-                      <ZoomIn size={13} />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
+          {/* ─── CENTER: the document, straight on the grey stage (as Kalvi) ─── */}
+          <div style={{ flex: docFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:"column", overflow:"hidden" }}>
 
             {/* Viewer body */}
-            <div style={{ flex:1, overflow:"auto", display:"flex", alignItems:"center", justifyContent:"center", padding: useImageMode ? "18px 16px" : 0, background: useImageMode ? "#EAECF0" : "#F0F0F0", borderRadius:"0 0 14px 14px", position:"relative", minHeight:0 }}>
+            <div style={{ flex:1, overflow:"auto", display:"flex", alignItems:"center", justifyContent:"center", padding: useImageMode && !isFullscreen ? 6 : 0, background: isFullscreen ? "#101114" : useImageMode ? "transparent" : "#F0F0F0", position:"relative", minHeight:0 }}>
 
               {/* ── Image mode: converting spinner */}
               {converting && (
@@ -866,57 +715,6 @@ export default function WordViewer({
             </>
           )}
         </div>
-
-        {/* Fullscreen exit button */}
-        {isFullscreen && (
-          <button
-            onClick={() => document.exitFullscreen?.()}
-            style={{
-              position:"fixed", top:16, right:16, zIndex:2100,
-              display:"flex", alignItems:"center", gap:6,
-              padding:"9px 18px", background:"rgba(0,0,0,0.7)", color:"white",
-              border:"1px solid rgba(255,255,255,0.15)", borderRadius:12,
-              cursor:"pointer", fontSize:13, fontWeight:600, backdropFilter:"blur(8px)",
-            }}
-          >
-            <Minimize size={15} /> Exit Fullscreen
-          </button>
-        )}
-
-        {/* ── Navigation Confirmation Dialog */}
-        {showNavConfirm && (
-          <div style={{ position:"fixed",inset:0,zIndex:4000,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,0.45)",backdropFilter:"blur(6px)" }}>
-            <div style={{ background:"white",borderRadius:18,padding:"32px",width:380,maxWidth:"calc(100vw - 32px)",boxShadow:"0 24px 64px rgba(0,0,0,0.2)",border:"1px solid rgba(0,0,0,0.06)",animation:"slideUp 0.2s ease-out" }}>
-              <div style={{ width:48,height:48,borderRadius:14,background:"#FEF3C7",display:"flex",alignItems:"center",justifyContent:"center",marginBottom:16 }}>
-                <span style={{ fontSize:22 }}>⚠️</span>
-              </div>
-              <h3 style={{ fontSize:16,fontWeight:700,color:"#111827",margin:"0 0 8px" }}>Navigate away?</h3>
-              <p style={{ fontSize:13,color:"#6b7280",margin:"0 0 24px",lineHeight:1.6 }}>Are you sure you want to navigate away from this document?</p>
-              <div style={{ display:"flex",gap:10,justifyContent:"flex-end" }}>
-                <button
-                  onClick={() => { setShowNavConfirm(false); setPendingNavCrumb(null) }}
-                  style={{ padding:"9px 20px",borderRadius:10,border:"1.5px solid #E5E7EB",background:"white",color:"#374151",fontSize:13,fontWeight:600,cursor:"pointer",transition:"all 0.15s" }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background="#F9FAFB" }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background="white" }}
-                >
-                  No, stay
-                </button>
-                <button
-                  onClick={() => {
-                    setShowNavConfirm(false)
-                    if (pendingNavCrumb) onBreadcrumbNavigate?.(pendingNavCrumb.crumb, pendingNavCrumb.index)
-                    handleClose()
-                  }}
-                  style={{ padding:"9px 20px",borderRadius:10,border:"none",background:"linear-gradient(135deg,#F97316,#FB923C)",color:"white",fontSize:13,fontWeight:600,cursor:"pointer",transition:"all 0.15s",boxShadow:"0 4px 12px rgba(249,115,22,0.3)" }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.opacity="0.9" }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.opacity="1" }}
-                >
-                  Yes, leave
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </>
   )
