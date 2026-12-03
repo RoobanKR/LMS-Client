@@ -7,7 +7,7 @@
 // difficulty) with Previous / Next — then the tools and the run / submit
 // actions. A thin bar under it fills as questions are submitted.
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle, Database, Download, History, Loader2, Play, RotateCcw, SplitSquareHorizontal, SplitSquareVertical } from "lucide-react";
+import { ArrowLeft, CheckCircle, Database, History, Loader2, Play, RotateCcw, SplitSquareHorizontal, SplitSquareVertical } from "lucide-react";
 import ProblemNavigator, { type NavProblem } from "./ProblemNavigator";
 import { API_ORIGIN } from "@/lib/apiBase";
 import { getToken } from "@/lib/session";
@@ -107,23 +107,17 @@ export const maxMarksOf = (q: any) => Number(q?.score ?? q?.points ?? 10) || 10;
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
 /** Under the question: Score x / max on a graded exercise; nothing about marks on a practice one. */
-export function DbScoreLine({ graded, got, max, engineLabel, theme = "light" }: { graded: boolean; got: number | null | undefined; max: number; engineLabel: string; theme?: string }) {
+export function DbScoreLine({ graded, got, max, theme = "light" }: { graded: boolean; got: number | null | undefined; max: number; engineLabel?: string; theme?: string }) {
     const C = theme === "dark" ? PALETTE.dark : PALETTE.light;
+    if (!graded) return null;
     return (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 12.5, color: C.muted, fontFamily: FONT }}>
-            {graded ? (
-                <span
-                    title={got == null ? "Not submitted yet" : "Your score for this question"}
-                    style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 999, background: got == null ? C.soft : C.mint, color: got == null ? C.text : C.tealDark, fontWeight: 600 }}
-                >
-                    Score <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 700 }}>{got == null ? "—" : fmt(got)} / {fmt(max)}</span>
-                </span>
-            ) : (
-                <span style={{ display: "inline-flex", alignItems: "center", height: 26, padding: "0 10px", borderRadius: 999, background: C.soft, color: C.text, fontWeight: 600 }}>
-                    Practice · not graded
-                </span>
-            )}
-            <span>{engineLabel} question</span>
+            <span
+                title={got == null ? "Not submitted yet" : "Your score for this question"}
+                style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 999, background: got == null ? C.soft : C.mint, color: got == null ? C.text : C.tealDark, fontWeight: 600 }}
+            >
+                Score <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 700 }}>{got == null ? "—" : fmt(got)} / {fmt(max)}</span>
+            </span>
         </div>
     );
 }
@@ -148,11 +142,8 @@ type Props = {
     onToggleHistory: () => void;
     layout: "horizontal" | "vertical";
     onToggleLayout: () => void;
-    onLoadPrevious: () => void;
-    loadingPrevious: boolean;
     onClear: () => void;
     onRun: () => void;
-    onRunAll: () => void;
     running: boolean;
     onSubmit: () => void;
     submitting: boolean;
@@ -237,16 +228,12 @@ export default function DbTopBar(p: Props) {
                     />
                     {(total > 1 || p.crossNav) && divider}
 
-                    {/* Tools: history, layout, the last submission, clear. */}
+                    {/* Tools: history, layout, clear. */}
                     <button type="button" onClick={p.onToggleHistory} aria-pressed={p.historyOpen} title={p.historyOpen ? "Hide query history" : "Query history"} aria-label="Query history" style={iconBtn(p.historyOpen)}>
                         <History size={15} />
                     </button>
                     <button type="button" onClick={p.onToggleLayout} title={p.layout === "horizontal" ? "Results beside the editor" : "Results under the editor"} aria-label="Toggle layout" className="max-lg:hidden!" style={iconBtn()}>
                         {p.layout === "horizontal" ? <SplitSquareHorizontal size={15} /> : <SplitSquareVertical size={15} />}
-                    </button>
-                    <button type="button" onClick={p.onLoadPrevious} disabled={p.loadingPrevious} title="Load your last submission" aria-label="Load previous submission" style={{ ...iconBtn(), opacity: p.loadingPrevious ? 0.6 : 1 }}>
-                        {p.loadingPrevious ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-                        <span className="max-xl:hidden">Load previous</span>
                     </button>
                     <button type="button" onClick={p.onClear} title="Clear the results" aria-label="Clear results" style={iconBtn()}>
                         <RotateCcw size={15} />
@@ -255,14 +242,10 @@ export default function DbTopBar(p: Props) {
                     {divider}
 
                     {p.extra}
-                    {/* Actions: run the open tab, run every tab, submit. */}
+                    {/* Actions: run the open tab, submit. */}
                     <button type="button" onClick={p.onRun} disabled={p.running} title="Run the open query tab" style={action(C.teal, "#FFFFFF", "transparent", p.running)}>
                         {p.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={12} fill="currentColor" />}
                         Run
-                    </button>
-                    <button type="button" onClick={p.onRunAll} disabled={p.running} title="Run every query tab" style={action(C.panel, C.tealDark, C.tealBorder, p.running)}>
-                        <Play size={12} />
-                        Run all
                     </button>
                     <button
                         type="button"

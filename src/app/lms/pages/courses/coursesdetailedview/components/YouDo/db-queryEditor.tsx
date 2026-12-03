@@ -290,7 +290,7 @@ const QueryTabManager = ({
                                 </span>
                             )}
                         </button>
-                        <button
+                        {tabs.length > 1 && <button
                             onClick={() => onCloseTab(tab.id)}
                             className={`p-1 rounded mr-1 hover:scale-110 transition-all max-sm:p-1.5 ${theme === 'dark'
                                 ? 'hover:bg-gray-700 text-gray-400'
@@ -298,7 +298,7 @@ const QueryTabManager = ({
                                 }`}
                         >
                             <X className="w-3.5 h-3.5" />
-                        </button>
+                        </button>}
                     </div>
                 ))}
             </div>
@@ -431,7 +431,8 @@ const QuestionPanel = ({
     allowNextAtEnd = false,
     isGraded = true,
     myScore = null,
-    engineLabel = 'SQL'
+    engineLabel = 'SQL',
+    showDifficulty = true
 }: {
     question: any
     currentQuestionIndex: number
@@ -449,6 +450,8 @@ const QuestionPanel = ({
     isGraded?: boolean
     myScore?: number | null
     engineLabel?: string
+    /** Off on a General exercise (no difficulty levels). */
+    showDifficulty?: boolean
 }) => {
     const [showHint, setShowHint] = useState(false)
     const [showSolution, setShowSolution] = useState(false)
@@ -677,7 +680,7 @@ const QuestionPanel = ({
                         </h3>
                     </div>
                     <div className="flex items-center gap-2">
-                        {question.difficulty && (
+                        {showDifficulty && question.difficulty && (
                             <span className={`px-2 py-1 text-xs rounded ${
                                 question.difficulty === 'easy'
                                     ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
@@ -812,9 +815,11 @@ const QuestionPanel = ({
             </div>
 
             {/* Graded: the student's score out of the question's marks; practice: no marks at all. */}
-            <div className={`px-4 py-2.5 border-t ${theme === 'dark' ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-gray-50'}`}>
-                <DbScoreLine graded={isGraded} got={myScore} max={maxMarksOf(question)} engineLabel={engineLabel} theme={theme} />
-            </div>
+            {isGraded && (
+                <div className={`px-4 py-2.5 border-t ${theme === 'dark' ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-gray-50'}`}>
+                    <DbScoreLine graded={isGraded} got={myScore} max={maxMarksOf(question)} theme={theme} />
+                </div>
+            )}
 
             <ImageModal 
                 image={modalImage} 
@@ -1075,6 +1080,8 @@ export default function DBQueryEditorPage({
     // The top bar (Kalvi's manner): where the exercise sits, its name, the
     // problems with their status, and the score on a graded exercise.
     const isGradedExercise = exerciseData?.isGraded !== false
+    // A General exercise has no difficulty levels: no Easy / Medium / Hard anywhere.
+    const showDifficulty = exerciseData?.questionConfiguration?.programmingQuestionConfiguration?.questionConfigType !== 'general'
     const exerciseTitle = exerciseData?.exerciseInformation?.exerciseName || nodeName || exerciseData?.title || 'Database exercise'
     const trail = useDbTrail(category, subcategory)
     const submissions = useDbSubmissions({ courseId, exerciseId: exerciseData?._id, category, questionIds: questions.map((q: any) => q?._id) })
@@ -1871,14 +1878,14 @@ export default function DBQueryEditorPage({
             {/* Proctor → student messaging is now a header bell (see Top Navigation Bar). */}
 
             {/* Top bar (Kalvi's manner): where it sits › its name and engine; the
-                problems (list + Previous / Next); tools; Run / Run all / Submit. */}
+                problems (list + Previous / Next); tools; Run / Submit. */}
             <DbTopBar
                 trail={trail}
                 title={exerciseTitle}
                 engineLabel={ENGINE_LABEL[engine]}
                 theme={currentTheme}
                 onBack={onBack}
-                problems={questions.map((q: any, i: number) => ({ id: q?._id ?? i, title: q?.title || `Question ${i + 1}`, difficulty: q?.difficulty }))}
+                problems={questions.map((q: any, i: number) => ({ id: q?._id ?? i, title: q?.title || `Question ${i + 1}`, difficulty: showDifficulty ? q?.difficulty : undefined }))}
                 currentIndex={currentQuestionIndex}
                 solved={solvedSet}
                 onSelect={goToQuestion}
@@ -1891,11 +1898,8 @@ export default function DBQueryEditorPage({
                 onToggleHistory={() => setShowHistory(!showHistory)}
                 layout={layout}
                 onToggleLayout={() => setLayout(layout === 'horizontal' ? 'vertical' : 'horizontal')}
-                onLoadPrevious={loadPreviousSubmission}
-                loadingPrevious={isLoadingPrevious}
                 onClear={clearResults}
                 onRun={runQuery}
-                onRunAll={runAllQueries}
                 running={isRunning}
                 onSubmit={handleSubmit}
                 submitting={isSubmitting}
@@ -1921,6 +1925,7 @@ export default function DBQueryEditorPage({
                         isGraded={isGradedExercise}
                         myScore={myScore}
                         engineLabel={ENGINE_LABEL[engine]}
+                        showDifficulty={showDifficulty}
                         userAttempts={Math.max(
                             userAttempts[currentQuestion._id] || 0,
                             previousAttempts
@@ -2023,36 +2028,6 @@ export default function DBQueryEditorPage({
                         />
                     </div>
                 )}
-            </div>
-
-            {/* Status Bar */}
-            <div className={`px-3 py-1.5 border-t text-xs flex items-center justify-between transition-colors max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1 ${currentTheme === 'dark'
-                ? 'border-gray-700 bg-gray-800 text-gray-400'
-                : 'border-gray-300 bg-gray-100 text-gray-600'
-                }`}>
-                <div className="flex items-center gap-4 max-lg:flex-wrap max-lg:gap-x-3 max-lg:gap-y-1 max-lg:min-w-0">
-                    <span>{isRunning ? 'Executing...' : isSubmitting ? 'Submitting...' : 'Ready'}</span>
-                    <span className="max-sm:hidden">
-                        Database: {ENGINE_LABEL[engine]}{lastSchema ? ` (${schemaTableCount(lastSchema)} ${engine === 'mongodb' ? 'collections' : 'tables'})` : ''}
-                    </span>
-                    <span className="max-sm:hidden">Tab: {queryTabs.find(t => t.id === activeTab)?.name}</span>
-                    <span>Question: {currentQuestionIndex + 1}/{questions.length}</span>
-                </div>
-                <div className="flex items-center gap-4 max-lg:flex-wrap max-lg:gap-x-3 max-lg:gap-y-1">
-                    <span className="max-md:hidden">Query History: {queryHistory.length} items</span>
-                    <span className="max-md:hidden">Total Tabs: {queryTabs.length}</span>
-                    {exerciseData?.questionBehavior?.attemptLimitEnabled && (
-                        <span>
-                            Attempts: {Math.max(
-                                previousAttempts,
-                                userAttempts[currentQuestion._id] || 0
-                            )}/{exerciseData?.questionBehavior?.maxAttempts || 3}
-                        </span>
-                    )}
-                    {isSubmitDisabled() && (
-                        <span className="text-red-500 font-medium">Max Attempts Reached</span>
-                    )}
-                </div>
             </div>
 
             {/* Toast Notifications */}
