@@ -11,7 +11,7 @@ import { StatusBadge } from '../../_components/ui';
 import { cn } from '@/lib/utils';
 
 const RES_TYPE_LABELS: Record<string, string> = {
-  ppt: 'PPT', pdf: 'PDF', videos: 'Videos', image: 'Image',
+  ppt: 'PPT', pdf: 'PDF', word: 'Word', videos: 'Videos', image: 'Image',
   document: 'Document', zip: 'ZIP/RAR', url: 'URL/Link', other: 'Other',
 };
 

@@ -1157,6 +1157,7 @@ export default function DynamicLMSCoordinator() {
       { configKey: "video", key: "video", label: "Video", icon: <Video size={22} />, color: "#3b82f6", tooltip: "Upload video files", accept: "video/*,.mp4,.avi,.mov,.mkv" },
       { configKey: "ppt", key: "ppt", label: "PPT", icon: <FileText size={22} />, color: "#f97316", tooltip: "Upload PowerPoint files", accept: ".ppt,.pptx" },
       { configKey: "pdf", key: "pdf", label: "PDF", icon: <FileText size={22} />, color: "#ef4444", tooltip: "Upload PDF documents", accept: ".pdf" },
+      { configKey: "word", key: "word", label: "Word", icon: <FileText size={22} />, color: "#2B579A", tooltip: "Upload Word documents", accept: ".doc,.docx,.odt,.rtf" },
       { configKey: "image", key: "image", label: "Image", icon: <ImageIcon size={22} />, color: "#10b981", tooltip: "Upload image files", accept: "image/*,.png,.jpg,.jpeg,.gif,.webp,.svg" },
       { configKey: "zip", key: "zip", label: "ZIP File", icon: <FileArchive size={22} />, color: "#a855f7", tooltip: "Upload ZIP archives", accept: ".zip,.rar,.7z,.tar,.gz" },
       { configKey: "url", key: "url", label: "URL", icon: <Link2 size={22} />, color: "#10b981", tooltip: "Add external URLs", accept: "url" },

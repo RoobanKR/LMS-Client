@@ -991,6 +991,8 @@ const OthersReviewPanel = ({
             className="w-full rounded-lg border border-slate-200"
             style={{ height: 520 }}
             title={file.name}
+            // These pages send COEP: Microsoft's viewer loads only as a credentialless frame.
+            {...{ credentialless: "" }}
           />
         )}
         {isText && (

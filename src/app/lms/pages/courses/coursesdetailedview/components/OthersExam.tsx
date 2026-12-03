@@ -487,6 +487,8 @@ const FilePreviewModal: React.FC<{
                 src={officeViewerUrl(file.url)}
                 style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
                 title={file.name}
+                // These pages send COEP: Microsoft's viewer loads only as a credentialless frame.
+                {...{ credentialless: '' }}
                 onError={() => setOfficeError(true)}
               />
               {/* Subtle note */}

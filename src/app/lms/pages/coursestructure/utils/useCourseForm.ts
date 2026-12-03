@@ -147,7 +147,7 @@ export const useCourseForm = ({
         if (!hasHierarchy) errors.checkboxOptions = 'Please select at least one course hierarchy option';
         
         const hasResources = ['iDo', 'weDo', 'youDo'].some(section => 
-            ['video', 'ppt', 'pdf', 'image', 'zip', 'url', 'aiChat', 'aiSummary', 'notes', 'ai', 'autoQuestionGenerate'].some(type =>
+            ['video', 'ppt', 'pdf', 'word', 'image', 'zip', 'url', 'aiChat', 'aiSummary', 'notes', 'ai', 'autoQuestionGenerate'].some(type =>
                 formData.resourcesType[section as keyof typeof formData.resourcesType]?.[type as keyof ResourceConfigType]?.enabled
             )
         );

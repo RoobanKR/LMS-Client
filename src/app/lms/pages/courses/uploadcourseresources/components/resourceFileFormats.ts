@@ -20,6 +20,7 @@ export type TypeFileRule = { label: string; color: string; extensions: string[] 
 export const TYPE_FILE_RULES: Record<string, TypeFileRule> = {
   pdf:      { label: "PDF",    color: "#EF4444", extensions: ["pdf"] },
   ppt:      { label: "PPTX",   color: "#F97316", extensions: ["ppt", "pptx"] },
+  word:     { label: "Word",   color: "#2B579A", extensions: ["doc", "docx", "odt", "rtf"] },
   document: { label: "DOCX",   color: "#3B82F6", extensions: ["doc", "docx", "txt"] },
   image:    { label: "Images", color: "#7C3AED", extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg"] },
   video:    { label: "Video",  color: "#0891B2", extensions: ["mp4", "mov", "avi", "mkv", "webm"] },
@@ -32,14 +33,14 @@ export const TYPE_FILE_RULES: Record<string, TypeFileRule> = {
  * and `notes` / `ai` are student features — none of them should keep a drop
  * zone open on their own.
  */
-export const UPLOADABLE_TYPE_KEYS = ["video", "ppt", "pdf", "image", "zip"];
+export const UPLOADABLE_TYPE_KEYS = ["video", "ppt", "pdf", "word", "image", "zip"];
 
 /**
  * Order the accepted-type chips render in, and the order the blocked-file
  * message lists them. Matches the Course Setup row order so the two read the
  * same way.
  */
-const TYPE_RULE_ORDER = ["pdf", "ppt", "document", "image", "video", "audio", "zip"];
+const TYPE_RULE_ORDER = ["pdf", "ppt", "word", "document", "image", "video", "audio", "zip"];
 
 /**
  * No config saved (legacy course) → accept what the upload modal historically

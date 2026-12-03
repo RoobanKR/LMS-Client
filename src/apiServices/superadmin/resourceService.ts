@@ -11,7 +11,7 @@ export interface ResourceTypeConfig {
 }
 
 // I Do upload types.
-export type IDoTypeKey = 'ppt' | 'pdf' | 'videos' | 'image' | 'zip' | 'url' | 'notes' | 'ai';
+export type IDoTypeKey = 'ppt' | 'pdf' | 'word' | 'videos' | 'image' | 'zip' | 'url' | 'notes' | 'ai';
 
 export interface PedagogyFeature {
   aiAssistant: boolean;

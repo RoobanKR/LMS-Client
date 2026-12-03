@@ -1001,6 +1001,8 @@ export default function PPTViewer({
                         title={title}
                         style={{ width:"100%",height:"100%",border:"none",background:"white" }}
                         allow="fullscreen"
+                        // These pages send COEP: Microsoft's / Google's viewer loads only as a credentialless frame.
+                        {...{ credentialless: "" }}
                         onLoad={() => { setIframeLoading(false); setIframeError(null) }}
                         onError={() => {
                           setIframeLoading(false)

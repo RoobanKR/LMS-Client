@@ -59,7 +59,7 @@ interface NotionResourceModalProps {
  * Feature" switches, not something added here, and must not keep the File
  * card alive on their own.
  */
-const FILE_CARD_TYPES = ["video", "ppt", "pdf", "image", "zip"] as const;
+const FILE_CARD_TYPES = ["video", "ppt", "pdf", "word", "image", "zip"] as const;
 
 type PickerItem = {
   key: string;

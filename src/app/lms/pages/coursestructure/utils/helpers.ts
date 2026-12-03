@@ -61,6 +61,7 @@ export const initializeResourcesType = (existingResources: any): PedagogyResourc
             video: iDoFile('video'),
             ppt: iDoFile('ppt'),
             pdf: iDoFile('pdf'),
+            word: iDoFile('word'),
             image: iDoFile('image'),
             zip: iDoFile('zip'),
             url: { enabled: safeGet(existingResources, 'iDo.url.enabled', false) },

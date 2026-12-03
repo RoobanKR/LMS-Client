@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
   X, Download, Maximize, Minimize, FileText,
   Sparkles, MessageCircle,
-  BookOpen, RefreshCw, ExternalLink, AlertCircle, Loader2,
+  BookOpen, RefreshCw, ExternalLink, AlertCircle,
 } from "lucide-react"
 import NotesPanel from "./notes-panel"
 import SummaryChat from "./summary-chat"
@@ -115,14 +115,66 @@ const GLOBAL_STYLES = `
 `
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
-const buildViewerUrl = (url: string, engine: "ms" | "google") => {
-  const encoded = encodeURIComponent(url)
-  return engine === "ms"
-    ? `https://view.officeapps.live.com/op/embed.aspx?src=${encoded}`
-    : `https://docs.google.com/gview?url=${encoded}&embedded=true`
-}
+// Microsoft's viewer in a new tab — the way out when a document can't be shown
+// here. (Framed, it is blocked on these pages: they send COEP.)
+const officeViewUrl = (url: string) =>
+  `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`
 
 const safeDownloadName = (name: string) => name.replace(/\.ocx$/i, ".docx")
+
+// pdf.js — the same build the PDF viewer loads (pdf-viewer.tsx), shared on window.
+const PDFJS_BASE = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174"
+let pdfJsLoading: Promise<any> | null = null
+function loadPdfJs(): Promise<any> {
+  const ready = (lib: any) => { lib.GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}/pdf.worker.min.js`; return lib }
+  const w = window as any
+  if (w.pdfjsLib) return Promise.resolve(ready(w.pdfjsLib))
+  if (!pdfJsLoading) {
+    pdfJsLoading = new Promise((resolve, reject) => {
+      const s = document.createElement("script")
+      s.src = `${PDFJS_BASE}/pdf.min.js`
+      s.onload = () => resolve(ready((window as any).pdfjsLib))
+      s.onerror = () => { pdfJsLoading = null; reject(new Error("The page viewer could not be loaded. Check the connection and try again.")) }
+      document.head.appendChild(s)
+    })
+  }
+  return pdfJsLoading
+}
+
+// The Word file as one PDF, made once on the server (POST /api/doc/pdf, as
+// Kalvi does) — uploading starts it, so it is usually ready. The server holds
+// each ask up to 20 s and answers 202 while it's still being made: ask again.
+const docPdfCache = new Map<string, string>()
+async function fetchDocPdf(fileUrl: string, isCancelled: () => boolean): Promise<string> {
+  const known = docPdfCache.get(fileUrl)
+  if (known) return known
+  const started = Date.now()
+  let hiccups = 0
+  while (!isCancelled()) {
+    let res: Response | null = null
+    try {
+      res = await fetch(`${API_ORIGIN}/api/doc/pdf`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: fileUrl }),
+      })
+    } catch { res = null }
+    // No answer, or the proxy's 502–504: try a couple more times.
+    if (!res || (res.status >= 502 && res.status <= 504)) {
+      if (++hiccups >= 3) throw new Error("Could not reach the server. Check the connection and try again.")
+      await new Promise(r => setTimeout(r, 1500))
+      continue
+    }
+    const data = await res.json().catch(() => ({} as any))
+    if (res.ok && data.success && data.pdfUrl) { docPdfCache.set(fileUrl, data.pdfUrl); return data.pdfUrl }
+    if (res.status === 202 || data.pending) {
+      if (Date.now() - started > 6 * 60_000) throw new Error("This document is still being prepared. Try again in a minute.")
+      continue
+    }
+    throw new Error(data.error || `Could not prepare this document (HTTP ${res.status}).`)
+  }
+  throw new Error("cancelled")
+}
 
 // ─── LAYOUT CONSTANTS ─────────────────────────────────────────────────────────
 const DOC_MIN_FLEX = 35
@@ -190,24 +242,24 @@ export default function WordViewer({
   onBreadcrumbNavigate,
 }: WordViewerProps) {
 
-  // ── Image-pipeline state (Word → PDF → images via backend)
-  const [pageImages, setPageImages] = useState<string[]>([])
-  const [converting, setConverting] = useState(false)
-  const [convertError, setConvertError] = useState<string | null>(null)
+  // ── The document: its PDF (made once on the server), a page at a time on a canvas
+  const [pdfDoc, setPdfDoc] = useState<any>(null)
+  const [preparing, setPreparing] = useState(true)
+  const [slowPrepare, setSlowPrepare] = useState(false)
+  const [prepareError, setPrepareError] = useState<string | null>(null)
   const [retryCount, setRetryCount] = useState(0)
   const [currentPage, setCurrentPage] = useState(1)
-  const [imgLoaded, setImgLoaded] = useState(false)
-  const [imgError, setImgError] = useState(false)
   const [pageScale, setPageScale] = useState(1)
-  const imageCache = useRef<Record<string, string[]>>({})
-  const useImageMode = pageImages.length > 0
-  const totalPages = pageImages.length
+  const [pageRendered, setPageRendered] = useState(false)
+  const [renderError, setRenderError] = useState(false)
+  const [renderTry, setRenderTry] = useState(0)
+  const [stageWidth, setStageWidth] = useState(0)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const drawnPageRef = useRef(0)
+  const pdfReady = !!pdfDoc
+  const totalPages: number = pdfDoc?.numPages || 0
 
-  // ── Iframe fallback state
-  const [engine, setEngine] = useState<"ms" | "google">("ms")
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
-  const [iframeKey, setIframeKey] = useState(0)
   const [isFullscreen, setIsFullscreen] = useState(false)
 
   // ── Panel state
@@ -232,66 +284,105 @@ export default function WordViewer({
   const downloadName = safeDownloadName(fileName)
   const showAIButton = aiChatEnabled || aiSummaryEnabled
 
-  // ── Auto-convert Word → PDF → images on open
+  // ── Open the document: its PDF from the server, then pdf.js
   useEffect(() => {
     if (!fileUrl) return
-    if (imageCache.current[fileUrl]) {
-      setPageImages(imageCache.current[fileUrl])
-      return
-    }
-
     let cancelled = false
-    setConverting(true)
-    setConvertError(null)
+    let loadingTask: any = null
+    setPdfDoc(null); setPreparing(true); setSlowPrepare(false); setPrepareError(null)
+    setCurrentPage(1); setPageRendered(false); setRenderError(false)
+    drawnPageRef.current = 0
+    // Most files are ready (made when uploaded) — say more only if this one isn't.
+    const slow = setTimeout(() => { if (!cancelled) setSlowPrepare(true) }, 4000)
 
     ;(async () => {
       try {
-        const res = await fetch(`${API_ORIGIN}/api/ppt/convert`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pptUrl: fileUrl }),
-        })
-        const data = await res.json()
+        const [pdfUrl, lib] = await Promise.all([fetchDocPdf(fileUrl, () => cancelled), loadPdfJs()])
         if (cancelled) return
-        if (data.success && data.slideImages?.length > 0) {
-          imageCache.current[fileUrl] = data.slideImages
-          setPageImages(data.slideImages)
-        } else {
-          setConvertError(data.error || 'Conversion failed')
-        }
+        loadingTask = lib.getDocument({ url: pdfUrl, withCredentials: false })
+        const doc = await loadingTask.promise
+        if (cancelled) return
+        setPdfDoc(doc)
       } catch (err: any) {
-        if (!cancelled) setConvertError(err.message)
+        if (!cancelled) setPrepareError(err?.message || "This document could not be shown.")
       } finally {
-        if (!cancelled) setConverting(false)
+        clearTimeout(slow)
+        if (!cancelled) setPreparing(false)
       }
     })()
 
-    return () => { cancelled = true }
+    // Destroying the loading task frees the document too (pdf.js).
+    return () => { cancelled = true; clearTimeout(slow); try { loadingTask?.destroy() } catch {} }
   }, [fileUrl, retryCount])
 
-  // ── Page navigation helpers
+  // ── The stage's width: a page fits it (as Kalvi), and zoom goes from there
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const read = () => setStageWidth(el.clientWidth)
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  // ── Ready: the stage takes the focus, so ↑ ↓ scroll the page
+  useEffect(() => { if (pdfDoc) stageRef.current?.focus({ preventScroll: true }) }, [pdfDoc])
+
+  // ── Draw the page on show. Drawn off screen, then copied over, so turning a
+  // page never flashes white (as Kalvi). Sharp on a high-density screen,
+  // without a canvas too large for a phone's memory.
+  useEffect(() => {
+    if (!pdfDoc || stageWidth <= 0) return
+    let off = false
+    let task: any = null
+    setRenderError(false)
+    ;(async () => {
+      try {
+        const page = await pdfDoc.getPage(currentPage)
+        if (off) return
+        const natural = page.getViewport({ scale: 1 })
+        const margin = stageWidth < 640 ? 16 : 48
+        const fit = Math.min((stageWidth - margin) / natural.width, isFullscreen ? 2 : 1.5)
+        const scale = Math.max(0.1, fit) * pageScale
+        const css = page.getViewport({ scale })
+        const density = Math.min(window.devicePixelRatio || 1, 2, 4096 / css.width)
+        const view = page.getViewport({ scale: scale * density })
+        const back = document.createElement("canvas")
+        back.width = Math.floor(view.width)
+        back.height = Math.floor(view.height)
+        const ctx = back.getContext("2d")
+        if (!ctx) return
+        task = page.render({ canvasContext: ctx, viewport: view })
+        await task.promise
+        const c = canvasRef.current
+        if (off || !c) return
+        c.width = back.width
+        c.height = back.height
+        c.style.width = `${Math.floor(css.width)}px`
+        c.style.height = `${Math.floor(css.height)}px`
+        c.getContext("2d")?.drawImage(back, 0, 0)
+        // A page turned to starts at its top.
+        if (drawnPageRef.current !== currentPage) {
+          if (stageRef.current) stageRef.current.scrollTop = 0
+          drawnPageRef.current = currentPage
+        }
+        setPageRendered(true)
+        // Get the next page parsed while this one is read.
+        if (currentPage < pdfDoc.numPages) pdfDoc.getPage(currentPage + 1).catch(() => {})
+      } catch (e: any) {
+        if (!off && e?.name !== "RenderingCancelledException") setRenderError(true)
+      }
+    })()
+    return () => { off = true; try { task?.cancel() } catch {} }
+  }, [pdfDoc, currentPage, pageScale, stageWidth, isFullscreen, renderTry])
+
+  // ── Page navigation
   const goToPage = useCallback((n: number) => {
-    const clamped = Math.max(1, Math.min(totalPages || 1, n))
-    if (clamped === currentPage) return
-    setCurrentPage(clamped)
-    setImgLoaded(false)
-    setImgError(false)
-  }, [totalPages, currentPage])
+    setCurrentPage(Math.max(1, Math.min(totalPages || 1, n)))
+  }, [totalPages])
 
-  // ── Preload adjacent page images
-  useEffect(() => {
-    if (!useImageMode) return
-    const next = pageImages[currentPage]
-    const prev = pageImages[currentPage - 2]
-    if (next) { new window.Image().src = next }
-    if (prev) { new window.Image().src = prev }
-  }, [useImageMode, currentPage, pageImages])
-
-  // ── Reset on fileUrl change
-  useEffect(() => {
-    setLoading(true); setLoadError(false); setEngine("ms"); setIframeKey(k => k + 1)
-    setPageImages([]); setCurrentPage(1); setConvertError(null)
-  }, [fileUrl])
+  const retryOpen = () => { docPdfCache.delete(fileUrl); setRetryCount(c => c + 1) }
 
   // ── Show notes panel from outside
   useEffect(() => { if (showNotesPanel) setNotesOpen(true) }, [showNotesPanel])
@@ -315,22 +406,21 @@ export default function WordViewer({
     return () => document.removeEventListener("fullscreenchange", fn)
   }, [])
 
-  // ── Keyboard: → PageDown next page, ← PageUp back (page images only — ↑ ↓
-  // scroll the page, as Kalvi), F full view. Not while typing (the page box,
-  // notes, AI chat).
+  // ── Keyboard: → PageDown next page, ← PageUp back (↑ ↓ scroll the page, as
+  // Kalvi), F full view. Not while typing (the page box, notes, AI chat).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
-      if (useImageMode && (e.key === "ArrowRight" || e.key === "PageDown")) { e.preventDefault(); goToPage(currentPage + 1) }
-      if (useImageMode && (e.key === "ArrowLeft"  || e.key === "PageUp"))   { e.preventDefault(); goToPage(currentPage - 1) }
+      if (pdfReady && (e.key === "ArrowRight" || e.key === "PageDown")) { e.preventDefault(); goToPage(currentPage + 1) }
+      if (pdfReady && (e.key === "ArrowLeft"  || e.key === "PageUp"))   { e.preventDefault(); goToPage(currentPage - 1) }
       if (e.key === "f" || e.key === "F") { e.preventDefault(); handleFullscreen() }
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useImageMode, currentPage, goToPage, isFullscreen])
+  }, [pdfReady, currentPage, goToPage, isFullscreen])
 
   // ── Compute panel layout
   const computeLayout = useCallback(() => {
@@ -386,18 +476,6 @@ export default function WordViewer({
     return () => { document.removeEventListener("mousemove", onMove); document.removeEventListener("mouseup", onUp) }
   }, [aiOpen, notesOpen, aiFlex, notesFlex])
 
-  // ── iframe callbacks
-  const handleLoad = () => setLoading(false)
-  const handleError = () => {
-    if (engine === "ms") { setEngine("google"); setIframeKey(k => k + 1); setLoading(true); setLoadError(false) }
-    else { setLoading(false); setLoadError(true) }
-  }
-
-  const handleReload = () => {
-    setLoading(true); setLoadError(false); setEngine("ms"); setIframeKey(k => k + 1)
-  }
-
-
   const handleFullscreen = async () => {
     if (!containerRef.current) return
     try {
@@ -419,11 +497,9 @@ export default function WordViewer({
   }
 
   const { docFlex, aiFlexActual, notesFlexActual } = computeLayout()
-  const viewerUrl = buildViewerUrl(fileUrl, engine)
 
-  // ── The bar over the pages (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›
-  // over the page images; the Office / Google fallback pages itself.
-  const pager: ViewerPager | null = useImageMode || converting ? {
+  // ── The bar over the pages (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›, zoom.
+  const pager: ViewerPager | null = preparing || pdfReady ? {
     word: "Page",
     page: currentPage,
     total: totalPages,
@@ -432,13 +508,16 @@ export default function WordViewer({
     onNext: () => goToPage(currentPage + 1),
     atStart: currentPage <= 1,
     atEnd: currentPage >= totalPages,
-    disabled: !useImageMode,
-    zoom: useImageMode ? {
+    disabled: !pdfReady,
+    zoom: pdfReady ? {
       value: pageScale, min: 0.5, max: 3,
       onIn: () => setPageScale(s => Math.min(3, s + 0.25)),
       onOut: () => setPageScale(s => Math.max(0.5, s - 0.25)),
     } : undefined,
   } : null
+
+  // Still getting the document ready, or its first page isn't drawn yet.
+  const waiting = !prepareError && (preparing || (pdfReady && !pageRendered && !renderError))
 
   return (
     <>
@@ -458,18 +537,9 @@ export default function WordViewer({
         <ViewerBar
           trail={hierarchy}
           title={fileName}
-          subtitle={!useImageMode && !converting && !convertError ? `Shown with ${engine === "ms" ? "Office Online" : "Google Docs"}` : undefined}
           pager={pager}
           actions={
             <>
-              {/* Office / Google fallback: reload it, or open the file in a new tab */}
-              {!useImageMode && !converting && (
-                <>
-                  <BarButton icon={<RefreshCw size={14} />} label="Reload" title="Reload document" onClick={handleReload} extra />
-                  <BarButton icon={<ExternalLink size={14} />} label="New tab" title="Open in new tab" extra
-                    onClick={() => window.open(fileUrl, "_blank", "noopener,noreferrer")} />
-                </>
-              )}
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -557,125 +627,74 @@ export default function WordViewer({
           {/* ─── CENTER: the document, straight on the grey stage (as Kalvi) ─── */}
           <div style={{ flex: docFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:"column", overflow:"hidden" }}>
 
-            {/* Viewer body */}
-            <div style={{ flex:1, overflow:"auto", display:"flex", alignItems:"center", justifyContent:"center", padding: useImageMode && !isFullscreen ? 6 : 0, background: isFullscreen ? "#101114" : useImageMode ? "transparent" : "#F0F0F0", position:"relative", minHeight:0 }}>
-
-              {/* ── Image mode: converting spinner */}
-              {converting && (
-                <div style={{ textAlign:"center", padding:"48px 24px" }}>
-                  <div style={{ width:56,height:56,border:"4px solid rgba(249,115,22,0.15)",borderTopColor:"#F97316",borderRadius:"50%",animation:"spin 0.75s linear infinite",margin:"0 auto 20px" }} />
-                  <p style={{ fontSize:15, fontWeight:700, color:"#1f2937", marginBottom:6 }}>Converting document…</p>
-                  <p style={{ fontSize:12, color:"#9ca3af", margin:0 }}>This may take 30–60 seconds on first load</p>
+            {/* The stage: the page on show, as wide as fits (zoom from there). Up and
+                down scroll it; its scroll bar's room is kept from the start, so the
+                width the page fits doesn't change under it. */}
+            <div
+              ref={stageRef}
+              tabIndex={-1}
+              style={{ flex:1, overflow:"auto", position:"relative", minHeight:0, outline:"none", scrollbarGutter:"stable", background: isFullscreen ? "#101114" : "transparent" }}
+            >
+              {pdfReady && (
+                <div style={{ display:"flex", justifyContent:"center", alignItems:"flex-start", width:"max-content", minWidth:"100%", minHeight:"100%", padding: isFullscreen ? "12px 0" : "8px 0 16px", boxSizing:"border-box" }}>
+                  <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={`${fileName} — page ${currentPage} of ${totalPages}`}
+                    onContextMenu={e => e.preventDefault()}
+                    style={{ display:"block", background:"white", borderRadius: isFullscreen ? 2 : 6, boxShadow: "0 6px 32px rgba(0,0,0,0.18)", visibility: pageRendered ? "visible" : "hidden" }}
+                  />
                 </div>
               )}
 
-              {/* ── Image mode: convert error */}
-              {convertError && !converting && !useImageMode && (
-                <div style={{ textAlign:"center", padding:"48px 24px", maxWidth:400 }}>
-                  <div style={{ width:64,height:64,borderRadius:18,background:"#FEF2F2",display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 16px" }}>
-                    <FileText size={28} style={{ color:"#ef4444" }} />
-                  </div>
-                  <p style={{ fontWeight:700, color:"#1f2937", marginBottom:8, fontSize:15 }}>Conversion failed</p>
-                  <p style={{ color:"#6b7280", fontSize:12, marginBottom:20, lineHeight:1.5 }}>{convertError}</p>
-                  <button
-                    onClick={() => { delete imageCache.current[fileUrl]; setConvertError(null); setRetryCount(c => c + 1) }}
-                    style={{ marginRight:10, padding:"10px 20px", background:"linear-gradient(135deg,#F97316,#FB923C)", color:"white", border:"none", borderRadius:10, fontWeight:600, cursor:"pointer", fontSize:13 }}
-                  >
-                    Retry
-                  </button>
-                  {onDownload && <button onClick={onDownload} style={{ padding:"10px 20px", background:"#4B5563", color:"white", border:"none", borderRadius:10, fontWeight:600, cursor:"pointer", fontSize:13 }}>
-                    Download instead
-                  </button>}
-                </div>
-              )}
-
-              {/* ── Image mode: slide image */}
-              {useImageMode && !converting && (
-                <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"center", width:"100%", minHeight:"100%" }}>
-                  <div style={{
-                    width: `${Math.round(pageScale * 100)}%`,
-                    transition: "width 0.2s ease",
-                    boxShadow: "0 6px 32px rgba(0,0,0,0.18)",
-                    borderRadius: 8,
-                    overflow: "hidden",
-                    background: "white",
-                  }}>
-                    {!imgLoaded && !imgError && (
-                      <div style={{ width:"100%", paddingBottom:"75%", position:"relative", background:"white" }}>
-                        <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:14 }}>
-                          <div style={{ width:40,height:40,border:"3px solid rgba(249,115,22,0.15)",borderTopColor:"#F97316",borderRadius:"50%",animation:"spin 0.75s linear infinite" }} />
-                          <p style={{ fontSize:13, color:"#6b7280", margin:0, fontWeight:500 }}>Loading page {currentPage}…</p>
-                        </div>
-                      </div>
-                    )}
-                    {imgError && (
-                      <div style={{ width:"100%", paddingBottom:"75%", position:"relative", background:"white" }}>
-                        <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:12 }}>
-                          <FileText size={32} style={{ color:"#ef4444" }} />
-                          <p style={{ fontSize:13, color:"#6b7280", margin:0 }}>Failed to load page {currentPage}</p>
-                        </div>
-                      </div>
-                    )}
-                    <img
-                      key={pageImages[currentPage - 1]}
-                      src={pageImages[currentPage - 1]}
-                      alt={`Page ${currentPage}`}
-                      onLoad={() => { setImgLoaded(true); setImgError(false) }}
-                      onError={() => { setImgLoaded(true); setImgError(true) }}
-                      style={{
-                        display: imgLoaded && !imgError ? "block" : "none",
-                        width: "100%",
-                        height: "auto",
-                        userSelect: "none",
-                      } as React.CSSProperties}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* ── Iframe fallback: only when not yet converted and not converting */}
-              {!useImageMode && !converting && !convertError && (
-                <>
-                  {loading && !loadError && (
-                    <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", background:"#F9FAFB", zIndex:2, gap:12 }}>
-                      <div style={{ width:48, height:48, borderRadius:12, background:"rgba(249,115,22,0.10)", display:"flex", alignItems:"center", justifyContent:"center" }}>
-                        <Loader2 size={22} style={{ color:"#F97316", animation:"spin 1s linear infinite" }} />
-                      </div>
-                      <p style={{ fontSize:13, fontWeight:600, color:"#374151", margin:0 }}>Loading document…</p>
-                      <p style={{ fontSize:11, color:"#9CA3AF", margin:0 }}>This may take a few seconds</p>
-                    </div>
+              {/* Getting it ready — usually a moment: it was made when uploaded */}
+              {waiting && (
+                <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:14, textAlign:"center", padding:24 }}>
+                  <div style={{ width:44, height:44, border:"4px solid rgba(249,115,22,0.15)", borderTopColor:"#F97316", borderRadius:"50%", animation:"spin 0.75s linear infinite" }} />
+                  <p style={{ fontSize:14, fontWeight:700, color:"#1f2937", margin:0 }}>{preparing ? "Preparing document…" : "Opening page…"}</p>
+                  {preparing && slowPrepare && (
+                    <p style={{ fontSize:12, color:"#6b7280", margin:0, maxWidth:320, lineHeight:1.5 }}>
+                      The first time this file is opened can take up to a minute. After that it opens straight away.
+                    </p>
                   )}
-                  {loadError && (
-                    <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", background:"#F9FAFB", zIndex:2, gap:16 }}>
-                      <div style={{ width:56, height:56, borderRadius:16, background:"rgba(239,68,68,0.08)", border:"1.5px solid rgba(239,68,68,0.20)", display:"flex", alignItems:"center", justifyContent:"center" }}>
-                        <AlertCircle size={26} style={{ color:"#EF4444" }} />
-                      </div>
-                      <div style={{ textAlign:"center" }}>
-                        <p style={{ fontSize:14, fontWeight:700, color:"#1A1A1E", margin:"0 0 4px" }}>Could not preview this document</p>
-                        <p style={{ fontSize:12, color:"#8F8F9A", margin:0 }}>The file URL may not be publicly accessible for online preview.</p>
-                      </div>
-                      <div style={{ display:"flex", gap:8 }}>
-                        <button onClick={handleReload} style={{ padding:"8px 16px", borderRadius:10, border:"1.5px solid #E5E7EB", background:"#fff", cursor:"pointer", fontSize:12, fontWeight:700, color:"#374151" }}>
-                          Try again
+                </div>
+              )}
+
+              {/* Couldn't get it ready */}
+              {prepareError && (
+                <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}>
+                  <div style={{ textAlign:"center", maxWidth:420, background:"white", borderRadius:14, padding:"28px 24px", boxShadow:"0 2px 16px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.05)" }}>
+                    <div style={{ width:56, height:56, borderRadius:16, background:"rgba(239,68,68,0.08)", border:"1.5px solid rgba(239,68,68,0.20)", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 14px" }}>
+                      <AlertCircle size={26} style={{ color:"#EF4444" }} />
+                    </div>
+                    <p style={{ fontSize:15, fontWeight:700, color:"#1f2937", margin:"0 0 6px" }}>This document can&apos;t be shown</p>
+                    <p style={{ fontSize:12.5, color:"#6b7280", margin:"0 0 18px", lineHeight:1.55 }}>{prepareError}</p>
+                    <div style={{ display:"flex", gap:8, justifyContent:"center", flexWrap:"wrap" }}>
+                      <button onClick={retryOpen} style={{ display:"flex", alignItems:"center", gap:6, padding:"9px 16px", borderRadius:10, border:"none", background:"linear-gradient(135deg,#F97316,#FB923C)", color:"white", cursor:"pointer", fontSize:12.5, fontWeight:700 }}>
+                        <RefreshCw size={13} /> Try again
+                      </button>
+                      <button onClick={() => window.open(officeViewUrl(fileUrl), "_blank", "noopener,noreferrer")} style={{ display:"flex", alignItems:"center", gap:6, padding:"9px 16px", borderRadius:10, border:"1.5px solid #E5E7EB", background:"#fff", color:"#374151", cursor:"pointer", fontSize:12.5, fontWeight:700 }}>
+                        <ExternalLink size={13} /> Open in Office Online
+                      </button>
+                      {onDownload && (
+                        <button onClick={onDownload} style={{ display:"flex", alignItems:"center", gap:6, padding:"9px 16px", borderRadius:10, border:"none", background:"#4B5563", color:"white", cursor:"pointer", fontSize:12.5, fontWeight:700 }}>
+                          <Download size={13} /> Download
                         </button>
-                        {onDownload && <button onClick={onDownload} style={{ padding:"8px 16px", borderRadius:10, border:"none", background:"#F97316", cursor:"pointer", fontSize:12, fontWeight:700, color:"#fff", display:"flex", alignItems:"center", gap:6 }}>
-                          <Download size={13} /> Download instead
-                        </button>}
-                      </div>
+                      )}
                     </div>
-                  )}
-                  {!loadError && (
-                    <iframe
-                      key={iframeKey}
-                      src={viewerUrl}
-                      title={fileName}
-                      style={{ width:"100%", height:"100%", border:"none", display:"block" }}
-                      onLoad={handleLoad}
-                      onError={handleError}
-                      allowFullScreen
-                    />
-                  )}
-                </>
+                  </div>
+                </div>
+              )}
+
+              {/* A page that wouldn't draw */}
+              {renderError && pdfReady && (
+                <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:12, padding:24, textAlign:"center" }}>
+                  <FileText size={30} style={{ color:"#ef4444" }} />
+                  <p style={{ fontSize:13, color:"#4b5563", margin:0 }}>Page {currentPage} could not be drawn.</p>
+                  <button onClick={() => setRenderTry(t => t + 1)} style={{ display:"flex", alignItems:"center", gap:6, padding:"8px 14px", borderRadius:10, border:"1.5px solid #E5E7EB", background:"#fff", color:"#374151", cursor:"pointer", fontSize:12, fontWeight:700 }}>
+                    <RefreshCw size={13} /> Try again
+                  </button>
+                </div>
               )}
             </div>
           </div>

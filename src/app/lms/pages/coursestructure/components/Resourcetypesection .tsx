@@ -52,6 +52,7 @@ interface ResourceConfigType {
   video?: FileResource;
   ppt?: FileResource;
   pdf?: FileResource;
+  word?: FileResource;
   image?: FileResource;
   zip?: FileResource;
   url?: SimpleResource;
@@ -491,12 +492,16 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
     refetchOnMount: true,
   });
   const iDoTypes = resourceSettings?.iDo?.types;
+  // Word came after the Super Admin catalog: an institution config saved
+  // before it has no `word` entry, so there Word follows PDF.
+  const adminKeyOf = (superAdminKey: string) =>
+    superAdminKey === 'word' && iDoTypes && !iDoTypes.word ? 'pdf' : superAdminKey;
   // `videos` is the Super Admin's key; the course form stores it as `video`.
   const allowIDo = (superAdminKey: string) =>
-    iDoTypes ? !!iDoTypes[superAdminKey]?.enabled : true;
+    iDoTypes ? !!iDoTypes[adminKeyOf(superAdminKey)]?.enabled : true;
   // The Super Admin's per-type config (max size + which AI toggles it grants).
   // undefined while loading → rows fall back to "everything allowed".
-  const adminCfgFor = (superAdminKey: string) => iDoTypes?.[superAdminKey];
+  const adminCfgFor = (superAdminKey: string) => iDoTypes?.[adminKeyOf(superAdminKey)];
 
   // ─── Mapping narrowing ───
   // Two gates stack: the institution decides what MAY be offered at all, then
@@ -522,7 +527,9 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
   const mappingAllows = (phase: TabKey, key: string) => {
     const cfg = mappingCfgFor(phase);
     if (!cfg) return true;
-    return Boolean(cfg[key]?.enabled) || enabledHere(phase, key);
+    // A mapping saved before Word existed has no `word` entry: Word follows PDF there.
+    const mappedKey = key === 'word' && !cfg.word ? 'pdf' : key;
+    return Boolean(cfg[mappedKey]?.enabled) || enabledHere(phase, key);
   };
   // Which gate emptied the list decides where the user has to go to fix it, so
   // the empty state must not blame the institution for the mapping's choice.
@@ -539,6 +546,7 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
     { key: 'video', adminKey: 'videos', kind: 'file', label: 'Video', description: 'Upload lecture or tutorial videos', icon: <Film size={14} color="#7F77DD" />, iconBg: '#EEEDFE' },
     { key: 'ppt', adminKey: 'ppt', kind: 'file', label: 'PPT', description: 'Upload presentation slides', icon: <FileInput size={14} color="#E24B4A" />, iconBg: '#FCEBEB' },
     { key: 'pdf', adminKey: 'pdf', kind: 'file', label: 'PDF', description: 'Upload PDF documents', icon: <FileText size={14} color="#378ADD" />, iconBg: '#E6F1FB' },
+    { key: 'word', adminKey: 'word', kind: 'file', label: 'Word', description: 'Upload Word documents (.doc, .docx)', icon: <FileText size={14} color="#2B579A" />, iconBg: '#E8EEF8' },
     { key: 'image', adminKey: 'image', kind: 'file', label: 'Image', description: 'Upload image files', icon: <ImageIcon size={14} color="#1D9E75" />, iconBg: '#E1F5EE' },
     { key: 'zip', adminKey: 'zip', kind: 'file', label: 'ZIP / RAR', description: 'Upload compressed files', icon: <FileArchive size={14} color="#EF9F27" />, iconBg: '#FAEEDA' },
     { key: 'url', adminKey: 'url', kind: 'simple', label: 'URL / Link', description: 'Share external web resources', icon: <Link size={14} color="#1D9E75" />, iconBg: '#E1F5EE' },
@@ -576,7 +584,7 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
 
   // Generic updater for iDo file resources
   const updateIDoFile = (
-    key: 'video' | 'ppt' | 'pdf' | 'image' | 'zip',
+    key: 'video' | 'ppt' | 'pdf' | 'word' | 'image' | 'zip',
     patch: Partial<FileResource>
   ) => {
     setFormData((prev: any) => ({
@@ -753,7 +761,7 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                     }}
                   >
                     {I_DO_ROWS.map(row => {
-                      const fileKey = row.key as 'video' | 'ppt' | 'pdf' | 'image' | 'zip';
+                      const fileKey = row.key as 'video' | 'ppt' | 'pdf' | 'word' | 'image' | 'zip';
                       const simpleKey = row.key as 'url';
                       return row.kind === 'file' ? (
                         <FileResourceRow
