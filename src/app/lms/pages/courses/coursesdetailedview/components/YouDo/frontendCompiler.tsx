@@ -52,8 +52,11 @@ import {
   Check,
   SkipForward
 } from 'lucide-react';
-import RichTextDisplay from '../../../uploadcourseresources/components/youdo/assessments/RichTextDisplay';
-import ExerciseInfoModals, { ExerciseInfoButtons } from './ExerciseInfoModals';
+import ExerciseInfoModals from './ExerciseInfoModals';
+import {
+  UI, WorkspaceStyles, WorkspaceTopBar, ProblemListDrawer, QuestionPanel, SubmitExerciseBar, ConfirmDialog,
+  OverflowMenu, workspaceTrail, questionKey, type QuestionStatus,
+} from '../FrontendWorkspaceUI';
 import { useAssessmentSecurity, normalizeSecurityConfig } from './useAssessmentSecurity';
 import { useFaceProctor } from './useFaceProctor';
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
@@ -159,6 +162,8 @@ interface FrontendCompilerProps {
   exercise?: any
   /** Section / Combined mode: the node the test was opened from (fallback for entityId). */
   nodeId?: string
+  /** Where the exercise sits (module / topic names), for the breadcrumb. */
+  hierarchy?: string[]
 }
 
 // --- HELPER: SWITCH ---
@@ -398,6 +403,7 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
   crossNextLabel,
   exercise,
   nodeId,
+  hierarchy = [],
 }) => {
   // Section / Combined tests render this embedded and hand over only `exercise`
   // (+ nodeId), not the individual props the standalone page sends. Without these
@@ -582,9 +588,9 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
     const handlePreviewResizeMove = (e: MouseEvent) => {
       if (!isResizingPreview) return;
 
-      const containerWidth = document.querySelector('.main-content-container')?.clientWidth || window.innerWidth;
+      const containerWidth = document.querySelector('.fw-editor-preview')?.clientWidth || window.innerWidth;
       const delta = (e.clientX - previewStartXRef.current) / containerWidth * 100;
-      const newWidth = Math.min(Math.max(30, previewStartWidthRef.current + delta), 70);
+      const newWidth = Math.min(Math.max(25, previewStartWidthRef.current - delta), 75);
       setPreviewWidth(newWidth);
     };
 
@@ -735,24 +741,24 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
 
   // Light mode colors
   const lightColors = {
-    background: '#ffffff',
-    sidebar: '#f3f3f3',
-    activityBar: '#e4e4e4',
-    editorGroup: '#ffffff',
-    tabActive: '#ffffff',
-    tabInactive: '#f5f5f5',
-    border: '#d4d4d4',
-    text: '#333333',
-    textSecondary: '#666666',
-    primary: '#007acc',
-    success: '#4ec9b0',
-    warning: '#dcdcaa',
-    error: '#f48771',
-    info: '#9cdcfe',
-    accent: '#4ec9b0',
-    hoverBg: '#e5e5e5',
-    selectedBg: '#e3f2fd',
-    statusBar: '#e4e4e4'
+    background: UI.panel,
+    sidebar: UI.rail,
+    activityBar: UI.panel,
+    editorGroup: UI.panel,
+    tabActive: UI.panel,
+    tabInactive: UI.rail,
+    border: UI.border,
+    text: UI.text,
+    textSecondary: UI.muted,
+    primary: UI.blue,
+    success: '#12A765',
+    warning: '#D97706',
+    error: '#DC2626',
+    info: '#2563EB',
+    accent: UI.blue,
+    hoverBg: UI.hover,
+    selectedBg: UI.blueSoft,
+    statusBar: UI.rail
   };
 
   // Dark mode colors
@@ -782,585 +788,6 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
 
 
 
-  // Add this new component before the FrontendCompiler component
-
-  // --- QUESTION SIDEBAR COMPONENT WITH EXPAND/COLLAPSE ---
-  const QuestionSidebar = ({
-    isOpen,
-    onClose,
-    question,
-    currentIndex,
-    totalQuestions,
-    onNavigate,
-    theme = "light"
-  }: {
-    isOpen: boolean;
-    onClose: () => void;
-    question: any;
-    currentIndex: number;
-    totalQuestions: number;
-    onNavigate: (direction: 'prev' | 'next') => void;
-    theme?: "light" | "dark";
-  }) => {
-    const [sidebarWidth, setSidebarWidth] = useState(384); // 96 * 4 = 384px (w-96)
-    const [isResizing, setIsResizing] = useState(false);
-    const [isCollapsed, setIsCollapsed] = useState(false);
-    const startXRef = useRef(0);
-    const startWidthRef = useRef(384);
-
-    if (!isOpen) return null;
-
-    const themeClasses = theme === 'dark'
-      ? 'bg-gray-900 text-white border-gray-700'
-      : 'bg-white text-gray-900 border-gray-300';
-
-    const [modalImage, setModalImage] = useState<{ url: string; alt: string } | null>(null);
-
-    // Add this useEffect to expose the openImageModal function globally
-    useEffect(() => {
-      // Expose the function globally so images can call it
-      (window as any).openImageModal = (url: string, alt: string) => {
-        setModalImage({ url, alt });
-      };
-
-      return () => {
-        delete (window as any).openImageModal;
-      };
-    }, []);
-
-    // Add this useEffect to handle Escape key to close modal
-    useEffect(() => {
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape' && modalImage) {
-          setModalImage(null);
-        }
-      };
-
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [modalImage]);
-
-    const ImageModal = ({ image, onClose }: { image: { url: string; alt: string } | null; onClose: () => void }) => {
-      useEffect(() => {
-        document.body.style.overflow = image ? 'hidden' : 'unset';
-        return () => { document.body.style.overflow = 'unset'; };
-      }, [image]);
-
-      if (!image) return null;
-
-      return (
-        <div
-          className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/70 backdrop-blur-sm"
-          onClick={onClose}
-        >
-          <div
-            className="relative flex flex-col rounded-xl shadow-2xl border overflow-hidden"
-            style={{
-              width: '560px',
-              height: '500px',
-              maxWidth: '90vw',
-              maxHeight: '85vh',
-              backgroundColor: theme === 'vs-dark' ? '#1e1e1e' : '#ffffff',
-              borderColor: theme === 'vs-dark' ? '#3e3e42' : '#d4d4d4'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div
-              className="flex items-center justify-between px-4 py-2.5 border-b flex-shrink-0"
-              style={{
-                height: '42px',
-                backgroundColor: theme === 'vs-dark' ? '#2d2d30' : '#f3f3f3',
-                borderColor: theme === 'vs-dark' ? '#3e3e42' : '#d4d4d4'
-              }}
-            >
-              <span className="text-xs font-semibold truncate" style={{ color: colors.text }}>
-                🖼️ {image.alt || 'Question Image'}
-              </span>
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                <button
-                  onClick={() => window.open(image.url, '_blank')}
-                  className="h-6 px-2 text-2xs rounded flex items-center gap-1 transition-colors"
-                  style={{ backgroundColor: colors.hoverBg, color: colors.text }}
-                >
-                  <Maximize2 size={10} />
-                  Full
-                </button>
-                <button
-                  onClick={onClose}
-                  className="h-6 w-6 flex items-center justify-center rounded transition-colors hover:bg-red-100"
-                  style={{ color: colors.textSecondary }}
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-
-            {/* Scrollable Image Area */}
-            <div
-              className="flex-1 overflow-auto flex items-center justify-center"
-              style={{
-                height: 'calc(500px - 42px)',
-                backgroundColor: theme === 'vs-dark' ? '#141414' : '#f0f0f0'
-              }}
-            >
-              <img
-                src={image.url}
-                alt={image.alt}
-                style={{
-                  maxWidth: '100%',
-                  maxHeight: '100%',
-                  width: 'auto',
-                  height: 'auto',
-                  objectFit: 'contain',
-                  borderRadius: '4px',
-                  display: 'block'
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      );
-    };
-    // Helper function to render description blocks with clickable images
-    const renderDescriptionBlocks = (description: any): string => {
-      if (!description) return 'No description provided';
-
-      // Escape HTML helper
-      const escapeHtml = (text: string): string => {
-        if (!text) return '';
-        const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
-      };
-
-      // If description is a string
-      if (typeof description === 'string') {
-        return `<div class="text-block">${escapeHtml(description)}</div>`;
-      }
-
-      // If description has contentBlocks array
-      if (Array.isArray(description.contentBlocks)) {
-        return description.contentBlocks.map((block: any) => {
-          if (block.type === 'text') {
-            return `<div class="text-block">${escapeHtml(block.value || '')}</div>`;
-          }
-          if (block.type === 'code') {
-            const escaped = (block.value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const bgColor = block.bgColor || '#f5f5f5';
-            return `<pre style="background:${bgColor};border-radius:8px;padding:10px 14px;font-size:12px;font-family:ui-monospace,monospace;overflow-x:auto;line-height:1.6;margin:6px 0"><code>${escaped}</code></pre>`;
-          }
-          if (block.type === 'image') {
-            const alignMap: { [key: string]: string } = { 'left': 'flex-start', 'center': 'center', 'right': 'flex-end' };
-            const justifyContent = alignMap[block.alignment] || 'flex-start';
-            const maxWidth = block.sizePercent || 100;
-            return `<div style="display:flex;justify-content:${justifyContent};margin:6px 0">
-                  <img src="${block.url}" alt="" style="max-width:${maxWidth}%;border-radius:8px;border:1px solid #e4e4ed;cursor:pointer" 
-                       onclick="window.openImageModal('${block.url}', 'Question Image')" />
-                </div>`;
-          }
-          return '';
-        }).join('');
-      }
-
-      // If description has text array
-      if (Array.isArray(description.text)) {
-        return description.text.map((block: any) => {
-          if (block.type === 'text') {
-            return `<div class="text-block">${escapeHtml(block.value || '')}</div>`;
-          }
-          if (block.type === 'code') {
-            const escaped = (block.value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const bgColor = block.bgColor || '#f5f5f5';
-            return `<pre style="background:${bgColor};border-radius:8px;padding:10px 14px;font-size:12px;font-family:ui-monospace,monospace;overflow-x:auto;line-height:1.6;margin:6px 0"><code>${escaped}</code></pre>`;
-          }
-          if (block.type === 'image') {
-            const alignMap: { [key: string]: string } = { 'left': 'flex-start', 'center': 'center', 'right': 'flex-end' };
-            const justifyContent = alignMap[block.alignment] || 'flex-start';
-            const maxWidth = block.sizePercent || 100;
-            return `<div style="display:flex;justify-content:${justifyContent};margin:6px 0">
-                  <img src="${block.url}" alt="" style="max-width:${maxWidth}%;border-radius:8px;border:1px solid #e4e4ed;cursor:pointer" 
-                       onclick="window.openImageModal('${block.url}', 'Question Image')" />
-                </div>`;
-          }
-          return '';
-        }).join('');
-      }
-
-      // If description is an object with text string
-      if (typeof description.text === 'string') {
-        let html = `<div class="text-block">${escapeHtml(description.text)}</div>`;
-        if (description.imageUrl) {
-          const alignMap: { [key: string]: string } = { 'left': 'flex-start', 'center': 'center', 'right': 'flex-end' };
-          const justifyContent = alignMap[description.imageAlignment] || 'flex-start';
-          const maxWidth = description.imageSizePercent || 100;
-          html += `<div style="display:flex;justify-content:${justifyContent};margin:6px 0">
-                <img src="${description.imageUrl}" style="max-width:${maxWidth}%;border-radius:8px;border:1px solid #e4e4ed;cursor:pointer" 
-                     onclick="window.openImageModal('${description.imageUrl}', 'Question Image')" />
-              </div>`;
-        }
-        return html;
-      }
-
-      // Fallback
-      return '<div>No description provided</div>';
-    };
-    const getDifficultyColor = (difficulty: string) => {
-      switch (difficulty?.toLowerCase()) {
-        case 'easy': return 'text-green-600 bg-green-100 dark:text-green-400 dark:bg-green-900/30';
-        case 'medium': return 'text-yellow-600 bg-yellow-100 dark:text-yellow-400 dark:bg-yellow-900/30';
-        case 'hard': return 'text-red-600 bg-red-100 dark:text-red-400 dark:bg-red-900/30';
-        default: return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-800';
-      }
-    };
-
-    // Handle resize start
-    const handleResizeStart = (e: React.MouseEvent) => {
-      e.preventDefault();
-      setIsResizing(true);
-      startXRef.current = e.clientX;
-      startWidthRef.current = sidebarWidth;
-    };
-
-    // Handle resize move
-    useEffect(() => {
-      const handleResizeMove = (e: MouseEvent) => {
-        if (!isResizing) return;
-
-        const delta = startXRef.current - e.clientX;
-        const newWidth = Math.min(Math.max(280, startWidthRef.current + delta), 600);
-        setSidebarWidth(newWidth);
-      };
-
-      const handleResizeEnd = () => {
-        setIsResizing(false);
-      };
-
-      if (isResizing) {
-        document.addEventListener('mousemove', handleResizeMove);
-        document.addEventListener('mouseup', handleResizeEnd);
-        document.body.style.cursor = 'ew-resize';
-        document.body.style.userSelect = 'none';
-      }
-
-      return () => {
-        document.removeEventListener('mousemove', handleResizeMove);
-        document.removeEventListener('mouseup', handleResizeEnd);
-        document.body.style.cursor = '';
-        document.body.style.userSelect = '';
-      };
-    }, [isResizing]);
-
-    // Toggle collapse
-    const toggleCollapse = () => {
-      setIsCollapsed(!isCollapsed);
-    };
-
-    return (
-      <>
-        {/* Resize Handle (only when not collapsed) */}
-        {!isCollapsed && (
-          <div
-            className="fixed left-0 top-0 bottom-0 w-1 cursor-ew-resize hover:bg-blue-500 transition-colors z-50"
-            style={{
-              left: `${sidebarWidth - 2}px`,
-              backgroundColor: isResizing ? '#007acc' : 'transparent',
-            }}
-            onMouseDown={handleResizeStart}
-          />
-        )}
-
-        {/* Sidebar Content */}
-        <div
-          className="fixed inset-y-0 right-0 shadow-2xl border-l transform transition-all duration-300 ease-in-out z-50 overflow-hidden flex flex-col"
-          style={{
-            width: isCollapsed ? '48px' : `${sidebarWidth}px`,
-            backgroundColor: theme === 'dark' ? '#1e1e1e' : '#ffffff',
-            borderColor: theme === 'dark' ? '#3e3e42' : '#d4d4d4',
-            boxShadow: '-4px 0 15px rgba(0, 0, 0, 0.1)',
-            transition: 'width 0.3s ease-in-out'
-          }}
-        >
-          {/* Header with Collapse Toggle */}
-          <div className="flex items-center justify-between p-3 border-b flex-shrink-0" style={{
-            borderColor: theme === 'dark' ? '#3e3e42' : '#d4d4d4',
-            backgroundColor: theme === 'dark' ? '#2d2d30' : '#f3f3f3'
-          }}>
-            {!isCollapsed ? (
-              <>
-                <div className="flex items-center gap-2">
-                  <BookOpen size={18} className={theme === 'dark' ? 'text-blue-400' : 'text-blue-600'} />
-                  <h2 className="font-semibold" style={{ color: theme === 'dark' ? '#ffffff' : '#333333' }}>
-                    Question {currentIndex + 1}
-                  </h2>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={toggleCollapse}
-                    className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42] rounded transition-colors"
-                    style={{ color: theme === 'dark' ? '#858585' : '#666666' }}
-                    title="Collapse Sidebar"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                  <button
-                    onClick={onClose}
-                    className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42] rounded transition-colors"
-                    style={{ color: theme === 'dark' ? '#858585' : '#666666' }}
-                    title="Close Sidebar"
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="flex flex-col items-center w-full gap-3">
-                <button
-                  onClick={toggleCollapse}
-                  className="p-2 hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42] rounded transition-colors"
-                  style={{ color: theme === 'dark' ? '#858585' : '#666666' }}
-                  title="Expand Sidebar"
-                >
-                  <ChevronLeft size={18} />
-                </button>
-                <div className="text-xs font-medium transform -rotate-90 whitespace-nowrap" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                  Q{currentIndex + 1}/{totalQuestions}
-                </div>
-                <button
-                  onClick={onClose}
-                  className="p-2 hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42] rounded transition-colors mt-auto"
-                  style={{ color: theme === 'dark' ? '#858585' : '#666666' }}
-                  title="Close Sidebar"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Content - Only show when not collapsed */}
-          {!isCollapsed && (
-            <>
-              <div className="overflow-y-auto flex-1 p-4" style={{
-                backgroundColor: theme === 'dark' ? '#1e1e1e' : '#ffffff',
-                color: theme === 'dark' ? '#cccccc' : '#333333'
-              }}>
-                {/* Question Title */}
-                {question?.title && (
-                  <div className="mb-4">
-                    <h3 className="text-sm font-medium mb-2" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                      Title
-                    </h3>
-                    <p className="text-base font-semibold">{question.title}</p>
-                  </div>
-                )}
-
-                {/* Metadata Badges */}
-                <div className="flex flex-wrap gap-2 mb-4">
-                  {question?.difficulty && (
-                    <span className={`text-xs px-2 py-1 rounded-full ${getDifficultyColor(question.difficulty)}`}>
-                      {question.difficulty}
-                    </span>
-                  )}
-                  {question?.score && (
-                    <span className="text-xs px-2 py-1 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">
-                      Score: {question.score}
-                    </span>
-                  )}
-                </div>
-
-                {/* Description */}
-                {/* Description */}
-                {question?.description && (
-                  <div className="mb-4">
-                    <h3 className="text-sm font-medium mb-2" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                      Description
-                    </h3>
-                    <RichTextDisplay
-                      content={question.description.text?.[0]?.value || question.description.text?.[0]?.value || ''}
-                      className="text-sm whitespace-pre-wrap"
-                    />
-                  </div>
-                )}
-
-                {/* Sample Input/Output */}
-                {(question?.sampleInput || question?.sampleOutput) && (
-                  <div className="mb-4">
-                    <h3 className="text-sm font-medium mb-2" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                      Sample
-                    </h3>
-                    {question.sampleInput && (
-                      <div className="mb-2">
-                        <div className="text-xs font-medium mb-1" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                          Input:
-                        </div>
-                        <pre className="p-2 rounded text-xs font-mono" style={{
-                          backgroundColor: theme === 'dark' ? '#2d2d30' : '#f5f5f5',
-                          border: `1px solid ${theme === 'dark' ? '#3e3e42' : '#e0e0e0'}`
-                        }}>
-                          {question.sampleInput}
-                        </pre>
-                      </div>
-                    )}
-                    {question.sampleOutput && (
-                      <div>
-                        <div className="text-xs font-medium mb-1" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                          Output:
-                        </div>
-                        <pre className="p-2 rounded text-xs font-mono" style={{
-                          backgroundColor: theme === 'dark' ? '#2d2d30' : '#f5f5f5',
-                          border: `1px solid ${theme === 'dark' ? '#3e3e42' : '#e0e0e0'}`
-                        }}>
-                          {question.sampleOutput}
-                        </pre>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Constraints */}
-                {question?.constraints && question.constraints.length > 0 && (
-                  <div className="mb-4">
-                    <h3 className="text-sm font-medium mb-2" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                      Constraints
-                    </h3>
-                    <ul className="list-disc pl-5 space-y-1 text-sm">
-                      {question.constraints.map((constraint: string, index: number) => (
-                        <li key={index}>{constraint}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Hints */}
-                {question?.hints && question.hints.length > 0 && (
-                  <div className="mb-4">
-                    <h3 className="text-sm font-medium mb-2 flex items-center gap-1">
-                      <Lightbulb size={14} className="text-yellow-500" />
-                      <span style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>Hints ({question.hints.length})</span>
-                    </h3>
-                    <ul className="space-y-2">
-                      {question.hints.map((hint: any, index: number) => {
-                        let hintText = '';
-                        let isPublic = true;
-                        let pointsDeduction = 0;
-
-                        if (typeof hint === 'object') {
-                          hintText = hint.hintText || '';
-                          isPublic = hint.isPublic !== undefined ? hint.isPublic : true;
-                          pointsDeduction = hint.pointsDeduction || 0;
-                        } else {
-                          hintText = hint;
-                        }
-
-                        if (!isPublic) return null;
-
-                        return (
-                          <li key={index} className="text-sm p-3 rounded" style={{
-                            backgroundColor: theme === 'dark' ? '#2d2d30' : '#fff9e6',
-                            border: `1px solid ${theme === 'dark' ? '#3e3e42' : '#ffd700'}`
-                          }}>
-                            <div className="flex items-start gap-2">
-                              <span className="text-yellow-500">💡</span>
-                              <div className="flex-1">
-                                <div className="mb-1">{hintText}</div>
-                                {pointsDeduction > 0 && (
-                                  <div className="text-xs mt-1" style={{ color: theme === 'dark' ? '#858585' : '#999' }}>
-                                    Points deduction: {pointsDeduction}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </li>
-                        );
-                      })}
-
-                      {question.hints.filter((h: any) => typeof h === 'object' ? h.isPublic : true).length === 0 && (
-                        <li className="text-sm p-2 text-center italic" style={{ color: theme === 'dark' ? '#858585' : '#999' }}>
-                          No public hints available
-                        </li>
-                      )}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Test Cases Info */}
-                {question?.testCases && question.testCases.length > 0 && (
-                  <div className="mb-4">
-                    <h3 className="text-sm font-medium mb-2" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                      Test Cases ({question.testCases.length})
-                    </h3>
-                    <div className="space-y-2">
-                      {question.testCases.slice(0, 3).map((testCase: any, index: number) => (
-                        <div key={index} className="text-xs p-2 rounded" style={{
-                          backgroundColor: theme === 'dark' ? '#2d2d30' : '#f5f5f5',
-                          border: `1px solid ${theme === 'dark' ? '#3e3e42' : '#e0e0e0'}`
-                        }}>
-                          <div className="font-medium mb-1">Test {index + 1}</div>
-                          <div>Input: {testCase.input || 'N/A'}</div>
-                          <div>Expected: {testCase.expectedOutput || 'N/A'}</div>
-                        </div>
-                      ))}
-                      {question.testCases.length > 3 && (
-                        <div className="text-xs text-center mt-1" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                          +{question.testCases.length - 3} more test cases
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Empty State */}
-                {!question && (
-                  <div className="text-center py-8" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                    <BookOpen size={48} className="mx-auto mb-3 opacity-30" />
-                    <p>No question details available</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Footer with Navigation */}
-              <div className="flex-shrink-0 p-4 border-t" style={{
-                borderColor: theme === 'dark' ? '#3e3e42' : '#d4d4d4',
-                backgroundColor: theme === 'dark' ? '#2d2d30' : '#f3f3f3'
-              }}>
-                <div className="flex items-center justify-between">
-                  <button
-                    onClick={() => onNavigate('prev')}
-                    disabled={currentIndex === 0}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded text-sm disabled:opacity-50 transition-colors hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42]"
-                    style={{ color: theme === 'dark' ? '#cccccc' : '#333333' }}
-                  >
-                    <ChevronLeft size={14} />
-                    Previous
-                  </button>
-                  <span className="text-xs" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
-                    {currentIndex + 1} / {totalQuestions}
-                  </span>
-                  <button
-                    onClick={() => onNavigate('next')}
-                    disabled={currentIndex === totalQuestions - 1}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded text-sm disabled:opacity-50 transition-colors hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42]"
-                    style={{ color: theme === 'dark' ? '#cccccc' : '#333333' }}
-                  >
-                    Next
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Image Modal */}
-        <ImageModal
-          image={modalImage}
-          onClose={() => setModalImage(null)}
-          theme={theme}
-        />
-      </>
-    );
-  };
   // Default files (used when no previous submission exists)
   const defaultFiles: FileType[] = [
     {
@@ -1848,6 +1275,13 @@ console.log('Project utilities available at window.projectUtils');`,
   const [showSettings, setShowSettings] = useState(false);
   const [isUIFullscreen, setIsUIFullscreen] = useState(false);
   const [showQuestionSidebar, setShowQuestionSidebar] = useState(true);
+  // Problem List drawer, the Submit Assessment confirmation, and which questions
+  // the student has submitted (this session, plus earlier submissions looked
+  // up once when the list is first opened).
+  const [showProblemList, setShowProblemList] = useState(false);
+  const [confirmFinish, setConfirmFinish] = useState(false);
+  const [submittedKeys, setSubmittedKeys] = useState<Set<string>>(() => new Set());
+  const checkedSubmissionsRef = useRef(false);
 
   // Recording refs
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -1900,6 +1334,48 @@ console.log('Project utilities available at window.projectUtils');`,
   }, [currentQuestion, currentQuestionIndex]);
 
   const activeFile = files.find(f => f.id === activeFileId) || files[0];
+
+  // ── Question navigation + status (Problem List) ────────────────────────────
+  const isLastQuestion = questions.length > 0 && currentQuestionIndex >= questions.length - 1;
+  const goToQuestion = useCallback((i: number) => {
+    if (i < 0 || i >= questions.length || i === currentQuestionIndex) return;
+    live.questionChanged((questions[currentQuestionIndex] as any)?._id || null, (questions[i] as any)?._id || null);
+    setCurrentQuestionIndex(i);
+  }, [questions, currentQuestionIndex, live]);
+  const questionStatus = useCallback((i: number): QuestionStatus => {
+    const key = questionKey(questions[i], i);
+    if (submittedKeys.has(key) || (userAttempts[key] || 0) > 0) return 'submitted';
+    return i === currentQuestionIndex ? 'in-progress' : 'not-submitted';
+  }, [questions, submittedKeys, userAttempts, currentQuestionIndex]);
+  const submittedCount = questions.reduce((n: number, _q: any, i: number) => n + (questionStatus(i) === 'submitted' ? 1 : 0), 0);
+  // Earlier submissions: the first time the list opens, ask the existing
+  // previous-submission endpoint about each question (one small request each).
+  useEffect(() => {
+    if (!showProblemList || checkedSubmissionsRef.current) return;
+    if (!courseId || !exerciseId || !category || !questions.length) return;
+    checkedSubmissionsRef.current = true;
+    const token = getToken() || localStorage.getItem('token') || '';
+    if (!token) return;
+    questions.forEach((q: any, i: number) => {
+      const key = questionKey(q, i);
+      if (key.startsWith('question-')) return;
+      const qs = new URLSearchParams({ courseId, exerciseId, questionId: key, category });
+      fetch(`${API_ORIGIN}/courses/answers/previous-submission?${qs.toString()}`, { headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d?.success && d.data) setSubmittedKeys((prev) => (prev.has(key) ? prev : new Set(prev).add(key))); })
+        .catch(() => { /* status stays as known this session */ });
+    });
+  }, [showProblemList, courseId, exerciseId, category, questions]);
+  // Explorer starts at about 18% of the screen; Escape leaves full-screen preview.
+  useEffect(() => {
+    setExplorerWidth(Math.min(Math.max(Math.round(window.innerWidth * 0.18), 200), 320));
+  }, []);
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsFullscreen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isFullscreen]);
 
   // ---------------------------------------------------------------------------
   // SECURITY FUNCTIONS
@@ -4285,7 +3761,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     switch (language) {
       case 'html': return <FileCode className="text-[#e34c26]" size={14} />;
       case 'css': return <Palette className="text-[#264de4]" size={14} />;
-      case 'javascript': return <Terminal className="text-[#f0db4f]" size={14} />;
+      case 'javascript': return <Terminal className="text-[#ca8a04]" size={14} />;
       case 'json': return <FileJson className="text-[#4ec9b0]" size={14} />;
       case 'xml': return <FileCode className="text-[#f06529]" size={14} />;
       case 'markdown': return <FileText className={theme === 'light' ? "text-[#666666]" : "text-[#858585]"} size={14} />;
@@ -4371,7 +3847,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
         <div key={folder.id} className="mt-0.5">
           {/* Folder row */}
           <div
-            className={`flex items-center gap-2 px-2 py-1.5 hover:bg-[${colors.hoverBg}] rounded cursor-pointer text-sm ${isSelected ? `bg-[${colors.selectedBg}]` : ''}`}
+            className={`fw-tree-row gap-2 ${isSelected ? 'is-sel' : ''}`}
             style={{ marginLeft: `${depth * 12}px` }}
             onClick={() => {
               handleFolderSelect(folder.path);
@@ -4406,10 +3882,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
               className={`transition-transform flex-shrink-0 ${folder.isOpen ? 'rotate-0' : '-rotate-90'} ${theme === 'light' ? 'text-[#666666]' : 'text-[#858585]'}`}
             />
             <Folder size={14} className="flex-shrink-0 text-[#4ec9b0]" />
-            <span className={`flex-1 truncate ${theme === 'light' ? 'text-[#333333]' : 'text-[#cccccc]'}`}>{folder.name}</span>
-            <span className={`text-xs ${theme === 'light' ? 'text-[#666666] bg-[#e5e5e5]' : 'text-[#858585] bg-[#2d2d2d]'} px-1.5 py-0.5 rounded`}>
-              {folderFiles.length + subfolders.length}
-            </span>
+            <span className="fw-tree-name">{folder.name}</span>
           </div>
 
           {/* Folder contents - only show if folder is open */}
@@ -4506,10 +3979,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
 
                 return (
                   <div key={file.id}
-                    className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer text-sm group ${activeFileId === file.id
-                      ? `bg-[${colors.selectedBg}]`
-                      : `hover:bg-[${colors.hoverBg}]`
-                      }`}
+                    className={`fw-tree-row group ${activeFileId === file.id ? 'is-sel' : ''}`}
                     style={{ marginLeft: `${(depth + 1) * 12}px` }}
                     onClick={() => {
                       setActiveFileId(file.id);
@@ -4542,10 +4012,10 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                     }}
                   >
                     {getLanguageIcon(file.language)}
-                    <span className={`flex-1 truncate ${theme === 'light' ? 'text-[#333333]' : 'text-[#cccccc]'}`}>{file.filename}</span>
+                    <span className="fw-tree-name">{file.filename}</span>
 
                     {file.isEntryPoint && (
-                      <Star size={12} className="flex-shrink-0 text-[#dcdcaa]" title="Entry Point" />
+                      <Star size={12} className="flex-shrink-0 text-[#D97706]" title="Entry Point" />
                     )}
 
                     {file.isDirty && !isRenamingFile && (
@@ -4683,10 +4153,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           return (
             <div
               key={file.id}
-              className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer text-sm group ${activeFileId === file.id
-                ? `bg-[${colors.selectedBg}]`
-                : `hover:bg-[${colors.hoverBg}]`
-                }`}
+              className={`fw-tree-row group ${activeFileId === file.id ? 'is-sel' : ''}`}
               onClick={() => {
                 setActiveFileId(file.id);
                 if (!openFiles.includes(file.id)) {
@@ -4719,14 +4186,14 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
               }}
             >
               {getLanguageIcon(file.language)}
-              <span className={`flex-1 truncate ${theme === 'light' ? 'text-[#333333]' : 'text-[#cccccc]'}`}>
+              <span className="fw-tree-name">
                 {file.filename}
               </span>
 
               {file.isEntryPoint && (
                 <Star
                   size={12}
-                  className="flex-shrink-0 text-[#dcdcaa]"
+                  className="flex-shrink-0 text-[#D97706]"
                   title="Entry Point"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -4753,7 +4220,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                     className="p-0.5 hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42] rounded"
                     title="Entry point (click to change)"
                   >
-                    <Star size={10} className="text-[#dcdcaa]" />
+                    <Star size={10} className="text-[#D97706]" />
                   </button>
                 )}
 
@@ -4862,15 +4329,6 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
         {/* Root folders */}
         {rootFolders.map(folder => renderFolder(folder, 0))}
 
-        {/* "No folder selected" message */}
-        {!isCreatingFile && !isCreatingFolder && !renameTarget && (
-          <div className={`text-xs ${theme === 'light' ? 'text-[#666666]' : 'text-[#858585]'} italic px-2 py-3 text-center`}>
-            {selectedFolderPath === '/'
-              ? "Root folder selected. Click 'New File' or 'New Folder' to create."
-              : `Selected: ${selectedFolderPath.split('/').pop()} folder`
-            }
-          </div>
-        )}
       </div>
     );
   }, [files, folders, activeFileId, toggleFolder, getLanguageIcon, openFiles, selectedFolderPath, isCreatingFile, isCreatingFolder, newFileTempPath, newFileTempName, newFolderTempName, handleFolderSelect, createNewFileInSelectedFolder, cancelFileCreation, createNewFolderInPlace, cancelFolderCreation, theme, colors, renameTarget, tempRenameValue, handleRenameSubmit, cancelRename, deleteFile, setAsEntryPoint]);
@@ -5027,17 +4485,19 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
   // MAIN RENDER
   // ---------------------------------------------------------------------------
   return (
-    <div className="flex flex-col h-screen" style={{ backgroundColor: colors.background }}>
+    <div className="fw-root flex flex-col h-screen" style={{ backgroundColor: UI.panel }}>
+      <WorkspaceStyles />
       {/* Recovery banner — hidden in embedded mode (parent owns it). */}
       {!embedded && <ConnectionStatusBanner netStatus={attemptSession.netStatus} queueCount={attemptSession.queueCount} />}
       <ToastContainer
         position="bottom-right"
         autoClose={3000}
-        theme={theme === 'light' ? 'light' : 'dark'}
+        theme="light"
+        style={{ bottom: isLastQuestion ? 68 : 16 }}
         toastStyle={{
-          backgroundColor: colors.sidebar,
-          color: colors.text,
-          border: `1px solid ${colors.border}`
+          backgroundColor: UI.panel,
+          color: UI.text,
+          border: `1px solid ${UI.border}`
         }}
       />
 
@@ -5051,817 +4511,390 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
         waitForSharedStream={!!activeSecurity.screenRecordingEnabled}
       />
 
-      {/* Proctor → student messaging is now a header bell (see Top Activity Bar). */}
-
-      {/* Top Activity Bar */}
-      <div className="flex items-center justify-between px-3 py-2 border-b" style={{
-        backgroundColor: colors.activityBar,
-        borderColor: colors.border
-      }}>
-        <div className="flex items-center gap-4">
-          <button
-            onClick={onBack}
-            className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-            style={{ color: colors.textSecondary }}
-            title="Go Back"
-          >
-            <ChevronLeft size={16} />
-          </button>
-
-          <div className="flex items-center gap-3">
-            <div className="text-sm font-medium" style={{ color: colors.text }}>{title}</div>
-            <div className="text-xs px-2 py-0.5 rounded" style={{
-              backgroundColor: theme === 'light' ? '#e5e5e5' : '#2d2d2d',
-              color: colors.textSecondary
-            }}>
-              Q{currentQuestionIndex + 1}/{questions.length}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Proctor message notification (ephemeral, test-only) — standalone only */}
-          {!embedded && (
-            <TestMessageBell assessmentId={(exerciseData as any)?._id ? String((exerciseData as any)._id) : ""} />
-          )}
-          {/* Security indicators */}
-          {isAssessmentMode && (
-            <>
-              {activeSecurity.timerEnabled && timeLeft !== null && (
-                <div className={`flex items-center gap-2 px-3 py-1.5 rounded font-mono font-medium ${timeLeft < 60 ? 'bg-red-600 animate-pulse text-white' : 'bg-gray-900 text-amber-400'}`}>
-                  <Clock size={14} /> {formatTime(timeLeft)}
-                </div>
-              )}
-
-              {isRecording && (
-                <div className="flex items-center gap-1.5 bg-red-600 text-white px-2 py-1 rounded text-xs font-medium animate-pulse">
-                  <div className="w-2 h-2 bg-white rounded-full animate-pulse"></div>
-                  <span>REC</span>
-                  <span className="text-xs">({activeSecurity.screenRecordingEnabled ? 'Screen' : 'Camera'})</span>
-                </div>
-              )}
-
-              {tabSwitchCount > 0 && activeSecurity.tabSwitchAllowed && (
-                <div className={`flex items-center gap-1 px-2 py-1 rounded text-xs ${tabSwitchCount >= (activeSecurity.maxTabSwitches || 3) ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                  <Eye size={12} />
-                  <span>Tab Switches: {tabSwitchCount}/{activeSecurity.maxTabSwitches || 3}</span>
-                </div>
-              )}
-
-              {/* Camera Preview */}
-              {activeSecurity.cameraMicEnabled && cameraStream && (
-                <div className="relative">
-                  <div className="w-20 h-12 bg-black rounded border border-gray-300 overflow-hidden">
-                    <video
-                      ref={videoRef}
-                      autoPlay
-                      muted
-                      playsInline
-                      className="w-full h-full object-cover"
-                      onError={(e) => console.error('Video error:', e)}
-                    />
-                  </div>
-                  {!micEnabled && (
-                    <div className="absolute bottom-1 right-1">
-                      <MicOff className="w-3 h-3 text-red-500 bg-white rounded-full p-0.5" />
-                    </div>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-
-          <div className="h-5 w-px" style={{ backgroundColor: colors.border, margin: '0 8px' }}></div><div className="h-5 w-px" style={{ backgroundColor: colors.border, margin: '0 8px' }}></div>
-
-          {/* ── Exercise Info Buttons ── */}
-          <ExerciseInfoButtons
-            onDetailsClick={() => setShowDetailsModal(true)}
-            onOverviewClick={() => setShowOverviewModal(true)}
-          />
-
-          <div className="h-5 w-px" style={{ backgroundColor: colors.border, margin: '0 8px' }}></div>
-
-          <div className="relative">
-            <input
-              type="text"
-              placeholder="Search files (Ctrl+P)"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="px-3 py-1 text-sm rounded w-64 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              style={{
-                backgroundColor: theme === 'light' ? '#f5f5f5' : '#2d2d2d',
-                color: colors.text,
-                border: `1px solid ${colors.border}`
-              }}
-            />
-            <Search size={14} className="absolute right-2 top-1.5" style={{ color: colors.textSecondary }} />
-          </div>
-
-
-
-          {/* Load Previous Submission Button */}
-          {/* <button
-            onClick={loadPreviousSubmission}
-            disabled={isLoadingPrevious}
-            className="px-3 py-1.5 text-sm rounded flex items-center gap-2 hover:opacity-90 disabled:opacity-50 transition-opacity"
-            style={{ backgroundColor: '#dcdcaa', color: '#333333' }}
-            title="Load Previous Submission"
-          >
-            {isLoadingPrevious ? <Loader2 size={14} className="animate-spin" /> : <History size={14} />}
-            {isLoadingPrevious ? 'Loading...' : 'Load Previous'}
-          </button> */}
-
-
-          {/* Preview Toggle Button */}
-          <button
-            onClick={() => setShowPreview(!showPreview)}
-            className={`p-2 rounded hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] transition-colors ${!showPreview ? 'bg-[#007acc] hover:bg-[#0062a3] text-white' : ''}`}
-            style={{ color: showPreview ? colors.textSecondary : 'white' }}
-            title={`${showPreview ? 'Hide' : 'Show'} Preview`}
-          >
-            {showPreview ? <EyeOff size={16} /> : <Eye size={16} />}
-          </button>
-          <button
-            onClick={() => setShowQuestionSidebar(!showQuestionSidebar)}
-            className={`p-2 rounded hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] transition-colors ${showQuestionSidebar ? 'bg-[#007acc] hover:bg-[#0062a3] text-white' : ''}`}
-            style={{ color: showQuestionSidebar ? 'white' : colors.textSecondary }}
-            title={`${showQuestionSidebar ? 'Hide' : 'Show'} Question Details`}
-          >
-            <BookOpen size={16} />
-          </button>
-          {/* Open in New Tab Button */}
-          <button
-            onClick={() => {
-              const newWindow = window.open('', '_blank');
-              if (newWindow && activeFile) {
-                const htmlContent = generateCompleteHtmlForNewWindow(activeFile);
-                newWindow.document.open();
-                newWindow.document.write(applyFrontendLibraries(htmlContent, { bootstrap: bootstrapEnabled }));
-                newWindow.document.close();
-              }
-            }}
-            className="p-2 rounded hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] transition-colors"
-            style={{ color: colors.textSecondary }}
-            title="Open in New Tab"
-          >
-            <ExternalLink size={16} />
-          </button>
-
-          <button
-            onClick={compileCode}
-            className="px-3 py-1.5 text-sm rounded flex items-center gap-2 hover:opacity-90 transition-opacity"
-            style={{ backgroundColor: colors.primary, color: 'white' }}
-            title="Run (Ctrl+Enter)"
-          >
-            <Play size={14} /> Run
-          </button>
-
-          {/* Save current question files */}
-          <button
-            onClick={handleSubmit}
-            disabled={isSubmitting}
-            className="px-3 py-1.5 text-sm rounded flex items-center gap-2 hover:opacity-90 disabled:opacity-50 transition-opacity"
-            style={{ backgroundColor: '#4ec9b0', color: 'white' }}
-            title="Save current question files"
-          >
-            {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-            {isSubmitting ? 'Submit...' : (embedded ? 'Submit Answer' : 'Submit')}
-          </button>
-
-          {/* Submit Exercise — final submission (hidden in section mode; parent footer owns it) */}
-          {!embedded && (!isTestSubmitted ? (
-            <button
-              onClick={handleFinalSubmit}
-              disabled={isSubmitting}
-              className="px-3  text-sm rounded flex items-center gap-2 hover:opacity-90 disabled:opacity-50 transition-opacity"
-              style={{ backgroundColor: '#16a34a', color: 'white' }}
-              title="Finish and submit the whole assessment"
-            >
-              {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
-              Finish Assessment
-            </button>
-          ) : (
-            <span className="flex items-center gap-2 px-3 py-1.5 text-sm rounded"
-              style={{ backgroundColor: '#dcfce7', color: '#16a34a', border: '1px solid #86efac' }}>
-              <CheckCircle size={14} /> Submitted
-            </span>
-          ))}
-          {/* Exit button */}
-          {/* <button
-            onClick={performExit}
-            className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors ${isAssessmentMode
-              ? "bg-red-100 text-red-700 border-red-200 hover:bg-red-200"
-              : "bg-gray-800 border-gray-700 hover:bg-gray-900 text-white"
-              }`}
-          >
-            <LogOut size={14} className="inline mr-1" />
-            {isAssessmentMode ? "Finish" : "Exit"}
-          </button> */}
-        </div>
-      </div>
-
-      {/* Main Content */}
-      {/* Main Content Area */}
-      <div className="flex-1 flex overflow-hidden main-content-container">
-        {/* Explorer Section */}
-        {!isExplorerCollapsed && (
+      {/* Top bar: exercise · question navigation · Run / Submit */}
+      <WorkspaceTopBar
+        onBack={onBack}
+        trail={workspaceTrail(hierarchy, category, subcategory)}
+        title={title}
+        onInfo={() => setShowDetailsModal(true)}
+        total={questions.length}
+        index={currentQuestionIndex}
+        questionOpen={showQuestionSidebar}
+        onToggleQuestion={() => setShowQuestionSidebar(v => !v)}
+        listOpen={showProblemList}
+        onOpenList={() => setShowProblemList(true)}
+        onPrev={() => { if (currentQuestionIndex > 0) goToQuestion(currentQuestionIndex - 1); else if (onCrossPrev) onCrossPrev(); }}
+        onNext={() => { if (currentQuestionIndex < questions.length - 1) goToQuestion(currentQuestionIndex + 1); else if (onCrossNext) onCrossNext(); }}
+        prevDisabled={currentQuestionIndex <= 0 && !onCrossPrev}
+        nextDisabled={currentQuestionIndex >= questions.length - 1 && !onCrossNext}
+        prevLabel={currentQuestionIndex <= 0 && onCrossPrev ? 'Previous section' : 'Previous question'}
+        nextLabel={currentQuestionIndex >= questions.length - 1 && onCrossNext ? (crossNextLabel || 'Next section') : 'Next question'}
+        onRun={compileCode}
+        onSubmit={handleSubmit}
+        submitting={isSubmitting && !confirmFinish}
+        submitDisabled={isTestSubmitted || (isSubmitting && confirmFinish)}
+        submitTitle={isTestSubmitted ? 'This assessment is already submitted' : 'Submit this question'}
+        extra={(!embedded || isAssessmentMode) ? (
           <>
-            <div
-              className="flex flex-col flex-shrink-0 relative"
-              style={{ width: showFileTree ? `${explorerWidth}px` : '0px', transition: 'width 0.2s ease' }}
-            >
-              {showFileTree && (
-                <div className="h-full flex flex-col" style={{
-                  backgroundColor: colors.sidebar,
-                  borderRight: `1px solid ${colors.border}`,
-                  width: `${explorerWidth}px`
-                }}>
-                  <div className="px-3 py-2 border-b flex items-center justify-between" style={{ borderColor: colors.border }}>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setIsExplorerCollapsed(true)}
-                        className="p-1 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                        style={{ color: colors.textSecondary }}
-                        title="Collapse Explorer"
-                      >
-                        <ChevronLeft size={16} />
-                      </button>
-                      <div className="text-xs font-semibold uppercase tracking-wider" style={{ color: colors.textSecondary }}>
-                        Explorer
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={startCreatingFolder}
-                        className="p-1 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                        style={{ color: colors.textSecondary }}
-                        title="New Folder"
-                      >
-                        <FolderPlus size={14} />
-                      </button>
-                      <button
-                        onClick={startCreatingFile}
-                        className="p-1 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                        style={{ color: colors.textSecondary }}
-                        title="New File"
-                      >
-                        <FilePlus size={14} />
-                      </button>
-                      <button
-                        onClick={loadLocalFiles}
-                        className="p-1 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                        style={{ color: colors.textSecondary }}
-                        title="Refresh"
-                      >
-                        <RefreshCw size={14} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* File Tree */}
-                  <div className="flex-1 overflow-y-auto">
-                    {renderFileTree()}
-                  </div>
-
-                  {/* Status Bar */}
-                  <div className="px-3 py-1.5 border-t text-xs" style={{
-                    borderColor: colors.border,
-                    backgroundColor: theme === 'light' ? '#e5e5e5' : '#2d2d2d'
-                  }}>
-                    <div className="flex items-center justify-between" style={{ color: colors.textSecondary }}>
-                      <span>{files.length} files</span>
-                      <span>{folders.length} folders</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Resize Handle for Explorer */}
-            {showFileTree && !isExplorerCollapsed && (
-              <div
-                className="w-1 cursor-ew-resize hover:bg-blue-500 transition-colors flex-shrink-0"
-                style={{ backgroundColor: isResizingExplorer ? '#007acc' : 'transparent' }}
-                onMouseDown={handleExplorerResizeStart}
-              />
+            {/* Proctor message notification (ephemeral, test-only) — standalone only */}
+            {!embedded && (
+              <TestMessageBell assessmentId={(exerciseData as any)?._id ? String((exerciseData as any)._id) : ""} />
+            )}
+            {isAssessmentMode && activeSecurity.timerEnabled && timeLeft !== null && (
+              <div className={`flex items-center gap-1.5 h-[34px] px-3 rounded-md font-mono text-[13px] font-semibold ${timeLeft < 60 ? 'bg-red-600 animate-pulse text-white' : 'bg-[#F7F6F3] text-[#101B3B] border border-[#E7E5DF]'}`}>
+                <Clock size={14} /> {formatTime(timeLeft)}
+              </div>
+            )}
+            {isAssessmentMode && isRecording && (
+              <div className="flex items-center gap-1.5 h-[34px] px-2.5 rounded-md bg-red-50 text-red-700 border border-red-200 text-xs font-semibold">
+                <span className="w-2 h-2 bg-red-600 rounded-full animate-pulse" /> REC
+              </div>
+            )}
+            {isAssessmentMode && tabSwitchCount > 0 && activeSecurity.tabSwitchAllowed && (
+              <div className={`flex items-center gap-1 h-[34px] px-2.5 rounded-md text-xs font-medium ${tabSwitchCount >= (activeSecurity.maxTabSwitches || 3) ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+                <Eye size={13} /> Tab switches: {tabSwitchCount}/{activeSecurity.maxTabSwitches || 3}
+              </div>
+            )}
+            {isAssessmentMode && activeSecurity.cameraMicEnabled && cameraStream && (
+              <div className="relative w-[60px] h-[34px] bg-black rounded-md overflow-hidden border border-[#E7E5DF]">
+                <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover" onError={(e) => console.error('Video error:', e)} />
+                {!micEnabled && <MicOff className="absolute bottom-0.5 right-0.5 w-3 h-3 text-red-500 bg-white rounded-full p-0.5" />}
+              </div>
             )}
           </>
+        ) : null}
+      />
+
+      {/* Workspace: question · explorer · editor · preview */}
+      <div className="flex-1 flex min-h-0 overflow-hidden main-content-container">
+        {showQuestionSidebar && (
+          <QuestionPanel
+            question={currentQuestion}
+            index={currentQuestionIndex}
+            total={questions.length}
+            showMarks={exerciseData?.isGraded !== false}
+            onClose={() => setShowQuestionSidebar(false)}
+          />
         )}
 
-        {/* Collapsed Explorer Indicator */}
-        {isExplorerCollapsed && (
-          <div className="w-10 flex-shrink-0 flex flex-col items-center py-4 gap-2 border-r" style={{
-            backgroundColor: colors.sidebar,
-            borderColor: colors.border
-          }}>
-            <button
-              onClick={() => setIsExplorerCollapsed(false)}
-              className="p-2 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-              style={{ color: colors.textSecondary }}
-              title="Expand Explorer"
-            >
-              <ChevronRight size={18} />
-            </button>
-            <Folder size={20} style={{ color: colors.textSecondary }} />
-            <div className="text-xs font-mono" style={{ color: colors.textSecondary }}>
-              {files.length}
+        {/* Explorer */}
+        {!isExplorerCollapsed && showFileTree ? (
+          <>
+            <div className="flex flex-col flex-shrink-0 min-w-0" style={{ width: `${explorerWidth}px`, backgroundColor: UI.rail }}>
+              <div className="fw-pane-head" style={{ backgroundColor: UI.rail }}>
+                <span className="fw-pane-title"><FolderOpen size={15} /> Explorer</span>
+                <div className="flex items-center gap-0.5">
+                  <button type="button" className="fw-icon-sm fw-tip" data-tip="New file" aria-label="New file" onClick={startCreatingFile}>
+                    <FilePlus size={15} />
+                  </button>
+                  <button type="button" className="fw-icon-sm fw-tip" data-tip="New folder" aria-label="New folder" onClick={startCreatingFolder}>
+                    <FolderPlus size={15} />
+                  </button>
+                  <OverflowMenu
+                    label="More file actions"
+                    items={[
+                      { label: 'Refresh files', icon: <RefreshCw size={14} />, onClick: loadLocalFiles },
+                      { label: 'Hide explorer', icon: <ChevronLeft size={14} />, onClick: () => setIsExplorerCollapsed(true) },
+                    ]}
+                  />
+                </div>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto">
+                {renderFileTree()}
+              </div>
             </div>
+            <div
+              className={`fw-divider${isResizingExplorer ? ' is-active' : ''}`}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize the explorer"
+              title="Drag to resize"
+              onMouseDown={handleExplorerResizeStart}
+            />
+          </>
+        ) : (
+          <div className="flex flex-col items-center flex-shrink-0 py-2" style={{ width: 44, backgroundColor: UI.rail, borderRight: `1px solid ${UI.border}` }}>
+            <button
+              type="button"
+              className="fw-icon-sm fw-tip fw-tip-start"
+              data-tip="Show explorer"
+              aria-label="Show explorer"
+              onClick={() => { setIsExplorerCollapsed(false); setShowFileTree(true); }}
+            >
+              <FolderOpen size={16} />
+            </button>
           </div>
         )}
 
-        {/* Editor and Preview Container */}
-        <div className="flex-1 flex overflow-hidden">
-          {/* Editor Section */}
-          {!isEditorCollapsed && (
-            <div
-              className="flex flex-col h-full"
-              style={{
-                width: !isPreviewCollapsed && showPreview ? `${100 - previewWidth}%` : '100%',
-                transition: 'width 0.2s ease'
-              }}
-            >
-              {/* Editor Tabs */}
-              <div className="flex items-center border-b" style={{
-                backgroundColor: colors.editorGroup,
-                borderColor: colors.border
-              }}>
-                <div className="flex items-center flex-1 overflow-x-auto">
-                  <button
-                    onClick={() => setIsEditorCollapsed(true)}
-                    className="p-2 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors mr-1"
-                    style={{ color: colors.textSecondary }}
-                    title="Collapse Editor"
-                  >
-                    <ChevronRight size={14} />
-                  </button>
-                  {files
-                    .filter(file => openFiles.includes(file.id))
-                    .map(file => {
-                      const isActive = activeFileId === file.id;
-                      return (
-                        <div
-                          key={file.id}
-                          className={`group flex items-center gap-2 px-4 py-2 border-r text-sm cursor-pointer min-w-[150px] max-w-[200px] ${isActive
-                            ? 'border-t-2'
-                            : 'hover:bg-[#e5e5e5] dark:hover:bg-[#2d2d2d]'
-                            }`}
-                          style={{
-                            backgroundColor: isActive ? colors.tabActive : colors.tabInactive,
-                            borderTopColor: isActive ? colors.primary : 'transparent',
-                            borderRightColor: colors.border,
-                            color: isActive ? colors.text : colors.textSecondary
-                          }}
-                          onClick={() => setActiveFileId(file.id)}
-                        >
-                          {getLanguageIcon(file.language)}
-                          <span className="flex-1 truncate">{file.filename}</span>
-
-                          {file.isDirty && (
-                            <div className="w-2 h-2 rounded-full" style={{ backgroundColor: colors.primary }}></div>
-                          )}
-
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenFiles(prev => prev.filter(id => id !== file.id));
-
-                              if (activeFileId === file.id) {
-                                const remainingOpenFiles = openFiles.filter(id => id !== file.id);
-                                if (remainingOpenFiles.length > 0) {
-                                  setActiveFileId(remainingOpenFiles[0]);
-                                } else {
-                                  setActiveFileId(files[0].id);
-                                }
-                              }
-                            }}
-                            className="p-0.5 rounded hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42] opacity-0 group-hover:opacity-100 transition-opacity"
-                            style={{ color: colors.textSecondary }}
-                            title="Close Tab"
-                          >
-                            <X size={12} />
-                          </button>
-                        </div>
-                      );
-                    })}
-                </div>
-
-                <div className="flex items-center px-2 gap-1">
-                  <button
-                    onClick={() => setEditorZoom(prev => Math.min(prev + 10, 200))}
-                    className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                    style={{ color: colors.textSecondary }}
-                    title="Zoom In"
-                  >
-                    <ZoomIn size={14} />
-                  </button>
-                  <button
-                    onClick={() => setEditorZoom(prev => Math.max(prev - 10, 50))}
-                    className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                    style={{ color: colors.textSecondary }}
-                    title="Zoom Out"
-                  >
-                    <ZoomOut size={14} />
-                  </button>
-                  <div className="text-xs px-2 py-1 rounded" style={{
-                    backgroundColor: theme === 'light' ? '#e5e5e5' : '#2d2d2d',
-                    color: colors.textSecondary
-                  }}>
-                    {editorZoom}%
-                  </div>
-                </div>
-              </div>
-
-              {/* Editor */}
-              <div className="flex-1 relative">
-                {isLoading || isLoadingSubmission ? (
-                  <div className="absolute inset-0 flex items-center justify-center" style={{ backgroundColor: colors.background }}>
-                    <div className="text-center">
-                      <Loader2 className="animate-spin mx-auto mb-2" size={24} style={{ color: colors.primary }} />
-                      <div className="text-sm" style={{ color: colors.textSecondary }}>
-                        {isLoadingPrevious ? 'Loading previous submission...' : 'Loading project...'}
-                      </div>
-                    </div>
-                  </div>
-                ) : isRenaming ? (
-                  <div className="absolute inset-0 flex items-center justify-center z-10" style={{
-                    backgroundColor: theme === 'light' ? 'rgba(255, 255, 255, 0.9)' : 'rgba(30, 30, 30, 0.9)'
-                  }}>
-                    <div className="p-4 rounded-lg shadow-lg" style={{
-                      backgroundColor: colors.sidebar,
-                      border: `1px solid ${colors.border}`
-                    }}>
-                      <h3 className="font-semibold mb-2" style={{ color: colors.text }}>Rename File</h3>
-                      <input
-                        type="text"
-                        value={renameValue}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        className="px-3 py-2 rounded w-64 mb-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        style={{
-                          backgroundColor: colors.background,
-                          color: colors.text,
-                          border: `1px solid ${colors.border}`
-                        }}
-                        autoFocus
+        {/* Editor + preview */}
+        <div className="fw-editor-preview flex-1 flex min-w-0 min-h-0">
+          <div
+            className="flex flex-col min-w-0 h-full"
+            style={{ width: showPreview ? `${100 - previewWidth}%` : '100%' }}
+          >
+            <div className="fw-tabs">
+              <div className="fw-tabs-scroll" role="tablist" aria-label="Open files">
+                {files
+                  .filter(file => openFiles.includes(file.id))
+                  .map(file => {
+                    const isActive = activeFileId === file.id;
+                    return (
+                      <div
+                        key={file.id}
+                        role="tab"
+                        tabIndex={0}
+                        aria-selected={isActive}
+                        className={`fw-tab${isActive ? ' is-active' : ''}`}
+                        title={file.path || file.filename}
+                        onClick={() => setActiveFileId(file.id)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') renameFile();
-                          if (e.key === 'Escape') setIsRenaming(null);
+                          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveFileId(file.id); }
                         }}
-                      />
-                      <div className="flex gap-2">
+                      >
+                        {getLanguageIcon(file.language)}
+                        <span className="fw-tab-name">{file.filename}</span>
+                        {file.isDirty && <span className="fw-tab-dot" aria-label="Unsaved changes" />}
                         <button
-                          onClick={renameFile}
-                          className="px-3 py-1 rounded hover:opacity-90 transition-opacity"
-                          style={{ backgroundColor: colors.primary, color: 'white' }}
+                          type="button"
+                          className="fw-tab-x"
+                          aria-label={`Close ${file.filename}`}
+                          title="Close"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenFiles(prev => prev.filter(id => id !== file.id));
+                            if (activeFileId === file.id) {
+                              const remainingOpenFiles = openFiles.filter(id => id !== file.id);
+                              if (remainingOpenFiles.length > 0) {
+                                setActiveFileId(remainingOpenFiles[0]);
+                              } else {
+                                setActiveFileId(files[0].id);
+                              }
+                            }
+                          }}
                         >
-                          Rename
-                        </button>
-                        <button
-                          onClick={() => setIsRenaming(null)}
-                          className="px-3 py-1 rounded hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] transition-colors"
-                          style={{ color: colors.text, border: `1px solid ${colors.border}` }}
-                        >
-                          Cancel
+                          <X size={13} />
                         </button>
                       </div>
-                    </div>
-                  </div>
-                ) : (
-                  <MonacoEditor
-                    language={activeFile.language}
-                    theme={theme}
-                    value={activeFile.content}
-                    onChange={handleFileContentChange}
-                    options={{
-                      fontSize: 14 * (editorZoom / 100),
-                      minimap: { enabled: true },
-                      wordWrap: 'on',
-                      automaticLayout: true,
-                      scrollBeyondLastLine: false,
-                      tabSize: 2,
-                      insertSpaces: true,
-                      formatOnPaste: true,
-                      formatOnType: true,
-                      renderLineHighlight: 'all',
-                      cursorBlinking: 'smooth',
-                      cursorSmoothCaretAnimation: 'on',
-                      mouseWheelZoom: true,
-                      padding: { top: 10 },
-                      lineNumbers: 'on',
-                      glyphMargin: true,
-                      folding: true,
-                      lineDecorationsWidth: 10,
-                      overviewRulerBorder: false,
-                      scrollbar: {
-                        vertical: 'visible',
-                        horizontal: 'visible',
-                        useShadows: false
-                      }
-                    }}
-                  />
+                    );
+                  })}
+              </div>
+              <div className="fw-tabs-tools">
+                {!showPreview && (
+                  <button
+                    type="button"
+                    className="fw-icon-sm fw-tip fw-tip-end"
+                    data-tip="Show preview"
+                    aria-label="Show preview"
+                    onClick={() => { setShowPreview(true); setIsPreviewCollapsed(false); }}
+                  >
+                    <MonitorPlay size={15} />
+                  </button>
                 )}
-              </div>
-
-              {/* Status Bar */}
-              <div className="px-3 py-1.5 border-t flex items-center justify-between text-xs" style={{
-                borderColor: colors.border,
-                backgroundColor: theme === 'light' ? '#e5e5e5' : '#2d2d2d'
-              }}>
-                <div className="flex items-center gap-4" style={{ color: colors.textSecondary }}>
-                  <button
-                    onClick={() => setShowOutput(!showOutput)}
-                    className="flex items-center gap-1 hover:text-[#007acc] transition-colors"
-                  >
-                    <Terminal size={12} />
-                    <span>Output</span>
-                  </button>
-                  <div className="flex items-center gap-1">
-                    <span>{activeFile.language.toUpperCase()}</span>
-                    {activeFile.isEntryPoint && <Star size={10} className="text-[#dcdcaa]" />}
-                  </div>
-                  <span>Ln {activeFile.content.split('\n').length}, Col 1</span>
-                </div>
-                <div className="flex items-center gap-3" style={{ color: colors.textSecondary }}>
-                  <button
-                    onClick={() => setLayout(layout === 'horizontal' ? 'vertical' : 'horizontal')}
-                    className="hover:text-[#007acc] transition-colors"
-                    title="Toggle Layout"
-                  >
-                    {layout === 'horizontal' ? <SplitSquareHorizontal size={12} /> : <SplitSquareVertical size={12} />}
-                  </button>
-                  <span className="text-[#4ec9b0]">● Live</span>
-                </div>
+                <OverflowMenu
+                  label="Editor options"
+                  items={[
+                    { label: 'Zoom in', icon: <ZoomIn size={14} />, note: `${editorZoom}%`, onClick: () => setEditorZoom(prev => Math.min(prev + 10, 200)), disabled: editorZoom >= 200 },
+                    { label: 'Zoom out', icon: <ZoomOut size={14} />, onClick: () => setEditorZoom(prev => Math.max(prev - 10, 50)), disabled: editorZoom <= 50 },
+                    { label: 'Reset zoom', icon: <RefreshCw size={14} />, onClick: () => setEditorZoom(100), disabled: editorZoom === 100 },
+                    showPreview
+                      ? { label: 'Hide preview', icon: <EyeOff size={14} />, onClick: () => setShowPreview(false) }
+                      : { label: 'Show preview', icon: <Eye size={14} />, onClick: () => { setShowPreview(true); setIsPreviewCollapsed(false); } },
+                  ]}
+                />
               </div>
             </div>
-          )}
 
-          {/* Collapsed Editor Indicator */}
-          {isEditorCollapsed && (
-            <div className="w-10 flex-shrink-0 flex flex-col items-center py-4 gap-2 border-r" style={{
-              backgroundColor: colors.sidebar,
-              borderColor: colors.border
-            }}>
-              <button
-                onClick={() => setIsEditorCollapsed(false)}
-                className="p-2 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                style={{ color: colors.textSecondary }}
-                title="Expand Editor"
-              >
-                <ChevronLeft size={18} />
-              </button>
-              <Code2 size={20} style={{ color: colors.textSecondary }} />
-              <div className="text-xs font-mono" style={{ color: colors.textSecondary }}>
-                {activeFile?.filename?.split('.').pop()?.toUpperCase() || 'JS'}
-              </div>
-            </div>
-          )}
-
-          {/* Resize Handle for Preview */}
-          {!isEditorCollapsed && !isPreviewCollapsed && showPreview && (
-            <div
-              className="w-1 cursor-ew-resize hover:bg-blue-500 transition-colors flex-shrink-0"
-              style={{ backgroundColor: isResizingPreview ? '#007acc' : 'transparent' }}
-              onMouseDown={handlePreviewResizeStart}
-            />
-          )}
-
-
-
-
-
-
-
-          {/* Preview Section */}
-          {!isPreviewCollapsed && showPreview && (
-            <div
-              className="flex flex-col border-l h-full"
-              style={{
-                width: `${previewWidth}%`,
-                backgroundColor: colors.editorGroup,
-                borderColor: colors.border,
-                transition: 'width 0.2s ease'
-              }}
-            >
-              <div className="px-3 py-2 border-b flex items-center justify-between" style={{ borderColor: colors.border }}>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setIsPreviewCollapsed(true)}
-                    className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                    style={{ color: colors.textSecondary }}
-                    title="Collapse Preview"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                  <span className="text-sm font-medium" style={{ color: colors.text }}>Preview</span>
-                  <span className="text-xs px-2 py-0.5 rounded" style={{
-                    backgroundColor: theme === 'light' ? '#e5e5e5' : '#2d2d2d',
-                    color: '#4ec9b0'
-                  }}>
-                    {currentPreviewFile || 'No file'}
-                  </span>
-                  {bootstrapEnabled && (
-                    <span
-                      className="text-[10px] font-bold px-1.5 py-0.5 rounded border"
-                      style={{ color: '#7952b3', borderColor: '#7952b3' }}
-                      title="Bootstrap classes work here without adding any <link> or <script> tag"
-                    >
-                      {BOOTSTRAP_LABEL}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={compileCode}
-                    className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                    style={{ color: colors.textSecondary }}
-                    title="Refresh Preview"
-                  >
-                    <RefreshCw size={14} />
-                  </button>
-                  <button
-                    onClick={() => {
-                      setTimeout(() => {
-                        const newWindow = window.open('', '_blank');
-                        if (newWindow) {
-                          const htmlContent = generateCompleteHtmlForNewWindow(activeFile);
-                          newWindow.document.open();
-                          newWindow.document.write(applyFrontendLibraries(htmlContent, { bootstrap: bootstrapEnabled }));
-                          newWindow.document.close();
-                        }
-                      }, 100);
-                    }}
-                    className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                    style={{ color: colors.textSecondary }}
-                    title="Open in New Window"
-                  >
-                    <ExternalLink size={14} />
-                  </button>
-                  <button
-                    onClick={() => setIsFullscreen(!isFullscreen)}
-                    className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                    style={{ color: colors.textSecondary }}
-                    title="Toggle Fullscreen"
-                  >
-                    {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex-1 relative">
-                {isFullscreen ? (
-                  <div className="fixed inset-0 z-50" style={{ backgroundColor: colors.background }}>
-                    <div className="h-12 border-b flex items-center justify-between px-4" style={{
-                      borderColor: colors.border,
-                      backgroundColor: colors.sidebar
-                    }}>
-                      <span style={{ color: colors.text }}>Fullscreen Preview - {activeFile.filename}</span>
-                      <button
-                        onClick={() => setIsFullscreen(false)}
-                        className="p-2 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                        style={{ color: colors.text }}
-                      >
-                        <X size={16} />
-                      </button>
+            {/* Editor */}
+            <div className="flex-1 relative min-h-0">
+              {isLoading || isLoadingSubmission ? (
+                <div className="absolute inset-0 flex items-center justify-center" style={{ backgroundColor: UI.panel }}>
+                  <div className="text-center">
+                    <Loader2 className="animate-spin mx-auto mb-2" size={22} style={{ color: UI.blue }} />
+                    <div className="text-[13px]" style={{ color: UI.muted }}>
+                      {isLoadingPrevious ? 'Loading your previous submission…' : 'Loading project…'}
                     </div>
+                  </div>
+                </div>
+              ) : isRenaming ? (
+                <div className="absolute inset-0 flex items-center justify-center z-10" style={{ backgroundColor: 'rgba(255, 255, 255, 0.9)' }}>
+                  <div className="p-4 rounded-lg" style={{ backgroundColor: UI.panel, border: `1px solid ${UI.border}`, boxShadow: '0 12px 32px rgba(16,27,59,.12)' }}>
+                    <h3 className="text-sm font-semibold mb-2" style={{ color: UI.navy }}>Rename file</h3>
+                    <input
+                      type="text"
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      className="fw-tree-input w-64 mb-3"
+                      style={{ height: 32 }}
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') renameFile();
+                        if (e.key === 'Escape') setIsRenaming(null);
+                      }}
+                    />
+                    <div className="flex gap-2 justify-end">
+                      <button type="button" className="fw-btn fw-ghost" style={{ height: 32 }} onClick={() => setIsRenaming(null)}>Cancel</button>
+                      <button type="button" className="fw-btn fw-run" style={{ height: 32 }} onClick={renameFile}>Rename</button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <MonacoEditor
+                  language={activeFile.language}
+                  theme={theme}
+                  value={activeFile.content}
+                  onChange={handleFileContentChange}
+                  options={{
+                    fontSize: 14 * (editorZoom / 100),
+                    fontFamily: "ui-monospace, 'SFMono-Regular', 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace",
+                    minimap: { enabled: false },
+                    wordWrap: 'on',
+                    automaticLayout: true,
+                    scrollBeyondLastLine: false,
+                    tabSize: 2,
+                    insertSpaces: true,
+                    formatOnPaste: true,
+                    formatOnType: true,
+                    renderLineHighlight: 'line',
+                    cursorBlinking: 'smooth',
+                    cursorSmoothCaretAnimation: 'on',
+                    mouseWheelZoom: true,
+                    padding: { top: 12 },
+                    lineNumbers: 'on',
+                    glyphMargin: false,
+                    folding: true,
+                    guides: { indentation: true },
+                    lineDecorationsWidth: 10,
+                    overviewRulerBorder: false,
+                    scrollbar: {
+                      vertical: 'auto',
+                      horizontal: 'auto',
+                      verticalScrollbarSize: 10,
+                      horizontalScrollbarSize: 10,
+                      useShadows: false
+                    }
+                  }}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Preview */}
+          {showPreview && (
+            <>
+              <div
+                className={`fw-divider${isResizingPreview ? ' is-active' : ''}`}
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize the preview"
+                title="Drag to resize"
+                onMouseDown={handlePreviewResizeStart}
+              />
+              <div className="flex flex-col min-w-0 h-full" style={{ width: `${previewWidth}%`, backgroundColor: UI.panel }}>
+                <div className="fw-pane-head">
+                  <span className="fw-pane-title">
+                    <MonitorPlay size={15} /> Preview
+                    <span className="fw-pane-note">· {currentPreviewFile || 'index.html'}</span>
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {bootstrapEnabled && (
+                      <span className="fw-chip" title="Bootstrap classes work here without adding any <link> or <script> tag">
+                        {BOOTSTRAP_LABEL}
+                      </span>
+                    )}
+                    <button type="button" className="fw-icon-sm fw-tip" data-tip="Refresh preview" aria-label="Refresh preview" onClick={compileCode}>
+                      <RefreshCw size={15} />
+                    </button>
+                    <button type="button" className="fw-icon-sm fw-tip fw-tip-end" data-tip="Full screen" aria-label="Full screen preview" onClick={() => setIsFullscreen(true)}>
+                      <Maximize2 size={15} />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex-1 relative min-h-0 bg-white">
+                  {!isFullscreen && (
                     <iframe
                       srcDoc={previewSrcDoc}
                       title="preview"
                       sandbox="allow-scripts allow-same-origin allow-forms"
-                      className="w-full h-[calc(100vh-3rem)] border-0"
+                      className="w-full h-full border-0 block"
                       referrerPolicy="no-referrer"
                     />
-                  </div>
-                ) : (
-                  <iframe
-                    srcDoc={previewSrcDoc}
-                    title="preview"
-                    sandbox="allow-scripts allow-same-origin allow-forms"
-                    className="w-full h-full border-0"
-                    referrerPolicy="no-referrer"
-                  />
-                )}
-              </div>
-
-              {/* Preview Status */}
-              <div className="px-3 py-1.5 border-t text-xs" style={{
-                borderColor: colors.border,
-                backgroundColor: theme === 'light' ? '#e5e5e5' : '#2d2d2d'
-              }}>
-                <div className="flex items-center justify-between" style={{ color: colors.textSecondary }}>
-                  <span>Safe Navigation: <span className="text-[#4ec9b0]">Active</span></span>
-                  <span>All links stay within preview</span>
+                  )}
                 </div>
               </div>
-            </div>
-          )}
-
-          {/* Collapsed Preview Indicator */}
-          {isPreviewCollapsed && showPreview && (
-            <div className="w-10 flex-shrink-0 flex flex-col items-center py-4 gap-2 border-l" style={{
-              backgroundColor: colors.sidebar,
-              borderColor: colors.border
-            }}>
-              <button
-                onClick={() => setIsPreviewCollapsed(false)}
-                className="p-2 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
-                style={{ color: colors.textSecondary }}
-                title="Expand Preview"
-              >
-                <ChevronLeft size={18} />
-              </button>
-              <MonitorPlay size={20} style={{ color: colors.textSecondary }} />
-              <div className="text-xs font-mono" style={{ color: colors.textSecondary }}>
-                PREV
-              </div>
-            </div>
+            </>
           )}
         </div>
       </div>
 
-      {/* Question Info */}
-      {currentQuestion && (
-        <div className="border-t px-3 py-2" style={{
-          backgroundColor: colors.sidebar,
-          borderColor: colors.border
-        }}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="text-sm font-medium" style={{ color: colors.text }}>
-                {currentQuestion.title || `Question ${currentQuestionIndex + 1}`}
-              </div>
-              {currentQuestion.difficulty && (
-                <span className={`text-xs px-2 py-0.5 rounded ${currentQuestion.difficulty === 'easy' ? 'text-[#4ec9b0] bg-[#e3f5f2]' :
-                  currentQuestion.difficulty === 'medium' ? 'text-[#dcdcaa] bg-[#f5f5e3]' :
-                    'text-[#f48771] bg-[#f5e3e3]'
-                  }`}>
-                  {currentQuestion.difficulty}
-                </span>
-              )}
-              {attemptLimitEnabled && (
-                <span className="text-xs px-2 py-0.5 rounded" style={{
-                  backgroundColor: theme === 'light' ? '#e5e5e5' : '#2d2d2d',
-                  color: colors.textSecondary
-                }}>
-                  Attempts: {userAttempts[getQuestionId()] || 0}/{maxAttempts}
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => { if (currentQuestionIndex > 0) { live.questionChanged((questions[currentQuestionIndex] as any)?._id || null, (questions[currentQuestionIndex - 1] as any)?._id || null); setCurrentQuestionIndex(currentQuestionIndex - 1); } else if (onCrossPrev) onCrossPrev(); }}
-                disabled={currentQuestionIndex === 0 && !onCrossPrev}
-                className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded disabled:opacity-50 transition-colors"
-                style={{ color: colors.textSecondary }}
-                title="Previous Question"
-              >
-                <ChevronLeft size={16} />
+      {/* Full-screen preview */}
+      {isFullscreen && (
+        <div className="fixed inset-0 z-[60] flex flex-col bg-white">
+          <div className="fw-pane-head" style={{ height: 48, borderBottomColor: UI.border }}>
+            <span className="fw-pane-title">
+              <MonitorPlay size={15} /> Preview
+              <span className="fw-pane-note">· {currentPreviewFile || 'index.html'}</span>
+            </span>
+            <div className="flex items-center gap-1">
+              <button type="button" className="fw-icon-sm fw-tip" data-tip="Refresh preview" aria-label="Refresh preview" onClick={compileCode}>
+                <RefreshCw size={15} />
               </button>
-              <span className="text-sm" style={{ color: colors.textSecondary }}>
-                {currentQuestionIndex + 1} / {questions.length}
-              </span>
-              <button
-                onClick={() => { if (currentQuestionIndex < questions.length - 1) { live.questionChanged((questions[currentQuestionIndex] as any)?._id || null, (questions[currentQuestionIndex + 1] as any)?._id || null); setCurrentQuestionIndex(currentQuestionIndex + 1); } else if (onCrossNext) onCrossNext(); }}
-                disabled={currentQuestionIndex === questions.length - 1 && !onCrossNext}
-                className="px-2 py-1.5 flex items-center gap-1 text-xs font-medium hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded disabled:opacity-50 transition-colors"
-                style={{ color: colors.textSecondary }}
-                title={currentQuestionIndex === questions.length - 1 && onCrossNext ? (crossNextLabel || 'Next Section') : 'Next Question'}
-              >
-                {currentQuestionIndex === questions.length - 1 && onCrossNext && (crossNextLabel || 'Next Section')}
-                <ChevronRight size={16} />
+              <button type="button" className="fw-icon-sm fw-tip fw-tip-end" data-tip="Exit full screen (Esc)" aria-label="Exit full screen" onClick={() => setIsFullscreen(false)}>
+                <Minimize2 size={15} />
               </button>
             </div>
           </div>
+          <iframe
+            srcDoc={previewSrcDoc}
+            title="preview"
+            sandbox="allow-scripts allow-same-origin allow-forms"
+            className="flex-1 w-full border-0 block"
+            referrerPolicy="no-referrer"
+          />
         </div>
       )}
-      {/* Question Sidebar Overlay */}
-      {showQuestionSidebar && (
-        <QuestionSidebar
-          isOpen={showQuestionSidebar}
-          onClose={() => setShowQuestionSidebar(false)}
-          question={currentQuestion}
-          currentIndex={currentQuestionIndex}
-          totalQuestions={questions.length}
-          onNavigate={(direction) => {
-            if (direction === 'prev' && currentQuestionIndex > 0) {
-              setCurrentQuestionIndex(currentQuestionIndex - 1);
-            } else if (direction === 'next' && currentQuestionIndex < questions.length - 1) {
-              setCurrentQuestionIndex(currentQuestionIndex + 1);
-            }
-          }}
-          theme={theme === 'vs-dark' ? 'dark' : 'light'}
+
+      {/* Last question only: finish the whole assessment (section mode: the parent's footer does) */}
+      {!embedded && isLastQuestion && (
+        <SubmitExerciseBar
+          label="Submit Assessment"
+          onClick={() => setConfirmFinish(true)}
+          busy={isSubmitting && confirmFinish}
+          done={isTestSubmitted}
         />
       )}
+
+      <ProblemListDrawer
+        open={showProblemList}
+        onClose={() => setShowProblemList(false)}
+        questions={questions}
+        currentIndex={currentQuestionIndex}
+        statusOf={questionStatus}
+        onSelect={goToQuestion}
+      />
+
+      <ConfirmDialog
+        open={confirmFinish}
+        title="Submit the assessment?"
+        confirmLabel="Submit Assessment"
+        busy={isSubmitting}
+        onCancel={() => setConfirmFinish(false)}
+        onConfirm={async () => { await handleFinalSubmit(); setConfirmFinish(false); }}
+      >
+        You have submitted {submittedCount} of {questions.length} {questions.length === 1 ? 'question' : 'questions'}.
+        Submitting the assessment also saves your code for this question and ends the assessment.
+      </ConfirmDialog>
+
       {/* Context Menu */}
       {contextMenu && (
         <div
-          className="fixed z-50 shadow-lg rounded border py-1 min-w-[160px]"
+          className="fixed z-50 rounded-lg border p-1 min-w-[180px] text-[13px]"
           style={{
             left: Math.min(contextMenu.x, window.innerWidth - 200),
             top: Math.min(contextMenu.y, window.innerHeight - 200),
-            backgroundColor: colors.sidebar,
-            borderColor: colors.border,
+            backgroundColor: UI.panel,
+            borderColor: UI.border,
             zIndex: 1000,
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)',
+            boxShadow: '0 8px 24px rgba(16, 27, 59, 0.12)',
           }}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
@@ -5870,7 +4903,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           {contextMenu.type === 'folder' && (
             <>
               <button
-                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2e] transition-colors"
+                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
                   const folder = folders.find(f => f.id === contextMenu.id);
@@ -5885,7 +4918,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 New File
               </button>
               <button
-                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2e] transition-colors"
+                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
                   const folder = folders.find(f => f.id === contextMenu.id);
@@ -5905,7 +4938,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
 
           {/* Rename option */}
           <button
-            className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2e] transition-colors"
+            className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
             style={{ color: colors.text }}
             onClick={() => {
               if (contextMenu.type === 'file') {
@@ -5942,7 +4975,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           {contextMenu.type === 'file' && (
             <>
               <button
-                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2e] transition-colors"
+                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
                   const file = files.find(f => f.id === contextMenu.id);
@@ -5957,7 +4990,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
               </button>
 
               <button
-                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2e] transition-colors"
+                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
                   const file = files.find(f => f.id === contextMenu.id);
@@ -5979,7 +5012,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
               </button>
 
               <button
-                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2e] transition-colors"
+                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
                   const file = files.find(f => f.id === contextMenu.id);
@@ -6022,7 +5055,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           {contextMenu.type === 'folder' && (
             <>
               <button
-                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2e] transition-colors"
+                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
                   const folder = folders.find(f => f.id === contextMenu.id);
@@ -6047,7 +5080,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
               </button>
 
               <button
-                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2e] transition-colors"
+                className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
                   const folder = folders.find(f => f.id === contextMenu.id);
