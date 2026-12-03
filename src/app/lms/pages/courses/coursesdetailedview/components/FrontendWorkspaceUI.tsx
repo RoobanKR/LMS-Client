@@ -87,15 +87,17 @@ const CSS = `
 
 /* Top bar: exercise on the left, question navigation centred, Run / Submit on the right. */
 .fw-top { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; column-gap: 16px; row-gap: 8px;
-  min-height: 58px; padding: 7px 16px; background: #fff; border-bottom: 1px solid ${UI.border}; flex-shrink: 0; position: relative; z-index: 20; }
+  min-height: 52px; padding: 8px 16px; background: #fff; border-bottom: 1px solid ${UI.border}; flex-shrink: 0; position: relative; z-index: 20; }
 .fw-top-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .fw-titles { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.fw-trail { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 16px; color: ${UI.muted}; }
-.fw-trail > span { overflow: hidden; text-overflow: ellipsis; min-width: 2ch; max-width: 34%; flex-shrink: 1; }
+/* Where the exercise sits: one small row under the top bar. */
+.fw-trail { display: flex; align-items: center; gap: 4px; min-width: 0; height: 26px; padding: 0 16px; overflow: hidden; white-space: nowrap;
+  font-size: 11.5px; line-height: 16px; color: ${UI.muted}; background: ${UI.soft}; border-bottom: 1px solid ${UI.border}; flex-shrink: 0; }
+.fw-trail > span { overflow: hidden; text-overflow: ellipsis; min-width: 2ch; flex-shrink: 1; }
 .fw-trail > span:last-child { color: ${UI.text}; font-weight: 500; }
 .fw-trail > svg { flex-shrink: 0; color: ${UI.faint}; }
 .fw-title-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.fw-title { margin: 0; min-width: 0; font-size: 14.5px; line-height: 21px; font-weight: 600; color: ${UI.navy}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fw-title { margin: 0; min-width: 0; font-size: 15.5px; line-height: 22px; font-weight: 600; color: ${UI.navy}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fw-top-mid { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .fw-count { min-width: 50px; text-align: center; font-size: 13px; font-weight: 600; color: ${UI.navy}; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fw-top-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; min-width: 0; }
@@ -311,22 +313,13 @@ type TopBarProps = {
 export function WorkspaceTopBar(p: TopBarProps) {
   const trail = p.trail.filter(Boolean);
   return (
+    <>
     <header className="fw-top">
       <div className="fw-top-left">
         <button type="button" className="fw-icon fw-tip fw-tip-start" data-tip="Back" aria-label="Back" onClick={p.onBack}>
           <ArrowLeft size={17} />
         </button>
         <div className="fw-titles">
-          {trail.length > 0 && (
-            <nav className="fw-trail" aria-label="Breadcrumb">
-              {trail.map((t, i) => (
-                <React.Fragment key={`${i}-${t}`}>
-                  {i > 0 && <ChevronRight size={12} aria-hidden="true" />}
-                  <span title={t}>{t}</span>
-                </React.Fragment>
-              ))}
-            </nav>
-          )}
           <div className="fw-title-row">
             <h1 className="fw-title" title={p.title}>{p.title}</h1>
             <button type="button" className="fw-icon-sm fw-tip" data-tip="Exercise info" aria-label="Exercise info" onClick={p.onInfo}>
@@ -381,6 +374,17 @@ export function WorkspaceTopBar(p: TopBarProps) {
         )}
       </div>
     </header>
+    {trail.length > 0 && (
+      <nav className="fw-trail" aria-label="Breadcrumb" title={trail.join(' › ')}>
+        {trail.map((t, i) => (
+          <React.Fragment key={`${i}-${t}`}>
+            {i > 0 && <ChevronRight size={11} aria-hidden="true" />}
+            <span>{t}</span>
+          </React.Fragment>
+        ))}
+      </nav>
+    )}
+    </>
   );
 }
 

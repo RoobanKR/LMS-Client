@@ -176,26 +176,16 @@ export default function DbTopBar(p: Props) {
         <div style={{ flexShrink: 0, fontFamily: FONT }}>
             <header
                 className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:px-2.5!"
-                style={{ background: C.panel, borderBottom: `1px solid ${C.border}`, padding: "10px 16px", minHeight: 60 }}
+                style={{ background: C.panel, borderBottom: `1px solid ${C.border}`, padding: "8px 16px", minHeight: 52 }}
             >
-                {/* Where it sits, then its name and engine. */}
+                {/* Its name and engine (where it sits: the small row underneath). */}
                 <div className="flex min-w-[min(100%,300px)] flex-1 items-center gap-3">
                     {p.onBack && (
                         <button type="button" onClick={p.onBack} title="Back to the course" aria-label="Back to the course" style={iconBtn()}>
                             <ArrowLeft size={16} />
                         </button>
                     )}
-                    <div className="flex min-w-0 flex-col" style={{ gap: 2 }}>
-                        {p.trail.length > 0 && (
-                            <p title={p.trail.join(" › ")} style={{ margin: 0, fontSize: 12.5, lineHeight: "18px", color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {p.trail.map((t, i) => (
-                                    <React.Fragment key={`${t}-${i}`}>
-                                        {i > 0 && <span aria-hidden="true" style={{ margin: "0 6px", opacity: 0.7 }}>›</span>}
-                                        <span style={i === p.trail.length - 1 ? { color: C.text, fontWeight: 500 } : undefined}>{t}</span>
-                                    </React.Fragment>
-                                ))}
-                            </p>
-                        )}
+                    <div className="flex min-w-0 flex-col">
                         <div className="flex min-w-0 items-center gap-2">
                             <h1 title={p.title} style={{ margin: 0, fontSize: 17, lineHeight: "24px", fontWeight: 650, color: C.navy, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", letterSpacing: "-0.01em" }}>
                                 {p.title}
@@ -263,6 +253,21 @@ export default function DbTopBar(p: Props) {
             <div aria-hidden="true" style={{ height: 3, background: C.track }}>
                 <div style={{ height: "100%", width: `${total ? (done / total) * 100 : 0}%`, background: C.teal, transition: "width .3s" }} />
             </div>
+            {/* Where it sits: one small row under everything. */}
+            {p.trail.length > 0 && (
+                <nav
+                    aria-label="Breadcrumb"
+                    title={p.trail.join(" › ")}
+                    style={{ display: "flex", alignItems: "center", height: 26, padding: "0 16px", background: C.soft, borderBottom: `1px solid ${C.border}`, fontSize: 11.5, lineHeight: "16px", color: C.muted, overflow: "hidden", whiteSpace: "nowrap" }}
+                >
+                    {p.trail.map((t, i) => (
+                        <React.Fragment key={`${t}-${i}`}>
+                            {i > 0 && <span aria-hidden="true" style={{ margin: "0 6px", opacity: 0.7, flexShrink: 0 }}>›</span>}
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: "2ch", ...(i === p.trail.length - 1 ? { color: C.text, fontWeight: 500 } : {}) }}>{t}</span>
+                        </React.Fragment>
+                    ))}
+                </nav>
+            )}
         </div>
     );
 }
