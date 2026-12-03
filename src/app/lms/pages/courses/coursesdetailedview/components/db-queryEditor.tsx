@@ -36,6 +36,7 @@ import {
 import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from './dbCompiler'
 import { DbResultsView, DbSchemaPanel } from './DbResultsView'
 import DbTopBar, { DbScoreLine, maxMarksOf, useDbSubmissions, useDbTrail } from './DbTopBar'
+import { previewCheck, solutionOf } from './dbPreviewCheck'
 
 // Types
 interface QueryHistoryItem {
@@ -100,6 +101,11 @@ interface DBQueryEditorProps {
     onCloseExercise?: () => void
     onResetExercise?: () => void
     initialQuestionIndex?: number
+    /** Trainer's Mock Preview: the student's screen, but nothing is saved —
+     *  Submit checks the script against the answer query in place. */
+    preview?: boolean
+    /** Where the exercise sits (Course › Module › Topic …); else read from the URL. */
+    trail?: string[]
 }
 
 // Monaco Editor Configuration
@@ -823,7 +829,9 @@ export default function DBQueryEditorPage({
     onBack,
     onCloseExercise,
     onResetExercise,
-    initialQuestionIndex = 0
+    initialQuestionIndex = 0,
+    preview = false,
+    trail: givenTrail
 }: DBQueryEditorProps) {
     const [currentTheme, setCurrentTheme] = useState<string>(theme)
     const [queryTabs, setQueryTabs] = useState<QueryTab[]>(() => [
@@ -920,10 +928,16 @@ export default function DBQueryEditorPage({
     // problems with their status, and the score on a graded exercise.
     const isGradedExercise = exerciseData?.isGraded !== false
     const exerciseTitle = exerciseData?.exerciseInformation?.exerciseName || nodeName || exerciseData?.title || 'Database exercise'
-    const trail = useDbTrail(category, subcategory)
-    const submissions = useDbSubmissions({ courseId, exerciseId: exerciseData?._id, category, questionIds: questions.map((q: any) => q?._id) })
-    const solvedSet = new Set<number>(questions.flatMap((q: any, i: number) => (submissions.status[String(q?._id)]?.submitted ? [i] : [])))
-    const myScore = submissions.status[String(currentQuestion?._id)]?.score ?? null
+    const trail = useDbTrail(category, subcategory, givenTrail)
+    // Mock Preview reads no submissions (the trainer has none); its own
+    // checks mark the questions instead.
+    const submissions = useDbSubmissions({ courseId: preview ? '' : courseId, exerciseId: exerciseData?._id, category, questionIds: questions.map((q: any) => q?._id) })
+    const [previewMarks, setPreviewMarks] = useState<Record<string, number | null>>({})
+    const questionStatus = (id: any) => (preview
+        ? (String(id) in previewMarks ? { submitted: true, score: previewMarks[String(id)] } : undefined)
+        : submissions.status[String(id)])
+    const solvedSet = new Set<number>(questions.flatMap((q: any, i: number) => (questionStatus(q?._id)?.submitted ? [i] : [])))
+    const myScore = questionStatus(currentQuestion?._id)?.score ?? null
 
     // Where this question sits (the same values the submission sends): a
     // question that builds on the earlier ones continues, server-side, from
@@ -945,6 +959,7 @@ export default function DBQueryEditorPage({
         `${engineForExercise(exerciseData, questions[index]) === 'mongodb' ? '//' : '--'} Question ${index + 1}: ${questions[index]?.title || fallbackTitle}\n\n`
 
     const isSubmitDisabled = () => {
+        if (preview) return false
         const serverAttempts = previousAttempts;
         const localAttempts = userAttempts[currentQuestion._id] || 0;
         const currentAttempts = Math.max(serverAttempts, localAttempts);
@@ -979,12 +994,13 @@ export default function DBQueryEditorPage({
     }, [currentQuestion?._id, engine, currentQuestion?.setupScript, mayContinue])
 
     useEffect(() => {
-        if (currentQuestion && currentQuestion._id) {
+        if (!preview && currentQuestion && currentQuestion._id) {
             loadPreviousSubmissionForCurrentQuestion()
         }
     }, [currentQuestion._id])
 
     const loadUserAttempts = () => {
+        if (preview) return
         const stored = localStorage.getItem(`attempts_${courseId}_${exerciseData._id}`)
         if (stored) {
             setUserAttempts(JSON.parse(stored))
@@ -1165,7 +1181,47 @@ export default function DBQueryEditorPage({
         })
     }
 
+    // Mock Preview's Submit: the same check the server makes (script vs the
+    // answer query, same setup), shown in place; nothing is saved.
+    const handlePreviewSubmit = async () => {
+        const script = queryTabs.map(t => t.query).join('\n;\n')
+        if (!script.trim()) {
+            showToast({ type: 'warning', title: 'Empty Query', message: 'Please write a query first', duration: 3000 })
+            return
+        }
+        setIsSubmitting(true)
+        setRunningTab(activeTab)
+        try {
+            const { student, verdict } = await previewCheck({
+                engine, script, solution: solutionOf(currentQuestion), setup: currentQuestion?.setupScript, context: runContext(),
+            })
+            setQueryResults(prev => ({ ...prev, [activeTab]: student }))
+            // Could not run at all (server / network): nothing to mark.
+            if (!student.ok) {
+                showToast({ type: 'error', title: 'Query Failed', message: student.error || 'The script could not run.', duration: 5000 })
+                return
+            }
+            if (!student.setupError) rememberRun(baseContext, script)
+            if (student.schema) setLastSchema(student.schema)
+            const max = maxMarksOf(currentQuestion)
+            const score = verdict.match === true ? max : verdict.match === false ? 0 : null
+            setPreviewMarks(prev => ({ ...prev, [String(currentQuestion._id)]: isGradedExercise ? score : null }))
+            showToast({
+                type: verdict.match === true ? 'success' : verdict.match === false ? 'error' : 'info',
+                title: verdict.match === true
+                    ? (isGradedExercise ? `Correct · ${max}/${max} (preview)` : 'Correct (preview)')
+                    : verdict.match === false ? (isGradedExercise ? `Not yet · 0/${max} (preview)` : 'Not yet (preview)') : 'Submitted (preview)',
+                message: `${verdict.reason} Mock preview — nothing was saved.`,
+                duration: 6000,
+            })
+        } finally {
+            setRunningTab(null)
+            setIsSubmitting(false)
+        }
+    }
+
     const handleSubmit = async () => {
+        if (preview) return handlePreviewSubmit()
         const serverAttempts = previousAttempts;
         const localAttempts = userAttempts[currentQuestion._id] || 0;
         const currentAttempts = Math.max(serverAttempts, localAttempts);
@@ -1416,6 +1472,10 @@ export default function DBQueryEditorPage({
     }, [courseId, exerciseData._id, currentQuestion?._id, category, currentQuestionIndex])
 
     const loadPreviousSubmission = useCallback(async () => {
+        if (preview) {
+            showToast({ type: 'info', title: 'Mock preview', message: "A student's last submission for this question loads here.", duration: 3000 })
+            return
+        }
         if (!courseId || !exerciseData._id || !currentQuestion?._id || !category) {
             showToast({
                 type: 'error',

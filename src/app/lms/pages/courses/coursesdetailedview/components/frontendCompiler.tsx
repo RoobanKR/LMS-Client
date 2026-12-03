@@ -119,6 +119,8 @@ interface FrontendCompilerProps {
   exerciseData?: any;  // ← ADD THIS
   // Where the exercise sits (module / topic names), for the breadcrumb.
   hierarchy?: string[];
+  /** Trainer's Mock Preview: the student's screen, but Submit saves nothing. */
+  preview?: boolean;
 }
 
 // --- HELPER: SWITCH ---
@@ -357,6 +359,7 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
   level,
   exerciseData,  // ← ADD THIS
   hierarchy = [],
+  preview = false,
 }) => {
   const router = useRouter();
 
@@ -535,6 +538,13 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
 
   const handleFinalSubmit = async () => {
     if (isTestSubmitted || isSubmitting) return;
+    if (preview) {
+      // Mock Preview: the student would leave the exercise here; nothing is saved.
+      setIsTestSubmitted(true);
+      toast.success('Mock preview: the exercise would be submitted now. Nothing was saved.');
+      setTimeout(() => { onBack(); }, 1200);
+      return;
+    }
     setIsSubmitting(true);
 
     try {
@@ -1232,7 +1242,7 @@ console.log('Project utilities available at window.projectUtils');`,
   // Earlier submissions: the first time the list opens, ask the existing
   // previous-submission endpoint about each question (one small request each).
   useEffect(() => {
-    if (!showProblemList || checkedSubmissionsRef.current) return;
+    if (!showProblemList || checkedSubmissionsRef.current || preview) return;
     if (!courseId || !exerciseId || !category || !questions.length) return;
     checkedSubmissionsRef.current = true;
     const token = getToken() || localStorage.getItem('token') || '';
@@ -3358,6 +3368,18 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
   // Submit function
   const handleSubmit = async () => {
     const questionId = getQuestionId();
+
+    if (preview) {
+      // Mock Preview: the question counts as submitted on this screen only.
+      const key = questionId || `question-${currentQuestionIndex}`;
+      setUserAttempts(prev => ({ ...prev, [key]: (prev[key] || 0) + 1 }));
+      const isLast = currentQuestionIndex === questions.length - 1;
+      toast.success(isLast
+        ? 'Mock preview: answer submitted (nothing saved). Use Submit Exercise to finish.'
+        : 'Mock preview: answer submitted (nothing saved). Moving to the next question…');
+      if (!isLast) setTimeout(() => { setCurrentQuestionIndex(prev => prev + 1); }, 1200);
+      return;
+    }
 
     if (!courseId || !exerciseId || !questionId) {
       toast.error("❌ Missing required IDs");
