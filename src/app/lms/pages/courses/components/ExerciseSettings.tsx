@@ -53,6 +53,8 @@ import { CombinedConfigStep } from '../../../component/ExerciseSettings/steps/Co
 import { ExerciseTypeStep } from '../../../component/ExerciseSettings/steps/ExerciseTypeStep';
 import { GradeSettingsStep } from '../../../component/ExerciseSettings/steps/GradeSettingsStep';
 import { ExerciseDetailsStep } from '../../../component/ExerciseSettings/steps/ExerciseDetailsStep';
+import { DbStartsFromRow } from '../../../component/ExerciseSettings/steps/DbStartsFromRow';
+import type { DbStartsFrom } from '../coursesdetailedview/components/dbCompiler';
 // Evaluation Method (Test Case / AI) — shared with the You_Do Create Assessment
 // wizard so both surfaces capture and store the identical `evaluationMethod`.
 import {
@@ -536,6 +538,9 @@ const ExerciseSettings: React.FC<ExerciseSettingsProps> = ({
     // a paragraph from duration / language / question count so students
     // still see something useful.
     instructions: '',
+    // Database exercises: the earlier exercise whose end state the questions
+    // start on ("Database starts from"); null = an empty database.
+    dbStartsFrom: null as DbStartsFrom | null,
     exerciseLevel: '' as 'beginner' | 'intermediate' | 'expert',
     isGraded: false,
     isTimeBased: false,
@@ -797,6 +802,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       exerciseName: info.exerciseName ?? '',
       description: typeof info.description === 'string' ? info.description : (info.description?.text ?? ''),
       instructions: typeof ex.instructions === 'string' ? ex.instructions : (prev.instructions ?? ''),
+      dbStartsFrom: ex.dbStartsFrom && ex.dbStartsFrom.exerciseId ? ex.dbStartsFrom : null,
       exerciseLevel: (info.exerciseLevel as any) ?? 'intermediate',
       totalDuration: info.totalDuration ?? 0,
       isTimeBased: info.isTimeBased !== undefined ? info.isTimeBased !== false : Number(info.totalDuration) > 0,
@@ -981,6 +987,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       exerciseName: info.exerciseName ?? '',
       description: typeof info.description === 'string' ? info.description : (info.description?.text ?? ''),
       instructions: typeof ex.instructions === 'string' ? ex.instructions : (prev.instructions ?? ''),
+      dbStartsFrom: ex.dbStartsFrom && ex.dbStartsFrom.exerciseId ? ex.dbStartsFrom : null,
       exerciseLevel: (info.exerciseLevel as any) ?? 'intermediate',
       totalDuration: info.totalDuration ?? 0,
       isTimeBased: info.isTimeBased !== undefined ? info.isTimeBased !== false : Number(info.totalDuration) > 0,
@@ -2296,6 +2303,8 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       // change is needed). Empty string is legal — the pre-start page
       // will auto-generate from settings when nothing is authored.
       instructions: formData.instructions || '',
+      // Database exercises only — the questions start where that exercise ends.
+      dbStartsFrom: formData.selectedModule === 'Database' ? (formData.dbStartsFrom || null) : null,
       stepsSaved: [...savedSteps],
       // Phase 2 — teacher's chosen question source (empty until picked).
       questionSource: questionSource || null,
@@ -2964,6 +2973,8 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       case 'Exercise Details':
         base.exerciseInformation = full.exerciseInformation;
         if (full.programmingSettings) base.programmingSettings = full.programmingSettings;
+        // "Database starts from" is a row of this step.
+        base.dbStartsFrom = full.dbStartsFrom ?? null;
         break;
       case 'Question Configuration':
         base.questionConfiguration = full.questionConfiguration;
@@ -3512,8 +3523,16 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       isLockedForEdit={isLockedForEdit}
       steps={steps}
       savedSteps={savedSteps}
+      extraRows={formData.selectedModule === 'Database' ? (
+        <DbStartsFromRow
+          nodeId={nodeId}
+          exerciseId={localExerciseId || exercise_Id || null}
+          value={formData.dbStartsFrom || null}
+          onChange={value => setFormData(prev => ({ ...prev, dbStartsFrom: value }))}
+        />
+      ) : null}
     />
-  ), [formData, validationErrors, touchedFields, markTouched, handleSelectExerciseType, configuredLanguages, isLockedForEdit, steps, savedSteps, setFormData, setValidationErrors]);
+  ), [formData, validationErrors, touchedFields, markTouched, handleSelectExerciseType, configuredLanguages, isLockedForEdit, steps, savedSteps, setFormData, setValidationErrors, nodeId, localExerciseId, exercise_Id]);
   // ==========================================================================
   // RENDER: MCQ Configuration (RESTORED: question specific mode info)
   // ==========================================================================

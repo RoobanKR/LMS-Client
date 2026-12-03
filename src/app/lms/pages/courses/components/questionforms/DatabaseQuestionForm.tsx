@@ -20,9 +20,9 @@ import { buildQuestionHints } from './questionHints';
 import { CodeSetupSection } from './CodeSetupSection';
 import { API_ORIGIN } from '@/lib/apiBase'
 import {
-  dbEngineOf, ENGINE_LABEL, runDbScript, fetchSampleSetup, placeholderOf, fileExtensionOf, hasContent,
+  dbEngineOf, ENGINE_LABEL, runDbScript, fetchSampleSetup, placeholderOf, fileExtensionOf, hasContent, fetchDbStart,
 } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
-import type { DbEngine, DbRunResponse } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
+import type { DbEngine, DbRunResponse, DbStartInfo } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
 import { DbResultsView } from '@/app/lms/pages/courses/coursesdetailedview/components/DbResultsView';
 
 // ─── FONT INJECTION ────────────────────────────────────────────────────────────
@@ -405,18 +405,22 @@ const mkLocalId = () => `local-${Date.now()}-${Math.random().toString(36).slice(
  * and the mock preview: its own setup script; else — a question without one
  * builds on the earlier ones, as a student's database does (server
  * services/dbChain.js) — the earlier questions' SOLUTIONS in order, from the
- * nearest one that has a setup script (its setup first) or the first one.
+ * nearest one that has a setup script (its setup first) or the first one —
+ * which starts on the exercise's starting database (`start`: "Database starts
+ * from" in Exercise Settings, built by the server; '' = an empty database).
  */
-function chainedSetup(list: { setupScript?: string; solutionCode?: string; databaseType?: string }[], idx: number, ownSetup: string | undefined, engine: DbEngine): string {
+function chainedSetup(list: { setupScript?: string; solutionCode?: string; databaseType?: string }[], idx: number, ownSetup: string | undefined, engine: DbEngine, start = ''): string {
   if (ownSetup && ownSetup.trim()) return ownSetup;
   const parts: string[] = [];
+  let reset = false;
   for (let i = idx - 1; i >= 0; i--) {
     const q = list[i];
     if (!q || (q.databaseType && dbEngineOf(q.databaseType) !== engine)) continue;
     const solution = typeof q.solutionCode === 'string' ? q.solutionCode.trim() : '';
     if (solution) parts.unshift(solution);
-    if (q.setupScript && q.setupScript.trim()) { parts.unshift(q.setupScript); break; }
+    if (q.setupScript && q.setupScript.trim()) { parts.unshift(q.setupScript); reset = true; break; }
   }
+  if (!reset && start.trim()) parts.unshift(start);
   return parts.join('\n;\n');
 }
 const fmtMark = (n: number): string => parseFloat(n.toFixed(2)).toString();
@@ -1524,8 +1528,10 @@ const SqlMockModal: React.FC<{
   questions: DBQuestion[];
   exerciseIsGraded?: boolean;
   defaultEngine: DbEngine;
+  /** The exercise's starting database ("Database starts from"); '' = empty. */
+  startScript?: string;
   onClose: () => void;
-}> = ({ questions, exerciseIsGraded = true, defaultEngine, onClose }) => {
+}> = ({ questions, exerciseIsGraded = true, defaultEngine, startScript = '', onClose }) => {
   const [idx, setIdx] = useState(0);
   const [sqlQuery, setSqlQuery] = useState('');
   const [runResult, setRunResult] = useState<DbRunResponse | null>(null);
@@ -1553,7 +1559,7 @@ const SqlMockModal: React.FC<{
     const seq = ++runSeq.current;
     setRunning(true);
     setRunResult(null);
-    const result = await runDbScript({ engine, script: sqlQuery, setup: chainedSetup(questions, idx, q.setupScript, engine) });
+    const result = await runDbScript({ engine, script: sqlQuery, setup: chainedSetup(questions, idx, q.setupScript, engine, startScript) });
     if (seq !== runSeq.current) return;
     setRunResult(result);
     setRunning(false);
@@ -1687,6 +1693,21 @@ const DatabaseQuestionForm: React.FC<DatabaseQuestionFormProps> = ({
     exerciseData?.fullExerciseData?.programmingSettings?.selectedModule,
     exerciseData?.programmingSettings?.selectedModule,
   ) || 'mysql';
+
+  // "Database starts from" (Exercise Settings): the database this exercise's
+  // questions start on, built by the server from the chosen exercise's answer
+  // queries. The trainer's Run solution and the preview start there too, as
+  // the students' runs and the auto-check do.
+  const startsFromId: string = exerciseData?.fullExerciseData?.dbStartsFrom?.exerciseId || '';
+  const [startInfo, setStartInfo] = useState<DbStartInfo | null>(null);
+  useEffect(() => {
+    const nodeId = exerciseData?.nodeId;
+    const exerciseId = exerciseData?.exerciseId || exerciseData?._id;
+    if (!startsFromId || !nodeId || !exerciseId) { setStartInfo(null); return; }
+    let live = true;
+    fetchDbStart({ nodeId, exerciseId, engine: defaultEngine }).then(r => { if (live) setStartInfo(r); });
+    return () => { live = false; };
+  }, [startsFromId, exerciseData?.nodeId, exerciseData?.exerciseId, exerciseData?._id, defaultEngine]);
 
   // ── State ─────────────────────────────────────────────────────────────────
   const [dbQuestions, setDbQuestions] = useState<DBQuestion[]>([]);
@@ -2536,12 +2557,12 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
     // the database a student has at this point.
     const result = await runDbScript({
       engine: databaseType, script: solutionCode,
-      setup: chainedSetup(dbQuestionsRef.current, currentIndexRef.current, setupScript, databaseType),
+      setup: chainedSetup(dbQuestionsRef.current, currentIndexRef.current, setupScript, databaseType, startInfo?.script || ''),
     });
     if (seq !== solutionRunSeq.current) return; // switched question / engine meanwhile
     setSolutionRun(result);
     setSolutionRunning(false);
-  }, [solutionCode, databaseType, setupScript]);
+  }, [solutionCode, databaseType, setupScript, startInfo]);
 
   const handleDocumentSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -3155,8 +3176,17 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
                   {solutionRunning ? <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Running…</> : <><Play size={13} /> Run solution</>}
                 </button>
                 <span style={{ flex: 1, minWidth: 180, fontSize: 11, color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
-                  Runs the solution code on a fresh {ENGINE_LABEL[databaseType]} database, {setupScript.trim() ? 'after the setup script' : 'that starts empty'}. This is what student submissions are compared with.
+                  Runs the solution code on a fresh {ENGINE_LABEL[databaseType]} database, {setupScript.trim()
+                    ? 'after the setup script'
+                    : startInfo?.script
+                      ? `that starts where “${startInfo.from[startInfo.from.length - 1] || 'the chosen exercise'}” ends`
+                      : 'that starts empty'}. This is what student submissions are compared with.
                 </span>
+                {!setupScript.trim() && startInfo && (startInfo.error || startInfo.missing.length > 0) && (
+                  <span role="alert" style={{ flexBasis: '100%', fontSize: 11, color: '#B45309', fontFamily: 'var(--lms-font)' }}>
+                    {startInfo.error || `No answer query yet in ${startInfo.missing.join(', ')}, so those changes are not in the starting database.`}
+                  </span>
+                )}
                 {solutionRun && !solutionRunning && (
                   <button type="button" onClick={() => setSolutionRun(null)} style={{ fontSize: 11, color: 'var(--lms-text-muted)', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'var(--lms-font)' }}>Clear</button>
                 )}
@@ -3635,6 +3665,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
           })()}
           exerciseIsGraded={exerciseIsGraded}
           defaultEngine={defaultEngine}
+          startScript={startInfo?.script || ''}
           onClose={() => setShowMockModal(false)}
         />
       )}

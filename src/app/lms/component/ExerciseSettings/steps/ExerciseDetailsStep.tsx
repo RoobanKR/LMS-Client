@@ -189,6 +189,8 @@ interface ExerciseDetailsStepProps {
   savedSteps: Set<string>;
   /** "assignment" (We Do) or "practice" (You Do > Practice) - drives the labels. */
   noun?: 'assignment' | 'practice';
+  /** Extra rows shown before Instructions (e.g. Database exercises' "Database starts from"). */
+  extraRows?: React.ReactNode;
 }
 
 export const ExerciseDetailsStep: React.FC<ExerciseDetailsStepProps> = ({
@@ -204,6 +206,7 @@ export const ExerciseDetailsStep: React.FC<ExerciseDetailsStepProps> = ({
   steps,
   savedSteps,
   noun = 'assignment',
+  extraRows = null,
 }) => {
   const isCombined = formData.exerciseType === 'Combined';
   const combinedTotal = formData.totalMarksMCQ + formData.totalMarksProgramming;
@@ -388,6 +391,7 @@ export const ExerciseDetailsStep: React.FC<ExerciseDetailsStepProps> = ({
         {runtimesFailed && <p className={styles.fieldNote}>Couldn't load the installed versions. Code runs on the default version.</p>}
       </FormRow>;
     })}
+    {extraRows}
     <FormRow label="Instructions" help="Optional guidance shown on the student pre-start page" editor>
       <TipTapEditor value={formData.instructions || ''}
         onChange={(value: string) => setFormData((previous: any) => ({ ...previous, instructions: value }))}

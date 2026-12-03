@@ -178,6 +178,54 @@ export async function runDbScript({ engine, script, setup, context }: {
     }
 }
 
+/**
+ * "Database starts from" (Exercise Settings): the earlier exercise whose end
+ * state this exercise's questions start on — its start, then the trainer's
+ * answer query for each of its questions (server services/dbChain.js).
+ */
+export type DbStartsFrom = { exerciseId: string; nodeId?: string | null; nodeType?: string | null; exerciseName?: string }
+
+/** One database exercise of the course, as the "Database starts from" picker lists it. */
+export type DbExerciseOption = {
+    exerciseId: string; code: string; name: string
+    nodeId: string; nodeType: string; nodeTitle: string; category: string; subcategory: string
+    engines: string[]; questions: number; withSolution: number; startsFrom: DbStartsFrom | null
+}
+
+/** The course's database exercises (`nodeId` = any node of the course). */
+export async function fetchDbExercises(nodeId: string): Promise<{ ok: boolean; exercises: DbExerciseOption[]; error?: string }> {
+    try {
+        const res = await fetch(`${API_ORIGIN}/api/db/exercises?nodeId=${encodeURIComponent(nodeId)}`, { headers: authHeaders() })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || data.ok === false) return { ok: false, exercises: [], error: data.error || `Could not load the database exercises (HTTP ${res.status}).` }
+        return { ok: true, exercises: Array.isArray(data.exercises) ? data.exercises : [] }
+    } catch {
+        return { ok: false, exercises: [], error: 'Could not reach the server.' }
+    }
+}
+
+/** What an exercise's questions start on: its "Database starts from" choice, built (script '' = empty). */
+export type DbStartInfo = { ok: boolean; startsFrom: DbStartsFrom | null; script: string; from: string[]; missing: string[]; error?: string | null }
+
+export async function fetchDbStart({ nodeId, exerciseId, engine }: { nodeId: string; exerciseId: string; engine: DbEngine }): Promise<DbStartInfo> {
+    const none = (error?: string): DbStartInfo => ({ ok: false, startsFrom: null, script: '', from: [], missing: [], error })
+    try {
+        const res = await fetch(`${API_ORIGIN}/api/db/start`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ nodeId, exerciseId, engine }) })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || data.ok === false) return none(data.error || `Could not build the starting database (HTTP ${res.status}).`)
+        return {
+            ok: true,
+            startsFrom: data.startsFrom || null,
+            script: typeof data.script === 'string' ? data.script : '',
+            from: Array.isArray(data.from) ? data.from : [],
+            missing: Array.isArray(data.missing) ? data.missing : [],
+            error: data.error || null,
+        }
+    } catch {
+        return none('Could not reach the server.')
+    }
+}
+
 /** The sample company database's setup script for an engine (for trainers). */
 export async function fetchSampleSetup(engine: DbEngine): Promise<string> {
     try {
