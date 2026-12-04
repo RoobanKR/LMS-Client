@@ -1,7 +1,8 @@
 "use client"
 import { getToken } from "@/lib/session";
 
-import React, { useState, useRef, useEffect } from "react"
+import React, { useState, useRef, useEffect, useCallback } from "react"
+import { fetchFileMcqs } from "./fileMcqList"
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm"
 import {
   X, Download, FileText, ZoomIn, ZoomOut, ChevronLeft, ChevronRight,
@@ -826,6 +827,18 @@ export default function PPTViewer({
 
   // MCQ state — mirrors PDFViewer exactly
   const [savedMcqs, setSavedMcqs] = useState<any[]>(initialMcqs || [])
+
+  // Saved MCQs come from the server: the trainer's resource list carries none,
+  // so a reopened file showed "+ Add MCQ" on slides that already had questions.
+  // Reloading after each save also swaps temporary ids for the saved _ids that
+  // Edit / Delete need.
+  const folderKey = JSON.stringify(Array.isArray(folderPath) ? folderPath : [])
+  const reloadSavedMcqs = useCallback(async () => {
+    if (isStudent || !isTeacher) return
+    const qs = await fetchFileMcqs({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath: JSON.parse(folderKey), fileId })
+    if (qs) setSavedMcqs(qs)
+  }, [apiBaseUrl, entityType, entityId, tabType, subcategory, folderKey, fileId])
+  useEffect(() => { reloadSavedMcqs() }, [reloadSavedMcqs])
   const [showMcqForm, setShowMcqForm] = useState(false)
   const [mcqSlideNumber, setMcqSlideNumber] = useState(1)
   const [showAnnotationModal, setShowAnnotationModal] = useState(false)
@@ -960,6 +973,7 @@ export default function PPTViewer({
 
   const handleMcqSave = (questions: any[]) => {
     setSavedMcqs(prev => [...prev, ...questions.map(q => ({ ...q, savedAt: new Date() }))])
+    reloadSavedMcqs()
     if (mcqMode !== "link") setShowMcqForm(false)
   }
 
@@ -1563,7 +1577,7 @@ export default function PPTViewer({
                       {slide === currentSlide && <span style={{ marginLeft: "auto", fontSize: 9, backgroundColor: "#7c3aed", color: "white", padding: "1px 5px", borderRadius: 3 }}>current</span>}
                     </div>
                     <p style={{ fontSize: 12, color: "#e5e7eb", fontWeight: 500, margin: "0 0 4px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {mcq.questionTitle?.replace(/<[^>]*>/g, "").trim() || "Untitled"}
+                      {String(mcq.questionTitle || mcq.mcqQuestion?.questionTitle || "").replace(/<[^>]*>/g, "").trim() || "Untitled"}
                     </p>
                     {isLink && mcq.link && <p style={{ fontSize: 9, color: "#f59e0b", margin: "2px 0 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>🔗 {mcq.link}</p>}
                     <p style={{ fontSize: 9, color: "#4b5563", margin: "4px 0 0" }}>Click to jump to slide</p>

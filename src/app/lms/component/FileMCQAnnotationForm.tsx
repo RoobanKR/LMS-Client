@@ -838,7 +838,9 @@ export default function FileMCQAnnotationForm({
               ) : (
                 <div className="space-y-1.5">
                   {localQs.map((q, qi) => {
-                    const { title, opts } = readQ(q)
+                    const { title: rawTitle, opts } = readQ(q)
+                    // Plain text for the card: saved titles carry &nbsp; etc. from the editor.
+                    const title = rawTitle.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim()
                     const qId = q._id?.toString() || q.id || String(qi)
                     const isActive = editingId === qId
                     const correctOpt = opts.find(o => o.isCorrect)

@@ -2,6 +2,7 @@
 import { getToken } from "@/lib/session";
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
+import { fetchFileMcqs } from "./fileMcqList"
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm"
 import {
   X, Download, ZoomIn, ZoomOut, Maximize, Minimize, FileText,
@@ -1795,6 +1796,17 @@ export default function PDFViewer({
   const pageRefs = useRef<(HTMLDivElement | null)[]>([])
 
   const [savedMcqs, setSavedMcqs] = useState<any[]>(initialMcqs || [])
+  // Saved MCQs come from the server: the trainer's resource list carries none,
+  // so a reopened file showed "+ Add MCQ" on slides that already had questions.
+  // Reloading after each save also swaps temporary ids for the saved _ids that
+  // Edit / Delete need.
+  const folderKey = JSON.stringify(Array.isArray(folderPath) ? folderPath : [])
+  const reloadSavedMcqs = useCallback(async () => {
+    if (isStudent || !isTeacher) return
+    const qs = await fetchFileMcqs({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath: JSON.parse(folderKey), fileId })
+    if (qs) setSavedMcqs(qs)
+  }, [apiBaseUrl, entityType, entityId, tabType, subcategory, folderKey, fileId])
+  useEffect(() => { reloadSavedMcqs() }, [reloadSavedMcqs])
   const [showMcqForm, setShowMcqForm] = useState(false)
   const [mcqPageNumber, setMcqPageNumber] = useState(1)
   const [showAnnotationModal, setShowAnnotationModal] = useState(false)
@@ -1920,6 +1932,7 @@ const handleBreadcrumbClick = (crumb: BreadcrumbItem) => {
 
   const handleMcqSave = (questions: any[]) => {
     setSavedMcqs(prev => [...prev, ...questions.map(q => ({ ...q, savedAt: new Date() }))])
+    reloadSavedMcqs()
     if (mcqMode !== "link") setShowMcqForm(false)
   }
 
@@ -2396,7 +2409,7 @@ const handleBreadcrumbClick = (crumb: BreadcrumbItem) => {
                       <span style={{ fontSize: 9, padding: "1px 5px", borderRadius: 3, fontWeight: 700, backgroundColor: isLink ? "rgba(245,158,11,0.2)" : "rgba(124,58,237,0.2)", color: isLink ? "#f59e0b" : "#a78bfa" }}>{isLink ? "live link" : "default"}</span>
                       {page === currentPage && <span style={{ marginLeft: "auto", fontSize: 9, backgroundColor: "#7c3aed", color: "white", padding: "1px 5px", borderRadius: 3 }}>current</span>}
                     </div>
-                    <p style={{ fontSize: 12, color: "#e5e7eb", fontWeight: 500, margin: "0 0 4px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mcq.questionTitle?.replace(/<[^>]*>/g, "").trim() || "Untitled"}</p>
+                    <p style={{ fontSize: 12, color: "#e5e7eb", fontWeight: 500, margin: "0 0 4px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{String(mcq.questionTitle || mcq.mcqQuestion?.questionTitle || "").replace(/<[^>]*>/g, "").trim() || "Untitled"}</p>
                     {isLink && mcq.link && (
                       <p style={{ fontSize: 9, color: "#f59e0b", margin: "2px 0 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>🔗 {mcq.link}</p>
                     )}

@@ -1,5 +1,6 @@
 import { getToken } from "@/lib/session";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { fetchFileMcqs } from "./fileMcqList";
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm";
 import {
   X, Play, Pause, Volume2, VolumeX, Maximize, Minimize,
@@ -1278,7 +1279,17 @@ export default function VideoViewer({
 
   const [showMcqForm,  setShowMcqForm]  = useState(false);
   const [mcqTimestamp, setMcqTimestamp] = useState(0);
-  const [savedMcqs,    setSavedMcqs]    = useState([]);
+  const [savedMcqs,    setSavedMcqs]    = useState<any[]>([]);
+  // Saved MCQs come from the server: the trainer's resource list carries none,
+  // so a reopened file showed "+ Add MCQ" on slides that already had questions.
+  // Reloading after each save also swaps temporary ids for the saved _ids that
+  // Edit / Delete need.
+  const folderKey = JSON.stringify(Array.isArray(folderPath) ? folderPath : [])
+  const reloadSavedMcqs = useCallback(async () => {
+    const qs = await fetchFileMcqs({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath: JSON.parse(folderKey), fileId })
+    if (qs) setSavedMcqs(qs)
+  }, [apiBaseUrl, entityType, entityId, tabType, subcategory, folderKey, fileId])
+  useEffect(() => { reloadSavedMcqs() }, [reloadSavedMcqs])
   const [showMcqList,  setShowMcqList]  = useState(false);
   const [showAnnotationModal, setShowAnnotationModal] = useState(false);
   const [annotationTimestamp, setAnnotationTimestamp] = useState(0);
@@ -1382,6 +1393,7 @@ const openMcqForm = () => {
 
   const handleMcqSave = (questions) => {
     setSavedMcqs(prev=>[...prev,...questions.map(q=>({...q,savedAt:new Date()}))]);
+    reloadSavedMcqs();
     setShowMcqForm(false);
   };
 
@@ -1627,12 +1639,12 @@ const openMcqForm = () => {
             </div>
             <div className="flex-1 overflow-y-auto p-2 space-y-2">
               {savedMcqs.map((mcq,i)=>(
-                <div key={mcq.id+i} onClick={()=>handleSeek(mcq.timestamp)}
+                <div key={mcq.id+i} onClick={()=>handleSeek(mcq.timestamp ?? mcq.videoTimestamp ?? 0)}
                   className="p-3 rounded-lg hover:bg-gray-800 cursor-pointer transition-colors border border-gray-700">
                   <span className="text-xs text-yellow-400 font-mono">{formatTime(mcq.timestamp)}</span>
-                  <p className="text-sm text-white font-medium my-1 line-clamp-2">{mcq.questionText.replace(/<[^>]*>/g,"").trim()||"Untitled"}</p>
+                  <p className="text-sm text-white font-medium my-1 line-clamp-2">{String(mcq.questionText||mcq.questionTitle||mcq.mcqQuestion?.questionTitle||"").replace(/<[^>]*>/g,"").trim()||"Untitled"}</p>
                   <div className="space-y-1">
-                    {mcq.options.map((opt,oi)=>(
+                    {(mcq.options||mcq.mcqQuestion?.options||[]).map((opt,oi)=>(
                       <div key={oi} className={`text-xs px-2 py-1 rounded ${opt.isCorrect?"bg-emerald-600/20 text-emerald-400":"text-gray-400"}`}>
                         {String.fromCharCode(65+oi)}. {opt.text||(opt.imageUrl?"[image]":"(empty)")}
                       </div>
