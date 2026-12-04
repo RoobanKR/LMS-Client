@@ -128,9 +128,10 @@ const SERVER_TRACE_LANG: Partial<Record<SupportedLanguage, string>> = {
 }
 
 // ─── Props ──────────────────────────────────────────────────────────────────
-/** You Do Mock tests only — passed by YouDo/MockMultiFileTest, which owns the
- *  attempt, the proctoring and the clock. Absent everywhere else, so I Do /
- *  We Do / preview behave exactly as before. */
+/** You Do programming tests (Mock and Final) — passed by YouDo/MockMultiFileTest,
+ *  which owns the attempt, the proctoring and the clock. The Visualize button
+ *  is off while it is set. Absent everywhere else, so I Do / We Do / preview
+ *  behave exactly as before. */
 export interface MultiFileExamHooks {
   /** Shown in the header between the question paginator and the actions
    *  (the attempt's timer, the trainer-message bell). */
@@ -441,8 +442,9 @@ export default function MultiFileCodeEditor({
   // sys.settrace (lib/pythonTracer.ts); Java, C, C++, JavaScript, TypeScript
   // and Go are instrumented and traced on the compiler service. The button
   // follows the selected language, which is always clamped to the languages
-  // the trainer configured, so every configured language gets it.
-  const canVisualize = selectedLanguage === "python" || !!SERVER_TRACE_LANG[selectedLanguage]
+  // the trainer configured, so every configured language gets it. Not in a
+  // You Do test (exam mode): there it would step through the answer.
+  const canVisualize = !examMode && (selectedLanguage === "python" || !!SERVER_TRACE_LANG[selectedLanguage])
 
   const [fullExercise, setFullExercise] = useState<any>(exercise || null)
 

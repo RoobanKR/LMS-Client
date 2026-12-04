@@ -1,9 +1,9 @@
 "use client";
 
-// ─── You Do · Mock programming test ─────────────────────────────────────────
-// A Mock (or Practice) programming assessment runs in the multi-file editor —
-// file explorer, tabs, terminal, Run Testcase, visualizer — wrapped in the
-// same exam layer every proctored You Do test has:
+// ─── You Do · programming test (Mock and Final) ─────────────────────────────
+// Every You Do programming test runs in the practice multi-file editor — file
+// explorer, tabs, terminal, Run, Run Testcase, console, expected output; no
+// visualizer — wrapped in the same exam layer every proctored You Do test has:
 //
 //   • the attempt session (server-held timer, resume permission gate,
 //     offline queue) — useAttemptSession
@@ -15,10 +15,10 @@
 //   • the Live Dashboard feed and the trainer-message bell
 //
 // Violations and time-up auto-submit with the reason recorded, as the MCQ
-// test does. Unlike a Final test, a Mock test never locks: the student takes
-// it again from Retest on the assessment list (POST /courses/attempt/restart-mock).
-// The multi-file editor itself is unchanged for I Do / We Do — only this page
-// passes it the `exam` hooks.
+// test does. A Final test is over once handed in; a Mock test (`mock`) never
+// locks: the student takes it again from Retest on the assessment list
+// (POST /courses/attempt/restart-mock). The multi-file editor itself is
+// unchanged for I Do / We Do — only this page passes it the `exam` hooks.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
@@ -57,6 +57,8 @@ export interface MockMultiFileTestProps {
   /** The instructions page showed the rules and took the Start click
    *  (fullscreen + screen share already granted). */
   securityAck: boolean;
+  /** A Mock / Practice test (retaken with Retest) rather than a Final one. */
+  mock?: boolean;
   /** Back to the assessment list. `submitted` — the attempt was handed in. */
   onExit: (opts: { submitted: boolean }) => void;
 }
@@ -70,9 +72,10 @@ const fmtClock = (s: number) => {
 
 export default function MockMultiFileTest({
   exercise, courseId, courseName, nodeId, nodeName, nodeType, subcategory, hierarchy = [],
-  securityAck, onExit,
+  securityAck, mock = true, onExit,
 }: MockMultiFileTestProps) {
   const exerciseId = String(exercise?._id || "");
+  const testName = exercise?.exerciseInformation?.exerciseName || (mock ? "Mock test" : "Test");
   const questions: unknown[] = Array.isArray(exercise?.questions) ? exercise.questions : [];
   const sec = useMemo(() => normalizeSecurityConfig(exercise?.securitySettings || {}), [exercise]);
   const cameraOn = !!(sec.enableFaceVerification || sec.cameraMicEnabled);
@@ -118,12 +121,16 @@ export default function MockMultiFileTest({
         const st = body?.success ? body.data || {} : {};
         if (cancelled) return;
         if (st.status === "completed") {
-          setBlockedText("You have already submitted this mock test. Take it again with Retest on the assessment list.");
+          setBlockedText(mock
+            ? "You have already submitted this mock test. Take it again with Retest on the assessment list."
+            : "You have already submitted this test.");
           setPhase("blocked");
           return;
         }
         if ((st.isLocked || st.status === "terminated") && !ASSESSMENT_LOCK_DISABLED) {
-          setBlockedText("This attempt has ended. Take the mock test again with Retest on the assessment list.");
+          setBlockedText(mock
+            ? "This attempt has ended. Take the mock test again with Retest on the assessment list."
+            : "This test has ended for you.");
           setPhase("blocked");
           return;
         }
@@ -307,10 +314,12 @@ export default function MockMultiFileTest({
   const maxTabs = sec.maxTabSwitches ?? 3;
   const headerSlot = (
     <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto", marginRight: 8, flexShrink: 0, fontFamily: FONT }}>
-      <span title="A mock test can be taken again with Retest" style={{
-        fontSize: 11, fontWeight: 600, color: "#9A3412", background: "#FFF7ED",
-        border: "1px solid #FED7AA", borderRadius: 6, padding: "3px 9px",
-      }}>Mock test</span>
+      {mock && (
+        <span title="A mock test can be taken again with Retest" style={{
+          fontSize: 11, fontWeight: 600, color: "#9A3412", background: "#FFF7ED",
+          border: "1px solid #FED7AA", borderRadius: 6, padding: "3px 9px",
+        }}>Mock test</span>
+      )}
       {sec.preventTabSwitch && (
         <span title="Tab switches used" style={{
           display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600,
@@ -375,7 +384,7 @@ export default function MockMultiFileTest({
     return screen(
       <>
         <Lock size={30} style={{ color: "#F97316", margin: "0 auto 12px" }} />
-        <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>{exercise?.exerciseInformation?.exerciseName || "Mock test"}</h3>
+        <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>{testName}</h3>
         <p style={{ fontSize: 13, color: "#475467", marginTop: 8, lineHeight: 1.6 }}>{blockedText}</p>
         <button type="button" onClick={() => onExit({ submitted: false })} style={{ marginTop: 16, padding: "10px 18px", borderRadius: 6, border: "none", background: "#F97316", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
           Back to assessments
@@ -410,7 +419,7 @@ export default function MockMultiFileTest({
     return screen(
       <>
         {screenOn ? <Monitor size={30} style={{ color: "#F97316", margin: "0 auto 12px" }} /> : <ShieldCheck size={30} style={{ color: "#F97316", margin: "0 auto 12px" }} />}
-        <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>{exercise?.exerciseInformation?.exerciseName || "Mock test"}</h3>
+        <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>{testName}</h3>
         {rules.length > 0 && (
           <ul style={{ textAlign: "left", fontSize: 13, color: "#475467", margin: "14px 0 0", paddingLeft: 18, lineHeight: 1.7 }}>
             {rules.map((r) => <li key={r}>{r}</li>)}

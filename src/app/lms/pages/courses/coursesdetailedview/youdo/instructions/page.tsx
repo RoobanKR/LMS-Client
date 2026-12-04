@@ -494,8 +494,8 @@ function computeAvailability(ex: any, nowMs: number = Date.now()): { canStart: b
 }
 
 /** Resolve the test route + localStorage key — mirrors [id]/page.tsx's branching. */
-// `mock` — a Mock / Practice assessment: its programming test opens in the
-// multi-file editor (youdo/mockprogramming). Every other type is unchanged.
+// `mock` — a Mock / Practice assessment goes to youdo/mockprogramming, a Final
+// one to youdo/programming; both open the multi-file editor with the exam layer.
 function resolveRoute(ex: any, mock = false): { key: string; path: string } {
   if (ex?.exerciseType === "SectionBased" || ex?.isSectionBased === true) return { key: "currentSectionBasedExercise", path: "sectionbased" };
   if (ex?.exerciseType === "Combined") return { key: "currentCombinedExercise", path: "combined" };

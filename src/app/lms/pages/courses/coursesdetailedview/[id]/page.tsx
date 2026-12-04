@@ -1736,7 +1736,7 @@ const getExercisesForActivity = (): any[] => {
     else {
       // Programming / Core exercise
       if (selectedMethod === 'you-do' && !practice) {
-        // You Do → youdo/programming (the YouDo editor: exam session, proctoring)
+        // You Do → youdo/programming (the multi-file editor with the exam layer: session, timer, proctoring)
         nav('programming', 'currentProgrammingExercise', {
           exerciseName: exercise.exerciseInformation?.exerciseName || 'Programming Exercise',
           nodeId: selectedItem?.id || '',
