@@ -2015,13 +2015,20 @@ export default function MultiFileCodeEditor({
     } catch (netErr: any) {
       // Network / 5xx / auth failure. The answer was NOT evaluated — the
       // Test Result panel says so and offers Try again; no false "wrong".
+      // The server's message is often [{ key, value }]: always hand the panel
+      // text, or React throws and the whole test page goes blank.
+      const rawMsg = netErr?.response?.data?.message
+      const serverMsg = Array.isArray(rawMsg)
+        ? rawMsg.map((m: any) => (m && typeof m === "object" ? m.value ?? m.message ?? "" : String(m ?? ""))).filter(Boolean).join(" ")
+        : rawMsg && typeof rawMsg === "object" ? String(rawMsg.value ?? rawMsg.message ?? "")
+        : rawMsg ? String(rawMsg) : ""
       showResult({
         status: 'submission-failed',
         cases: [],
         message: 'Submission failed',
-        errorDetail: netErr?.response?.data?.message || netErr?.message || 'Network error — your answer was not evaluated.',
+        errorDetail: serverMsg || netErr?.message || 'Network error — your answer was not evaluated.',
       })
-      return { ok: false, message: netErr?.message || "network error" }
+      return { ok: false, message: serverMsg || netErr?.message || "network error" }
     }
 
     // Build the TestResult state from the server-authored breakdown. The
@@ -2252,14 +2259,16 @@ export default function MultiFileCodeEditor({
       } else {
         log("error", `Submission failed: ${result.message}`)
         toast.error(`Submission failed: ${result.message || "unknown error"}`)
-        if (opts?.auto) toast.error("Auto-submit failed. Please submit manually.")
+        // Exam mode: the test page ends the attempt itself — no "submit manually".
+        if (opts?.auto && !examMode) toast.error("Auto-submit failed. Please submit manually.")
         isSubmitGuardRef.current = false
         return false
       }
     } catch (e: any) {
       log("error", `Submission error: ${e?.message || e}`)
       toast.error(`Submission error: ${e?.message || e}`)
-      if (opts?.auto) toast.error("Auto-submit failed. Please submit manually.")
+      // Exam mode: the test page ends the attempt itself — no "submit manually".
+      if (opts?.auto && !examMode) toast.error("Auto-submit failed. Please submit manually.")
       isSubmitGuardRef.current = false
       return false
     } finally {
