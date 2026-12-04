@@ -2690,10 +2690,16 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       setFolderBuilderProgress(prev => ({ ...prev, [progressKey]: 100 }));
     };
 
+    // Every item that could not be saved. The builder used to toast once per
+    // failure and then still say "… created!", so a trainer whose video timed
+    // out believed it was saved, found nothing, and uploaded it again.
+    const failed: string[] = [];
+    const note = (what: string, err: unknown) => failed.push(`${what} (${getUploadErrorMessage(err)})`);
     try {
       // 1️⃣  Upload root-level files (no folder needed)
       if (fbRootFiles.length > 0) {
-        await uploadFileBatch(fbRootFiles, navState.currentFolderPath, "__root__");
+        try { await uploadFileBatch(fbRootFiles, navState.currentFolderPath, "__root__"); }
+        catch (err) { note(`${fbRootFiles.length} file${fbRootFiles.length > 1 ? 's' : ''} at this level`, err); }
       }
 
       // 2️⃣  Flatten tree → create each folder then upload its files
@@ -2725,8 +2731,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           } else {
             setFolderBuilderProgress(prev => ({ ...prev, [`flat-${i}`]: 100 }));
           }
-        } catch {
-          showErrorToast(`Failed to create/upload "${folderName}"`);
+        } catch (err) {
+          note(`"${folderName}"`, err);
         }
       }
 
@@ -2768,7 +2774,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           // closure scope — but here we want THIS key's group, not whatever
           // uploadGroupId currently is. For now, only tag with groupId when
           // basePath is empty (files dropped at group root).
-          await uploadFileBatch(additions.files, serverBase, progKey);
+          try { await uploadFileBatch(additions.files, serverBase, progKey); }
+          catch (err) { note(`${additions.files.length} file${additions.files.length > 1 ? 's' : ''} in "${serverBase[serverBase.length - 1] || 'this folder'}"`, err); }
         }
 
         // (b) folder tree at this path
@@ -2796,8 +2803,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
             } else {
               setFolderBuilderProgress(prev => ({ ...prev, [progKey]: 100 }));
             }
-          } catch {
-            showErrorToast(`Failed to create/upload "${folderName}"`);
+          } catch (err) {
+            note(`"${folderName}"`, err);
           }
         }
       }
@@ -2805,7 +2812,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       await fetchAndRefresh(selectedNode);
       const { folders, files } = fbCountAll();
       closeFolderBuilder(false);
-      showSuccessToast(`${folders} folder${folders !== 1 ? 's' : ''} · ${files} file${files !== 1 ? 's' : ''} created!`);
+      if (failed.length) showErrorToast(`Not saved: ${failed.join('; ')}. Everything else was created.`);
+      else showSuccessToast(`${folders} folder${folders !== 1 ? 's' : ''} · ${files} file${files !== 1 ? 's' : ''} created!`);
     } finally {
       setFolderBuilderUploading(false);
     }
@@ -5526,7 +5534,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         // user can see what's already there and navigate into it.
         const { folders: exFolders, files: exFiles, pages: exPages, groups: exGroups } = fbGetExistingAtCurrentLevel();
         const { folders: totalFolders, files: totalFiles } = fbCountAll();
-        const extColorMap: Record<string, string> = { pdf: '#ef4444', ppt: '#f97316', pptx: '#f97316', doc: '#3b82f6', docx: '#3b82f6', xls: '#10b981', xlsx: '#10b981', mp4: '#06b6d4', mov: '#06b6d4', zip: '#a855f7', rar: '#a855f7', png: '#ec4899', jpg: '#ec4899', jpeg: '#ec4899' };
+        const extColorMap: Record<string, string> = { pdf: '#ef4444', ppt: '#f97316', pptx: '#f97316', doc: '#3b82f6', docx: '#3b82f6', xls: '#10b981', xlsx: '#10b981', mp4: '#06b6d4', mov: '#06b6d4', avi: '#06b6d4', mkv: '#06b6d4', webm: '#06b6d4', zip: '#a855f7', rar: '#a855f7', png: '#ec4899', jpg: '#ec4899', jpeg: '#ec4899' };
         const fmtSz = (sz: number) => sz < 1024 ? `${sz} B` : sz < 1048576 ? `${(sz / 1024).toFixed(1)} KB` : `${(sz / 1048576).toFixed(1)} MB`;
         // Windows-Explorer-style date, e.g. "7/25/2025 10:50 AM". Tolerates raw
         // strings, epoch numbers, and Mongo extended-JSON ({ $date }).
@@ -5789,7 +5797,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                           <div key={vff.id} style={{ borderBottom: fi < lvFiles.length - 1 ? `1px solid ${T.border}` : 'none', background: T.bg }}>
                             <div className="flex items-center gap-2.5 px-3 py-2">
                               <div className="flex-shrink-0 w-7 h-7 rounded-md flex items-center justify-center" style={{ background: `${extColor}14`, border: `1px solid ${extColor}28`, color: extColor }}>
-                                <FileIcon size={13} />
+                                {['mp4', 'mov', 'avi', 'mkv', 'webm'].includes(ext) ? <Video size={13} /> : <FileIcon size={13} />}
                               </div>
                               <div className="flex-1 min-w-0">
                                 {vff.isEditingName ? (
@@ -5975,7 +5983,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                     onMouseLeave={e => { if (fbHasWork() && !folderBuilderUploading) (e.currentTarget as HTMLElement).style.background = T.orange; }}>
                     {folderBuilderUploading
                       ? <><div className="w-3 h-3 rounded-full animate-spin border-2 border-white/30 border-t-white" /> Creating…</>
-                      : <><Upload size={13} /> Create ({totalFolders}f · {totalFiles}fi)</>
+                      : <><Upload size={13} /> Create</>
                     }
                   </button>
                 </div>
