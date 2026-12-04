@@ -878,7 +878,7 @@ const CreateAssessmentModal: React.FC<ExerciseSettingsProps> = ({
       testType: info.testType || 'mock',
       exerciseId: info.exerciseId || prev.exerciseId,
       exerciseName: info.exerciseName || '',
-      description: info.description || '',
+      description: typeof info.description === 'string' ? info.description : (info.description?.text || ''),
       exerciseLevel: info.exerciseLevel || 'intermediate',
       totalDuration: info.totalDuration || 60,
       totalMarks: info.totalMarks || 0,

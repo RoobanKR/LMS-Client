@@ -115,9 +115,9 @@ export function SettingsPreview({ formData: data, questionSource, customSources,
             : <li key={issue} className={styles.previewMissing}>{issue}</li>
         ))}</ul></details>}
       </section>
-      {data.description && data.description.replace(/<[^>]*>/g, '').trim() &&
+      {typeof data.description === 'string' && data.description.replace(/<[^>]*>/g, '').trim() &&
         <section className={styles.previewSection}><h3>Description</h3><RichText value={data.description} placeholder={`Your ${noun} description will appear here.`} /></section>}
-      {data.instructions && data.instructions.replace(/<[^>]*>/g, '').trim() &&
+      {typeof data.instructions === 'string' && data.instructions.replace(/<[^>]*>/g, '').trim() &&
         <section className={styles.previewSection}><h3>Instructions</h3><RichText value={data.instructions} placeholder="No instructions added." /></section>}
       {(hasDate(data.schedule.startDate) || hasDate(data.schedule.endDate)
         || (data.schedule.cutOffEnabled && hasDate(data.schedule.cutOffDate))
