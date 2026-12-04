@@ -245,7 +245,8 @@ export default function MockMultiFileTest({
   const autoSubmit = useCallback(async (reason: string) => {
     if (endingRef.current || finishedRef.current) return;
     if (ASSESSMENT_LOCK_DISABLED && reason !== TIME_UP) {
-      toast(`${reason} — ignored (test mode).`, { icon: "⚠️" });
+      // One toast, replaced in place — never a growing stack.
+      toast(`${reason} — ignored (test mode).`, { icon: "⚠️", id: "mock-test-mode", duration: 4000 });
       return;
     }
     endingRef.current = true;
@@ -307,9 +308,13 @@ export default function MockMultiFileTest({
   }, [tabKey, tabSwitchCount]);
 
   // The budget is used up (also right after a reload at the limit) → end it.
+  // Called through a ref: autoSubmit is a new function on every render (the
+  // clock ticks each second), and depending on it re-ran this every render.
+  const autoSubmitRef = useRef(autoSubmit);
+  autoSubmitRef.current = autoSubmit;
   useEffect(() => {
-    if (running && sec.preventTabSwitch && tabSwitches > 0 && tabSwitches >= maxTabs) void autoSubmit(TAB_LIMIT);
-  }, [running, sec.preventTabSwitch, tabSwitches, maxTabs, autoSubmit]);
+    if (running && sec.preventTabSwitch && tabSwitches > 0 && tabSwitches >= maxTabs) void autoSubmitRef.current(TAB_LIMIT);
+  }, [running, sec.preventTabSwitch, tabSwitches, maxTabs]);
 
   // Fullscreen required: leaving it (Esc, or a switch that drops it) covers
   // the test until the student goes back in. A browser only enters fullscreen
