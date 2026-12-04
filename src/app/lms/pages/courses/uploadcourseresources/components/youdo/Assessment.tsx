@@ -14,7 +14,7 @@ import {
   List, Code, Layers, Brain, FlaskConical, PenLine, Settings,
   X, AlertTriangle, ChevronLeft, ChevronsLeft, ChevronRight as ChevronRightIcon, ChevronsRight,
   Check, Calendar, Search, RefreshCw, Activity, Users, ClipboardCheck,
-  GraduationCap, ChevronDown,
+  GraduationCap, ChevronDown, CalendarClock, Eye,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useQuery } from "@tanstack/react-query";
@@ -28,6 +28,15 @@ import { useYouDoExercises } from "@/app/lms/pages/courses/hooks/useYouDoExercis
 // Unified with We_Do — see QuestionsTest.tsx for context.
 import AddQuestionForm from "@/app/lms/pages/courses/components/questionforms/AddQuestionForm";
 import QuestionsTest from "./QuestionsTest";
+// Module Assessments (the course sidebar's "Assessment" item) — the same
+// records and actions as this list, laid out as cards.
+import ModuleAssessmentsView, {
+  type AsmtStatus, type CardMenuItem, type ModuleAssessmentCardData,
+} from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView";
+import {
+  cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel,
+} from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat";
+import { groupKeyForExercise, type AssessmentGroup } from "@/apiServices/moduleAssessments";
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
@@ -930,11 +939,30 @@ const isAssessmentComplete = (ex: any): boolean => {
   return true;
 };
 
+// ─── Module Assessments ───────────────────────────────────────────────────────
+/**
+ * The list as one module's assessment slot: Course Structure gave You Do
+ * "Assessment" hours to several merged topics (or the whole module), and the
+ * sidebar shows an "Assessment" item after them. The assessments themselves
+ * are this module's own You Do › Assessment records.
+ */
+export interface ModuleAssessmentSlot {
+  /** This slot. */
+  group: AssessmentGroup;
+  /** Every slot of the module — each assessment saved on it shows under one. */
+  moduleGroups: AssessmentGroup[];
+}
+
+// Card status = the record's lifecycle position (see AssessmentRecord.status).
+const SLOT_STATUS: Record<AssessmentRecord["status"], AsmtStatus> = {
+  draft: "draft", scheduled: "upcoming", active: "in_progress", ended: "completed",
+};
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function Assessment({
   nodeId, nodeName, subcategory, subcategoryLabel,
-  courseId, nodeType, hierarchyData, configuredLanguages, batchId,
-}: YouDoProps) {
+  courseId, nodeType, hierarchyData, configuredLanguages, batchId, moduleSlot,
+}: YouDoProps & { moduleSlot?: ModuleAssessmentSlot }) {
   const router = useRouter();
   // Manage Users opens under the section this screen was reached through.
   const sectionHref = useSectionHref();
@@ -976,11 +1004,47 @@ export default function Assessment({
     batchId,
   });
 
-  const rawExercises = useMemo(() => exercisesData?.exercises ?? [], [exercisesData]);
+  const rawExercises = useMemo(() => {
+    const all = exercisesData?.exercises ?? [];
+    // A module slot shows only the module's assessments that belong to it.
+    if (!moduleSlot) return all;
+    return all.filter((ex: any) => groupKeyForExercise(ex, moduleSlot.moduleGroups) === moduleSlot.group.key);
+  }, [exercisesData, moduleSlot]);
   const assessments = useMemo(
     () => rawExercises.map(transformExerciseToAssessment),
     [rawExercises],
   );
+
+  // Module slot: one card per assessment, in schedule order (unscheduled last).
+  const moduleCards = useMemo<ModuleAssessmentCardData[]>(() => {
+    if (!moduleSlot) return [];
+    const startOf = (ex: any) => {
+      const t = new Date(ex?.availabilityPeriod?.startDate || "").getTime();
+      return isNaN(t) ? Infinity : t;
+    };
+    return rawExercises
+      .map((ex: any, i: number) => ({ ex, asm: assessments[i] }))
+      .sort((a: any, b: any) => startOf(a.ex) - startOf(b.ex))
+      .map(({ ex, asm }: { ex: any; asm: AssessmentRecord }) => ({
+        id: String(asm._id || asm.id),
+        name: asm.name,
+        topics: cardTopics(ex, moduleSlot.group),
+        dateLabel: scheduleDateLabel(ex),
+        timeLabel: scheduleTimeLabel(ex),
+        // What the test asks for; before that is configured, what was added.
+        questions: asm.setup.maxQ || (Array.isArray(ex?.questions) ? ex.questions.length : 0) || asm.questions,
+        durationLabel: durationLabel(ex),
+        status: SLOT_STATUS[asm.status] ?? "draft",
+      }));
+  }, [moduleSlot, rawExercises, assessments]);
+  // A new slot assessment starts on the slot's topics, timed to its Course
+  // Structure hours.
+  const slotInitialData = useMemo(() => moduleSlot ? {
+    selectedTopics: moduleSlot.group.topics.map(t => ({ id: t.id, title: t.title, level: 1 })),
+    totalDuration: Math.round((moduleSlot.group.hours || 0) * 60) || undefined,
+  } : undefined, [moduleSlot]);
+  // The editor's section to open at (Reschedule → "Schedule").
+  const [focusSection, setFocusSection] = useState<string | undefined>(undefined);
 
   // Preserve the names the JSX further down already uses (`isLoading`,
   // `error`) without changing the rendering branches.
@@ -1466,7 +1530,61 @@ export default function Assessment({
     );
   }
 
-  if (isLoading) {
+  // ── Module slot card actions — the list's own handlers. ──
+  const slotAsm = (card: ModuleAssessmentCardData) =>
+    assessments.find(a => String(a._id || a.id) === card.id) || null;
+  const slotRaw = (card: ModuleAssessmentCardData) =>
+    rawExercises.find((e: any) => String(e._id || e.id) === card.id);
+  const openSlotEditor = (asm: AssessmentRecord | null, section?: string) => {
+    setFocusSection(section);
+    setEditingAsm(asm);
+    setShowModal(true);
+  };
+  const manageSlotQuestions = (card: ModuleAssessmentCardData) => {
+    const asm = slotAsm(card);
+    if (!asm) return;
+    const rawEx = slotRaw(card);
+    // Same gate as the list's Manage Questions entry: the question set-up
+    // has to exist before questions can be added to it.
+    const ready = isAssessmentComplete(rawEx)
+      || (asm.questions ?? 0) > 0
+      || (rawEx?.sectionConfigs && Object.keys(rawEx.sectionConfigs).length > 0)
+      || (Array.isArray(rawEx?.questions) && rawEx.questions.length > 0);
+    if (ready) { handleManageQuestion(asm); return; }
+    toast("Set how many questions this assessment has first.");
+    openSlotEditor(asm, rawEx?.isSectionBased ? "Section Details" : "Question Configuration");
+  };
+  const slotMenu = (card: ModuleAssessmentCardData): CardMenuItem[] => {
+    const asm = slotAsm(card);
+    if (!asm) return [];
+    const items: CardMenuItem[] = [
+      { key: "edit", label: "Edit", icon: <Edit2 size={15} />, onSelect: () => openSlotEditor(asm) },
+      { key: "reschedule", label: "Reschedule", icon: <CalendarClock size={15} />, onSelect: () => openSlotEditor(asm, "Schedule") },
+      { key: "details", label: "View Details", icon: <Eye size={15} />, onSelect: () => openAssessmentReport(asm) },
+    ];
+    if (asm.hasParticipants) {
+      items.push({
+        key: "grade", label: "Grade", icon: <GraduationCap size={15} />,
+        onSelect: () => {
+          if (!courseId) { toast.error('Course context is missing — cannot open the grades view for this assessment.'); return; }
+          setGradeAssessment(asm);
+        },
+      });
+    }
+    if (asm.approvalStatus === "rejected") {
+      items.push({ key: "rejection", label: "See rejection", icon: <AlertTriangle size={15} />, onSelect: () => setRejectionViewer(asm) });
+    }
+    if (asm.approvalStatus === "rejected" || asm.hasRejectedQuestions) {
+      items.push({
+        key: "resubmit", label: resubmittingId === (asm._id || asm.id) ? "Requesting…" : "Request Approval",
+        icon: <RefreshCw size={15} />, disabled: !!resubmittingId, onSelect: () => handleResubmit(asm),
+      });
+    }
+    items.push({ key: "delete", label: "Delete", icon: <Trash2 size={15} />, danger: true, onSelect: () => openDeleteModal(asm.id, asm.name, asm._id) });
+    return items;
+  };
+
+  if (isLoading && !moduleSlot) {
     return (
       <div className="flex flex-col items-center justify-center py-16" style={{ background: T.bg }}>
         <div className="w-8 h-8 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: T.blue, borderTopColor: 'transparent' }} />
@@ -1479,6 +1597,20 @@ export default function Assessment({
     <div className="flex flex-col h-full overflow-hidden" style={{ fontFamily: "'Poppins','Poppins',-apple-system,sans-serif", background: T.bg }}>
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');`}</style>
 
+      {moduleSlot ? (
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5" style={{ scrollbarWidth: "thin", scrollbarColor: `${T.border} transparent` }}>
+          <ModuleAssessmentsView
+            role="trainer"
+            items={moduleCards}
+            loading={isLoading}
+            error={error}
+            onRetry={() => { refetchExercises(); }}
+            onAdd={() => openSlotEditor(null)}
+            onManageQuestions={manageSlotQuestions}
+            menuFor={slotMenu}
+          />
+        </div>
+      ) : (<>
       {/* ── Header bar ── */}
       <div className="flex-shrink-0" style={{ background: T.bg }}>
 
@@ -1992,19 +2124,24 @@ export default function Assessment({
         )}
       </div>
 
+      </>)}
+
       {/* ── Modals ── */}
       {showModal && (
         <CreateAssessmentModal
           // Refetch on close too: per-step "Save" persists via updateYouDoExercise
           // but doesn't call onSave (only "Save & Finish" does). Without this, the
           // React Query cache stays stale and a Save-then-Close shows the old data.
-          onClose={async () => { setShowModal(false); setEditingAsm(null); await refetchExercises(); }}
+          onClose={async () => { setShowModal(false); setEditingAsm(null); setFocusSection(undefined); await refetchExercises(); }}
           onSave={handleSave}
           nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}
           subcategory={subcategory} courseId={courseId} hierarchyData={hierarchyData}
           configuredLanguages={configuredLanguages}
           isEditing={!!editingAsm}
           defaultTestType={activeTestTab}
+          // Module slot: a new assessment starts on the slot's topics and hours.
+          initialData={slotInitialData}
+          focusSection={focusSection}
           exercise_Id={editingAsm?._id || editingAsm?.id}
           exerciseData={
             editingAsm

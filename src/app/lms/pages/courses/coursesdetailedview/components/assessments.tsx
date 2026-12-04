@@ -19,6 +19,13 @@ import TableFooter from "@/app/lms/shared/listing/TableFooter"
 import { FloatingDueDateFilter, FloatingFilterSelect } from "./FloatingFilterSelect"
 import { SectionStartPopup } from "@/app/lms/pages/courses/coursesdetailedview/components/section-based-assessments"
 import SectionBasedTestPage from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/SectionBasedTestPage"
+import ModuleAssessmentsView from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
+import type {
+  AsmtStatus, CardMenuItem, ModuleAssessmentCardData, StudentAction, StudentButtonKey,
+} from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
+import { cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
+import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
+import { useTickAtNextStart } from "./useTickAtNextStart"
 
 // ─── Interfaces ────────────────────────────────────────────────────────────────
 
@@ -158,6 +165,19 @@ interface ExercisesProps {
   studentAnswers?: { [section: string]: any }
   /** Called after a section-based assessment is successfully submitted — use to refetch studentAnswers */
   onSectionSubmit?: () => void
+  /**
+   * "cards": a module's Assessments page (the sidebar's "Assessment" item) —
+   * one card per scheduled assessment instead of the table. The cards follow
+   * the table's rules and run Start / Resume / Retest / View Result through
+   * this list's own flows.
+   */
+  layout?: 'table' | 'cards'
+  /** Cards: the Assessment item's slot (its topics stand in for a test saved without any). */
+  cardsGroup?: AssessmentGroup | null
+  /** Server clock minus this PC's clock (ms), so a test opens by the server's time. */
+  clockOffsetMs?: number
+  /** Cards: called right before a test is opened from a card. */
+  onCardStart?: (exercise: Exercise) => void
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -455,9 +475,8 @@ function getRetestWindow(
 }
 
 // True when a coordinator-granted retest window is currently open.
-function isRetestWindowOpen(win: { start: Date | null; end: Date | null } | null): boolean {
+function isRetestWindowOpen(win: { start: Date | null; end: Date | null } | null, now: Date = new Date()): boolean {
   if (!win) return false
-  const now = new Date()
   if (win.start && now < win.start) return false
   if (win.end && now > win.end) return false
   return true
@@ -542,7 +561,7 @@ function getDifficultyBreakdown(exercise: Exercise): { easy: number; medium: num
   return null
 }
 
-function getExerciseAvailability(exercise: Exercise): {
+function getExerciseAvailability(exercise: Exercise, now: Date = new Date()): {
   status: 'upcoming' | 'available' | 'expired' | 'grace-period' | 'late-attempt'
   message: string
   canStart: boolean
@@ -551,7 +570,6 @@ function getExerciseAvailability(exercise: Exercise): {
   graceTime?: Date | null
   cutOffTime?: Date | null
 } {
-  const now = new Date()
   const startDate = exercise.availabilityPeriod?.startDate ? new Date(exercise.availabilityPeriod.startDate) : null
   const endDate = exercise.availabilityPeriod?.endDate ? new Date(exercise.availabilityPeriod.endDate) : null
   const graceDate = exercise.availabilityPeriod?.gracePeriodAllowed && exercise.availabilityPeriod?.gracePeriodDate
@@ -1308,6 +1326,7 @@ export default function Assessments({
   hierarchy = [], selectedItem = null, currentHierarchy = [],
   studentAnswers,
   onSectionSubmit,
+  layout = 'table', cardsGroup = null, clockOffsetMs = 0, onCardStart,
 }: ExercisesProps) {
   const router = useRouter()
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null)
@@ -1387,6 +1406,19 @@ export default function Assessments({
     return () => { cancelled = true; window.removeEventListener('focus', onFocus); clearInterval(pollId) }
   }, [courseId])
 
+  // Cards: re-check every 30 s, so Start opens (and Missed shows) on time
+  // without a reload.
+  const [, setClockTick] = useState(0)
+  useEffect(() => {
+    if (layout !== 'cards') return
+    const id = setInterval(() => setClockTick(t => t + 1), 30000)
+    return () => clearInterval(id)
+  }, [layout])
+  // "Now" by the server's clock when the page knows the offset (else this PC's).
+  const serverNow = () => new Date(Date.now() + clockOffsetMs)
+  // Re-render the moment the next test opens, so its Start unlocks on time.
+  const clockTick = useTickAtNextStart(exercises, clockOffsetMs)
+
   // Effective retest window = from studentAnswers (may be stale) OR the live
   // approved-requests map (refreshed on focus/poll), so a freshly-approved
   // retest is detected without a manual page refresh.
@@ -1398,9 +1430,9 @@ export default function Assessments({
   // Per-student effective availability: a coordinator-granted retest window
   // re-opens the Start button for this student even after the assessment ended.
   const computeAvailability = (exercise: Exercise) => {
-    const base = getExerciseAvailability(exercise)
+    const base = getExerciseAvailability(exercise, serverNow())
     const win = effectiveRetestWindow(exercise)
-    if (win && isRetestWindowOpen(win)) {
+    if (win && isRetestWindowOpen(win, serverNow())) {
       return {
         ...base,
         status: 'available' as const,
@@ -1471,7 +1503,7 @@ export default function Assessments({
     }
     return { all: scoped.length, submitted, active, pending, missed }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exercises, searchQuery, studentAnswers, method, subcategory, approvedRetestWindows])
+  }, [exercises, searchQuery, studentAnswers, method, subcategory, approvedRetestWindows, clockOffsetMs, clockTick])
 
   type ChipKey = 'all' | 'active' | 'submitted' | 'pending' | 'missed'
   const activeChip: ChipKey =
@@ -1573,7 +1605,7 @@ export default function Assessments({
           case 'start': return ex.availabilityPeriod?.startDate ? new Date(ex.availabilityPeriod.startDate).getTime() : 0
           case 'end': return ex.availabilityPeriod?.endDate ? new Date(ex.availabilityPeriod.endDate).getTime() : 0
           case 'level': return levelRank[(ex.exerciseInformation.exerciseLevel || '').toLowerCase()] ?? 1
-          case 'status': return getExerciseAvailability(ex).canStart ? 1 : 0
+          case 'status': return getExerciseAvailability(ex, serverNow()).canStart ? 1 : 0
           default: return 0
         }
       }
@@ -1585,7 +1617,7 @@ export default function Assessments({
         return sortDir === 'asc' ? cmp : -cmp
       })
     },
-    [exercises, searchQuery, filterLevel, filterStatus, filterDue, dueFrom, dueTo, studentAnswers, method, subcategory, sortColumn, sortDir, approvedRetestWindows]
+    [exercises, searchQuery, filterLevel, filterStatus, filterDue, dueFrom, dueTo, studentAnswers, method, subcategory, sortColumn, sortDir, approvedRetestWindows, clockOffsetMs, clockTick]
   )
 
   // Reset to page 1 when filters change
@@ -1822,7 +1854,8 @@ export default function Assessments({
   }
 
   // ── Empty state (no assessments at all, before any filter) ──────────────────
-  if (!exercises || exercises.filter(ex => !!ex._id && !!ex.exerciseInformation).length === 0) {
+  // (Cards show their own.)
+  if (layout !== 'cards' && (!exercises || exercises.filter(ex => !!ex._id && !!ex.exerciseInformation).length === 0)) {
     return (
       <div className="h-full flex flex-col items-center justify-center p-8 text-center">
         <div className="mb-4 p-5 rounded-2xl" style={{ background: 'rgba(249,115,22,0.05)', border: '1.5px dashed rgba(249,115,22,0.2)' }}>
@@ -1834,6 +1867,71 @@ export default function Assessments({
         </p>
       </div>
     )
+  }
+
+  // ── Cards (a module's Assessments page) ─────────────────────────────────────
+  // The table rows' rules, one card per scheduled test (an unscheduled one
+  // cannot be attended yet), soonest first.
+  const cardRows = layout !== 'cards' ? [] : (exercises || [])
+    .filter(ex => !!ex._id && !!ex.exerciseInformation && !!ex.availabilityPeriod?.startDate)
+    .sort((a, b) => new Date(a.availabilityPeriod.startDate as string).getTime() - new Date(b.availabilityPeriod.startDate as string).getTime())
+    .map(exercise => {
+      const exAny = exercise as any
+      const isSec = isSectionBased(exAny)
+      const now = serverNow()
+      const lifecycle = getExerciseAvailability(exercise, now)   // the test's own window
+      const availability = computeAvailability(exercise)         // + this student's retest window
+      const retestOpen = isRetestWindowOpen(effectiveRetestWindow(exercise), now)
+      const submissionAttempts = getSubmissionAttempts(exercise)
+      const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
+      const isCompleted = testSubmissions >= 1
+      const mock = isMockAssessment(exercise, subcategory)
+      const limitReached = !mock && testSubmissions >= submissionAttempts
+      const canRetake = isCompleted && !limitReached && availability.canStart
+      const startable = availability.canStart && !limitReached
+      const againLabel = mock && isCompleted ? 'Retest' : canRetake ? (isSec ? 'Retake' : 'Re Submit') : (retestOpen ? 'Start Retest' : undefined)
+
+      let student: StudentAction
+      if (isCompleted) student = { kind: 'result', again: startable ? againLabel : undefined }
+      else if (startable) student = getExerciseAttemptData(exercise._id).inProgress ? { kind: 'resume' } : { kind: 'start', label: againLabel }
+      else if (availability.status === 'expired') student = { kind: 'missed', hint: availability.message }
+      else student = { kind: 'locked', hint: availability.message }
+
+      const status: AsmtStatus = lifecycle.status === 'upcoming' ? 'upcoming' : lifecycle.status === 'expired' ? 'completed' : 'in_progress'
+      const card: ModuleAssessmentCardData = {
+        id: exercise._id,
+        name: exercise.exerciseInformation.exerciseName,
+        topics: cardTopics(exercise, cardsGroup),
+        dateLabel: scheduleDateLabel(exercise),
+        timeLabel: scheduleTimeLabel(exercise),
+        questions: isSec ? getTotalSectionQuestions(exAny) : (getConfiguredQuestionCount(exercise) || getTotalQuestions(exercise)),
+        durationLabel: durationLabel(exercise),
+        status,
+        student,
+      }
+      return { exercise, card, mock, isSubmitted: isCompleted || limitReached || canRetake }
+    })
+  const cardEvent = { stopPropagation() { /* no row to stop */ } } as unknown as React.MouseEvent
+  const onCardAction = (item: ModuleAssessmentCardData, which: StudentButtonKey) => {
+    const row = cardRows.find(r => r.exercise._id === item.id)
+    if (!row) return
+    if (which === 'main' && row.card.student?.kind === 'result') { handleGradeClick(row.exercise, cardEvent); return }
+    onCardStart?.(row.exercise)
+    handleStartClick(row.exercise, cardEvent)
+  }
+  // ⋮ — Request Retest, as in the table's row menu (after a submit; not for Mock tests).
+  const cardMenu = (item: ModuleAssessmentCardData): CardMenuItem[] => {
+    const row = cardRows.find(r => r.exercise._id === item.id)
+    if (!row || row.mock || !row.isSubmitted) return []
+    const pending = pendingRetestIds.has(row.exercise._id)
+    return [{
+      key: 'retest',
+      label: pending ? 'Request Pending' : 'Request Retest',
+      icon: pending ? <Clock size={15} /> : <RotateCcw size={15} />,
+      disabled: pending,
+      hint: pending ? 'A retest request is already pending' : undefined,
+      onSelect: () => setRetestModalExercise(row.exercise),
+    }]
   }
 
   // ── Table ────────────────────────────────────────────────────────────────────
@@ -1987,10 +2085,18 @@ export default function Assessments({
         document.body
       )}
 
-      {/* Assessment List — flat panel matching the We_Do assignments +
+      {layout === 'cards' ? (
+        <ModuleAssessmentsView
+          role="student"
+          items={cardRows.map(r => r.card)}
+          onStudentAction={onCardAction}
+          menuFor={cardMenu}
+        />
+      ) : (
+      /* Assessment List — flat panel matching the We_Do assignments +
           student exercises list. No card chrome, horizontal gutter
           provides the breathing space. Header/toolbar: search anchored
-          left, Filter on the right. */}
+          left, Filter on the right. */
       <div
         className="flex flex-col h-full bg-surface"
         style={{
@@ -2361,6 +2467,7 @@ export default function Assessments({
           </div>
         )}
       </div>
+      )}
 
     </>
   )

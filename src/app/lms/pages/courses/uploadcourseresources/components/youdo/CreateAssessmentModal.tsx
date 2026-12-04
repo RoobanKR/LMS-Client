@@ -113,7 +113,7 @@ function computeEditSavedSteps(exercise: any): Set<string> {
 const CreateAssessmentModal: React.FC<ExerciseSettingsProps> = ({
   hierarchyData, nodeId, nodeName, nodeType, subcategory, courseId, onSave = () => {}, onClose,
   isEditing = false, tabType = 'You_Do', initialData, exercise_Id, exerciseData: preloadedExercise, configuredLanguages,
-  defaultTestType
+  defaultTestType, focusSection
 }) => {
   injectFonts();
 
@@ -195,7 +195,7 @@ const CreateAssessmentModal: React.FC<ExerciseSettingsProps> = ({
     // Assessments created here are always graded; the loader overwrites this
     // when editing one that isn't.
     isGraded: true,
-    totalDuration: 60, totalMarks: 0, totalMarksMCQ: 0, totalMarksProgramming: 0,
+    totalDuration: initialData?.totalDuration || 60, totalMarks: 0, totalMarksMCQ: 0, totalMarksProgramming: 0,
     mcqConfig: {
       questionConfigType: 'general',
       generalQuestionCount: 0,
@@ -303,7 +303,7 @@ const CreateAssessmentModal: React.FC<ExerciseSettingsProps> = ({
     isSectionBased: false,
     sections: [],
     // Final step — selected course topics + assessment instructions (persisted).
-    selectedTopics: [],
+    selectedTopics: initialData?.selectedTopics || [],
     instructions: '',
   });
 
@@ -1121,6 +1121,19 @@ const CreateAssessmentModal: React.FC<ExerciseSettingsProps> = ({
   }, [currentStep, isSectionBased]);
 
   const steps = useMemo(() => getSteps(), [getSteps]);
+
+  // Open at one section (`focusSection`, e.g. "Schedule" for Reschedule) —
+  // once, after an edit has loaded the assessment into the form.
+  const focusDoneRef = useRef(false);
+  useEffect(() => {
+    if (!focusSection || focusDoneRef.current || isHydratingEdit) return;
+    const step = steps.find(s => s.title === focusSection);
+    if (!step) return;
+    focusDoneRef.current = true;
+    setExpandedSteps(prev => new Set(prev).add(step.id));
+    setCurrentStep(step.id);
+    setTimeout(() => document.getElementById(`assessment-section-${step.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+  }, [focusSection, isHydratingEdit, steps]);
 
   const validateExerciseDetails = useCallback((): ValidationErrors => {
     const e: ValidationErrors = {};

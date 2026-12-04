@@ -43,7 +43,9 @@ onSave?: (payload: any) => void;
   onClose: () => void;
   isEditing?: boolean;
   tabType?: "I_Do" | "We_Do" | "You_Do";
-  initialData?: any;
+  // A NEW assessment's starting values (module Assessments: the slot's
+  // covered topics and its Course Structure hours). Ignored when editing.
+  initialData?: { selectedTopics?: { id: string; title: string; level: number }[]; totalDuration?: number };
   exercise_Id?: string;
   exerciseData?: any;   // pre-loaded raw exercise — skips API fetch on edit
   courseId?: string;
@@ -53,6 +55,9 @@ onSave?: (payload: any) => void;
   // Which Mock/Final tab the create flow was launched from — pre-selects the
   // Test Type in Exercise Details so the new assessment lands on that tab.
   defaultTestType?: "mock" | "final";
+  // Open with this section expanded and scrolled to (e.g. "Schedule" for
+  // the module Assessments card's Reschedule).
+  focusSection?: string;
 }
 // assessments/types.ts - Add these to existing types
 

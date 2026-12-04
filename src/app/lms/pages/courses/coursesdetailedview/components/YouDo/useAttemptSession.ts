@@ -25,10 +25,12 @@
 // answer write ultimately lands on the existing /courses/answers/submit
 // endpoint via the queue — the grader is untouched.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { API_BASE_URL } from "@/lib/http";
 import { getToken } from "@/lib/session";
 import { enqueue, count as queueCount, flush as queueFlush, dropAll, newClientEventId, type PendingAnswer } from "./attemptStorage";
+import NotStartedScreen from "./NotStartedScreen";
 
 // ── Types ─────────────────────────────────────────────────────────────────
 export type AttemptStatus = "active" | "submitted" | "terminated";
@@ -101,6 +103,10 @@ export interface UseAttemptSessionResult {
   /** Student action: send /attempt/request-resume. Idempotent. After success,
    *  attempt.resumeState becomes 'awaiting_approval'. */
   requestResume: () => Promise<{ ok: boolean }>;
+  /** Set while the server refuses to start the test because its start time
+   *  hasn't come yet by the server's clock. The hook itself shows a
+   *  full-screen notice with a countdown (NotStartedScreen) meanwhile. */
+  notStarted: { startsAt: string } | null;
 }
 
 export interface SaveAnswerParams {
@@ -175,6 +181,8 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
     typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "online"
   );
   const [queueSize, setQueueSize] = useState(0);
+  // The server's "not started yet" refusal: when the test opens + clock offset.
+  const [notStarted, setNotStarted] = useState<{ startsAt: string; clockOffsetMs: number } | null>(null);
 
   // Refs to avoid re-triggering effects on every state churn.
   const attemptRef = useRef<AttemptShape | null>(null);
@@ -197,6 +205,7 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
         attempt: AttemptShape; canResume: boolean; requiresApproval?: boolean; serverNow: string;
       }>(START, { method: "POST", body: JSON.stringify(startBody) });
 
+      setNotStarted(null);
       setAttempt(startResp.attempt);
       setCanResume(startResp.canResume);
       setRequiresApproval(!!startResp.requiresApproval);
@@ -220,7 +229,18 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
         setRequiresApproval(!!stateResp.requiresApproval);
       }
     } catch (err: any) {
-      console.error("[useAttemptSession] start/state failed:", err);
+      if (err?.body?.code === "not_started" && err.body.startsAt) {
+        // Too early by the server's clock (Server/utils/youDoStartGate.js).
+        const serverNow = Date.parse(err.body.serverNow);
+        setNotStarted({
+          startsAt: String(err.body.startsAt),
+          clockOffsetMs: Number.isNaN(serverNow) ? 0 : serverNow - Date.now(),
+        });
+        // Nothing was started, so the list shouldn't offer "Resume".
+        try { window.localStorage.removeItem("ex_in_progress_" + exerciseId); } catch { /* ignore */ }
+      } else {
+        console.error("[useAttemptSession] start/state failed:", err);
+      }
       setError(err?.message || "Failed to start assessment");
     } finally {
       setLoading(false);
@@ -228,6 +248,34 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   }, [enabled, exerciseId, courseId, nodeId, nodeType, subcategory, category, totalQuestions, durationMinutesHint]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // ── "Not started yet" notice ────────────────────────────────────────────
+  // Rendered into its own root on <body>, over whatever the page shows, so
+  // every test page gets it without wiring. Start asks the server again.
+  const noticeRootRef = useRef<Root | null>(null);
+  const noticeOpen = notStarted != null;
+  useEffect(() => {
+    if (!noticeOpen) return;
+    const host = document.createElement("div");
+    host.setAttribute("data-attempt-not-started", "");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    noticeRootRef.current = root;
+    return () => {
+      noticeRootRef.current = null;
+      // After this commit: React warns when a root unmounts mid-render.
+      window.setTimeout(() => { root.unmount(); host.remove(); }, 0);
+    };
+  }, [noticeOpen]);
+  useEffect(() => {
+    if (!notStarted || !noticeRootRef.current) return;
+    noticeRootRef.current.render(createElement(NotStartedScreen, {
+      startsAt: notStarted.startsAt,
+      clockOffsetMs: notStarted.clockOffsetMs,
+      onStart: load,
+      starting: loading,
+    }));
+  }, [notStarted, loading, load]);
 
   // ── Countdown — elapsed-time model with wall-clock fallback ─────────────
   // Preferred: `attempt.remainingSeconds` (server-computed, frozen at
@@ -483,10 +531,11 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
     timeLeftSeconds, hasTimer, netStatus, queueCount: queueSize,
     saveAnswer, setCurrentQuestion, submit, refresh: load, requestResume,
+    notStarted: notStarted ? { startsAt: notStarted.startsAt } : null,
   }), [
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
     timeLeftSeconds, hasTimer, netStatus, queueSize,
-    saveAnswer, setCurrentQuestion, submit, load, requestResume,
+    saveAnswer, setCurrentQuestion, submit, load, requestResume, notStarted,
   ]);
 
   return value;

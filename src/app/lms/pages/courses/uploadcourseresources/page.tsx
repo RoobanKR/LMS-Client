@@ -61,7 +61,12 @@ import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout";
 import { usesTrainerShellRole } from "@/lib/dashboardRoutes";
 
 import { CourseSidebar } from "./components/Coursesidebar";
-import { transformToCourseNodes } from "./components/courseTree";
+import { transformToCourseNodes, withAssessmentNodes } from "./components/courseTree";
+// Module "Assessment" items: where they go (Course Structure's merged You Do
+// assessment hours) and the page they open — the module's own You Do ›
+// Assessment list, laid out as cards.
+import { useAssessmentGroups } from "@/apiServices/moduleAssessments";
+import Assessment, { type ModuleAssessmentSlot } from "./components/youdo/Assessment";
 import { CourseContent } from "./components/Coursecontent";
 // Warm-prefetch plumbing: the exact query keys + fetchers the We Do / You Do
 // section components read on mount, so a first node visit can load their
@@ -803,6 +808,11 @@ export default function DynamicLMSCoordinator() {
     refetchOnReconnect: false,
   });
   const resourceBatchCtx = batchCtxResponse?.data ?? null;
+  // A module's assessments live under You Do — per batch only when this
+  // course keeps You Do separate for each batch.
+  const youDoIsBatchWise =
+    !!resourceBatchCtx && resourceBatchCtx.mode !== "no-batches" && resourceBatchCtx.mode !== "shared"
+    && (resourceBatchCtx.batchwiseElements || []).includes("You_Do");
   const [activeBatchId, setActiveBatchIdState] = useState<string>("");
 
   // Reconcile the remembered selection against what the server says exists —
@@ -906,8 +916,20 @@ export default function DynamicLMSCoordinator() {
   const delLS = (key: string) => localStorage.removeItem(key);
   // ── Core state ────────────────────────────────────────────────────────────────
   const [courseData, setCourseData] = useState<CourseNode[]>([]);
+  // The sidebar's tree also carries each module's "Assessment" items.
+  const { data: assessmentGroups } = useAssessmentGroups(courseId);
+  const sidebarCourseData = useMemo(
+    () => withAssessmentNodes(courseData, assessmentGroups),
+    [courseData, assessmentGroups],
+  );
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const [selectedNode, setSelectedNode] = useState<CourseNode | null>(null);
+  // The open Assessment item's slot (its group and its module's other slots).
+  const moduleSlot = useMemo<ModuleAssessmentSlot | undefined>(() =>
+    selectedNode?.type === "assessment" && selectedNode.originalData?.group
+      ? { group: selectedNode.originalData.group, moduleGroups: selectedNode.originalData.moduleGroups || [selectedNode.originalData.group] }
+      : undefined,
+  [selectedNode]);
   const [activeTab, setActiveTab] = useState<"I_Do" | "We_Do" | "You_Do" | null>(() => getLS("lms_selected_tab") as any || null);
   const [activeSubcategory, setActiveSubcategory] = useState(() =>
     getLS("lms_selected_tab") === "You_Do"
@@ -1856,6 +1878,26 @@ const refreshContentData = useCallback(async (node: CourseNode, backendData?: an
     // Prevent duplicate selections
     if (selectedNode?.id === node.id) return;
 
+    // A module's Assessment item has no node content to load: its page reads
+    // the module's assessments itself.
+    if (node.type === "assessment") {
+      setIsNodeSelected(true);
+      setSelectedNodePersistent(node);
+      const asmtPath = findPathToNode(sidebarCourseData, node.id);
+      if (asmtPath?.length) {
+        setExpandedNodes((prev) => {
+          const n = new Set(prev);
+          asmtPath.forEach((id) => n.add(id));
+          setLS("lms_expanded_nodes", JSON.stringify([...n]));
+          return n;
+        });
+      }
+      updateNavState({ currentFolderPath: [], currentFolderId: null });
+      setBreadcrumbs(generateBreadcrumbs(node));
+      setIsContentLoading(false);
+      return;
+    }
+
     // Check if we have cached data for this node
     const hasCachedData = cachedContentData[node.id] !== undefined;
 
@@ -1915,7 +1957,7 @@ const refreshContentData = useCallback(async (node: CourseNode, backendData?: an
     if (node.type === "topic" || node.type === "subtopic") {
       updateURL({ nodeId: node.id, activeTab, activeSubcategory });
     }
-  }, [courseData, selectedNode, activeTab, activeSubcategory, subcategories, findPathToNode, generateBreadcrumbs, cachedContentData, loadNodePedagogy]);
+  }, [courseData, sidebarCourseData, selectedNode, activeTab, activeSubcategory, subcategories, findPathToNode, generateBreadcrumbs, cachedContentData, loadNodePedagogy]);
 
 
   const getParentNodeName = useCallback((node: CourseNode, targetType: string): string => {
@@ -3889,7 +3931,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   }, [activeTab, activeSubcategory, activeBatchId, courseId, queryClient]);
 
   useEffect(() => {
-    if (selectedNode && !isRestoringFromAnalytics && !contentData[selectedNode.id]) {
+    if (selectedNode && selectedNode.type !== "assessment" && !isRestoringFromAnalytics && !contentData[selectedNode.id]) {
       const warmId = selectedNode.id;
       setNodeWarmupId(warmId);
       Promise.allSettled([
@@ -4346,7 +4388,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                 : undefined}
             >
             <CourseSidebar
-              courseData={courseData}
+              courseData={sidebarCourseData}
               selectedNode={selectedNode}
               expandedNodes={expandedNodes}
               sidebarWidth={sidebarWidth}
@@ -4394,14 +4436,19 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                 breadcrumbs={breadcrumbs}
                 right={
                   <div className="flex items-center" style={{ gap: 10 }}>
+                    {/* A module's Assessment page has no I/We/You Do tabs, so
+                        no I Do banner — only the batch picker, and only when
+                        its assessments (You Do) are kept per batch. */}
+                    {(selectedNode?.type !== "assessment" || youDoIsBatchWise) && (
                     <BatchScopeBar
                       ctx={resourceBatchCtx}
-                      activeTab={activeTab}
+                      activeTab={selectedNode?.type === "assessment" ? "You_Do" : activeTab}
                       activeBatchId={activeBatchId}
                       onSelectBatch={handleSelectBatch}
                       canSwitchBatch={parentSection.canSwitchBatch}
                       courseId={courseId || ""}
                     />
+                    )}
                     <NotificationBell />
                   </div>
                 }
@@ -4427,7 +4474,28 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                     the same guarantee for batch switches, which reset the
                     content caches outside the warmup path. A node already in
                     `contentData` skips both — revisits paint instantly. */}
-                {(!courseData.length || !selectedNode || nodeWarmupId === selectedNode.id || (isContentLoading && !contentData[selectedNode.id])) ? (
+                {selectedNode?.type === "assessment" && moduleSlot ? (
+                  // A module's Assessment item: its assessments (the module's
+                  // own You Do › Assessment records that belong to this slot).
+                  <Assessment
+                    key={`${selectedNode.id}-${activeBatchId || "shared"}`}
+                    nodeId={moduleSlot.group.moduleId}
+                    nodeName={selectedNode.originalData?.moduleName || ""}
+                    subcategory="assesment"
+                    subcategoryLabel={subcategories.You_Do.find(s => s.key === "assesment")?.label || "Assessment"}
+                    courseId={courseId || undefined}
+                    nodeType="module"
+                    configuredLanguages={configuredLanguages}
+                    batchId={activeBatchId}
+                    hierarchyData={{
+                      courseName: courseStructureResponse?.data?.courseName || "",
+                      moduleName: selectedNode.originalData?.moduleName || "",
+                      submoduleName: "", topicName: "", subtopicName: "",
+                      nodeType: "module", level: 1,
+                    }}
+                    moduleSlot={moduleSlot}
+                  />
+                ) : (!courseData.length || !selectedNode || nodeWarmupId === selectedNode.id || (isContentLoading && !contentData[selectedNode.id])) ? (
                   <div className="flex items-center justify-center h-full w-full" style={{ background: T.bg }}>
                     <ContentSkeleton />
                   </div>

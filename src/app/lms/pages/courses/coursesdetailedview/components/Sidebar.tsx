@@ -8,11 +8,13 @@ import {
   Layers,
   Crown, ArrowRight, ChevronsUpDown, ChevronsDownUp,
   AlertTriangle, PanelLeftClose, File as FileIcon, Folder, CheckCircle2,
+  ClipboardCheck,
 } from "lucide-react"
 import { FONT_PRIMARY, FONT_INTER_IMPORT } from "./types/constants"
 import { CourseData, SelectedItem, SelectedItemType, TopicProgressMap, TopicStatus } from "./types/types"
 import { fetchAllPedagogyViews } from "../../../../../../apiServices/pedagogyAndModuleAdd/pedagogy"
 import { groupByPhase } from "@/lib/phaseGroups"
+import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 
 /* ─── Design Tokens ──────────────────────────────────────────────────────── */
 const C = {
@@ -305,11 +307,12 @@ const PhaseRow: React.FC<{
   )
 }
 
-/* ─── Leaf row (topic / subtopic — a "file") ──────────────────────────────── */
+/* ─── Leaf row (topic / subtopic — a "file"; or a module "Assessment" item) ── */
 const LeafRow: React.FC<{
   title: string; isSelected: boolean; isCurrentTopic?: boolean; onClick: () => void
   done?: boolean
-}> = ({ title, isSelected, isCurrentTopic, onClick, done }) => {
+  assessment?: boolean
+}> = ({ title, isSelected, isCurrentTopic, onClick, done, assessment }) => {
   const [hover, setHover] = useState(false)
   return (
     <div
@@ -325,7 +328,9 @@ const LeafRow: React.FC<{
         transition: "background 0.12s",
       }}
     >
-      {done
+      {assessment
+        ? <ClipboardCheck size={15} strokeWidth={1.8} color={isSelected ? C.accent : TREE.file} style={{ flexShrink: 0 }} />
+        : done
         ? <CheckCircle2 size={15} strokeWidth={2} color="#16a34a" style={{ flexShrink: 0 }} />
         : <FileIcon size={15} strokeWidth={1.8} color={isSelected ? C.accent : TREE.file} style={{ flexShrink: 0 }} />}
       <span style={{
@@ -550,6 +555,8 @@ interface SidebarProps {
   topicProgress?: TopicProgressMap | null
   /** @deprecated legacy prop kept only to avoid breaking older call sites. */
   studentProgress?: { visitedNodes: string[]; openedResources: string[] } | null
+  /** Module "Assessment" items (Course Structure's merged You Do assessment hours). */
+  assessmentGroups?: AssessmentGroup[]
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -557,7 +564,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   expandedModules, expandedSubModules, expandedTopics,
   sidebarSearch, onItemSelect,
   onToggleModule, onToggleSubModule, onToggleTopic,
-  courseId, currentTopicId, topicProgress,
+  courseId, currentTopicId, topicProgress, assessmentGroups,
 }) => {
   const [pedagogyViews, setPedagogyViews] = useState<PedagogyView[]>([])
   // Phase dropdowns the student opened / closed by hand; others follow the
@@ -620,6 +627,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const totalLessons = filtered.reduce((s: number, m: any) => s + leafProgress(m).total, 0)
   const courseName = courseData.courseName || "Course"
 
+  // Module "Assessment" items: right after the last topic a merged cell
+  // covers, or at the end of the module when it covers the whole module.
+  const asmtAfter = new Map<string, AssessmentGroup[]>()
+  const asmtAtEnd = new Map<string, AssessmentGroup[]>()
+  for (const g of assessmentGroups || []) {
+    const [map, at] = g.wholeModule ? [asmtAtEnd, g.moduleId] : [asmtAfter, g.anchorTopicId]
+    map.set(at, [...(map.get(at) || []), g])
+  }
+  // `hierarchy`: the item's parents (module, sub-module) — it is no course node.
+  const assessmentRow = (g: AssessmentGroup, hierarchy: string[]) => (
+    <TreeChild key={g.key}>
+      <LeafRow
+        title="Assessment"
+        assessment
+        isSelected={selectedItem?.id === g.key}
+        onClick={() => sel(g.key, "Assessment", "assessment", hierarchy)}
+      />
+    </TreeChild>
+  )
+
   // Recursive tree renderer — folder when the node has children, file-leaf otherwise.
   const renderNode = (
     node: any,
@@ -673,10 +700,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Guide line sits under the chevron's centre; each child gets a tick. */}
           <div style={{ marginLeft: 13, borderLeft: `1px solid ${TREE.line}`, paddingBottom: 2 }}>
             {kids.list.map((child: any) => (
-              <TreeChild key={child._id}>
-                {renderNode(child, kids.childType, [...hierarchy, child._id], depth + 1)}
-              </TreeChild>
+              <React.Fragment key={child._id}>
+                <TreeChild>
+                  {renderNode(child, kids.childType, [...hierarchy, child._id], depth + 1)}
+                </TreeChild>
+                {(asmtAfter.get(child._id) || []).map(g => assessmentRow(g, hierarchy))}
+              </React.Fragment>
             ))}
+            {type === "module" && (asmtAtEnd.get(node._id) || []).map(g => assessmentRow(g, hierarchy))}
           </div>
         </AnimCollapse>
       </div>

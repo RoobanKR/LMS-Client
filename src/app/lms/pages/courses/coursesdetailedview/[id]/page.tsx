@@ -28,6 +28,8 @@ import ImageViewer from "../components/ImageViewer"
 import WordViewer from "../components/word-viewer"
 import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
+import ModuleAssessmentsStudent, { readAssessmentReturn } from "../components/ModuleAssessmentsStudent"
+import { useAssessmentGroups, useServerClockOffset } from "@/apiServices/moduleAssessments"
 import { useTheme as useNextTheme } from "next-themes"
 import DBQueryEditor from "@/app/lms/pages/courses/coursesdetailedview/components/db-queryEditor"
 import { toast, ToastContainer } from 'react-toastify'
@@ -203,6 +205,11 @@ export default function LMSPage() {
   const courseId = params?.id as string
   const queryClient = useQueryClient()
   const courseDetailQuery = useCourseDetailQuery(courseId)
+  // Module "Assessment" items in the sidebar (Course Structure's merged You Do
+  // assessment hours), and the server's clock for their Start buttons.
+  const assessmentGroupsQuery = useAssessmentGroups(courseId)
+  const assessmentGroups = assessmentGroupsQuery.data
+  const clockOffsetMs = useServerClockOffset(courseId)
 
   // ── Direct-URL gate ──────────────────────────────────────────────────────
   // The course list disables the card for a suspended or dropped student, but
@@ -1183,6 +1190,28 @@ const subcategories = useMemo(() => {
       nid = localStorage.getItem('lms_student_selected_node_id')
       if (!sm) sm = localStorage.getItem('lms_student_selected_method')
       if (!sa) sa = localStorage.getItem('lms_student_selected_activity')
+    }
+    // A module "Assessment" item ("asmt-<topic id>") is no course node: reopen
+    // it at its topic's place. A test started from one comes back with the
+    // module as restoreNodeId (the test is stored there) — back to the item.
+    const asmtId = nid && fromUrl && sm === 'you-do' ? (readAssessmentReturn(nid) || nid) : nid
+    if (asmtId && asmtId.startsWith('asmt-')) {
+      const topicId = asmtId.slice('asmt-'.length)
+      let parents: string[] | null = null
+      for (const m of courseData.modules as any[]) {
+        if (m.topics?.some((t: any) => t._id === topicId)) { parents = [m._id]; break }
+        const sub = (m.subModules || []).find((sm2: any) => sm2.topics?.some((t: any) => t._id === topicId))
+        if (sub) { parents = [m._id, sub._id]; break }
+      }
+      if (parents) {
+        const [moduleId, subModuleId] = parents
+        handleItemSelect(asmtId, 'Assessment', 'assessment', parents)
+        setExpandedModules(p => new Set(p).add(moduleId))
+        if (subModuleId) setExpandedSubModules(p => new Set(p).add(subModuleId))
+        if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
+        setIsLoading(false)
+        return
+      }
     }
     if (nid) {
       const restore = (id: string, title: string, type: SelectedItemType, hier: string[], ped?: any) => {
@@ -2458,6 +2487,7 @@ const getExercisesForActivity = (): any[] => {
               courseId={courseId}
               studentProgress={studentProgress}
               topicProgress={courseData?.topicProgress}
+              assessmentGroups={assessmentGroups}
             />
           )}
         </CourseSidebar>
@@ -2497,6 +2527,7 @@ const getExercisesForActivity = (): any[] => {
                   courseId={courseId}
                   studentProgress={studentProgress}
                   topicProgress={courseData?.topicProgress}
+                  assessmentGroups={assessmentGroups}
                 />
               )}
             </CourseSidebar>
@@ -2587,7 +2618,7 @@ const getExercisesForActivity = (): any[] => {
               onSummaryClick={() => setShowSummary(v => !v)}
               onMenuClick={() => setSidebarOpen(v => !v)}
               onNotesClick={() => setShowNotesPanel(v => !v)}
-              tabs={(
+              tabs={selectedItem?.type === 'assessment' ? undefined : (
                 <MainTabs
                   selectedNode={!!selectedItem}
                   activeTab={activeTab}
@@ -2607,7 +2638,7 @@ const getExercisesForActivity = (): any[] => {
             <div className="flex-1 min-w-0 flex flex-col overflow-clip min-h-0 bg-white">
               {/* Secondary tab rows only — the main pedagogy tabs live in the
                   TopBar's left slot (single header row). */}
-              {!isHeaderCollapsed && (
+              {!isHeaderCollapsed && selectedItem?.type !== 'assessment' && (
                 <TabBar
                   selectedNode={!!selectedItem}
                   activeTab={activeTab}
@@ -2894,8 +2925,28 @@ const getExercisesForActivity = (): any[] => {
                 </div>
               )}
 
+              {/* ── MODULE ASSESSMENTS — the sidebar's "Assessment" item (no tabs) ── */}
+              {selectedItem?.type === 'assessment' && (
+                <div className="sb-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-6 sm:py-6 animate-[fadeIn_.4s_ease_both]">
+                  <ModuleAssessmentsStudent
+                    key={selectedItem.id}
+                    itemKey={selectedItem.id}
+                    groups={assessmentGroups}
+                    groupsLoading={assessmentGroupsQuery.isLoading}
+                    modules={courseData?.modules as any[]}
+                    courseId={courseId}
+                    courseName={courseData?.courseName || ''}
+                    subcategory={subcategories.You_Do.find(s => ASSESSMENT_SUBCATEGORY_KEYS.has(normalizeKey(s.key)))?.key || 'assesment'}
+                    studentAnswers={getStudentAnswers()}
+                    clockOffsetMs={clockOffsetMs}
+                    onExerciseSelect={handleExerciseSelect}
+                    onSectionSubmit={refreshCourseData}
+                  />
+                </div>
+              )}
+
               {/* ── ITEM SELECTED — Overview tab (premium Submodule Details redesign) ── */}
-              {selectedItem && activeTab === "Overview" && (() => {
+              {selectedItem && selectedItem.type !== 'assessment' && activeTab === "Overview" && (() => {
                 const typeLabel = selectedItem.type.charAt(0).toUpperCase() + selectedItem.type.slice(1)
                 const TypeBadgeIcon = detailTypeIcon(selectedItem.type)
                 const hrs = hoursMap[selectedItem.id] || 0
@@ -3016,7 +3067,7 @@ const getExercisesForActivity = (): any[] => {
               })()}
 
               {/* ── ITEM SELECTED — I Do / We Do / You Do tab content ── */}
-              {selectedItem && activeTab !== "Overview" && (
+              {selectedItem && selectedItem.type !== 'assessment' && activeTab !== "Overview" && (
                 <div className="flex-1 min-w-0 overflow-clip min-h-0 flex flex-col p-2 sm:p-3.5 gap-3">
                   {currentFolder && (() => {
                     // If the root folder of this path belongs to a group, inject a group crumb
@@ -3157,6 +3208,8 @@ const getExercisesForActivity = (): any[] => {
                             selectedItem,
                             currentHierarchy,
                             studentAnswers: getStudentAnswers(),
+                            // Start buttons open by the server's clock.
+                            clockOffsetMs,
                           }
 
                           // We Do → regular exercises only. You Do > Practice uses the

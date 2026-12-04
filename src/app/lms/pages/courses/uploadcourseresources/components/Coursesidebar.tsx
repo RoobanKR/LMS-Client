@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   File as FileIcon,
   Folder,
   Layers,
@@ -62,6 +63,7 @@ const typeTones: Record<CourseNode["type"], { icon: string; label: string }> = {
   submodule: { icon: T.textSub,    label: T.textSub },
   topic:     { icon: T.textFaint,  label: T.textFaint },
   subtopic:  { icon: T.textFaint,  label: T.textFaint },
+  assessment: { icon: T.textFaint, label: T.textFaint },
 };
 
 const toneFor = (type: CourseNode["type"]) => typeTones[type] ?? typeTones.topic;
@@ -114,6 +116,7 @@ const NodeIcon = ({
   const props = { size, strokeWidth: 1.8, color: c };
   if (type === "course")    return <BookOpen  {...props} />;
   if (type === "module" || type === "submodule") return <Folder {...props} fill={c} />;
+  if (type === "assessment") return <ClipboardCheck {...props} />;
   return <FileIcon {...props} />;
 };
 
@@ -284,8 +287,10 @@ const TREE = {
 };
 
 /** Lessons ("files") under a node — the right-hand count on folder rows. */
+// A module's "Assessment" item is not a lesson.
 const leafCount = (node: CourseNode): number =>
-  node.children?.length ? node.children.reduce((s, c) => s + leafCount(c), 0) : 1;
+  node.type === "assessment" ? 0
+    : node.children?.length ? node.children.reduce((s, c) => s + leafCount(c), 0) : 1;
 
 interface TreeNodeProps {
   node: CourseNode;
@@ -350,6 +355,8 @@ const TreeNode: React.FC<TreeNodeProps> = ({
             color={folderColor} fill={folderColor}
             style={{ flexShrink: 0 }}
           />
+        ) : node.type === "assessment" ? (
+          <ClipboardCheck size={15} strokeWidth={1.8} color={isSelected ? T.acc : TREE.file} style={{ flexShrink: 0 }} />
         ) : (
           <FileIcon size={15} strokeWidth={1.8} color={isSelected ? T.acc : TREE.file} style={{ flexShrink: 0 }} />
         )}

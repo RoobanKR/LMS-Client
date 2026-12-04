@@ -462,15 +462,30 @@ function getEvaluation(ex: any): { label: string; description: string } {
   };
 }
 
-/** Availability gate — mirrors the list's getExerciseAvailability. */
-function computeAvailability(ex: any): { canStart: boolean; message: string; tone: "ok" | "warn" | "blocked" } {
-  const now = new Date();
+/** "HH:MM:SS" until a time less than a day away, else "". */
+function startsInLabel(leftMs: number): string {
+  if (!(leftMs > 0) || leftMs >= 24 * 3600e3) return "";
+  const total = Math.ceil(leftMs / 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+}
+
+/**
+ * Availability gate — mirrors the list's getExerciseAvailability. `nowMs` is
+ * the SERVER's time (see the page's clock below), the same clock the server
+ * checks when a test is started.
+ */
+function computeAvailability(ex: any, nowMs: number = Date.now()): { canStart: boolean; message: string; tone: "ok" | "warn" | "blocked" } {
+  const now = new Date(nowMs);
   const ap = ex?.availabilityPeriod || {};
   const start = ap.startDate ? new Date(ap.startDate) : null;
   const end = ap.endDate ? new Date(ap.endDate) : null;
   const grace = ap.gracePeriodAllowed && ap.gracePeriodDate ? new Date(ap.gracePeriodDate) : null;
   const cutoff = ap.cutOffEnabled && ap.cutOffDate ? new Date(ap.cutOffDate) : null;
-  if (start && now < start) return { canStart: false, message: `Opens ${formatDateTime(ap.startDate)}`, tone: "blocked" };
+  if (start && now < start) {
+    const left = startsInLabel(start.getTime() - nowMs);
+    return { canStart: false, message: `Opens ${formatDateTime(ap.startDate)}${left ? ` · starts in ${left}` : ""}`, tone: "blocked" };
+  }
   if (grace && end && now > end && now <= grace) return { canStart: true, message: `Grace period until ${formatDateTime(ap.gracePeriodDate)}`, tone: "warn" };
   if (end && now <= end) return { canStart: true, message: "", tone: "ok" };
   if (cutoff && end && now > end && now <= cutoff) return { canStart: true, message: `Late submission until ${formatDateTime(ap.cutOffDate)}`, tone: "warn" };
@@ -697,7 +712,55 @@ function InstructionsContent() {
   const ap = exercise?.availabilityPeriod || {};
   const isGraded = exercise?.isGraded !== false;
   const security = useMemo(() => normalizeSecurityConfig(exercise?.securitySettings || {}), [exercise]);
-  const availability = useMemo(() => (exercise ? computeAvailability(exercise) : null), [exercise]);
+
+  // ── The server's clock ────────────────────────────────────────────────────
+  // Start opens at the test's start time by the SERVER's clock — the one it
+  // checks when the test is started — not by this computer's, which may be
+  // wrong. The attempt-state call (read-only) carries the server's time; if it
+  // fails, this computer's clock is used as before. Start stays off until
+  // the clock is known (at most 5 s).
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [clockReady, setClockReady] = useState(false);
+  useEffect(() => {
+    if (!exerciseId) { setClockReady(true); return; }
+    let cancelled = false;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 5000);
+    const sentAt = Date.now();
+    (async () => {
+      try {
+        const token = getToken() || localStorage.getItem("token") || "";
+        const res = await fetch(`${API_BASE}/courses/attempt/state?exerciseId=${encodeURIComponent(exerciseId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: ctrl.signal,
+        });
+        const data = await res.json().catch(() => null);
+        const serverNow = Date.parse(data?.serverNow);
+        // Against the request's midpoint, so the round trip counts half.
+        if (!cancelled && res.ok && !Number.isNaN(serverNow)) setClockOffsetMs(serverNow - (sentAt + Date.now()) / 2);
+      } catch { /* this computer's clock */ }
+      finally {
+        window.clearTimeout(timer);
+        if (!cancelled) setClockReady(true);
+      }
+    })();
+    return () => { cancelled = true; ctrl.abort(); window.clearTimeout(timer); };
+  }, [exerciseId]);
+
+  // Tick each second while the test hasn't opened yet, so Start turns on by itself.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const startMs = ap.startDate ? Date.parse(ap.startDate) : NaN;
+  const waitingForStart = !Number.isNaN(startMs) && nowMs + clockOffsetMs < startMs;
+  useEffect(() => {
+    if (!waitingForStart) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [waitingForStart]);
+
+  const availability = useMemo(
+    () => (exercise ? computeAvailability(exercise, nowMs + clockOffsetMs) : null),
+    [exercise, nowMs, clockOffsetMs],
+  );
   const totalQuestions = useMemo(() => getTotalQuestions(exercise), [exercise]);
   const totalMarks = useMemo(() => getTotalMarks(exercise), [exercise]);
   const passMark = useMemo(() => getPassMark(exercise), [exercise]);
@@ -898,7 +961,7 @@ function InstructionsContent() {
     );
   }
 
-  const canStart = acknowledged && !!availability?.canStart && !starting;
+  const canStart = acknowledged && clockReady && !!availability?.canStart && !starting;
   const metaBits = [
     assignedBy ? `Assigned by ${assignedBy}` : "",
     info.exerciseLevel ? titleCase(info.exerciseLevel) : "",
