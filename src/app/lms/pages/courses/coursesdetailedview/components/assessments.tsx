@@ -23,7 +23,7 @@ import ModuleAssessmentsView from "@/app/lms/pages/courses/components/moduleAsse
 import type {
   AsmtStatus, CardMenuItem, ModuleAssessmentCardData, StudentAction, StudentButtonKey,
 } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
-import { cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
+import { cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
 
@@ -1908,6 +1908,7 @@ export default function Assessments({
         durationLabel: durationLabel(exercise),
         status,
         student,
+        facts: cardFacts(exercise, subcategory),
       }
       return { exercise, card, mock, isSubmitted: isCompleted || limitReached || canRetake }
     })

@@ -38,6 +38,17 @@ export type StudentAction =
 /** Which of the card's student buttons was pressed. */
 export type StudentButtonKey = "main" | "again"
 
+/** The details table under the card's main row (built by cardFormat.cardFacts). */
+export interface AssessmentFacts {
+  testType: string | null      // "Final" / "Mock"
+  graded: boolean
+  totalMarks: number | null    // graded tests only
+  passMark: number | null      // graded tests with a pass mark set
+  attempts: string             // "1" / "Unlimited"
+  evaluation: string           // "Manual" / "Automation" / "AI Based"
+  languages: string | null     // "Java"
+}
+
 export interface ModuleAssessmentCardData {
   id: string
   name: string
@@ -48,6 +59,7 @@ export interface ModuleAssessmentCardData {
   durationLabel?: string | null  // "2 hrs"
   status: AsmtStatus
   student?: StudentAction
+  facts?: AssessmentFacts | null
 }
 
 export interface CardMenuItem {
@@ -143,6 +155,16 @@ const CSS = `
   .ma-act-hint { font-size: 11px; color: ${C.hint}; margin: 4px 0 0 16px; text-align: center; }
   .ma-act-row { display: flex; gap: 8px; margin-left: 16px; }
   .ma-act-row .ma-act { margin-left: 0; }
+  .ma-facts { padding: 0 18px 16px; overflow-x: auto; }
+  .ma-ftable { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid ${C.border}; border-radius: 10px; }
+  .ma-ftable th { width: 14.28%; background: #F8FAFC; color: ${C.muted}; font-size: 11.5px; font-weight: 600; text-align: left; padding: 8px 14px; border-bottom: 1px solid ${C.border}; white-space: nowrap; }
+  .ma-ftable th:first-child { border-top-left-radius: 9px; }
+  .ma-ftable th:last-child { border-top-right-radius: 9px; }
+  .ma-ftable td { color: ${C.text}; font-size: 13px; font-weight: 600; padding: 10px 14px; white-space: nowrap; }
+  .ma-ftable th + th, .ma-ftable td + td { border-left: 1px solid ${C.divider}; }
+  .ma-grade { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
+  .ma-grade.on { background: #ECFDF5; color: #15803D; }
+  .ma-grade.off { background: #F1F5F9; color: #475569; }
   .ma-menu { position: absolute; right: 0; top: 36px; z-index: 30; min-width: 196px; background: #fff; border: 1px solid ${C.border}; border-radius: 12px; box-shadow: 0 12px 32px rgba(15,23,42,0.12); padding: 6px; }
   .ma-menu button { width: 100%; display: flex; align-items: center; gap: 9px; padding: 9px 10px; border: none; background: none; border-radius: 8px; font-size: 13px; font-weight: 500; color: ${C.sub}; cursor: pointer; text-align: left; }
   .ma-menu button:hover:not(:disabled) { background: #F8FAFC; }
@@ -162,6 +184,7 @@ const CSS = `
     .ma-act-hint { margin-left: 0; }
     .ma-act-row { margin-left: 0; }
     .ma-act-row .ma-act { flex: 1; width: auto; }
+    .ma-ftable th, .ma-ftable td { padding-left: 10px; padding-right: 10px; }
   }
   @container ma (max-width: 520px) {
     .ma-head { flex-wrap: wrap; }
@@ -217,6 +240,33 @@ function Detail({ icon, label, full, children }: { icon: React.ReactNode; label:
         <div className="ma-cell-label">{label}</div>
         <div className="ma-cell-value" title={full || undefined}>{children}</div>
       </div>
+    </div>
+  )
+}
+
+/** One table under the card's main row: grading, marks and the test's rules. */
+function FactsTable({ f }: { f: AssessmentFacts }) {
+  const none = <span className="ma-none">—</span>
+  const pct = f.passMark != null && f.totalMarks ? Math.round((f.passMark / f.totalMarks) * 100) : null
+  const pass = f.graded && f.passMark != null ? `${f.passMark}${pct != null ? ` (${pct}%)` : ""}` : null
+  const cols: { key: string; label: string; value: React.ReactNode; full?: string | null }[] = [
+    { key: "type", label: "Test Type", value: f.testType || none, full: f.testType },
+    {
+      key: "grading", label: "Grading",
+      value: <span className={`ma-grade ${f.graded ? "on" : "off"}`}>{f.graded ? "Graded" : "Non-graded"}</span>,
+    },
+    { key: "marks", label: "Total Marks", value: f.graded && f.totalMarks ? f.totalMarks : none },
+    { key: "pass", label: "Pass Mark", value: pass || none, full: pass },
+    { key: "attempts", label: "Attempts", value: f.attempts, full: f.attempts },
+    { key: "eval", label: "Evaluation", value: f.evaluation, full: f.evaluation },
+    { key: "lang", label: "Language", value: f.languages || none, full: f.languages },
+  ]
+  return (
+    <div className="ma-facts">
+      <table className="ma-ftable">
+        <thead><tr>{cols.map(c => <th key={c.key} scope="col">{c.label}</th>)}</tr></thead>
+        <tbody><tr>{cols.map(c => <td key={c.key} title={c.full || undefined}>{c.value}</td>)}</tr></tbody>
+      </table>
     </div>
   )
 }
@@ -372,6 +422,7 @@ export default function ModuleAssessmentsView({
                   )}
                 </div>
               </div>
+              {item.facts && <FactsTable f={item.facts} />}
             </article>
           ))}
         </div>

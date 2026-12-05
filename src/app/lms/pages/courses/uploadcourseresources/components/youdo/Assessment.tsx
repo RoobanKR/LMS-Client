@@ -34,7 +34,7 @@ import ModuleAssessmentsView, {
   type AsmtStatus, type CardMenuItem, type ModuleAssessmentCardData,
 } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView";
 import {
-  cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel,
+  cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel,
 } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat";
 import { groupKeyForExercise, type AssessmentGroup } from "@/apiServices/moduleAssessments";
 import {
@@ -1035,8 +1035,9 @@ export default function Assessment({
         questions: asm.setup.maxQ || (Array.isArray(ex?.questions) ? ex.questions.length : 0) || asm.questions,
         durationLabel: durationLabel(ex),
         status: SLOT_STATUS[asm.status] ?? "draft",
+        facts: cardFacts(ex, subcategory),
       }));
-  }, [moduleSlot, rawExercises, assessments]);
+  }, [moduleSlot, rawExercises, assessments, subcategory]);
   // A new slot assessment starts on the slot's topics, timed to its Course
   // Structure hours.
   const slotInitialData = useMemo(() => moduleSlot ? {

@@ -1,6 +1,9 @@
 // Card text shared by the trainer and student module Assessments pages, read
 // from the assessment's own record (You Do exercise) — never stored twice.
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments";
+import type { AssessmentFacts } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView";
+import { isMockAssessment } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/mockTest";
+import { skillList } from "@/lib/skillLabels";
 
 const toDate = (v: any): Date | null => {
   if (!v) return null;
@@ -51,4 +54,176 @@ export function cardTopics(ex: any, group?: AssessmentGroup | null): { id: strin
   if (!saved.length) return group?.topics ?? [];
   const titleOf = new Map((group?.topics ?? []).map((t) => [t.id, t.title]));
   return saved.map((t: { id: string; title: string }) => ({ id: t.id, title: t.title || titleOf.get(t.id) || "Topic" }));
+}
+
+// ─── Details table: grading, marks and the test's rules ───────────────────────
+// Same rules as the student's instructions page (youdo/instructions/page.tsx:
+// getTotalMarks, getPassMark, getSubmissionAttempts), so the card and that
+// page always show the same numbers.
+const num = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const LEVELS = ["easy", "medium", "hard"] as const;
+type Level = (typeof LEVELS)[number];
+
+function levelCountsOf(cfg: any): Record<Level, number> | null {
+  if (!cfg) return null;
+  const t = cfg.questionConfigType;
+  const raw = t === "levelBased" ? cfg.levelBasedCounts
+    : t === "selectionLevel" || t === "selection" ? cfg.selectionLevelCounts
+      : null;
+  const bucket = raw || cfg.levelBasedCounts || cfg.selectionLevelCounts;
+  if (!bucket) return null;
+  const counts = { easy: num(bucket.easy), medium: num(bucket.medium), hard: num(bucket.hard) };
+  return counts.easy + counts.medium + counts.hard > 0 ? counts : null;
+}
+
+function levelTotalMarks(cfg: any, level: Level, count: number): number | null {
+  const s = cfg?.scoreSettings?.levelScoringConfiguration?.[level] || cfg?.levelScoring?.[level];
+  if (!s) return null;
+  if (s.type === "level_specific" && num(s.marksPerQuestion) > 0) return count * num(s.marksPerQuestion);
+  if (num(s.totalMarks) > 0) return num(s.totalMarks);
+  if (num(s.marksPerQuestion) > 0) return count * num(s.marksPerQuestion);
+  return null;
+}
+
+const isSectionBased = (ex: any): boolean => ex?.exerciseType === "SectionBased" || ex?.isSectionBased === true;
+
+const entriesOf = (v: any): any[] =>
+  Array.isArray(v) ? v
+    : v && typeof v === "object" ? Object.entries(v).map(([key, s]: [string, any]) => ({ ...(s as object), _recordKey: key }))
+      : [];
+
+/** A section's marks. MCQ sections often store only the per-question score. */
+function sectionMarks(s: any): number {
+  if (num(s?.totalMarks) > 0) return num(s.totalMarks);
+  const slice = num(s?.mcqSectionMarks) + num(s?.programmingSectionMarks);
+  if (slice > 0) return slice;
+  let m = 0;
+  const mc = s?.mcqConfig;
+  if (mc) {
+    const ss = mc.scoreSettings || {};
+    if (ss.scoreType === "questionSpecific" && num(ss.totalMarks) > 0) m += num(ss.totalMarks);
+    else m += num(mc.generalQuestionCount) * num(ss.equalDistribution);
+  }
+  const pc = s?.programmingConfig;
+  if (pc) {
+    const ss = pc.scoreSettings || {};
+    const cnt = num(pc.generalQuestionCount);
+    if (num(ss.equalDistribution) > 0) m += cnt * num(ss.equalDistribution);
+    else if (num(ss.totalMarks) > 0) m += num(ss.totalMarks);
+    else {
+      const counts = levelCountsOf(pc);
+      if (counts) LEVELS.forEach((l) => { m += levelTotalMarks(pc, l, counts[l]) || 0; });
+    }
+  }
+  return m;
+}
+
+/** All sections' marks; a total kept on `sections` fills a config that has none. */
+function sectionsTotal(ex: any): number {
+  const configs = ex?.sectionConfigs ? entriesOf(ex.sectionConfigs) : entriesOf(ex?.sections);
+  const extra = ex?.sectionConfigs ? entriesOf(ex?.sections) : [];
+  const byKey = new Map<string, number>();
+  for (const d of extra) {
+    const tm = num(d.totalMarks);
+    if (tm > 0) [d.name, d.sectionName, d._recordKey, d.id, d.sectionId].filter(Boolean).forEach((k: any) => byKey.set(String(k), tm));
+  }
+  return configs.reduce((sum: number, s: any, i: number) => {
+    let m = sectionMarks(s);
+    if (!(m > 0)) {
+      const name = s.name || s.sectionName || s._recordKey || s.id || s.sectionId || `Section ${i + 1}`;
+      const key = s._recordKey || s.id || s.sectionId || name;
+      m = byKey.get(String(name)) ?? byKey.get(String(key)) ?? m;
+    }
+    return sum + m;
+  }, 0);
+}
+
+function bucketMarks(qc: any): number {
+  const mcq = qc?.mcqQuestionConfiguration;
+  let m = 0;
+  if (mcq) m += num(mcq.mcqTotalMarks) || num(mcq.totalMarks) || num(mcq.totalMcqQuestions) * num(mcq.marksPerQuestion);
+  for (const key of ["programmingQuestionConfiguration", "othersQuestionConfiguration"]) {
+    const cfg = qc?.[key];
+    if (!cfg) continue;
+    const ss = cfg.scoreSettings || {};
+    if (num(ss.totalMarks) > 0) { m += num(ss.totalMarks); continue; }
+    const counts = levelCountsOf(cfg);
+    if (counts) LEVELS.forEach((l) => { m += levelTotalMarks(cfg, l, counts[l]) || 0; });
+    else m += num(cfg.generalQuestionCount) * num(ss.evenMarks);
+  }
+  return m;
+}
+
+function totalMarksOf(ex: any): number | null {
+  if (!ex || ex.isGraded === false) return null;
+  if (isSectionBased(ex)) {
+    const sum = sectionsTotal(ex);
+    if (sum > 0) return sum;
+  }
+  const info = ex.exerciseInformation || {};
+  if (num(info.totalMarks) > 0) return num(info.totalMarks);
+  const computed = bucketMarks(ex.questionConfiguration);
+  if (computed > 0) return computed;
+  const legacy = num(info.totalPoints);
+  return legacy > 0 ? legacy : null;
+}
+
+function passMarkOf(ex: any): number | null {
+  if (!ex || ex.isGraded === false) return null;
+  const g = ex.gradeSettings || {};
+  if (g.enablePassMark === false) return null;
+  const direct = g.combinedGradeToPass ?? g.mcqGradeToPass ?? g.programmingGradeToPass;
+  if (direct != null && direct !== "" && num(direct) > 0) return num(direct);
+  const spm = g.sectionPassMarks;
+  if (spm && typeof spm === "object") {
+    const sum = Object.values(spm).reduce((a: number, v: any) => a + num(v), 0);
+    if (sum > 0) return sum;
+  }
+  const parts = Array.isArray(g.sections) ? g.sections : [];
+  const partSum = parts.reduce((a: number, p: any) => a + num(p?.passMark), 0);
+  return partSum > 0 ? partSum : null;
+}
+
+function attemptsOf(ex: any): number {
+  if (!ex) return 1;
+  if (isSectionBased(ex)) {
+    const first = entriesOf(ex.sectionConfigs)[0];
+    return num(first?.submissionAttempts) || num(ex.questionConfiguration?.submissionAttempts) || 1;
+  }
+  const qc = ex.questionConfiguration || {};
+  return num(qc.programmingQuestionConfiguration?.submissionAttempts)
+    || num(qc.mcqQuestionConfiguration?.submissionAttempts)
+    || num(qc.othersQuestionConfiguration?.submissionAttempts)
+    || 1;
+}
+
+/** How submissions are scored, in the trainer's Evaluation Method words
+ *  (EvaluationMethodConfig: Manual / Automation / AI Based). MCQ answer keys
+ *  score by themselves, so they count as Automation. */
+function evaluationOf(ex: any): string {
+  if (ex?.exerciseType === "MCQ") return "Automation";
+  const method = ex?.evaluationMethod?.method;
+  if (method === "manual") return "Manual";
+  if (method === "ai") return "AI Based";
+  return "Automation";
+}
+
+/** The card's details table. `subcategory`: the You Do tab, for Mock tests' unlimited attempts. */
+export function cardFacts(ex: any, subcategory?: unknown): AssessmentFacts {
+  const info = ex?.exerciseInformation || {};
+  const graded = ex?.isGraded !== false;
+  const testType = String(info.testType || "").trim();
+  const languages = Array.isArray(info.selectedLanguages) ? info.selectedLanguages.filter(Boolean) : [];
+  return {
+    testType: testType ? testType.charAt(0).toUpperCase() + testType.slice(1) : null,
+    graded,
+    totalMarks: graded ? totalMarksOf(ex) : null,
+    passMark: graded ? passMarkOf(ex) : null,
+    attempts: isMockAssessment(ex, subcategory) ? "Unlimited" : String(attemptsOf(ex)),
+    evaluation: evaluationOf(ex),
+    languages: skillList(languages) || null,
+  };
 }
