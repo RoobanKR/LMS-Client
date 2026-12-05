@@ -1704,6 +1704,10 @@ export default function Assessment({
             ml-auto, primary action separated by a slim vertical divider.
             Same shape We_Do assignments and every other admin list use. */}
         <div className="px-3 sm:px-4 md:px-6 pt-3 pb-2 flex items-center gap-2 flex-wrap min-w-0">
+          {/* Search + filters only when there is a list to narrow: with one
+              assessment they are noise. Kept while one is still set, so it
+              can always be cleared. Refresh / Create stay either way. */}
+          {(assessments.length > 1 || !!searchQuery || !!filterTestType || !!filterStatus) && (<>
           {/* Search */}
           <div className="relative flex-1 min-w-[220px] max-w-md">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
@@ -1745,6 +1749,7 @@ export default function Assessment({
             onChange={setFilterStatus}
             options={STATUS_FILTER_OPTIONS}
           />
+          </>)}
 
           {/* Secondary cluster — pushed right */}
           <div className="ml-auto flex items-center gap-1.5 flex-wrap">

@@ -1522,6 +1522,10 @@ export default function Assessments({
     else if (k === 'missed') setFilterStatus(['missed'])
   }
   const hasActiveFilters = !!searchQuery || filterStatus.length > 0 || filterLevel !== 'all' || filterDue !== 'any'
+  // Search + filters only help when there is a list to narrow: with a single
+  // assessment the bar is noise. Kept while a filter is still set, so it can
+  // always be cleared.
+  const showFinders = (exercises ?? []).filter(ex => !!ex._id && !!ex.exerciseInformation).length > 1 || hasActiveFilters
   const clearAllFilters = () => {
     setSearchQuery('')
     setFilterStatus([])
@@ -2125,6 +2129,7 @@ export default function Assessments({
         {/* ── Toolbar — matches the We_Do assignments layout: search
              (flex-1), then Status · Level · Due date as floating-label
              selects. No separate Filter popover. ── */}
+        {showFinders && (
         <div className="flex-none flex flex-wrap items-center gap-x-2.5 gap-y-3 pt-3 pb-2 min-w-0">
           {/* Search — grows via flex-1 to fill available width. */}
           <div className="relative flex-1 min-w-[200px] sm:min-w-[240px]">
@@ -2196,6 +2201,7 @@ export default function Assessments({
             </button>
           )}
         </div>
+        )}
 
         {/* ── Table area ── */}
         <div ref={tableAreaRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-auto bg-white roster-scroll">
