@@ -182,10 +182,43 @@ const formatExerciseTime = (seconds: number | null): string => {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
 }
 
+// A question's picture (e.g. a class diagram), shown the way the trainer set
+// it: alignment and size are the question form's. Click opens it full size.
+const escAttr = (s: string) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+const questionImageHtml = (url: string, alignment?: string, sizePercent?: number): string => {
+  const justify = alignment === "right" ? "flex-end" : alignment === "center" ? "center" : "flex-start"
+  const pct = Math.min(100, Math.max(10, Number(sizePercent) || 100))
+  return `<div style="display:flex;justify-content:${justify};margin:10px 0"><img src="${escAttr(url)}" alt="Question image" title="Click to enlarge" style="max-width:${pct}%;height:auto;margin:0;border-radius:8px;border:1px solid #e4e4ed;cursor:zoom-in" /></div>`
+}
+// The question form's content blocks: text (HTML), code and image.
+const questionBlocksHtml = (blocks: any[]): string =>
+  blocks.map((b: any) => {
+    if (!b) return ""
+    if (b.type === "text") return String(b.value ?? "")
+    if (b.type === "code") {
+      const code = String(b.value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      return `<pre style="background:${escAttr(b.bgColor || "#f5f5f5")};border-radius:8px;padding:10px 14px;font-size:12.5px;overflow-x:auto;line-height:1.6;margin:6px 0"><code>${code}</code></pre>`
+    }
+    if (b.type === "image" && b.url) return questionImageHtml(b.url, b.alignment, b.sizePercent)
+    return ""
+  }).join("")
+
+// The problem statement as HTML. A question's description is a plain string,
+// a { text, imageUrl } object (the picture goes under the text) or the
+// question form's blocks — the picture used to be dropped here, so students
+// never saw a question's diagram.
 const getQuestionHtml = (q: any): string => {
   if (!q) return ""
-  if (typeof q.description === "string") return q.description
-  if (q.description?.text) return q.description.text
+  const d = q.description
+  if (typeof d === "string") return d
+  if (Array.isArray(d)) return questionBlocksHtml(d)
+  if (d && typeof d === "object") {
+    if (Array.isArray(d.text) && d.text.length) return questionBlocksHtml(d.text)
+    if (Array.isArray(d.contentBlocks) && d.contentBlocks.length) return questionBlocksHtml(d.contentBlocks)
+    let html = typeof d.text === "string" ? d.text : ""
+    if (typeof d.imageUrl === "string" && d.imageUrl) html += questionImageHtml(d.imageUrl, d.imageAlignment, d.imageSizePercent)
+    return html
+  }
   return ""
 }
 
@@ -313,6 +346,14 @@ export default function MultiFileCodeEditor({
   const [sideView, setSideView] = useState<"explorer" | "search" | null>(null)
   const [isFull, setIsFull] = useState(false)
   const [showQDrawer, setShowQDrawer] = useState(false)
+  // A question picture opened full size (click it in the description).
+  const [zoomImg, setZoomImg] = useState<string | null>(null)
+  useEffect(() => {
+    if (!zoomImg) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setZoomImg(null) }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [zoomImg])
 
   // ─── Run / terminal state ───────────────────────────────────────────────────
   const [termLines, setTermLines] = useState<TermLine[]>([])
@@ -2419,7 +2460,15 @@ export default function MultiFileCodeEditor({
       </div>
 
       {/* Problem statement */}
-      <div className="prose prose-sm max-w-none" style={{ color: UI.text, fontSize: 14, lineHeight: 1.6 }} dangerouslySetInnerHTML={{ __html: getQuestionHtml(currentQuestion) || exercise?.exerciseInformation?.description || "<p>Solve the problem using the editor on the right.</p>" }} />
+      <div
+        className="prose prose-sm max-w-none [&_img]:max-w-full [&_img]:h-auto [&_img]:cursor-zoom-in"
+        style={{ color: UI.text, fontSize: 14, lineHeight: 1.6 }}
+        onClick={(e) => {
+          const t = e.target as HTMLElement
+          if (t && t.tagName === "IMG" && (t as HTMLImageElement).src) setZoomImg((t as HTMLImageElement).src)
+        }}
+        dangerouslySetInnerHTML={{ __html: getQuestionHtml(currentQuestion) || exercise?.exerciseInformation?.description || "<p>Solve the problem using the editor on the right.</p>" }}
+      />
 
       {/* Sample Input & Output — the author's info-only sample */}
       {(sampleIn || sampleOut) && (
@@ -2665,6 +2714,26 @@ export default function MultiFileCodeEditor({
 
   return (
     <div ref={containerRef} className="flex flex-col h-full w-full" style={{ background: UI.page, color: "#111827", fontFamily: FONT, userSelect: resizing.current ? "none" : "auto" }}>
+      {/* A question picture at full size — click anywhere or Esc closes it. */}
+      {zoomImg && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Question image"
+          onClick={() => setZoomImg(null)}
+          style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "rgba(15,23,42,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, cursor: "zoom-out" }}
+        >
+          <img src={zoomImg} alt="Question image" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", background: "#fff", borderRadius: 8, boxShadow: "0 10px 40px rgba(0,0,0,0.4)" }} />
+          <button
+            type="button"
+            aria-label="Close image"
+            onClick={() => setZoomImg(null)}
+            style={{ position: "absolute", top: 14, right: 18, width: 36, height: 36, borderRadius: 18, border: "none", background: "rgba(255,255,255,0.92)", color: "#111827", fontSize: 22, lineHeight: "36px", cursor: "pointer" }}
+          >
+            ×
+          </button>
+        </div>
+      )}
       {/* TOP TOOLBAR — left: the assignment's name; centre: Notes / Score /
           Info and the time left (in exam mode the page's timer / bell);
           right: the actions on the code (Run Code, Run tests, Visualize,
