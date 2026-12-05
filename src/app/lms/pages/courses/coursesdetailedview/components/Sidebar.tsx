@@ -207,21 +207,11 @@ const TreeChild: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 )
 
-const Counter: React.FC<{ done: number; total: number }> = ({ done, total }) => (
-  <span style={{
-    fontFamily: C.font, fontSize: 11.5, fontWeight: 400, flexShrink: 0,
-    color: done > 0 && done === total ? "#16a34a" : C.textMuted,
-    fontVariantNumeric: "tabular-nums",
-  }}>
-    {done}/{total}
-  </span>
-)
-
+// Folder rows carry no "done/total" counter (user, 2026-12-05: remove the "0/5").
 const TreeModuleRow: React.FC<{
   label: string; index?: number
   isOpen: boolean; isActive?: boolean; onPath?: boolean; depth?: number; onToggle: () => void
-  progress?: { done: number; total: number }
-}> = ({ label, index, isOpen, isActive, onPath, depth = 0, onToggle, progress }) => {
+}> = ({ label, index, isOpen, isActive, onPath, depth = 0, onToggle }) => {
   const [hover, setHover] = useState(false)
   const top = depth === 0
   const tint = isActive || onPath
@@ -263,7 +253,6 @@ const TreeModuleRow: React.FC<{
         )}
         {label}
       </span>
-      {progress && progress.total > 0 && <Counter {...progress} />}
     </div>
   )
 }
@@ -615,7 +604,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     : node.subTopics?.length ? { list: node.subTopics, childType: "subtopic" }
     : null
   const isDone = (id: string) => topicProgress?.[id]?.status === "completed"
-  // done/total over the leaves ("files") under a branch — the "0/10" counter.
+  // done/total over the leaves ("files") under a branch; the total gives the
+  // course's "N lessons".
   const leafProgress = (node: any): { done: number; total: number } => {
     const k = childrenOf(node)
     if (!k) return { done: isDone(node._id) ? 1 : 0, total: 1 }
@@ -690,7 +680,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           isActive={isSel}
           onPath={!isSel && !!selectedItem?.hierarchy?.includes(node._id)}
           depth={depth}
-          progress={topicProgress ? leafProgress(node) : undefined}
           onToggle={() => {
             sel(node._id, node.title, type, hierarchy, node.pedagogy)
             toggle(node._id)
