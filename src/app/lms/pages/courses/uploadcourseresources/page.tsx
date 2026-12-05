@@ -51,7 +51,7 @@ import ContentSkeleton from "@/components/ContentSkeleton";
 import axios from "axios";
 import { getUploadErrorMessage } from "./components/uploadError";
 import { showErrorToast, showSuccessToast } from "@/components/ui/toastUtils";
-import { studentRouteForCurrentCourse } from "../coursesdetailedview/components/useAccountMenu";
+import { staffHomeRoute, studentRouteForCurrentCourse } from "../coursesdetailedview/components/useAccountMenu";
 import PDFViewer from "../components/pdfView";
 import VideoViewer from "../components/videosViewer";
 import ZipViewer from "../components/zipViewer";
@@ -4174,10 +4174,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       setOriginalRoleInfo(null)
       setShowUserMenu(false)
       toast.success(`Switched back to ${originalRoleInfo?.renameRole || 'your original role'}`)
-      const role = originalRoleInfo?.renameRole?.toLowerCase() || ''
-      if (role.includes('poc')) router.push("/lms/pages/poc/dashboard")
-      else if (role.includes('admin')) router.push("/lms/pages/admin/dashboard")
-      else router.push("/lms/pages/dashboard")
+      router.push(staffHomeRoute(originalRoleInfo?.renameRole))
       setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
     } catch { toast.error("Failed to switch role") }
   }

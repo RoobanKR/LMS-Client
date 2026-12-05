@@ -1,5 +1,5 @@
 'use client'
-import { getToken, isPocSession, POC_HOME } from "@/lib/session";
+import { getToken, isPocSession, isPreviewingAsStudent, POC_HOME } from "@/lib/session";
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
@@ -274,8 +274,10 @@ const hasPermissionForRoute = (pathname: string): { hasAccess: boolean; required
     return { hasAccess: allowed, requiredPermission: 'poc' }
   }
 
+  // Staff previewing as a student open the student dashboard too — it is the
+  // first item of the student menu they see.
   if (pathname.startsWith('/lms/pages/studentdashboard')) {
-    return { hasAccess: isStudent, requiredPermission: 'studentdashboard' }
+    return { hasAccess: isStudent || isPreviewingAsStudent(), requiredPermission: 'studentdashboard' }
   }
 
   // Student Feedback list at /lms/pages/feedback — every student always

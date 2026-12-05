@@ -1,13 +1,13 @@
 "use client";
 
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useReducer, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import DashboardLayout from '../component/layout';
 import ClientWorkspaceSkeleton from '@/features/businessmanagement/ClientWorkspaceSkeleton';
 import BusinessWorkspaceChrome, { isBusinessWorkspaceRoute } from '@/features/businessmanagement/BusinessWorkspaceChrome';
 import { isLdApprovalsRoute, isLdBusinessRoute, isLdCourseRoute, isLdNotificationsRoute, isPersistentDashboardRoute, isTrainerCourseRoute, isTrainerShellRoute, usesLdShellRole, usesPersistentDashboardRole, usesTrainerShellRole } from '@/lib/dashboardRoutes';
 import { StaffLayout, StaffShellHost } from '../component/stafflayout/staff-layout';
-import { SESSION_KEYS } from '@/lib/session';
+import { SESSION_KEYS, isPreviewingAsStudent } from '@/lib/session';
 import { useNavigationLoader } from '@/components/navigation-loader/NavigationLoaderProvider';
 import LDLayout from '../component/ldshell/LDLayout';
 import { SidebarContext } from '../component/dashboard-context';
@@ -17,10 +17,24 @@ import { SidebarContext } from '../component/dashboard-context';
 // value is stable.
 const LD_HOSTED_SIDEBAR = { isCollapsed: false, setIsCollapsed: () => {}, hasSidebar: true };
 
+// The pages a staff account sees while previewing as a student — the student
+// rail's items and the course player. Each draws StudentLayout itself.
+const STUDENT_PREVIEW_SECTIONS = ['courses', 'studentdashboard', 'feedback', 'studentcalendar', 'notifications', 'profile'];
+function isStudentPreviewRoute(pathname: string): boolean {
+  const path = pathname.split(/[?#]/)[0].replace(/\/$/, '');
+  return STUDENT_PREVIEW_SECTIONS.some((section) => {
+    const prefix = `/lms/pages/${section}`;
+    return path === prefix || path.startsWith(prefix + '/');
+  }) && !path.startsWith('/lms/pages/courses/uploadcourseresources') && !path.startsWith('/lms/pages/courses/users');
+}
+
 export default function LmsPagesLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [role, setRole] = useState<string | null>(null);
   const { setContentOnly } = useNavigationLoader();
+  // Re-render on every role-switch `storage` event: switching on the page you
+  // are already on (My Courses) changes no path, so nothing else would.
+  const [, onRoleSwitch] = useReducer((n: number) => n + 1, 0);
 
   useEffect(() => {
     const readRole = () => {
@@ -35,13 +49,21 @@ export default function LmsPagesLayout({ children }: { children: ReactNode }) {
     };
     const onStorage = (event: StorageEvent) => {
       if (!event.key || [SESSION_KEYS.userData, SESSION_KEYS.roleValue, SESSION_KEYS.originalRole].some(key => key === event.key)) readRole();
+      onRoleSwitch();
     };
     readRole();
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const persistent = role !== null && usesPersistentDashboardRole(role) && isPersistentDashboardRoute(pathname);
+  // Staff previewing as a student ("Switch to Student"): the student pages draw
+  // the student shell themselves, so no staff shell may wrap them here — the
+  // trainer's rail around My Courses, the admin sidebar around Profile. Read
+  // during render (role is set only after mount, so the server render never
+  // reads storage); a switch then moves the shell in the same render as the
+  // page, both ways.
+  const previewRoute = role !== null && isPreviewingAsStudent() && isStudentPreviewRoute(pathname);
+  const persistent = !previewRoute && role !== null && usesPersistentDashboardRole(role) && isPersistentDashboardRoute(pathname);
   useEffect(() => {
     setContentOnly(persistent);
     return () => setContentOnly(false);
@@ -55,6 +77,8 @@ export default function LmsPagesLayout({ children }: { children: ReactNode }) {
   const workspace = isBusinessWorkspaceRoute(pathname);
 
   if (role === null && isPersistentDashboardRoute(pathname)) return <ClientWorkspaceSkeleton showTabs={false} />;
+
+  if (previewRoute) return <>{children}</>;
 
   // L&D Head / Subhead reach Business Management from their own rail — keep
   // that rail (LDLayout) instead of switching to the admin sidebar. The

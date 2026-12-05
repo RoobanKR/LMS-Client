@@ -22,6 +22,8 @@ import { cn } from "@/lib/utils"
 import { useRouter, usePathname } from "next/navigation"
 import { notificationsService, notificationKeys } from "@/app/lms/pages/notifications/api/notifications"
 import { useQuery } from "@tanstack/react-query"
+import { isPreviewingAsStudent } from "@/lib/session"
+import { useAccountMenu, useIsPreviewingAsStudent } from "@/app/lms/pages/courses/coursesdetailedview/components/useAccountMenu"
 import { motion } from "framer-motion"
 import * as TooltipPrimitive from "@radix-ui/react-tooltip"
 import * as LucideIcons from "lucide-react"
@@ -329,6 +331,11 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
   const [coursesExpanded, setCoursesExpanded] = useState(true)
   const [isMobile, setIsMobile] = useState(false)
   const [showUserMenu, setShowUserMenu] = useState(false)
+  // Staff previewing as a student: the identity menu offers the way back
+  // ("Back to Trainer"). The rail had none, so a trainer who switched from
+  // My Courses was stuck in the student view.
+  const previewing = useIsPreviewingAsStudent()
+  const { originalRoleInfo, switchBackToOriginal } = useAccountMenu()
   // Desktop rail collapse — same interaction as the admin shell's brand-card
   // chevron. Mobile keeps the drawer behaviour (X button), untouched.
   const [railCollapsed, setRailCollapsed] = useState(false)
@@ -375,7 +382,8 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
 
         setStudentInfo({
           name: `${user.firstName || ''} ${user.lastName || ''}`.trim() || "Student",
-          role: user.role?.renameRole || "Student",
+          // A trainer previewing as a student is in the student view, not "Trainer".
+          role: isPreviewingAsStudent() ? "Student View" : (user.role?.renameRole || "Student"),
           email: (user.email || '').trim(),
           avatarLetter: user.firstName?.charAt(0).toUpperCase() || "S",
           overallProgress: userAnalytics.overallProgress,
@@ -449,6 +457,20 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
   }
 
   const buildSidebarItems = (user: UserData, userAnalytics: any): SidebarItem[] => {
+    // Staff previewing as a student ("Switch to Student"): the permissions on
+    // the account are the trainer's own (Attendance Management, Log Activity…),
+    // and listing them here put trainer items in the student view. Show the
+    // student menu instead — only pages that open in the student view.
+    if (isPreviewingAsStudent()) {
+      return [
+        { icon: LayoutDashboard, label: "Dashboard", href: `${BASE_PATH}studentdashboard`, count: 0, progress: userAnalytics.overallProgress },
+        { icon: BookOpen, label: "My Courses", href: `${BASE_PATH}courses`, count: userAnalytics.enrolledCourses, progress: userAnalytics.overallProgress },
+        { icon: MessageCircle, label: "Feedback", href: `${BASE_PATH}feedback`, permissionKey: "feedback", count: 0, progress: 0 },
+        { icon: Bell, label: "Notification", href: `${BASE_PATH}notifications`, permissionKey: "notifications", count: 0, progress: 0 },
+        { icon: Calendar, label: "Calendar", href: `${BASE_PATH}studentcalendar`, permissionKey: "studentcalendar", count: 0, progress: 0 },
+        { icon: User, label: "My Profile", href: `${BASE_PATH}profile`, permissionKey: "profile", count: 0, progress: 0 },
+      ].map((item) => ({ ...item, isActive: getIsActive(item.href) }))
+    }
     if (!user?.permissions?.length) return getDefaultSidebarItems(userAnalytics)
     const sorted = [...user.permissions].filter(p => p.isActive).sort((a, b) => (a.order || 0) - (b.order || 0))
     if (!sorted.length) return getDefaultSidebarItems(userAnalytics)
@@ -815,6 +837,15 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
             <User className="w-4 h-4 text-subtle" />
             Profile
           </DropdownMenuItem>
+          {previewing && (
+            <DropdownMenuItem
+              onClick={() => { setShowUserMenu(false); switchBackToOriginal() }}
+              className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 text-subtle" />
+              Back to {originalRoleInfo?.renameRole || originalRoleInfo?.roleName || "Trainer"}
+            </DropdownMenuItem>
+          )}
           {onLogout && (
             <>
               <DropdownMenuSeparator className="my-1 bg-hairline" />

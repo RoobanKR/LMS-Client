@@ -8,7 +8,7 @@ import { CourseRailHeader } from "@/app/lms/shared/ui/CourseRailHeader"
 import React, { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Search, ChevronDown, LogOut, BookOpen, Layers, UserRound, Undo2, ArrowLeft } from "lucide-react"
-import { staffRouteForCurrentCourse, studentRouteForCurrentCourse } from "@/app/lms/pages/courses/coursesdetailedview/components/useAccountMenu"
+import { staffHomeRoute, staffRouteForCurrentCourse, studentRouteForCurrentCourse } from "@/app/lms/pages/courses/coursesdetailedview/components/useAccountMenu"
 
 const ACCENT = "#F97316"
 const FONT = "'Poppins','Roboto',system-ui,-apple-system,sans-serif"
@@ -75,7 +75,7 @@ export const CourseSidebar: React.FC<CourseSidebarProps> = ({
       localStorage.removeItem("smartcliff_isDummyStudent")
       setMenuOpen(false)
       const back = staffRouteForCurrentCourse()
-      router.push(back || "/lms/pages/admindashboard")
+      router.push(back || staffHomeRoute(origRole))
       setTimeout(() => window.dispatchEvent(new Event("storage")), 100)
     } catch { /* ignore */ }
   }
