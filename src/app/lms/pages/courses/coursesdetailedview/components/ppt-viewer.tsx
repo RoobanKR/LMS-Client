@@ -13,7 +13,7 @@ import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
 import { API_ORIGIN } from '@/lib/apiBase'
 import PptShowFrame, { usePptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "../../components/PptShowFrame"
-import ViewerBar, { BarButton, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
+import ViewerBar, { BarButton, NoteChip, type ViewerPager } from "./ViewerBar"
 import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
@@ -914,7 +914,6 @@ export default function PPTViewer({
     zoom: !showMode && useImageMode ? { value: slideScale, min: 0.5, max: 3, onIn: handleZoomIn, onOut: handleZoomOut } : undefined,
     chips: (
       <>
-        {(activeMcqGroup || (totalSlides > 0 && slidesWithMcqs.has(currentSlide))) && <QuizChip open={!!activeMcqGroup} />}
         <NoteChip count={slideNotes.length} word="Slide" page={currentSlide}
           onClick={() => { setPendingFilterNoteId(slideNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
       </>

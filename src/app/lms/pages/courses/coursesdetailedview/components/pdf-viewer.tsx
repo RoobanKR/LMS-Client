@@ -9,7 +9,7 @@ import {
 import NotesPanel from "./notes-panel"
 import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
-import ViewerBar, { BarButton, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
+import ViewerBar, { BarButton, NoteChip, type ViewerPager } from "./ViewerBar"
 import AnchorNoteIndicator, { hasAnchoredNotes } from "./AnchorNoteIndicator"
 import { fetchNotesByResource, type Note } from "../api/notesPanelService"
 import {
@@ -977,7 +977,6 @@ export default function PDFViewer({
     },
     chips: (
       <>
-        {(activeMcqGroup || pagesWithMcqs.has(currentPage)) && <QuizChip open={!!activeMcqGroup} />}
         <NoteChip count={pageNotes.length} word="Page" page={currentPage}
           onClick={() => { setPendingFilterNoteId(pageNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
         {completionPct > 0 && (

@@ -8,7 +8,7 @@
 //
 // Where the file is runs across the top, with ✕ (close) at the end of that row.
 // Below it, the file's name is on the left, the pager sits in the very middle
-// (zoom, Full view and the slide's quiz or note chips beside it, so "‹ n of N ›"
+// (zoom, Full view and the slide's note chip beside it, so "‹ n of N ›"
 // stays centred), and what to do with the file is on the right. Full view used
 // to sit right beside ✕, so a click meant for Full view could close the file on
 // slide 10; now the two are apart, and for a student ✕ asks "Close this file?"
@@ -82,8 +82,6 @@ const CSS = `
     font: inherit; font-size: 11px; font-weight: 600; line-height: 1;
   }
   .vb-chip > i { width: 6px; height: 6px; border-radius: 999px; }
-  .vb-chip-quiz { border: 1px solid #F0D9AD; background: #fbf1e1; color: #6e4100; }
-  .vb-chip-quiz > i { background: #b26b00; }
   .vb-chip-note { border: 1px solid #D5E6CC; background: #F4F8F1; color: #2E6B31; cursor: pointer; }
   .vb-chip-note:hover { background: #E8F1E2; }
   .vb-chip-note > i { background: #3E8E5A; }
@@ -129,7 +127,7 @@ export interface ViewerPager {
   /** Everything off, e.g. while a quiz is open or the file is still loading. */
   disabled?: boolean
   zoom?: { value: number; min: number; max: number; onIn: () => void; onOut: () => void }
-  /** Chips beside the pager: the slide's quiz, its notes. */
+  /** Chips beside the pager: the slide's notes (no quiz badge — the quiz pops up on its own). */
   chips?: React.ReactNode
 }
 
@@ -406,11 +404,6 @@ export function CloseConfirm({ name, where, onNo, onYes }: {
       </div>
     </div>
   )
-}
-
-/** The slide or page has quiz questions (`open`: they're on screen now). */
-export function QuizChip({ open }: { open?: boolean }) {
-  return <span className="vb-chip vb-chip-quiz" title={open ? "Answer the questions to go on" : "Quiz on this slide"}><i />{open ? "Quiz open" : "Quiz"}</span>
 }
 
 /** "2 notes" on this slide or page — opens them. */
