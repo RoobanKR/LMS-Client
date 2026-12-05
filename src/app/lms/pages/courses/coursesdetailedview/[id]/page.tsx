@@ -69,7 +69,8 @@ import {
   getFileType, getFileUrl, getFileUrlString, formatSubItemName, normalizeKey,
   hasChildItems, hasPedagogyData, shouldShowDownload, downloadFile, openPageInNewTab,
   groupResources,
-  fmtSize, parseSize, parseDate, stampActiveTabOnPlaygrounds, detectUrlType
+  fmtSize, parseSize, parseDate, stampActiveTabOnPlaygrounds, detectUrlType,
+  isShownToStudents
 } from "../components/types/utils"
 
 
@@ -1318,12 +1319,14 @@ const subcategories = useMemo(() => {
     return ""
   }
 
+  // A folder the trainer hid ("Hide from students") leaves the list with
+  // everything inside it; hidden items inside a shown folder are not counted.
   return ad.folders
-    .filter((folder: any) => !folder.parentId)  // only root-level folders
+    .filter((folder: any) => !folder.parentId && isShownToStudents(folder))  // only root-level folders
     .map((folder: any) => {
-      const directFiles = folder.files?.length || 0
-      const directSubfolders = folder.subfolders?.length || 0
-      const directPages = folder.pages?.length || 0
+      const directFiles = (folder.files || []).filter(isShownToStudents).length
+      const directSubfolders = (folder.subfolders || []).filter(isShownToStudents).length
+      const directPages = (folder.pages || []).filter(isShownToStudents).length
       const totalItems = directFiles + directSubfolders + directPages
 
       return {
@@ -1354,7 +1357,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
     // parent group accordion when the user drills past Level 1, matching the
     // teacher-side rule in FileUploadModal.tsx (`isTopLevelGroupMember = relPath.length === 1`).
     if (folder.subfolders?.length) {
-      folder.subfolders.forEach((sf: any) => {
+      folder.subfolders.filter(isShownToStudents).forEach((sf: any) => {
         const sfId = sf._id || `sf-${Math.random().toString(36).substr(2, 5)}`
         const sfContents = extractAllFilesFromFolders([sf])
 
@@ -1364,7 +1367,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
           type: 'folder' as ResourceType,
           isFolder: true,
           folderContents: sfContents,
-          fileSize: `${(sf.files?.length || 0) + (sf.subfolders?.length || 0) + (sf.pages?.length || 0)} items`,
+          fileSize: `${(sf.files || []).filter(isShownToStudents).length + (sf.subfolders || []).filter(isShownToStudents).length + (sf.pages || []).filter(isShownToStudents).length} items`,
           uploadedAt: (typeof sf.uploadedAt === 'object' && sf.uploadedAt?.$date) ? sf.uploadedAt.$date : (sf.uploadedAt || sf.updatedAt || sf.createdAt || ""),
           tags: sf.tags || [],
           // Only the subfolder's OWN parentGroupId/groupId — never inherited from the wrapping folder.
@@ -1380,7 +1383,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
     // NOT directly in the group. The teacher-side upload flow only stamps
     // parentGroupId on files when they sit at group root (path.length === 0),
     // so inheriting from folder.groupId here would re-introduce the leak.
-    folder.files?.forEach((file: any) => {
+    folder.files?.filter(isShownToStudents).forEach((file: any) => {
       const ft = getFileType(file.fileUrl, file.fileType, file.fileName)
       const r: Resource = {
         id: file._id || `f-${Math.random().toString(36).substr(2, 5)}`,
@@ -1409,7 +1412,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
 
     // Process pages stored inside this folder (pages[])
     folder.pages?.forEach((page: any) => {
-      if (!page?.combinedCode) return
+      if (!page?.combinedCode || !isShownToStudents(page)) return
       const rawId = page._id
       const pid = (typeof rawId === 'object' && rawId?.$oid) ? rawId.$oid : rawId ? String(rawId) : `p-${Math.random().toString(36).substr(2, 5)}`
       const r: Resource = {
@@ -1455,7 +1458,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
     if (!ad) return []
     const dfs: Resource[] = (ad.files || [])
       .filter((f: any) => !f.folderId &&  // files inside folders surface via getFolders(), not at root
-        (!f.fileSettings || f.fileSettings.showToStudents !== false) &&
+        isShownToStudents(f) &&
         (type === "reference" ? f.isReference === true : getFileType(f.fileUrl, f.fileType, f.fileName) === type && !f.isReference)).map((f: any) => {
           const ft = getFileType(f.fileUrl, f.fileType, f.fileName)
           const r: Resource = {
@@ -1497,7 +1500,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
     if (!fk) return []
     const ad = (cat as any)[fk]
     if (!ad || typeof ad !== 'object' || Array.isArray(ad)) return []
-    return Array.isArray(ad.pages) ? ad.pages.filter((p: PedagogyPage) => p?._id && p?.title && p?.combinedCode) : []
+    return Array.isArray(ad.pages) ? ad.pages.filter((p: PedagogyPage) => p?._id && p?.title && p?.combinedCode && isShownToStudents(p)) : []
   }
 
 const getExercisesForActivity = (): any[] => {

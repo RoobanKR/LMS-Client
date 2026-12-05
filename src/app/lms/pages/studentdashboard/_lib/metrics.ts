@@ -130,14 +130,18 @@ const resourceKind = (f: any): ResourceKind => {
     return 'other';
 };
 
-/** Recursively pull student-visible files out of a pedagogy element. */
+/** Trainer's Hide / Show (fileSettings.showToStudents) — older rows may hold "false". */
+const shownToStudents = (x: any) => String(x?.fileSettings?.showToStudents ?? true) !== 'false';
+
+/** Recursively pull student-visible files out of a pedagogy element.
+ *  A hidden folder hides everything inside it. */
 const collectFiles = (container: any, out: any[]) => {
     if (!container || typeof container !== 'object') return;
     (container.files || []).forEach((f: any) => {
-        if (f?.fileSettings?.showToStudents !== false) out.push(f);
+        if (shownToStudents(f)) out.push(f);
     });
-    (container.folders || []).forEach((folder: any) => collectFiles(folder, out));
-    if (Array.isArray(container.subfolders)) container.subfolders.forEach((sf: any) => collectFiles(sf, out));
+    (container.folders || []).forEach((folder: any) => { if (shownToStudents(folder)) collectFiles(folder, out); });
+    if (Array.isArray(container.subfolders)) container.subfolders.forEach((sf: any) => { if (shownToStudents(sf)) collectFiles(sf, out); });
 };
 
 /* ── answer scanning ─────────────────────────────────────────────────────── */

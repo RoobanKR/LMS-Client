@@ -3,13 +3,13 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
   Target, Users, BookOpen, FileText,
-  Eye, Download, RefreshCw, Trash2, MoreVertical, ExternalLink,
+  Eye, EyeOff, Download, RefreshCw, Trash2, MoreVertical, ExternalLink,
   Search, X, Plus, Folder, Link, Bookmark, Video, FileArchive,
   File, MonitorPlay, Edit2, Layout, ChevronRight, Home, ChevronDown,
   ArrowLeft, Maximize2, Minimize2, Code2, Wifi, UserRound, PenLine,
   FileSpreadsheet, Image as ImageIcon, FileAudio, FileVideo,
   Presentation, FileCode, FileType, Globe, Music, SlidersHorizontal,
-  ClipboardList, ArrowUpDown, ArrowUp, ArrowDown,
+  ClipboardList, ArrowUpDown, ArrowUp, ArrowDown, Loader2,
 } from "lucide-react";
 import type {
   CourseNode, FolderItem, UploadedFile, ContentData, FileTypeConfig,
@@ -124,6 +124,8 @@ interface CourseContentProps {
   onDeleteFile: (fileId: string, name: string) => void;
   onDeletePage?: (pageId: string, name: string) => void;
   onUpdateFile: (file: UploadedFile, tab: "I_Do" | "We_Do" | "You_Do", sub: string) => void;
+  /** Menu "Hide from students" / "Show to students" — the page confirms and saves. */
+  onSetVisibility?: (r: VisibilityRequest) => void;
   onEditGroup?: (group: { groupId: string; groupName: string; groupDescription?: string; folders: FolderItem[]; files: UploadedFile[]; subGroups?: SubGroupSeed[] }) => void;
   getParentNodeName: (node: CourseNode, type: string) => string;
   getFolderItemCount: (folderId: string) => number;
@@ -732,6 +734,112 @@ const DropItem: React.FC<{
     {icon}{label}
   </button>
 );
+
+// ─── Hide / Show to students ──────────────────────────────────────────────────
+// Every file, page and folder menu starts with "Hide from students" (or "Show
+// to students" once hidden). The page asks Yes / No, then saves
+// fileSettings.showToStudents, which the student course page reads; hidden
+// items carry a "Hidden" tag here so the trainer sees what students cannot.
+export type VisibilityRequest = { id: string; name: string; kind: "file" | "page" | "folder"; hide: boolean };
+
+export const isHiddenItem = (x: any): boolean =>
+  x?.fileSettings?.showToStudents === false || x?.fileSettings?.showToStudents === "false";
+
+const HiddenChip: React.FC = () => (
+  <span
+    className="flex-shrink-0 flex items-center gap-1"
+    title="Hidden from students"
+    style={{
+      fontSize: 9.5, fontWeight: 800, padding: "2px 7px", borderRadius: 4,
+      textTransform: "uppercase", letterSpacing: "0.07em",
+      background: "rgba(100,116,139,0.12)", color: "#475569",
+      border: "1px solid rgba(100,116,139,0.28)",
+    }}
+  >
+    <EyeOff size={9} />
+    Hidden
+  </span>
+);
+
+const VisibilityItem: React.FC<{
+  item: { id: string; name: string; fileSettings?: any };
+  kind: VisibilityRequest["kind"];
+  onSet?: (r: VisibilityRequest) => void;
+  close: () => void;
+}> = ({ item, kind, onSet, close }) => {
+  if (!onSet) return null;
+  const hidden = isHiddenItem(item);
+  return (
+    <DropItem
+      icon={hidden ? <Eye size={12} /> : <EyeOff size={12} />}
+      label={hidden ? "Show to students" : "Hide from students"}
+      color={hidden ? "#059669" : "#64748b"}
+      onClick={() => { close(); onSet({ id: item.id, name: item.name, kind, hide: !hidden }); }}
+    />
+  );
+};
+
+/** Yes / No before a resource is hidden from (or shown to) students. */
+export const VisibilityConfirmModal: React.FC<{
+  target: VisibilityRequest | null;
+  saving: boolean;
+  onNo: () => void;
+  onYes: () => void;
+}> = ({ target, saving, onNo, onYes }) => {
+  if (!target) return null;
+  const { hide, name, kind } = target;
+  return (
+    <div className="fixed inset-0 backdrop-blur-sm flex items-center justify-center z-50"
+      style={{ background: "rgba(0,0,0,0.5)" }}
+      role="dialog" aria-modal="true"
+      aria-label={hide ? "Hide from students" : "Show to students"}>
+      <div className="mx-4 p-6 rounded-2xl"
+        style={{ background: "#ffffff", border: "1.5px solid #eef0f4", width: "100%", maxWidth: "360px", boxShadow: "0 20px 50px rgba(0,0,0,0.15)" }}>
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+            style={{ background: hide ? "rgba(100,116,139,0.12)" : "rgba(5,150,105,0.10)" }}>
+            {hide
+              ? <EyeOff size={20} style={{ color: "#475569" }} />
+              : <Eye size={20} style={{ color: "#059669" }} />}
+          </div>
+          <div>
+            <h3 className="text-[14px] font-bold" style={{ color: "#0F172A" }}>
+              {hide ? "Hide from students?" : "Show to students?"}
+            </h3>
+            <p className="text-[12px] mt-0.5" style={{ color: "#475569" }}>
+              {hide ? "You can show it again any time" : "It will appear in their list again"}
+            </p>
+          </div>
+        </div>
+        <p className="text-[13px] mb-5" style={{ color: "#334155" }}>
+          {hide ? "Students will not see \"" : "Students will see \""}
+          <span style={{ color: "#0F172A", fontWeight: 700 }}>{name}</span>
+          {hide
+            ? `" in their list${kind === "folder" ? ", or anything inside this folder" : ""}.`
+            : "\" in their list."}
+        </p>
+        <div className="flex justify-end gap-3">
+          <button
+            onClick={onNo}
+            disabled={saving}
+            className="px-4 py-2 rounded-xl text-[12px] font-bold transition-all disabled:opacity-60"
+            style={{ background: "#f8fafc", color: "#334155", border: "1.5px solid #eef0f4" }}
+          >
+            No
+          </button>
+          <button
+            onClick={onYes}
+            disabled={saving}
+            className="px-4 py-2 rounded-xl text-[12px] font-bold text-white transition-all flex items-center gap-1.5 disabled:opacity-70 disabled:cursor-not-allowed"
+            style={{ background: hide ? "#475569" : "#059669" }}
+          >
+            {saving ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Saving…</> : "Yes"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 // ─── GroupEditModal ────────────────────────────────────────────────────────────
 // Lists files and folders inside a group; user can rename inline or mark for
@@ -1403,6 +1511,7 @@ const FileList: React.FC<{
   onDeleteFolder: (f: FolderItem) => void;
   onDeleteFile: (id: string, name: string) => void;
   onUpdateFile: (file: UploadedFile, tab: "I_Do" | "We_Do" | "You_Do", sub: string) => void;
+  onSetVisibility?: (r: VisibilityRequest) => void;
   onEditGroup?: (group: { groupId: string; groupName: string; groupDescription?: string; folders: FolderItem[]; files: UploadedFile[]; subGroups?: SubGroupSeed[] }) => void;
   onNavigateUp: () => void;
   folderNavState: FolderNavState;
@@ -1417,6 +1526,7 @@ const FileList: React.FC<{
 }> = ({
   folders, files, combinedOrder, activeTab, activeSubcategory, getFolderItemCount, getFolderTotalSize,
   onFolderClick, onFileClick, onEditFolder, onDeleteFolder, onDeleteFile, onUpdateFile,
+  onSetVisibility,
   onEditGroup,
   onNavigateUp,
   folderNavState,
@@ -1777,6 +1887,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
             >
               {file.name}
             </span>
+            {isHiddenItem(file) && <HiddenChip />}
             {hasCode && (
               <span
                 className="flex-shrink-0 flex items-center gap-1"
@@ -1895,6 +2006,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
             </button>
             {openDrop === `page-${file.id}` && (
               <DropMenu upward={dropUpward} fixedPos={dropPosition ?? undefined}>
+                <VisibilityItem item={file} kind="page" onSet={onSetVisibility} close={() => setOpenDrop(null)} />
                 <DropItem icon={<Eye size={12} />} label="View Inline" onClick={() => { onPageClick({ code: combinedCode, title: file.name, pageCount }); setOpenDrop(null); }} />
                 <DropItem icon={<RefreshCw size={12} />} label="Update" color="#f97316" onClick={() => {
                   onEditPage({ id: file.id, title: file.name, blocks: (file as any)._blocks ?? [], code: combinedCode });
@@ -1925,6 +2037,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
             </button>
             {openDrop === `file-${file.id}` && (
               <DropMenu upward={dropUpward} fixedPos={dropPosition ?? undefined}>
+                <VisibilityItem item={file} kind="file" onSet={onSetVisibility} close={() => setOpenDrop(null)} />
                 <DropItem icon={isUrl ? <ExternalLink size={12} /> : <Eye size={12} />} label={isUrl ? "Open Link" : "Preview"} onClick={() => { onFileClick(file, activeTab, activeSubcategory); setOpenDrop(null); }} />
                 {!isUrl && (
                   <DropItem icon={<Download size={12} />} label="Download" onClick={() => {
@@ -1986,8 +2099,11 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
         <img src="/icons/folder.png" alt="Folder" style={{ width: 22, height: 22, objectFit: "contain", display: "block" }} />
       </div>
       <div className="flex flex-col min-w-0">
-        <span className="truncate" style={{ fontSize: 12.5, fontWeight: 600, color: T.textMain, letterSpacing: "-0.005em", lineHeight: 1.3 }}>
-          {folder.name}
+        <span className="flex items-center gap-1.5 min-w-0">
+          <span className="truncate" style={{ fontSize: 12.5, fontWeight: 600, color: T.textMain, letterSpacing: "-0.005em", lineHeight: 1.3 }}>
+            {folder.name}
+          </span>
+          {isHiddenItem(folder) && <HiddenChip />}
         </span>
         <span style={{ fontSize: 10.5, fontWeight: 500, color: T.textHint, marginTop: 1, letterSpacing: "-0.002em" }}>
           {getFolderItemCount(folder.id)} item{getFolderItemCount(folder.id) === 1 ? "" : "s"}
@@ -2051,6 +2167,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
       </button>
       {openDrop === `folder-${folder.id}` && (
         <DropMenu upward={dropUpward} fixedPos={dropPosition ?? undefined}>
+          <VisibilityItem item={folder} kind="folder" onSet={onSetVisibility} close={() => setOpenDrop(null)} />
           <DropItem icon={<Edit2 size={12} />} label="Edit Folder" onClick={() => { onEditFolder(folder); setOpenDrop(null); }} />
           <DropItem icon={<Trash2 size={12} />} label="Delete" color="#ef4444" divider onClick={() => { onDeleteFolder(folder); setOpenDrop(null); }} />
         </DropMenu>
@@ -2225,6 +2342,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
                       <Folder size={11} style={{ color: "#F59E0B" }} strokeWidth={1.8} />
                     </div>
                     <span className="truncate" style={{ fontSize: 12.5, fontWeight: 600, color: T.textMain }}>{folder.name}/</span>
+                    {isHiddenItem(folder) && <HiddenChip />}
                   </div>
                   <div className="flex items-center"><span style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 7px", borderRadius: 5, textTransform: "uppercase" as const, letterSpacing: "0.05em", background: "transparent", color: T.textHint, border: `1px solid ${T.border}` }}>Folder</span></div>
                   <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted }}>{formatDateTime((folder as any).updatedAt || (folder as any).createdAt || "")}</div>
@@ -2269,6 +2387,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
                       >
                         {file.name}
                       </span>
+                      {isHiddenItem(file) && <HiddenChip />}
                     </div>
                     <div className="flex items-center"><span style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 7px", borderRadius: 5, textTransform: "uppercase" as const, letterSpacing: "0.05em", background: "transparent", color: T.textHint, border: `1px solid ${T.border}` }}>{subMeta.label}</span></div>
                     <div style={{ fontSize: 11, fontWeight: 600, color: T.textMuted }}>{formatDateTime((file as any).updatedAt || (file as any).createdAt || (file as any).uploadedAt || "")}</div>
@@ -2281,6 +2400,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
                       </button>
                       {openDrop === `file-${file.id}` && (
                         <DropMenu upward={dropUpward} fixedPos={dropPosition ?? undefined}>
+                          <VisibilityItem item={file} kind="file" onSet={onSetVisibility} close={() => setOpenDrop(null)} />
                           <DropItem icon={<Eye size={12} />} label="Preview" onClick={() => { onFileClick(file, activeTab, activeSubcategory); setOpenDrop(null); }} />
                           <DropItem icon={<Download size={12} />} label="Download" onClick={() => {
                             const furl = typeof file.url === "string" ? file.url : (file.url as any)?.base || "";
@@ -2572,6 +2692,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
                       <span className="truncate" style={{ fontSize: 12.5, fontWeight: 600, color: T.textMain }}>
                         {folder.name}/
                       </span>
+                      {isHiddenItem(folder) && <HiddenChip />}
                     </div>
                     {/* ── Type ── */}
                     <div className="flex items-center">
@@ -2655,14 +2776,17 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
                         );
                       })()}
                       <div className="flex flex-col min-w-0">
-                        <span
-                          className="truncate"
-                          style={{ fontSize: 12.5, fontWeight: 600, color: T.textMain, cursor: "pointer" }}
-                          onClick={e => { e.stopPropagation(); onFileClick(file, activeTab, activeSubcategory); }}
-                          onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = color}
-                          onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = T.textMain}
-                        >
-                          {file.name}
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="truncate"
+                            style={{ fontSize: 12.5, fontWeight: 600, color: T.textMain, cursor: "pointer" }}
+                            onClick={e => { e.stopPropagation(); onFileClick(file, activeTab, activeSubcategory); }}
+                            onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = color}
+                            onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = T.textMain}
+                          >
+                            {file.name}
+                          </span>
+                          {isHiddenItem(file) && <HiddenChip />}
                         </span>
                         {(file as any).description && stripHtml((file as any).description).trim() && (
                           <span
@@ -2721,6 +2845,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
                       </button>
                       {openDrop === `file-${file.id}` && (
                         <DropMenu upward={dropUpward} fixedPos={dropPosition ?? undefined}>
+                          <VisibilityItem item={file} kind="file" onSet={onSetVisibility} close={() => setOpenDrop(null)} />
                           <DropItem icon={<Eye size={12} />} label="Preview" onClick={() => { onFileClick(file, activeTab, activeSubcategory); setOpenDrop(null); }} />
                           <DropItem icon={<Download size={12} />} label="Download" onClick={() => {
                             const furl = typeof file.url === "string" ? file.url : (file.url as any)?.base || "";
@@ -3200,7 +3325,7 @@ export const CourseContent: React.FC<CourseContentProps> = ({
   onDeletePage = (pageId: string, name: string) => {
     console.warn("onDeletePage not implemented by parent. pageId:", pageId, "name:", name)
   },
-  onUpdateFile, onEditGroup, getParentNodeName, getFolderItemCount, getFolderTotalSize, onPageCreated, onBulkDelete
+  onUpdateFile, onSetVisibility, onEditGroup, getParentNodeName, getFolderItemCount, getFolderTotalSize, onPageCreated, onBulkDelete
 }) => {
   const [activeFilters, setActiveFilters] = useState({ fileTypes: [] as string[], searchFilter: "" });
   const [sortBy, setSortBy] = useState<SortKey>("recommended");
@@ -3409,6 +3534,8 @@ export const CourseContent: React.FC<CourseContentProps> = ({
               groupName: p.groupName ?? undefined,
               _combinedCode: override?.combinedCode ?? p.combinedCode ?? "",
               _pageCount: override?.pageCount ?? p.pageCount ?? 1,
+              // Hide / Show to students (the menu's first item reads it)
+              fileSettings: p.fileSettings,
             } as any);
           });
         }
@@ -3846,6 +3973,7 @@ if (activeSubcategory === "self_work" || activeSubcategory === "practice") retur
                   onDeleteFolder={onDeleteFolder}
                   onDeleteFile={onDeleteFile}
                   onUpdateFile={onUpdateFile}
+                  onSetVisibility={onSetVisibility}
                   onEditGroup={onEditGroup}
                   onNavigateUp={onNavigateUp}
                   folderNavState={folderNavState}

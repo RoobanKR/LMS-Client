@@ -99,9 +99,14 @@ export const hasPedagogyData = (item: any): boolean =>
 export const shouldShowDownload = (r: Resource) =>
   !r.isFolder && r.type !== "page" && r.fileSettings?.allowDownload === true
 
+// A stored file / page / folder is shown to students unless its
+// fileSettings.showToStudents is false (the Resources page "Hide from
+// students"). Older saves may hold the string "false", so compare as text.
+export const isShownToStudents = (x: any): boolean =>
+  String(x?.fileSettings?.showToStudents ?? true) !== "false"
+
 // A resource is visible to students unless fileSettings.showToStudents is explicitly false.
-export const isResourceVisible = (r: Resource) =>
-  !r.fileSettings || r.fileSettings.showToStudents !== false
+export const isResourceVisible = (r: Resource) => isShownToStudents(r)
 
 // Group resources by groupId. Returns an ordered list where each entry is either:
 //  - GroupRow — a group (which may contain its own nested sub-groups in `subGroups`)

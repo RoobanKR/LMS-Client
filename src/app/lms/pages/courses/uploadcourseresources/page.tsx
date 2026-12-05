@@ -44,7 +44,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getActiveBatchId, reconcileBatch, setActiveBatchId, withBatchUrl } from "@/app/lms/pages/courses/api/resourceBatch";
 import { BatchScopeBar } from "./components/ResourceBatchStrip";
 import {
-  courseDataApi, entityApi, updateFileSettingsInComponent,
+  courseDataApi, entityApi, updateFileSettingsInComponent, setResourceVisibility,
 } from "@/app/lms/pages/courses/api/coursesData";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import ContentSkeleton from "@/components/ContentSkeleton";
@@ -71,7 +71,7 @@ import { transformToCourseNodes, withAssessmentNodes } from "./components/course
 // Assessment list, laid out as cards.
 import { useAssessmentGroups } from "@/apiServices/moduleAssessments";
 import Assessment, { type ModuleAssessmentSlot } from "./components/youdo/Assessment";
-import { CourseContent } from "./components/Coursecontent";
+import { CourseContent, VisibilityConfirmModal, type VisibilityRequest } from "./components/Coursecontent";
 // Warm-prefetch plumbing: the exact query keys + fetchers the We Do / You Do
 // section components read on mount, so a first node visit can load their
 // lists IN PARALLEL with the node content, behind ONE ring loader.
@@ -973,6 +973,9 @@ export default function DynamicLMSCoordinator() {
   const [urlFileName, setUrlFileName] = useState("");
   const [urlFileType, setUrlFileType] = useState("url/link");
   const [documentSettings, setDocumentSettings] = useState<Record<string, { studentShow: boolean; downloadAllow: boolean }>>({});
+  // Menu "Hide from students" / "Show to students" waiting for its Yes / No
+  const [visibilityTarget, setVisibilityTarget] = useState<VisibilityRequest | null>(null);
+  const [isSavingVisibility, setIsSavingVisibility] = useState(false);
   const [folderTags, setFolderTags] = useState<Tag[]>([]);
   const [tagColor, setTagColor] = useState("");
   const [currentTag, setCurrentTag] = useState("");
@@ -1463,7 +1466,7 @@ export default function DynamicLMSCoordinator() {
                     tagColor: t.tagColor || t.color || "#FB923C"
                   })) || [],
                   fileSettings: file.fileSettings ? {
-                    showToStudents: file.fileSettings.showToStudents ?? true,
+                    showToStudents: String(file.fileSettings.showToStudents ?? true) !== "false",
                     allowDownload: file.fileSettings.allowDownload ?? true
                   } : undefined,
                   availableResolutions: resNames,
@@ -1494,6 +1497,8 @@ export default function DynamicLMSCoordinator() {
                 subfolders: subfolders,
                 folderPath: folderPath.join("/"),
                 tags: folder.tags || [],
+                // Hide / Show to students (folder menu's first item)
+                fileSettings: { showToStudents: String(folder.fileSettings?.showToStudents ?? true) !== "false" },
                 uploadedAt: normalizeDate(folder.uploadedAt),
                 createdAt: normalizeDate(folder.createdAt),
                 updatedAt: normalizeDate(folder.updatedAt),
@@ -1542,7 +1547,7 @@ export default function DynamicLMSCoordinator() {
                 tagColor: t.tagColor || "#FB923C"
               })) || [],
               fileSettings: file.fileSettings ? {
-                showToStudents: file.fileSettings.showToStudents ?? true,
+                showToStudents: String(file.fileSettings.showToStudents ?? true) !== "false",
                 allowDownload: file.fileSettings.allowDownload ?? true
               } : undefined,
               availableResolutions: resolvedResolutions,
@@ -1589,6 +1594,8 @@ export default function DynamicLMSCoordinator() {
             _combinedCode: page.combinedCode || "",
             _pageCount: page.pageCount || 1,
             _blocks: page.blocks || [],
+            // Hide / Show to students (page menu's first item)
+            fileSettings: page.fileSettings,
           }));
 
           items.push(...pagesAsFiles);
@@ -2903,6 +2910,31 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       showErrorToast("Failed to delete file");
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  // "Yes" on the Hide / Show question: save fileSettings.showToStudents for the
+  // file, page or folder (the server finds it by id anywhere in this
+  // subcategory), then reload the list so its "Hidden" tag follows.
+  const confirmVisibility = async () => {
+    if (!selectedNode || !visibilityTarget) return;
+    const { id, kind, hide } = visibilityTarget;
+    setIsSavingVisibility(true);
+    try {
+      await setResourceVisibility(selectedNode.type as any, selectedNode.id, {
+        tabType: toBackendTab(activeTab),
+        subcategory: activeSubcategory,
+        itemId: id,
+        show: !hide,
+      });
+      await fetchAndRefresh(selectedNode);
+      setVisibilityTarget(null);
+      const what = kind === "folder" ? "Folder" : kind === "page" ? "Page" : "File";
+      showSuccessToast(hide ? `${what} hidden from students` : `${what} shown to students`);
+    } catch {
+      showErrorToast(hide ? "Could not hide it from students" : "Could not show it to students");
+    } finally {
+      setIsSavingVisibility(false);
     }
   };
 
@@ -4726,6 +4758,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                     onDeleteFolder={(folder) => { setDeleteTarget({ type: "folder", item: folder, name: folder.name }); setShowDeleteConfirm(true); }}
                     onDeleteFile={(id, name) => { setDeleteTarget({ type: "file", item: { id }, name }); setShowDeleteConfirm(true); }}
                     onUpdateFile={initiateFileUpdate}
+                    onSetVisibility={setVisibilityTarget}
                     getParentNodeName={getParentNodeName}
                     getFolderItemCount={getFolderItemCount}
                     getFolderTotalSize={getFolderTotalSize}
@@ -6153,6 +6186,13 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           </div>
         </div>
       )}
+      {/* ── Hide / Show to students: Yes / No ─────────────────────────────── */}
+      <VisibilityConfirmModal
+        target={visibilityTarget}
+        saving={isSavingVisibility}
+        onNo={() => setVisibilityTarget(null)}
+        onYes={confirmVisibility}
+      />
       {/* ── Viewers ──────────────────────────────────────────────────────────────── */}
       {showZipViewer && <ZipViewer fileUrl={currentZipUrl} fileName={currentZipName} onClose={() => setShowZipViewer(false)} />}
 

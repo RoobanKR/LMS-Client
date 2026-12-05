@@ -64,6 +64,8 @@ export interface FolderItem {
   subfolders?: FolderItem[]
   tags?: Tag[]
   folderPath?: string
+  /** Hide / Show to students — a hidden folder hides everything inside it. */
+  fileSettings?: { showToStudents: boolean }
 }
 
 export interface SubcategoryData {
