@@ -17,7 +17,7 @@
 // everyone else only courses (and batches) they are enrolled in as staff.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Poppins } from "next/font/google";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -210,6 +210,18 @@ export default function AttendanceManagementPage() {
             }).length,
         };
     }, [courses, today]);
+
+    // No course runs today (e.g. the batch starts next week): open on All
+    // schedules so the trainer still sees their courses — upcoming ones as
+    // "Not started" — instead of an empty "Active today" list. Checked once
+    // per visit, so picking "Active today" again afterwards sticks.
+    const scheduleDefaultChecked = useRef(false);
+    useEffect(() => {
+        if (scheduleDefaultChecked.current || isLoading || !overview) return;
+        scheduleDefaultChecked.current = true;
+        if (courses.length > 0 && activeCount === 0) setScheduleFilter("all");
+    }, [isLoading, overview, courses, activeCount]);
+
     // Enrolled across the courses LISTED (same set as the "N courses" chip),
     // not every scheduled course behind the current filters.
     const totalStudents = useMemo(
@@ -426,11 +438,17 @@ export default function AttendanceManagementPage() {
                                             icon={BookOpen}
                                             title="No courses found"
                                             message={
-                                                hasActiveFilters
-                                                    ? "Try widening the filters — courses outside their schedule window are hidden by default."
-                                                    : overview?.role === "staff"
-                                                        ? "You are not enrolled in any batch yet — ask an administrator to add you."
-                                                        : "No courses are available yet."
+                                                // "Not enrolled" only when the server returned
+                                                // no course at all for this user.
+                                                courses.length === 0
+                                                    ? (overview?.data?.length ?? 0) > 0
+                                                        ? "No course has a Program Calendar yet — attendance opens once a schedule is set."
+                                                        : overview?.role === "staff"
+                                                            ? "You are not enrolled in any batch yet — ask an administrator to add you."
+                                                            : "No courses are available yet."
+                                                    : hasActiveFilters
+                                                        ? "Try widening the filters — courses outside their schedule window are hidden by default."
+                                                        : "No course has training today — choose All schedules to see upcoming and past courses."
                                             }
                                         />
                                     </td>
