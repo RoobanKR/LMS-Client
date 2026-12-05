@@ -15,6 +15,7 @@ import {
   StickyNote,
   Bot,
   HelpCircle,
+  Code2,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { getToken } from '@/lib/session';
@@ -32,6 +33,11 @@ interface FileResource {
   notes?: boolean;
   // PPT only — how trainers and students see the deck (see PPT_VIEWERS)
   viewer?: PptViewer;
+  // PPT / PDF — what the trainer may add by right-clicking a slide / page:
+  // MCQ (a quiz pop-up; on unless turned off) and Exercise (coding questions
+  // in the course's languages, solved in a code editor pop-up; off by default)
+  mcq?: boolean;
+  exercise?: boolean;
 }
 
 type PptViewer = 'default' | 'libreoffice' | 'office';
@@ -201,12 +207,15 @@ const FileResourceRow: React.FC<{
   allowNotes?: boolean;
   // PPT only: shows the Viewer radios under the Max size line
   onViewerChange?: (viewer: PptViewer) => void;
+  // PPT / PDF only: the slide MCQ and slide Exercise switches
+  onMcqToggle?: () => void;
+  onExerciseToggle?: () => void;
 }> = ({
   icon, label, description, iconBg,
   resource,
   onToggle, onMaxSizeChange, onAiChatToggle, onAiSummaryToggle, onNotesToggle,
   defaultMaxSize, baseSize, allowAiChat = true, allowAiSummary = true, allowNotes = true,
-  onViewerChange,
+  onViewerChange, onMcqToggle, onExerciseToggle,
 }) => {
   const enabled = resource?.enabled ?? false;
   // A base above the server limit (Video's 500) stays allowed, as before.
@@ -307,6 +316,22 @@ const FileResourceRow: React.FC<{
               checked={resource?.notes ?? false}
               onChange={onNotesToggle}
               icon={<StickyNote size={11} color="#639922" />}
+            />
+          )}
+          {onMcqToggle && (
+            <InlineOption
+              label="MCQ"
+              checked={resource?.mcq !== false}
+              onChange={onMcqToggle}
+              icon={<HelpCircle size={11} color="#EA580C" />}
+            />
+          )}
+          {onExerciseToggle && (
+            <InlineOption
+              label="Exercise"
+              checked={resource?.exercise === true}
+              onChange={onExerciseToggle}
+              icon={<Code2 size={11} color="#1D4ED8" />}
             />
           )}
         </div>
@@ -782,6 +807,13 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                           allowAiSummary={row.adminCfg ? !!row.adminCfg.aiSummary : true}
                           allowNotes={row.adminCfg ? !!row.adminCfg.notes : true}
                           onViewerChange={fileKey === 'ppt' ? viewer => updateIDoFile('ppt', { viewer }) : undefined}
+                          // Slide / page MCQ and Exercise — what the trainer's right-click offers
+                          onMcqToggle={fileKey === 'ppt' || fileKey === 'pdf'
+                            ? () => updateIDoFile(fileKey, { mcq: rt.iDo[fileKey]?.mcq === false })
+                            : undefined}
+                          onExerciseToggle={fileKey === 'ppt' || fileKey === 'pdf'
+                            ? () => updateIDoFile(fileKey, { exercise: rt.iDo[fileKey]?.exercise !== true })
+                            : undefined}
                         />
                       ) : (
                         <SimpleResourceRow

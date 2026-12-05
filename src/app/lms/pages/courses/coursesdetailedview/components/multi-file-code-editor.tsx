@@ -146,9 +146,27 @@ export interface MultiFileExamHooks {
   onAnswerSaved?: (questionId: string) => void
 }
 
+/** Slide exercises (a PPT slide / PDF page): the editor runs in `preview`
+ *  mode (nothing goes to the exercise answers), but Run tests / Submit are
+ *  judged by the slide exercise's own endpoint — hidden test cases stay on
+ *  the server — and a submit is stored there as an attempt. */
+export interface SlidePracticeHooks {
+  judge: (req: {
+    questionId: string
+    language: string
+    files: { path: string; content: string; isEntryPoint?: boolean }[]
+    version?: string | null
+    queue_token: string
+    submit: boolean
+  }) => Promise<any>
+  /** After a stored submit: how it went and which attempt it was. */
+  onSubmitted?: (r: { questionId: string; passed: number; total: number; attemptNo?: number }) => void
+}
+
 interface MultiFileCodeEditorProps {
   /** Use the real editor with disposable work and grading, never student persistence. */
   preview?: boolean
+  practice?: SlidePracticeHooks
   exercise?: any
   theme?: "light" | "dark"
   courseId?: string
@@ -310,6 +328,7 @@ const seedFiles = (lang: SupportedLanguage): FileNode[] => {
 // ═══════════════════════════════════════════════════════════════════════════════
 export default function MultiFileCodeEditor({
   preview = false,
+  practice,
   exercise,
   theme = "light",
   courseId,
@@ -2031,7 +2050,16 @@ export default function MultiFileCodeEditor({
           })()
           let response: Response
           try {
-            response = await fetch(`${API}/api/run/judge`, {
+            response = practice
+              ? await practice.judge({
+                  questionId: String(questionId),
+                  language: selectedLanguage,
+                  files: submitFiles.map((file) => ({ path: file.path, content: file.content, isEntryPoint: file.isEntryPoint })),
+                  version: exerciseLanguageVersion(exData, selectedLanguage),
+                  queue_token: queueToken,
+                  submit: !dryRun,
+                })
+              : await fetch(`${API}/api/run/judge`, {
               method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ language: selectedLanguage,
                 files: submitFiles.map((file) => ({ path: file.path, content: file.content, isEntryPoint: file.isEntryPoint })),
@@ -2049,6 +2077,9 @@ export default function MultiFileCodeEditor({
           const judged = await response.json()
           if (!response.ok) throw new Error(judged.error || 'Preview evaluation failed')
           previewData = { score: judged.score, status: judged.status, evaluationBreakdown: previewEvaluation(judged) }
+          if (practice && !dryRun) practice.onSubmitted?.({
+            questionId: String(questionId), passed: judged.passed || 0, total: judged.total || 0, attemptNo: judged.attempt?.attemptNo,
+          })
         }
         res = { data: { success: true, data: previewData } }
       } else res = await axios.post(`${API}/courses/answers/submit-multiple-files`, payload, {
@@ -2288,7 +2319,8 @@ export default function MultiFileCodeEditor({
         } catch { /* localStorage may be unavailable in some embed contexts */ }
 
         const exName = exercise?.exerciseInformation?.exerciseName || "Exercise"
-        toast.success(preview ? 'Mock preview completed. No student submission saved.'
+        toast.success(practice ? 'Submitted — your attempt is saved. You can retake it any time.'
+          : preview ? 'Mock preview completed. No student submission saved.'
           : opts?.auto && opts?.reason ? `"${exName}" submitted — ${opts.reason}.`
           : opts?.auto ? `Time's up! "${exName}" submitted successfully.`
           : `"${exName}" submitted successfully`)

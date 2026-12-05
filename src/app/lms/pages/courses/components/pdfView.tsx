@@ -2508,3 +2508,88 @@ const handleBreadcrumbClick = (crumb: BreadcrumbItem) => {
     </div>
   )
 }
+
+// ─── LIVE MCQ LAYER (trainer, on the student PDF viewer in teacher mode) ──────
+// "Live MCQ" from the page's right-click menu: the link-mode question form,
+// the shareable link / QR popup, and the live class stats over a socket —
+// the same pieces this viewer used, for the viewer the trainer now gets.
+export function LiveMcqLayer({
+  openPage, onFormClosed, fileName, institution = "", courses = "", entityId = "",
+  tabType = "", subcategory = "", apiBaseUrl = `${API_ORIGIN}`,
+}: {
+  openPage: number | null
+  onFormClosed: () => void
+  fileName: string
+  institution?: string
+  courses?: string
+  entityId?: string
+  tabType?: string
+  subcategory?: string
+  apiBaseUrl?: string
+}) {
+  const [activeLinks, setActiveLinks] = useState<ActiveLink[]>([])
+  const [generatedLinkData, setGeneratedLinkData] = useState<{ link: string; pageNumber: number; questionCount: number } | null>(null)
+  const [showStatsModal, setShowStatsModal] = useState(false)
+  const liveQuestionIds = activeLinks.map(l => l.liveQuestionId).filter(Boolean)
+  const { students, connected, fetchSnapshot } = useLiveStats(liveQuestionIds, apiBaseUrl, liveQuestionIds.length > 0)
+  useEffect(() => {
+    liveQuestionIds.forEach(id => fetchSnapshot(id))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveQuestionIds.join(","), fetchSnapshot])
+
+  return (
+    <>
+      {activeLinks.length > 0 && !showStatsModal && (
+        // The corner button places itself 56 px down / 16 px in from its box:
+        // a zero-size box at the screen's right edge, under the viewer's bar.
+        <div style={{ position: "fixed", top: 70, right: 0, width: 0, height: 0, zIndex: 50 }}>
+          <ActiveLinksCorner activeLinks={activeLinks} students={students} onClick={() => setShowStatsModal(true)} />
+        </div>
+      )}
+      {activeLinks.length > 0 && (
+        <FloatingStatsButton students={students} connected={connected} activeLinks={activeLinks} onClick={() => setShowStatsModal(true)} />
+      )}
+      {openPage !== null && (
+        <MCQQuestionForm
+          initialPageNumber={openPage}
+          onClose={onFormClosed}
+          onSave={() => {}}
+          onLinkGenerated={(link: string, questionCount: number, liveQuestionId: string) => {
+            setActiveLinks(prev => [...prev, {
+              link, liveQuestionId, pageNumber: openPage, questionCount,
+              createdAt: new Date(), label: `Page ${openPage} · ${questionCount}Q`,
+            }])
+            setGeneratedLinkData({ link, pageNumber: openPage, questionCount })
+            onFormClosed()
+          }}
+          institution={institution}
+          courses={courses}
+          structureType={entityId}
+          tabType={tabType}
+          subcategory={subcategory}
+          fileName={fileName}
+          apiBaseUrl={apiBaseUrl}
+          mcqMode="link"
+        />
+      )}
+      {generatedLinkData && (
+        <GeneratedLinkPopup
+          link={generatedLinkData.link}
+          pageNumber={generatedLinkData.pageNumber}
+          questionCount={generatedLinkData.questionCount}
+          fileName={fileName}
+          onClose={() => setGeneratedLinkData(null)}
+        />
+      )}
+      {showStatsModal && (
+        <LiveStatsModal students={students} connected={connected} activeLinks={activeLinks} onClose={() => setShowStatsModal(false)} />
+      )}
+      <style>{`
+        @keyframes pdfSpin { to { transform: rotate(360deg) } }
+        @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: translateY(0) } }
+        @keyframes slideDown { from { opacity: 0; transform: translateY(-8px) } to { opacity: 1; transform: translateY(0) } }
+        @keyframes livePulse { 0%, 100% { opacity: 1; transform: scale(1) } 50% { opacity: 0.5; transform: scale(1.4) } }
+      `}</style>
+    </>
+  )
+}

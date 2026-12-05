@@ -56,7 +56,12 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   onState?: (state: PptShowState) => void
   // LibreOffice mode: this deck gets no slideshow (too big, or it can't be built)
   onUnavailable?: () => void
-}>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable }, ref) {
+  // Laid over the slide, inside the frame's box. The trainer viewer puts a
+  // transparent layer here: right-clicks inside the frame (another origin)
+  // never reach this page, so the layer catches them, and moves the show on a
+  // click or the mouse wheel as the frame itself would.
+  overlay?: React.ReactNode
+}>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable, overlay }, ref) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const onStateRef = useRef(onState)
   onStateRef.current = onState
@@ -229,6 +234,7 @@ const PptShowFrame = forwardRef<PptShowHandle, {
           <iframe ref={frameRef} key={src} src={src} title={title || "Presentation"} allow="fullscreen"
             {...(mode === "office" ? { credentialless: "" } : {})}
             style={{ width: "100%", height: "100%", border: "none", background: "white" }} />
+          {overlay}
           {/* Office's bar can't be changed from here (another site's frame, and
               its URL options don't hide anything), so its right corner — the
               menu (Download a Copy, Print to PDF) and its own fullscreen — is

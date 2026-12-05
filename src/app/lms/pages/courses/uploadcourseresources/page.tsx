@@ -52,10 +52,14 @@ import axios from "axios";
 import { getUploadErrorMessage } from "./components/uploadError";
 import { showErrorToast, showSuccessToast } from "@/components/ui/toastUtils";
 import { staffHomeRoute, studentRouteForCurrentCourse } from "../coursesdetailedview/components/useAccountMenu";
-import PDFViewer from "../components/pdfView";
+// The trainer sees the student's PDF viewer in teacher mode (Teacher Mode
+// badge, right-click a page for MCQ / Live MCQ / Exercise).
+import PDFViewer from "../coursesdetailedview/components/pdf-viewer";
 import VideoViewer from "../components/videosViewer";
 import ZipViewer from "../components/zipViewer";
-import PPTViewer from "../components/pptView";
+// The trainer sees the student's viewer in teacher mode (Teacher Mode badge,
+// right-click a slide for MCQ / Exercise) — the same Prev / Next and stage.
+import PPTViewer from "../coursesdetailedview/components/ppt-viewer";
 import { updateURL } from "@/apiServices/urlParams";
 import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout";
 import { usesTrainerShellRole } from "@/lib/dashboardRoutes";
@@ -6151,60 +6155,70 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       {showZipViewer && <ZipViewer fileUrl={currentZipUrl} fileName={currentZipName} onClose={() => setShowZipViewer(false)} />}
 
 {showPDFViewer && (
-  <PDFViewer 
-    fileUrl={currentPDFUrl} 
-    fileName={currentPDFName} 
-    fileId={currentPDFFileId} 
-    entityType={selectedNode?.type} 
-    institution={selectedNode?.originalData?.institution || ""} 
-    courses={selectedNode?.originalData?.courses || ""} 
-    entityId={selectedNode?.id} 
-    tabType={activeTab || ""} 
-    subcategory={activeSubcategory || ""} 
-    folderPath={getCurrentNavState().currentFolderPath} 
-    apiBaseUrl={API_BASE_URL} 
-    onClose={() => { 
-      setShowPDFViewer(false); 
-      setCurrentPDFUrl(""); 
-      setCurrentPDFName(""); 
-      setCurrentPDFFileId(""); 
-    }} 
-    isTeacher={true} 
-    initialMcqs={[]} 
-    sampleLiveLink="https://example.com/live-mcq-sample"
-    breadcrumbs={breadcrumbs}  // ← Add this
-    onNavigateToCourse={() => {
-      // Optional: handle course navigation when clicking course breadcrumb
-      if (courseId) {
-        router.push(`${parentSection.href}?courseId=${courseId}`);
-      }
+  <PDFViewer
+    teacherMode
+    fileUrl={currentPDFUrl}
+    fileName={currentPDFName}
+    fileId={currentPDFFileId}
+    entityType={selectedNode?.type}
+    institution={selectedNode?.originalData?.institution || ""}
+    courses={selectedNode?.originalData?.courses || ""}
+    entityId={selectedNode?.id}
+    tabType={activeTab || ""}
+    subcategory={activeSubcategory || ""}
+    folderPath={getCurrentNavState().currentFolderPath}
+    apiBaseUrl={API_BASE_URL}
+    courseId={courseId || ""}
+    hierarchy={breadcrumbs.map(b => b.label)}
+    // Course Setup › Resource Type › PDF › MCQ (on unless turned off) / Exercise
+    mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.mcq !== false}
+    exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.exercise === true}
+    configuredLanguages={configuredLanguages}
+    onDownload={() => {
+      const a = document.createElement("a");
+      a.href = typeof currentPDFUrl === "string" ? currentPDFUrl : "";
+      a.download = currentPDFName || "document.pdf";
+      a.click();
+    }}
+    onClose={() => {
+      setShowPDFViewer(false);
+      setCurrentPDFUrl("");
+      setCurrentPDFName("");
+      setCurrentPDFFileId("");
     }}
   />
 )}
    {showPPTViewer && (
-  <PPTViewer 
-    isOpen={showPPTViewer} 
-    onClose={() => { 
-      setShowPPTViewer(false); 
-      setCurrentPPTUrl(""); 
-      setCurrentPPTName(""); 
-      setCurrentPPTFileId(""); 
-    }} 
-    pptUrl={currentPPTUrl} 
-    title={currentPPTName} 
-    totalSlides={20}  // You might want to calculate actual slides
-    fileId={currentPPTFileId} 
-    entityType={selectedNode?.type || ""} 
-    entityId={selectedNode?.id || ""} 
-    tabType={toBackendTab(activeTab)} 
-    subcategory={activeSubcategory} 
-    folderPath={getCurrentNavState().currentFolderPath} 
-    apiBaseUrl={API_BASE_URL} 
-    isTeacher={true}
-    breadcrumbs={breadcrumbs}  // ← ADD THIS
-    currentCourseName={courseStructureResponse?.data?.courseName || "Course"}  // ← ADD THIS
-    currentCourseId={courseId || ""}  // ← ADD THIS
+  <PPTViewer
+    teacherMode
+    onClose={() => {
+      setShowPPTViewer(false);
+      setCurrentPPTUrl("");
+      setCurrentPPTName("");
+      setCurrentPPTFileId("");
+    }}
+    pptUrl={currentPPTUrl}
+    title={currentPPTName}
+    hierarchy={breadcrumbs.map(b => b.label)}
+    fileId={currentPPTFileId}
+    entityType={selectedNode?.type || ""}
+    entityId={selectedNode?.id || ""}
+    tabType={toBackendTab(activeTab)}
+    subcategory={activeSubcategory}
+    folderPath={getCurrentNavState().currentFolderPath}
+    apiBaseUrl={API_BASE_URL}
+    courseId={courseId || ""}
     viewerMode={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.viewer}
+    // Course Setup › Resource Type › PPT › MCQ (on unless turned off) / Exercise
+    mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.mcq !== false}
+    exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.exercise === true}
+    configuredLanguages={configuredLanguages}
+    onDownload={() => {
+      const a = document.createElement("a");
+      a.href = currentPPTUrl;
+      a.download = currentPPTName || "presentation.pptx";
+      a.click();
+    }}
   />
 )}
       {/* Word Viewer */}

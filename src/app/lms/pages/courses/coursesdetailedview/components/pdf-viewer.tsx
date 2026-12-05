@@ -21,6 +21,17 @@ import {
   type GlossarySelection,
 } from "./glossary-overlay"
 import { API_ORIGIN } from '@/lib/apiBase'
+import dynamic from "next/dynamic"
+import { fetchFileMcqs } from "../../components/fileMcqList"
+import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
+import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
+import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
+import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
+import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
+
+// Trainer only (teacher mode › Live MCQ): loaded when first shown, so the
+// student's viewer never pulls in the live-class socket code.
+const LiveMcqLayer = dynamic(() => import("../../components/pdfView").then(m => m.LiveMcqLayer), { ssr: false })
 
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -449,6 +460,20 @@ interface PDFViewerProps {
   // Shown as a Download button only when passed — the page passes it just
   // for a file whose Allow Download is on.
   onDownload?: () => void
+  // Trainer view (Course Resources): the same viewer the student gets, with a
+  // "Teacher Mode" badge. No progress is saved and no quiz pops up; the
+  // trainer right-clicks a page to add / edit its MCQs (or start a Live MCQ),
+  // and a blinking badge marks a page that has some.
+  teacherMode?: boolean
+  // Course Setup › Resource Type › PDF › MCQ / Exercise
+  mcqEnabled?: boolean
+  exerciseEnabled?: boolean
+  // Live MCQ needs the file's institution / course ids
+  institution?: string
+  courses?: string
+  // Trainer: the node's languages (Course Structure skills) — which question
+  // forms an exercise may use
+  configuredLanguages?: ConfiguredLanguages | null
 }
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
 function PanelHeader({
@@ -490,6 +515,9 @@ export default function PDFViewer({
   onBreadcrumbNavigate,
   fileId, entityType, entityId, tabType, subcategory, folderPath = [],
   apiBaseUrl = `${API_ORIGIN}`, courseId,
+  teacherMode = false, mcqEnabled = true, exerciseEnabled = false,
+  institution = "", courses = "",
+  configuredLanguages = null,
 }: PDFViewerProps) {
   // ── Viewer state
   const [isFullscreen, setIsFullscreen] = useState(false)
@@ -549,12 +577,47 @@ export default function PDFViewer({
   const showNotesButton = notesEnabled
 
   // ── MCQ setup
-  const mcqQuestions = React.useMemo(() => (initialMcqs||[]).filter((q:any) => q.isActive!==false), [])
+  const mcqQuestions = React.useMemo(() => (mcqEnabled ? initialMcqs||[] : []).filter((q:any) => q.isActive!==false), [])
   const getMcqPage = (q:any): number => {
     const raw = q.videoTimestamp ?? q.pageNumber ?? q.timestamp ?? 0
     return typeof raw==="number" ? Math.round(raw) : parseInt(String(raw))||0
   }
-  const pagesWithMcqs = new Set(mcqQuestions.map((q:any) => getMcqPage(q)))
+  // ── Teacher mode: the file's saved MCQs come from the server, reloaded after
+  // each edit so Edit / Delete get the saved _ids.
+  const [teacherMcqs, setTeacherMcqs] = useState<any[]>([])
+  const folderKey = JSON.stringify(Array.isArray(folderPath) ? folderPath : [])
+  const reloadTeacherMcqs = useCallback(async () => {
+    if (!teacherMode) return
+    const qs = await fetchFileMcqs({ apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "", subcategory: subcategory || "", folderPath: JSON.parse(folderKey), fileId: fileId || "" })
+    if (qs) setTeacherMcqs(qs)
+  }, [teacherMode, apiBaseUrl, entityType, entityId, tabType, subcategory, folderKey, fileId])
+  useEffect(() => { reloadTeacherMcqs() }, [reloadTeacherMcqs])
+  const teacherMcqsOn = (page: number) => teacherMcqs.filter(q => getMcqPage(q) === page)
+  const [slideMenu, setSlideMenu] = useState<SlideMenuState | null>(null)
+  const [mcqEditPage, setMcqEditPage] = useState<number | null>(null)
+  const [livePage, setLivePage] = useState<number | null>(null)
+
+  // ── Page exercises: the trainer adds / manages them (right-click or the
+  // badge); a student gets the page's exercise in a code editor pop-up when
+  // reaching the page, and a blinking button on the page reopens it.
+  const exTarget = {
+    apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "",
+    subcategory: subcategory || "", folderPath, fileId: fileId || "", fileName, fileType: "pdf" as const, courseId,
+  }
+  const { byPosition: exercisesBy, reload: reloadExercises } = useSlideExercises(exTarget, exerciseEnabled && !!fileId)
+  const [exerciseEditPage, setExerciseEditPage] = useState<number | null>(null)
+  const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
+  const shownExercises = useRef<Set<number>>(new Set())
+  const exerciseOn = (page: number) => exercisesBy.get(page)
+  const teacherBusy = !!slideMenu || mcqEditPage !== null || livePage !== null || exerciseEditPage !== null || !!openExercise
+  const canAnnotate = teacherMode && (mcqEnabled || exerciseEnabled)
+  const openPageMenu = (e: React.MouseEvent, page: number) => {
+    if (!canAnnotate) return
+    e.preventDefault()
+    setSlideMenu({ x: e.clientX, y: e.clientY, position: page })
+  }
+
+  const pagesWithMcqs = new Set((teacherMode ? teacherMcqs : mcqQuestions).map((q:any) => getMcqPage(q)))
   const [activeMcqGroup, setActiveMcqGroup] = useState<{ page:number; questions:any[] }|null>(null)
   const triggeredPages = useRef<Set<number>>(new Set())
 
@@ -686,8 +749,20 @@ export default function PDFViewer({
   }, [pdfDoc, totalPages, scale])
 
   // ── MCQ trigger
+  // Student: the page's exercise opens once when reaching it (after its quiz)
   useEffect(() => {
-    if (activeMcqGroup) return
+    if (teacherMode || !exerciseEnabled || activeMcqGroup || openExercise) return
+    // The page's quiz comes first; the exercise follows when it closes
+    if (pagesWithMcqs.has(currentPage) && !triggeredPages.current.has(currentPage)) return
+    const ex = exercisesBy.get(currentPage)
+    if (ex && !shownExercises.current.has(currentPage)) {
+      shownExercises.current.add(currentPage)
+      setOpenExercise(ex)
+    }
+  }, [teacherMode, exerciseEnabled, currentPage, exercisesBy, activeMcqGroup, openExercise])
+
+  useEffect(() => {
+    if (teacherMode || activeMcqGroup) return
     const pageQuestions = mcqQuestions.filter(q => getMcqPage(q)===currentPage)
     if (pageQuestions.length>0 && !triggeredPages.current.has(currentPage)) {
       triggeredPages.current.add(currentPage)
@@ -702,7 +777,7 @@ export default function PDFViewer({
   }
 
   const saveProgress = async (extra?: { attendedPageNumber?: number; answers?: FileMcqAnswer[] }) => {
-    if (!fileId || !entityType || !entityId || !tabType || !subcategory) return
+    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return
     try {
       const { answers: mcqAnswers, ...restExtra } = extra || {}
       const res = await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
@@ -727,7 +802,7 @@ export default function PDFViewer({
 
   // Load progress on mount
   useEffect(() => {
-    if (!fileId || !entityType || !entityId || !tabType || !subcategory) return
+    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return
     fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}?tabType=${encodeURIComponent(tabType)}&subcategory=${encodeURIComponent(subcategory)}&folderPath=${encodeURIComponent(JSON.stringify(folderPath))}&fileId=${encodeURIComponent(fileId)}`, {
       headers: getAuthHeader(),
     })
@@ -813,7 +888,7 @@ export default function PDFViewer({
   // Not while typing (the page box, notes, AI chat) or in a quiz.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (activeMcqGroup || e.ctrlKey || e.metaKey || e.altKey) return
+      if (activeMcqGroup || teacherBusy || e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
       if (e.key==="Escape" && isFullscreen) document.exitFullscreen?.()
@@ -824,7 +899,7 @@ export default function PDFViewer({
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage, totalPages, isFullscreen, activeMcqGroup])
+  }, [currentPage, totalPages, isFullscreen, activeMcqGroup, teacherBusy])
 
   useEffect(() => {
     const fn = () => setIsFullscreen(!!document.fullscreenElement)
@@ -919,6 +994,7 @@ export default function PDFViewer({
   return (
     <>
       <style>{GLOBAL_STYLES}</style>
+      {(teacherMode || exerciseEnabled) && <style>{TEACHER_TOOLS_CSS}</style>}
       <div
         ref={containerRef}
         style={{
@@ -937,6 +1013,7 @@ export default function PDFViewer({
           pager={pager}
           actions={
             <>
+              {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -1096,6 +1173,7 @@ export default function PDFViewer({
                 <div
                   key={pg} data-page={pg}
                   ref={el => { pageRefs.current[pg-1] = el }}
+                  onContextMenu={canAnnotate ? e => openPageMenu(e, pg) : undefined}
                   style={{ 
                     position:"relative",
                     flexShrink:0,
@@ -1142,8 +1220,29 @@ export default function PDFViewer({
                   <div style={{ position:"absolute",bottom:10,right:10,background:"rgba(0,0,0,0.45)",color:"rgba(255,255,255,0.92)",fontSize:10,fontWeight:700,padding:"3px 8px",borderRadius:99,pointerEvents:"none",letterSpacing:"0.3px" }}>
                     {pg}
                   </div>
+                  {/* Teacher mode: blinking badges — this page has MCQs / an exercise */}
+                  {teacherMode ? (
+                    <CornerBadges
+                      top={10}
+                      mcqCount={mcqEnabled ? teacherMcqsOn(pg).length : 0}
+                      exerciseCount={exerciseEnabled && exerciseOn(pg) ? exerciseOn(pg)!.questions.length : null}
+                      onMcq={() => setMcqEditPage(pg)}
+                      onExercise={() => setExerciseEditPage(pg)}
+                      exerciseTitle="Manage this page's exercise"
+                      word="Page"
+                    />
+                  ) : exerciseEnabled && exerciseOn(pg) && (
+                    <CornerBadges
+                      top={pagesWithMcqs.has(pg) ? 28 : 10}
+                      mcqCount={0}
+                      exerciseCount={exerciseOn(pg)!.questions.length}
+                      onMcq={() => {}}
+                      onExercise={() => setOpenExercise(exerciseOn(pg)!)}
+                      exerciseTitle="Open this page's coding exercise"
+                    />
+                  )}
                   {/* MCQ dot */}
-                  {pagesWithMcqs.has(pg) && (
+                  {!teacherMode && pagesWithMcqs.has(pg) && (
                     <div style={{ position:"absolute",top:10,right:10,width:10,height:10,borderRadius:"50%",background:"#F97316",boxShadow:"0 0 0 3px rgba(249,115,22,0.25)",pointerEvents:"none" }} title="Quiz on this page" />
                   )}
                   {/* Current page indicator */}
@@ -1211,6 +1310,83 @@ export default function PDFViewer({
             </>
           )}
         </div>
+
+        {/* Teacher mode: right-click menu, the page's MCQ editor, Live MCQ */}
+        {teacherMode && slideMenu && (
+          <SlideMenu
+            menu={slideMenu}
+            word="Page"
+            mcqCount={teacherMcqsOn(slideMenu.position).length}
+            exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
+            hasExercise={!!exerciseOn(slideMenu.position)}
+            mcqEnabled={mcqEnabled}
+            exerciseEnabled={exerciseEnabled}
+            onMcq={page => setMcqEditPage(page)}
+            onLiveMcq={page => setLivePage(page)}
+            onExercise={page => setExerciseEditPage(page)}
+            onClose={() => setSlideMenu(null)}
+          />
+        )}
+        {teacherMode && mcqEditPage !== null && (
+          <FileMCQAnnotationForm
+            positionValue={mcqEditPage}
+            positionLabel={`Page ${mcqEditPage}`}
+            positionField="pageNumber"
+            entityType={entityType || ""}
+            entityId={entityId || ""}
+            tabType={tabType || ""}
+            subcategory={subcategory || ""}
+            folderPath={folderPath}
+            fileId={fileId || ""}
+            apiBaseUrl={apiBaseUrl}
+            initialQuestions={teacherMcqsOn(mcqEditPage)}
+            onQuestionsChanged={updated => {
+              const page = mcqEditPage
+              setTeacherMcqs(prev => [...prev.filter(q => getMcqPage(q) !== page), ...updated])
+            }}
+            onClose={() => { setMcqEditPage(null); reloadTeacherMcqs() }}
+          />
+        )}
+        {teacherMode && exerciseEditPage !== null && (
+          <ManageSlideExercise
+            target={exTarget}
+            position={exerciseEditPage}
+            word="Page"
+            existing={exerciseOn(exerciseEditPage)}
+            configuredLanguages={configuredLanguages}
+            hierarchy={hierarchy}
+            onChanged={reloadExercises}
+            onClose={() => { setExerciseEditPage(null); reloadExercises() }}
+          />
+        )}
+        {/* Student: the page's exercise in the student's editor for its module */}
+        {!teacherMode && openExercise && (
+          <SlideExercisePopup
+            exercise={openExercise}
+            word="Page"
+            apiBaseUrl={apiBaseUrl}
+            courseId={courseId}
+            entityId={entityId}
+            entityType={entityType}
+            subcategory={subcategory}
+            hierarchy={hierarchy}
+            onAttempt={reloadExercises}
+            onClose={() => setOpenExercise(null)}
+          />
+        )}
+        {teacherMode && (
+          <LiveMcqLayer
+            openPage={livePage}
+            onFormClosed={() => setLivePage(null)}
+            fileName={fileName}
+            institution={institution}
+            courses={courses}
+            entityId={entityId}
+            tabType={tabType}
+            subcategory={subcategory}
+            apiBaseUrl={apiBaseUrl}
+          />
+        )}
       </div>
     </>
   )

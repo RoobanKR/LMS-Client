@@ -1,0 +1,162 @@
+"use client"
+
+// The trainer's tools on the student PPT / PDF viewer (teacher mode):
+//   • "Teacher Mode" in the bar — the only visible difference from what a
+//     student sees; its tooltip says how to add questions.
+//   • A right-click menu on a slide / page: Add MCQ or Edit MCQ (n), and Add
+//     Exercise or Manage Exercise (n), each only when Course Setup turns it on.
+//   • Blinking corner badges when the slide has MCQs or an exercise — a click
+//     opens the same editor as the menu.
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { HelpCircle, Plus, Pencil, Code2, Zap } from "lucide-react"
+
+export const TEACHER_TOOLS_CSS = `
+  @keyframes tst-blink {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(249,115,22,0.55); transform: scale(1); }
+    50% { box-shadow: 0 0 0 7px rgba(249,115,22,0); transform: scale(1.06); }
+  }
+  @keyframes tst-blink-blue {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(37,99,235,0.55); transform: scale(1); }
+    50% { box-shadow: 0 0 0 7px rgba(37,99,235,0); transform: scale(1.06); }
+  }
+  @keyframes tst-fade { from { opacity: 0; transform: scale(0.96) } to { opacity: 1; transform: scale(1) } }
+  .tst-teacher {
+    display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px;
+    background: #FFF7ED; border: 1px solid #FED7AA; color: #C2410C; font-size: 11px; font-weight: 700;
+    white-space: nowrap; cursor: help; user-select: none;
+  }
+  .tst-corner { position: absolute; right: 16px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+  .tst-badge {
+    pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+    border-radius: 999px; border: none; cursor: pointer; color: #fff; font: inherit; font-size: 12px; font-weight: 700;
+    white-space: nowrap;
+  }
+  .tst-badge-mcq { background: linear-gradient(135deg,#F97316,#EA580C); animation: tst-blink 1.4s ease-in-out infinite; }
+  .tst-badge-ex { background: linear-gradient(135deg,#2563EB,#1D4ED8); animation: tst-blink-blue 1.4s ease-in-out infinite; }
+  .tst-badge:hover { animation-play-state: paused; filter: brightness(1.05); }
+  .tst-menu {
+    position: fixed; z-index: 10000; min-width: 230px; padding: 4px; background: #fff; border-radius: 10px;
+    border: 1px solid #eae9e5; box-shadow: 0 12px 32px rgba(0,0,0,0.18); animation: tst-fade .12s ease-out;
+    font-family: inherit;
+  }
+  .tst-menu-head { padding: 8px 10px 6px; font-size: 11px; font-weight: 700; color: #8a8e95; text-transform: uppercase; letter-spacing: .4px; }
+  .tst-menu-item {
+    width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: none; border-radius: 7px;
+    background: transparent; color: #17181b; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left;
+  }
+  .tst-menu-item:hover { background: #f7f6f4; }
+  .tst-menu-item > span { flex: 1; }
+  .tst-menu-item > em { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; }
+  .tst-menu-empty { padding: 8px 10px 10px; font-size: 12px; color: #8a8e95; }
+`
+
+export function TeacherModeBadge({ word, mcqEnabled, exerciseEnabled }: { word: "slide" | "page"; mcqEnabled: boolean; exerciseEnabled: boolean }) {
+  const what = [mcqEnabled && "MCQ", exerciseEnabled && "Exercise"].filter(Boolean).join(" or ")
+  return (
+    <span className="tst-teacher" title={what ? `Right-click a ${word} to add ${what}` : "Trainer view"}>
+      Teacher Mode
+    </span>
+  )
+}
+
+export interface SlideMenuState { x: number; y: number; position: number }
+
+export function SlideMenu({ menu, word, mcqCount, exerciseCount, hasExercise, mcqEnabled, exerciseEnabled, onMcq, onExercise, onLiveMcq, onClose }: {
+  menu: SlideMenuState
+  word: "Slide" | "Page"
+  mcqCount: number
+  exerciseCount: number
+  hasExercise: boolean
+  mcqEnabled: boolean
+  exerciseEnabled: boolean
+  onMcq: (position: number) => void
+  onExercise: (position: number) => void
+  // PDF: the live class quiz (shareable link + live stats)
+  onLiveMcq?: (position: number) => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState({ left: menu.x, top: menu.y })
+  // Keep the menu on screen near the right / bottom edge
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const { width, height } = el.getBoundingClientRect()
+    setPos({
+      left: Math.max(8, Math.min(menu.x, window.innerWidth - width - 8)),
+      top: Math.max(8, Math.min(menu.y, window.innerHeight - height - 8)),
+    })
+  }, [menu.x, menu.y])
+  useEffect(() => {
+    const out = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose() }
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    const away = () => onClose()
+    document.addEventListener("mousedown", out)
+    document.addEventListener("keydown", esc)
+    window.addEventListener("blur", away)
+    window.addEventListener("resize", away)
+    return () => {
+      document.removeEventListener("mousedown", out)
+      document.removeEventListener("keydown", esc)
+      window.removeEventListener("blur", away)
+      window.removeEventListener("resize", away)
+    }
+  }, [onClose])
+
+  return (
+    <div ref={ref} className="tst-menu" style={pos} onContextMenu={e => e.preventDefault()} role="menu">
+      <div className="tst-menu-head">{word} {menu.position}</div>
+      {mcqEnabled && (
+        <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onMcq(menu.position) }}>
+          {mcqCount > 0 ? <Pencil size={15} color="#EA580C" /> : <Plus size={15} color="#EA580C" />}
+          <span>{mcqCount > 0 ? "Edit MCQ" : "Add MCQ"}</span>
+          {mcqCount > 0 && <em style={{ background: "#FFF7ED", color: "#C2410C" }}>{mcqCount}</em>}
+        </button>
+      )}
+      {mcqEnabled && onLiveMcq && (
+        <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onLiveMcq(menu.position) }}>
+          <Zap size={15} color="#D97706" />
+          <span>Live MCQ</span>
+          <em style={{ background: "#FFFBEB", color: "#B45309" }}>link</em>
+        </button>
+      )}
+      {exerciseEnabled && (
+        <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onExercise(menu.position) }}>
+          {hasExercise ? <Code2 size={15} color="#1D4ED8" /> : <Plus size={15} color="#1D4ED8" />}
+          <span>{hasExercise ? "Manage Exercise" : "Add Exercise"}</span>
+          {hasExercise && <em style={{ background: "#EFF6FF", color: "#1D4ED8" }}>{exerciseCount}</em>}
+        </button>
+      )}
+      {!mcqEnabled && !exerciseEnabled && (
+        <div className="tst-menu-empty">MCQ and Exercise are off for this file type in Course Setup.</div>
+      )}
+    </div>
+  )
+}
+
+/** Blinking badges in the stage's top-right corner: the slide has MCQs / an exercise. */
+export function CornerBadges({ top, mcqCount, exerciseCount, onMcq, onExercise, exerciseTitle = "Manage this slide's exercise", word = "Slide" }: {
+  top: number
+  word?: "Slide" | "Page"
+  mcqCount: number
+  exerciseCount: number | null
+  onMcq: () => void
+  onExercise: () => void
+  exerciseTitle?: string
+}) {
+  if (!mcqCount && exerciseCount == null) return null
+  return (
+    <div className="tst-corner" style={{ top }}>
+      {mcqCount > 0 && (
+        <button type="button" className="tst-badge tst-badge-mcq" onClick={onMcq} title={`Edit the MCQs on this ${word.toLowerCase()}`}>
+          <HelpCircle size={14} /> MCQ · {mcqCount}
+        </button>
+      )}
+      {exerciseCount != null && (
+        <button type="button" className="tst-badge tst-badge-ex" onClick={onExercise} title={exerciseTitle}>
+          <Code2 size={14} /> Exercise · {exerciseCount}
+        </button>
+      )}
+    </div>
+  )
+}

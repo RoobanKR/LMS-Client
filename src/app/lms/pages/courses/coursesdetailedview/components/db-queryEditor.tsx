@@ -104,6 +104,11 @@ interface DBQueryEditorProps {
     /** Trainer's Mock Preview: the student's screen, but nothing is saved —
      *  Submit checks the script against the answer query in place. */
     preview?: boolean
+    /** Slide exercises (PPT slide / PDF page): `preview` mode, but each
+     *  Submit is stored as the student's attempt. */
+    practice?: {
+        record: (r: { questionId: string; language: string; code: string; passed: number; total: number; status: 'passed' | 'failed' | 'error' }) => Promise<{ attemptNo?: number } | null>
+    }
     /** Where the exercise sits (Course › Module › Topic …); else read from the URL. */
     trail?: string[]
 }
@@ -836,6 +841,7 @@ export default function DBQueryEditorPage({
     onResetExercise,
     initialQuestionIndex = 0,
     preview = false,
+    practice,
     trail: givenTrail
 }: DBQueryEditorProps) {
     const [currentTheme, setCurrentTheme] = useState<string>(theme)
@@ -1213,6 +1219,20 @@ export default function DBQueryEditorPage({
             const max = maxMarksOf(currentQuestion)
             const score = verdict.match === true ? max : verdict.match === false ? 0 : null
             setPreviewMarks(prev => ({ ...prev, [String(currentQuestion._id)]: isGradedExercise ? score : null }))
+            if (practice) {
+                const saved = await practice.record({
+                    questionId: String(currentQuestion._id), language: String(engine), code: script,
+                    passed: verdict.match === true ? 1 : 0, total: 1,
+                    status: verdict.match === true ? 'passed' : verdict.match === false ? 'failed' : 'error',
+                }).catch(() => null)
+                showToast({
+                    type: verdict.match === true ? 'success' : verdict.match === false ? 'error' : 'info',
+                    title: verdict.match === true ? 'Correct' : verdict.match === false ? 'Not yet' : 'Submitted',
+                    message: `${verdict.reason} ${saved ? `Attempt ${saved.attemptNo ?? ''} saved — you can retake it any time.` : 'The attempt could not be saved.'}`,
+                    duration: 6000,
+                })
+                return
+            }
             showToast({
                 type: verdict.match === true ? 'success' : verdict.match === false ? 'error' : 'info',
                 title: verdict.match === true

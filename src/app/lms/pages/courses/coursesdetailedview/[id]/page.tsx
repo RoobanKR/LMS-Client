@@ -485,6 +485,13 @@ useEffect(() => {
   // govern the Notes button inside their own viewers.
   const courseNotesEnabled = courseData?.resourcesType?.iDo?.notes?.enabled === true;
 
+  // Course Setup › PPT / PDF › MCQ (slide quizzes; on unless turned off) and
+  // Exercise (coding questions on a slide / page; off unless turned on).
+  const slideToolsFor = (type: "ppt" | "pdf") => {
+    const cfg = courseData?.resourcesType?.iDo?.[type] as { mcq?: boolean; exercise?: boolean } | undefined;
+    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true };
+  };
+
   // The open file's Download button (inside every viewer): only when its Allow
   // Download is on (Edit Resource › Visibility) — the same rule as the list.
   const viewerDownload = activeViewer.resource && shouldShowDownload(activeViewer.resource)
@@ -3536,6 +3543,7 @@ const getExercisesForActivity = (): any[] => {
             onNotesStateChange={v => setShowNotesPanel(v)}
             showNotesPanel={showNotesPanel}
             {...viewerFeaturesFor("ppt")}
+            {...slideToolsFor("ppt")}
             viewerMode={(courseData?.resourcesType?.iDo?.ppt as { viewer?: PptViewerMode } | undefined)?.viewer}
             hierarchy={viewerTrail("PPT")}
             currentItemTitle={selectedItem?.title}
@@ -3547,7 +3555,6 @@ const getExercisesForActivity = (): any[] => {
             subcategory={loc.subcategory}
             folderPath={loc.folderPath}
             courseId={courseId}
-            apiBaseUrl="https://lmsserver-yeve.onrender.com"
           />
         )
       })()}
@@ -3568,6 +3575,7 @@ const getExercisesForActivity = (): any[] => {
             fileId={activeViewer.resource.id}
             courseId={courseId}
             {...viewerFeaturesFor("pdf")}
+            {...slideToolsFor("pdf")}
             hierarchy={viewerTrail("PDF")}
             currentItemTitle={selectedItem?.title}
             onNotesClick={() => setShowNotesPanel(true)}

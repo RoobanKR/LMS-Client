@@ -121,6 +121,11 @@ interface FrontendCompilerProps {
   hierarchy?: string[];
   /** Trainer's Mock Preview: the student's screen, but Submit saves nothing. */
   preview?: boolean;
+  /** Slide exercises (PPT slide / PDF page): `preview` mode, but each Submit
+   *  is stored as the student's attempt (the page's files). */
+  practice?: {
+    record: (r: { questionId: string; language: string; files: { path: string; content: string }[] }) => Promise<{ attemptNo?: number } | null>;
+  };
 }
 
 // --- HELPER: SWITCH ---
@@ -360,6 +365,7 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
   exerciseData,  // ← ADD THIS
   hierarchy = [],
   preview = false,
+  practice,
 }) => {
   const router = useRouter();
 
@@ -541,7 +547,7 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
     if (preview) {
       // Mock Preview: the student would leave the exercise here; nothing is saved.
       setIsTestSubmitted(true);
-      toast.success('Mock preview: the exercise would be submitted now. Nothing was saved.');
+      toast.success(practice ? 'Done. Your submitted attempts are saved.' : 'Mock preview: the exercise would be submitted now. Nothing was saved.');
       setTimeout(() => { onBack(); }, 1200);
       return;
     }
@@ -3374,6 +3380,18 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
       const key = questionId || `question-${currentQuestionIndex}`;
       setUserAttempts(prev => ({ ...prev, [key]: (prev[key] || 0) + 1 }));
       const isLast = currentQuestionIndex === questions.length - 1;
+      if (practice) {
+        // Slide exercise: the page is stored as an attempt; retakes add more.
+        const saved = await practice.record({
+          questionId: String(questionId || key),
+          language: 'web',
+          files: files.filter((f: any) => f.type !== 'folder').map((f: any) => ({ path: f.path || f.name, content: f.content || '' })),
+        }).catch(() => null);
+        if (saved) toast.success(`Attempt ${saved.attemptNo ?? ''} saved. You can retake it any time.`);
+        else toast.error('The attempt could not be saved.');
+        if (!isLast) setTimeout(() => { setCurrentQuestionIndex(prev => prev + 1); }, 1200);
+        return;
+      }
       toast.success(isLast
         ? 'Mock preview: answer submitted (nothing saved). Use Submit Exercise to finish.'
         : 'Mock preview: answer submitted (nothing saved). Moving to the next question…');
