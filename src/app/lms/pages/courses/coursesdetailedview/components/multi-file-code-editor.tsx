@@ -48,7 +48,7 @@ import {
 import ProblemNavigator from "./ProblemNavigator"
 import {
   LANGUAGE_CONFIG, STARTER_CODE,
-  normalizeLanguage, detectLanguageFromFilename,
+  normalizeLanguage, detectLanguageFromFilename, exerciseLanguages,
   type SupportedLanguage,
 } from "@/lib/codeLanguages"
 import {
@@ -586,7 +586,8 @@ export default function MultiFileCodeEditor({
 
   // ─── Available languages from exercise ──────────────────────────────────────
   const availableLanguages = useMemo<SupportedLanguage[]>(() => {
-    const raw = exData?.programmingSettings?.selectedLanguages ?? exercise?.programmingSettings?.selectedLanguages ?? []
+    // programmingSettings, or exerciseInformation for tests saved by the You Do assessment form.
+    const raw = [exData, exercise].map(exerciseLanguages).find((l) => l.length > 0) ?? []
     const normalized = (raw as string[]).map(normalizeLanguage).filter((l): l is SupportedLanguage => !!l)
     // Keep the trainer's order (dedupe only) so the default (first) language matches the instructions page.
     const unique = normalized.filter((l, i) => normalized.indexOf(l) === i)

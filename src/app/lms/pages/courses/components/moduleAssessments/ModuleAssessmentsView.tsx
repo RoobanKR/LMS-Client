@@ -44,7 +44,7 @@ export interface AssessmentFacts {
   graded: boolean
   totalMarks: number | null    // graded tests only
   passMark: number | null      // graded tests with a pass mark set
-  attempts: string             // "1" / "Unlimited"
+  attempts: string             // "1" — per the Attempt limit setting (1 when off)
   evaluation: string           // "Manual" / "Automation" / "AI Based"
   languages: string | null     // "Java"
 }
@@ -60,6 +60,8 @@ export interface ModuleAssessmentCardData {
   status: AsmtStatus
   student?: StudentAction
   facts?: AssessmentFacts | null
+  /** Small pills after the name (a topic list's approval / set-up state). */
+  badges?: React.ReactNode
 }
 
 export interface CardMenuItem {
@@ -90,6 +92,10 @@ interface Props {
   onStudentAction?: (item: ModuleAssessmentCardData, which: StudentButtonKey) => void
   /** Id of the card whose action is busy (e.g. opening the test). */
   busyId?: string | null
+  /** A topic's You Do › Assessment list: its own toolbar stands in for the header. */
+  hideHeader?: boolean
+  /** Id of a card to flash once (a notification's deep link). */
+  highlightId?: string | null
 }
 
 // ─── Tokens (the workspace's own) ─────────────────────────────────────────────
@@ -130,6 +136,10 @@ const CSS = `
   .ma-top { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px 14px; }
   .ma-icon { width: 44px; height: 44px; border-radius: 12px; background: ${C.orangeSoft}; color: ${C.orange}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .ma-name { font-size: 15.5px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ma-name-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; }
+  .ma-name-row .ma-name { min-width: 0; max-width: 100%; }
+  .ma-card.ma-hl { animation: ma-flash 2.2s ease-out 1; }
+  @keyframes ma-flash { 0% { box-shadow: 0 0 0 3px rgba(99,102,241,0.35); background: rgba(99,102,241,0.08); } 100% { box-shadow: 0 0 0 0 rgba(99,102,241,0); background: #fff; } }
   .ma-topics { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 7px; }
   .ma-topics-label { font-size: 12.5px; color: ${C.muted}; margin-right: 2px; }
   .ma-tag { font-size: 12px; font-weight: 500; color: ${C.tagText}; background: ${C.tag}; padding: 4px 10px; border-radius: 999px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -330,14 +340,14 @@ function SkeletonCard() {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function ModuleAssessmentsView({
   role, items, loading, error, onRetry, onAdd, canAdd = true, addDisabledHint,
-  onManageQuestions, menuFor, onStudentAction, busyId,
+  onManageQuestions, menuFor, onStudentAction, busyId, hideHeader, highlightId,
 }: Props) {
   const trainer = role === "trainer"
   return (
     <div className="ma-wrap" style={{ containerType: "inline-size", containerName: "ma" } as React.CSSProperties}>
       <style>{CSS}</style>
 
-      <header className="ma-head">
+      {!hideHeader && <header className="ma-head">
         <div className="ma-head-icon"><ClipboardList size={24} strokeWidth={1.8} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h1>Assessments</h1>
@@ -348,7 +358,7 @@ export default function ModuleAssessmentsView({
             <Plus size={17} strokeWidth={2.4} />Add Assessment
           </button>
         )}
-      </header>
+      </header>}
 
       {loading ? (
         <div className="ma-list"><SkeletonCard /><SkeletonCard /></div>
@@ -382,11 +392,13 @@ export default function ModuleAssessmentsView({
       ) : (
         <div className="ma-list">
           {items.map(item => (
-            <article key={item.id} className="ma-card">
+            <article key={item.id} className={`ma-card${highlightId && highlightId === item.id ? " ma-hl" : ""}`}>
               <div className="ma-top">
                 <div className="ma-icon"><Award size={22} strokeWidth={1.8} /></div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <h3 className="ma-name" title={item.name}>{item.name}</h3>
+                  {item.badges
+                    ? <div className="ma-name-row"><h3 className="ma-name" title={item.name}>{item.name}</h3>{item.badges}</div>
+                    : <h3 className="ma-name" title={item.name}>{item.name}</h3>}
                   <div className="ma-topics">
                     <span className="ma-topics-label">Topics Covered:</span>
                     {item.topics.length

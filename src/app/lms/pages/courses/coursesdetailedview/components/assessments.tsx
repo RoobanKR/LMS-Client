@@ -1,6 +1,7 @@
 "use client"
 
 import { skillLabel } from '@/lib/skillLabels';
+import { exerciseLanguages } from '@/lib/codeLanguages';
 import { useState, useMemo, useEffect, useRef } from "react"
 import ReactDOM from "react-dom"
 import {
@@ -747,7 +748,7 @@ function StartExercisePopup({
     : null
 
   const duration: number | null = ex.exerciseInformation?.totalDuration ?? null
-  const languages: string[] = ex.programmingSettings?.selectedLanguages ?? []
+  const languages: string[] = exerciseLanguages(ex)
   const selectedModule: string | null = ex.programmingSettings?.selectedModule ?? null
 
   const progCfg = ex.questionConfiguration?.programmingQuestionConfiguration
@@ -1869,49 +1870,60 @@ export default function Assessments({
     )
   }
 
-  // ── Cards (a module's Assessments page) ─────────────────────────────────────
-  // The table rows' rules, one card per scheduled test (an unscheduled one
-  // cannot be attended yet), soonest first.
-  const cardRows = layout !== 'cards' ? [] : (exercises || [])
-    .filter(ex => !!ex._id && !!ex.exerciseInformation && !!ex.availabilityPeriod?.startDate)
-    .sort((a, b) => new Date(a.availabilityPeriod.startDate as string).getTime() - new Date(b.availabilityPeriod.startDate as string).getTime())
-    .map(exercise => {
-      const exAny = exercise as any
-      const isSec = isSectionBased(exAny)
-      const now = serverNow()
-      const lifecycle = getExerciseAvailability(exercise, now)   // the test's own window
-      const availability = computeAvailability(exercise)         // + this student's retest window
-      const retestOpen = isRetestWindowOpen(effectiveRetestWindow(exercise), now)
-      const submissionAttempts = getSubmissionAttempts(exercise)
-      const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
-      const isCompleted = testSubmissions >= 1
-      const mock = isMockAssessment(exercise, subcategory)
-      const limitReached = !mock && testSubmissions >= submissionAttempts
-      const canRetake = isCompleted && !limitReached && availability.canStart
-      const startable = availability.canStart && !limitReached
-      const againLabel = mock && isCompleted ? 'Retest' : canRetake ? (isSec ? 'Retake' : 'Re Submit') : (retestOpen ? 'Start Retest' : undefined)
+  // ── Cards ───────────────────────────────────────────────────────────────────
+  // One card per test, with the table rows' rules for what the student can do.
+  // A module's Assessments page shows every scheduled test (an unscheduled one
+  // cannot be attended yet), soonest first; a topic's list shows its filtered
+  // page under its own toolbar.
+  const toCardRow = (exercise: (typeof exercises)[number]) => {
+    const exAny = exercise as any
+    const isSec = isSectionBased(exAny)
+    const now = serverNow()
+    const lifecycle = getExerciseAvailability(exercise, now)   // the test's own window
+    const availability = computeAvailability(exercise)         // + this student's retest window
+    const retestOpen = isRetestWindowOpen(effectiveRetestWindow(exercise), now)
+    const submissionAttempts = getSubmissionAttempts(exercise)
+    const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
+    const isCompleted = testSubmissions >= 1
+    const mock = isMockAssessment(exercise, subcategory)
+    const limitReached = !mock && testSubmissions >= submissionAttempts
+    const canRetake = isCompleted && !limitReached && availability.canStart
+    const startable = availability.canStart && !limitReached
+    const againLabel = mock && isCompleted ? 'Retest' : canRetake ? (isSec ? 'Retake' : 'Re Submit') : (retestOpen ? 'Start Retest' : undefined)
 
-      let student: StudentAction
-      if (isCompleted) student = { kind: 'result', again: startable ? againLabel : undefined }
-      else if (startable) student = getExerciseAttemptData(exercise._id).inProgress ? { kind: 'resume' } : { kind: 'start', label: againLabel }
-      else if (availability.status === 'expired') student = { kind: 'missed', hint: availability.message }
-      else student = { kind: 'locked', hint: availability.message }
+    // A topic's list also holds tests with no schedule yet: not missed, just not open.
+    const scheduled = !!(exercise.availabilityPeriod?.startDate || exercise.availabilityPeriod?.endDate)
 
-      const status: AsmtStatus = lifecycle.status === 'upcoming' ? 'upcoming' : lifecycle.status === 'expired' ? 'completed' : 'in_progress'
-      const card: ModuleAssessmentCardData = {
-        id: exercise._id,
-        name: exercise.exerciseInformation.exerciseName,
-        topics: cardTopics(exercise, cardsGroup),
-        dateLabel: scheduleDateLabel(exercise),
-        timeLabel: scheduleTimeLabel(exercise),
-        questions: isSec ? getTotalSectionQuestions(exAny) : (getConfiguredQuestionCount(exercise) || getTotalQuestions(exercise)),
-        durationLabel: durationLabel(exercise),
-        status,
-        student,
-        facts: cardFacts(exercise, subcategory),
-      }
-      return { exercise, card, mock, isSubmitted: isCompleted || limitReached || canRetake }
-    })
+    let student: StudentAction
+    if (isCompleted) student = { kind: 'result', again: startable ? againLabel : undefined }
+    else if (startable) student = getExerciseAttemptData(exercise._id).inProgress ? { kind: 'resume' } : { kind: 'start', label: againLabel }
+    else if (!scheduled) student = { kind: 'locked', hint: 'Not scheduled yet' }
+    else if (availability.status === 'expired') student = { kind: 'missed', hint: availability.message }
+    else student = { kind: 'locked', hint: availability.message }
+
+    const status: AsmtStatus = !scheduled || lifecycle.status === 'upcoming' ? 'upcoming' : lifecycle.status === 'expired' ? 'completed' : 'in_progress'
+    const saved = cardTopics(exercise, cardsGroup)
+    const card: ModuleAssessmentCardData = {
+      id: exercise._id,
+      name: exercise.exerciseInformation.exerciseName,
+      // A topic's list: a test saved without topics covers that topic.
+      topics: saved.length || layout === 'cards' || !topic ? saved : [{ id: String(selectedItem?.id || selectedItem?._id || topic), title: topic }],
+      dateLabel: scheduleDateLabel(exercise),
+      timeLabel: scheduleTimeLabel(exercise),
+      questions: isSec ? getTotalSectionQuestions(exAny) : (getConfiguredQuestionCount(exercise) || getTotalQuestions(exercise)),
+      durationLabel: durationLabel(exercise),
+      status,
+      student,
+      facts: cardFacts(exercise),
+    }
+    return { exercise, card, mock, isSubmitted: isCompleted || limitReached || canRetake }
+  }
+  const cardRows = layout === 'cards'
+    ? (exercises || [])
+      .filter(ex => !!ex._id && !!ex.exerciseInformation && !!ex.availabilityPeriod?.startDate)
+      .sort((a, b) => new Date(a.availabilityPeriod.startDate as string).getTime() - new Date(b.availabilityPeriod.startDate as string).getTime())
+      .map(toCardRow)
+    : pagedExercises.map(toCardRow)
   const cardEvent = { stopPropagation() { /* no row to stop */ } } as unknown as React.MouseEvent
   const onCardAction = (item: ModuleAssessmentCardData, which: StudentButtonKey) => {
     const row = cardRows.find(r => r.exercise._id === item.id)
@@ -2207,245 +2219,15 @@ export default function Assessments({
               )}
             </div>
           ) : (
-            <table className="w-full min-w-[620px] md:min-w-[960px] xl:min-w-0 border-collapse text-sm table-fixed">
-              <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
-                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #eef0f4' }}>
-                  {([
-                    { label: '#', cls: 'w-9 pl-4 pr-2', key: null },
-                    { label: 'ID', cls: 'hidden md:table-cell w-[72px] px-3', key: null },
-                    // Assessment Name is the only flexible column (no fixed
-                    // width); the +50px we added to Action below comes out of
-                    // here automatically thanks to `table-fixed`.
-                    { label: 'Assessment Name', cls: 'px-3', key: 'name' as const },
-                    { label: 'Available From', cls: 'hidden md:table-cell w-[150px] pl-0 pr-2', key: 'start' as const },
-                    { label: 'Due Date', cls: 'w-[150px] pl-0 pr-2', key: 'end' as const },
-                    { label: 'Level', cls: 'hidden md:table-cell w-[110px] pl-0 pr-2', key: 'level' as const },
-                    // Left-aligned and widened to 110px: at 85px the
-                    // status pill overflowed its cell and ran into the
-                    // neighbouring Level chip.
-                    { label: 'Status', cls: 'w-[110px] pl-0 pr-2', key: 'status' as const },
-                    // Widened to 200px so the full-size (h-9 / 128px) Start
-                    // button — matching the We_Do assignment list — plus the
-                    // kebab fit on one line without wrapping.
-                    { label: 'Action', cls: 'w-[168px] lg:w-[200px] pl-2 pr-4 text-right', key: null },
-                  ] as const).map(h => {
-                    const isSorted = h.key && sortColumn === h.key
-                    return (
-                      <th key={h.label}
-                        // Title Case (not ALL CAPS) + 12px to match the
-                        // shared DataTable header rhythm and the We_Do
-                        // assignment list. Row height bumped from h-8
-                        // → h-10 so column labels read at the same
-                        // weight as their neighbouring cells.
-                        className={`h-10 text-left select-none ${h.cls}`}
-                        style={{ fontSize: 12, fontWeight: 600, color: isSorted ? '#f97316' : '#475569' }}>
-                        {h.key ? (
-                          <button
-                            type="button"
-                            onClick={() => handleSort(h.key as 'name' | 'start' | 'end' | 'level' | 'status')}
-                            className="inline-flex items-center gap-1"
-                            title={`Sort by ${h.label}`}
-                            style={{ background: 'none', border: 'none', padding: 0, margin: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit' }}>
-                            {h.label}
-                            {isSorted
-                              ? (sortDir === 'asc'
-                                  ? <ArrowUp size={11} style={{ color: '#f97316' }} />
-                                  : <ArrowDown size={11} style={{ color: '#f97316' }} />)
-                              : <ArrowUpDown size={11} style={{ color: '#94a3b8' }} />}
-                          </button>
-                        ) : (
-                          <span className="inline-flex items-center gap-1">{h.label}</span>
-                        )}
-                      </th>
-                    )
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {pagedExercises.map((exercise, idx) => {
-                  const exAny = exercise as any
-                  const isSec = isSectionBased(exAny)
-                  const availability = computeAvailability(exercise)
-                  const isGraded = exercise.isGraded !== false
-                  const typeInfo = isSec ? getSectionTypeInfo(exAny) : getExerciseTypeInfo(exercise)
-                  const diff = getDifficultyStyle(exercise.exerciseInformation.exerciseLevel)
-
-                  // Coordinator-granted retest window re-opens Start for this student only
-                  const retestOpen = isRetestWindowOpen(effectiveRetestWindow(exercise))
-                  const submissionAttempts = getSubmissionAttempts(exercise)
-                  const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
-                  const isCompleted = testSubmissions >= 1
-                  // Mock / Practice: never locked — Retest once submitted.
-                  const mock = isMockAssessment(exercise, subcategory)
-                  const limitReached = !mock && testSubmissions >= submissionAttempts
-                  // canRetake: submitted but still has attempts left and window is open (applies to all types incl. section-based)
-                  const canRetake = isCompleted && !limitReached && availability.canStart
-                  const rowNum = startIdx + idx + 1
-                  const isHovered = hoveredRow === exercise._id
-
-                  // Drop the border on the LAST row of the current page so
-                  // it doesn't stack right next to the pagination bar and
-                  // read as a doubled divider.
-                  const isLastRow = idx === pagedExercises.length - 1
-                  // Startable rows keep the plain white surface. The pale-
-                  // orange fill + persistent orange rail used to paint every
-                  // row that had a Start button, so "highlighted" signalled
-                  // nothing — the Status chip and the orange Start button
-                  // already carry that. Only hover tints now.
-                  const railShadow = isHovered ? 'inset 3px 0 0 #F97316' : 'none'
-                  return (
-                    <tr key={exercise._id}
-                      style={{
-                        borderBottom: isLastRow ? 'none' : '1px solid #f0f0f5',
-                        background: isHovered
-                          ? 'linear-gradient(90deg, rgba(249,115,22,0.05) 0%, rgba(249,115,22,0.02) 100%)'
-                          : '#ffffff',
-                        transition: 'background 0.15s ease, box-shadow 0.15s ease',
-                        boxShadow: railShadow,
-                      }}
-                      onMouseEnter={() => setHoveredRow(exercise._id)}
-                      onMouseLeave={() => setHoveredRow(null)}>
-
-                      {/* # */}
-                      <td className="pl-4 pr-2 h-11 align-middle">
-                        <span className="text-[12px] tabular-nums text-faint">{rowNum}</span>
-                      </td>
-
-                      {/* ID */}
-                      <td className="hidden md:table-cell px-3 h-11 align-middle text-[12px] text-subtle">
-                        <span className="font-mono truncate block">{exercise.exerciseInformation.exerciseId}</span>
-                      </td>
-
-                      {/* Name — the primary label in the row, so it takes the
-                          medium weight + heading colour + slight size bump the
-                          We_Do Assignment Name uses. Description subtitle
-                          dropped so the row height stays uniform. */}
-                      <td className="px-3 h-11 align-middle text-[13.5px] min-w-0">
-                        <span className="block truncate font-medium text-heading" title={exercise.exerciseInformation.exerciseName}>
-                          {exercise.exerciseInformation.exerciseName}
-                        </span>
-                      </td>
-
-                      {/* Start Date */}
-                      <td className="hidden md:table-cell pl-0 pr-2 h-11 align-middle text-[12px] text-body">
-                        <span className="flex items-center gap-1 whitespace-nowrap">
-                          <Calendar size={11} className="text-faint flex-shrink-0" />
-                          {exercise.availabilityPeriod?.startDate
-                            ? `${new Date(exercise.availabilityPeriod.startDate).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${new Date(exercise.availabilityPeriod.startDate).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`
-                            : '—'}
-                        </span>
-                      </td>
-
-                      {/* End Date */}
-                      <td className="pl-0 pr-2 h-11 align-middle text-[12px] text-body">
-                        <span className="flex items-center gap-1 whitespace-nowrap">
-                          <Clock size={11} className="text-faint flex-shrink-0" />
-                          {exercise.availabilityPeriod?.endDate
-                            ? `${new Date(exercise.availabilityPeriod.endDate).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${new Date(exercise.availabilityPeriod.endDate).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`
-                            : '—'}
-                        </span>
-                      </td>
-
-                      {/* Level — outlined pill matching the We_Do
-                          Assignment list. Neutral slate so a column
-                          full of identical "Intermediate" chips doesn't
-                          shout over the Status column. */}
-                      <td className="hidden md:table-cell pl-0 pr-2 h-11 align-middle text-[12px] text-body whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap text-2xs font-medium px-2 py-0.5 rounded-full border"
-                          style={{ background: '#FFFFFF', color: '#475569', borderColor: '#E2E8F0' }}>
-                          {diff.label}
-                        </span>
-                      </td>
-
-                      {/* Status — icon + label carry the signal so state is
-                          never colour-only:
-                            • Upcoming        → Clock          (slate)
-                            • Active          → Zap            (green)
-                            • Submitted       → CheckCircle    (green)
-                            • Missed          → AlertCircle    (red)
-                            • Closed          → Lock           (gray)
-                          An open assessment stays Active until the student
-                          SUBMITS — opening or starting it doesn't change the
-                          badge. That is also how the Active / Submitted
-                          chips above count it, so the two always agree. */}
-                      <td className="pl-0 pr-2 h-11 align-middle whitespace-nowrap">
-                        {(() => {
-                          type Kind = 'upcoming' | 'active' | 'submitted' | 'missed' | 'closed'
-                          let kind: Kind
-                          if (isCompleted) kind = 'submitted'
-                          else if (availability.status === 'upcoming') kind = 'upcoming'
-                          else if (availability.status === 'expired') kind = 'missed'
-                          else if (availability.canStart) kind = 'active'
-                          else kind = 'closed'
-
-                          const META: Record<Kind, { label: string; Icon: any; bg: string; fg: string }> = {
-                            upcoming:      { label: 'Upcoming',    Icon: Clock,        bg: '#EEF2F7', fg: '#475569' },
-                            active:        { label: 'Active',      Icon: Zap,          bg: '#ECFDF3', fg: '#15803D' },
-                            submitted:     { label: 'Submitted',   Icon: CheckCircle,  bg: '#ECFDF3', fg: '#15803D' },
-                            missed:        { label: 'Missed',      Icon: AlertCircle,  bg: '#FEF2F2', fg: '#B91C1C' },
-                            closed:        { label: 'Closed',      Icon: Lock,         bg: '#F1F5F9', fg: '#64748B' },
-                          }
-                          const m = META[kind]
-                          return (
-                            <span
-                              className="inline-flex items-center gap-1.5 text-2xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap cursor-help"
-                              title={
-                                !exercise.availabilityPeriod?.startDate && !exercise.availabilityPeriod?.endDate
-                                  ? 'No schedule saved yet — open Settings → Schedule and click Save.'
-                                  : availability.message || m.label
-                              }
-                              style={{ background: m.bg, color: m.fg }}
-                            >
-                              <m.Icon size={11} strokeWidth={2.5} style={{ flexShrink: 0 }} />
-                              {m.label}
-                            </span>
-                          )
-                        })()}
-                      </td>
-
-                      {/* Action — primary write action (Start / Re Submit /
-                          Retake / Start Retest) + the three-dot menu.
-                          Centred horizontally so both the button and the
-                          kebab land in the same visual slot every row
-                          and align with the right-aligned "Action" header. The
-                          kebab is the ONLY element common to all row states, so
-                          right-aligning both keeps its x-position pinned even
-                          when the Start button appears or vanishes. */}
-                      <td className="pl-2 pr-4 h-11 align-middle">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {availability.canStart && !limitReached && (
-                            <button
-                              type="button"
-                              onClick={e => handleStartClick(exercise, e)}
-                              // Same footprint (h-9 / 128px / 13px semibold) and
-                              // the same brand orange as the We_Do assignment
-                              // list's Start button. The four per-type tints
-                              // (amber / violet / peach / teal) each read as a
-                              // slightly different orange for what is one and
-                              // the same action, so they collapse into the one
-                              // outlined-orange treatment.
-                              className="inline-flex items-center justify-center h-9 w-[104px] lg:w-[128px] text-[13px] font-semibold rounded-control transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-                              style={{ background: '#FFFFFF', color: '#F97316', border: '1px solid #F97316', cursor: 'pointer' }}
-                            >
-                              {mock && isCompleted ? 'Retest' : canRetake ? (isSec ? 'Retake' : 'Re Submit') : (retestOpen ? 'Start Retest' : 'Start')}
-                            </button>
-                          )}
-                          <RetestRowMenu
-                            exercise={exercise}
-                            isPending={pendingRetestIds.has(exercise._id)}
-                            onRequest={() => setRetestModalExercise(exercise)}
-                            onGrade={handleGradeClick}
-                            isGradeEnabled={hasExerciseBeenAttempted(exercise, studentAnswers, method, subcategory)}
-                            isSubmitted={isCompleted || limitReached || canRetake}
-                            hideRequest={mock}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            <div className="py-3">
+              <ModuleAssessmentsView
+                role="student"
+                hideHeader
+                items={cardRows.map(r => r.card)}
+                onStudentAction={onCardAction}
+                menuFor={cardMenu}
+              />
+            </div>
           )}
         </div>
 

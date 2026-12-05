@@ -2,7 +2,6 @@
 // from the assessment's own record (You Do exercise) — never stored twice.
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments";
 import type { AssessmentFacts } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView";
-import { isMockAssessment } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/mockTest";
 import { skillList } from "@/lib/skillLabels";
 
 const toDate = (v: any): Date | null => {
@@ -57,9 +56,9 @@ export function cardTopics(ex: any, group?: AssessmentGroup | null): { id: strin
 }
 
 // ─── Details table: grading, marks and the test's rules ───────────────────────
-// Same rules as the student's instructions page (youdo/instructions/page.tsx:
-// getTotalMarks, getPassMark, getSubmissionAttempts), so the card and that
-// page always show the same numbers.
+// Marks and pass mark follow the student's instructions page
+// (youdo/instructions/page.tsx: getTotalMarks, getPassMark), so the card and
+// that page show the same numbers. Attempts follow the Attempt limit setting.
 const num = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -187,17 +186,22 @@ function passMarkOf(ex: any): number | null {
   return partSum > 0 ? partSum : null;
 }
 
+/** Attempts per the Attempt limit setting: its count when the limit is on,
+ *  1 (the default) when it is off. Records saved before the switch existed
+ *  keep their stored count. */
 function attemptsOf(ex: any): number {
   if (!ex) return 1;
-  if (isSectionBased(ex)) {
-    const first = entriesOf(ex.sectionConfigs)[0];
-    return num(first?.submissionAttempts) || num(ex.questionConfiguration?.submissionAttempts) || 1;
-  }
   const qc = ex.questionConfiguration || {};
-  return num(qc.programmingQuestionConfiguration?.submissionAttempts)
-    || num(qc.mcqQuestionConfiguration?.submissionAttempts)
-    || num(qc.othersQuestionConfiguration?.submissionAttempts)
-    || 1;
+  // The config of the test's own type first: an MCQ test also carries a
+  // default programming config, whose switch must not stand in for its own.
+  const type = String(ex.exerciseType || ex.exerciseInformation?.exerciseType || "");
+  const prog = qc.programmingQuestionConfiguration, mcq = qc.mcqQuestionConfiguration, other = qc.othersQuestionConfiguration;
+  const order = type === "MCQ" ? [mcq, prog, other] : type === "Other" ? [other, prog, mcq] : [prog, mcq, other];
+  const cfg = isSectionBased(ex)
+    ? entriesOf(ex.sectionConfigs)[0] || qc
+    : order.find((c: any) => c && (c.attemptLimitEnabled != null || num(c.submissionAttempts) > 0)) || {};
+  if (cfg.attemptLimitEnabled === false) return 1;
+  return Math.max(1, num(cfg.submissionAttempts) || num(qc.submissionAttempts) || 1);
 }
 
 /** How submissions are scored, in the trainer's Evaluation Method words
@@ -211,8 +215,8 @@ function evaluationOf(ex: any): string {
   return "Automation";
 }
 
-/** The card's details table. `subcategory`: the You Do tab, for Mock tests' unlimited attempts. */
-export function cardFacts(ex: any, subcategory?: unknown): AssessmentFacts {
+/** The card's details table, read from the assessment's own settings. */
+export function cardFacts(ex: any): AssessmentFacts {
   const info = ex?.exerciseInformation || {};
   const graded = ex?.isGraded !== false;
   const testType = String(info.testType || "").trim();
@@ -222,7 +226,7 @@ export function cardFacts(ex: any, subcategory?: unknown): AssessmentFacts {
     graded,
     totalMarks: graded ? totalMarksOf(ex) : null,
     passMark: graded ? passMarkOf(ex) : null,
-    attempts: isMockAssessment(ex, subcategory) ? "Unlimited" : String(attemptsOf(ex)),
+    attempts: String(attemptsOf(ex)),
     evaluation: evaluationOf(ex),
     languages: skillList(languages) || null,
   };

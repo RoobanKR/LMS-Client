@@ -38,6 +38,20 @@ export const normalizeLanguage = (raw: string): SupportedLanguage | null => {
   return null
 }
 
+/**
+ * An exercise's configured languages. We Do exercises (and tests loaded
+ * straight into the DB) keep them in programmingSettings; the You Do
+ * assessment form saves them only under exerciseInformation, leaving
+ * programmingSettings empty. Read both, so a Java test never opens in the
+ * Python fallback.
+ */
+export const exerciseLanguages = (ex: any): string[] => {
+  const own = ex?.programmingSettings?.selectedLanguages
+  if (Array.isArray(own) && own.length > 0) return own
+  const info = ex?.exerciseInformation?.selectedLanguages
+  return Array.isArray(info) ? info : []
+}
+
 export const detectLanguageFromFilename = (filename: string): SupportedLanguage | "text" => {
   const ext = filename.includes(".") ? filename.split(".").pop()!.toLowerCase() : ""
   const map: Record<string, SupportedLanguage> = {
