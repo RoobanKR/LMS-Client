@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  X, Download, Maximize, Minimize,
+  X, Download,
   FileText, HelpCircle, Check,
   Sparkles, MessageCircle, BookOpen,
 } from "lucide-react"
@@ -13,7 +13,7 @@ import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
 import { API_ORIGIN } from '@/lib/apiBase'
 import PptShowFrame, { usePptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "../../components/PptShowFrame"
-import ViewerBar, { BarButton, BarClose, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
+import ViewerBar, { BarButton, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
 import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
@@ -935,8 +935,9 @@ export default function PPTViewer({
           fontFamily: "'Poppins','Google Sans','Segoe UI',system-ui,sans-serif",
         }}
       >
-        {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
-            what to do with it. In full view it floats over the slide (floatBar). */}
+        {/* ── TOP BAR (as Kalvi): where the file is (✕ at the end of that row), its name,
+            ‹ Prev n of N Next › with zoom and Full view, what to do with it. In full view it
+            floats over the slide (floatBar). A student's ✕ asks first. */}
         <ViewerBar
           trail={hierarchy}
           title={title}
@@ -944,6 +945,9 @@ export default function PPTViewer({
           float={floatBar}
           away={barAway}
           onHover={onBarHover}
+          onClose={onClose}
+          confirmClose={!teacherMode}
+          fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
@@ -954,10 +958,6 @@ export default function PPTViewer({
                 <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
                   title={notesOpen ? "Close notes" : "Your notes on this file"} />
               )}
-              <BarButton icon={isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
-                label={isFullscreen ? "Exit full view" : "Full view"}
-                title={isFullscreen ? "Exit full view (Esc)" : "Full view (F)"} onClick={handleFullscreen} iconOnly />
-              <BarClose onClick={onClose} />
             </>
           }
         />

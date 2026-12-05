@@ -30,6 +30,7 @@ import { API_ORIGIN } from "@/lib/apiBase"
 import { TEACHER_TOOLS_CSS, CornerBadges } from "./TeacherSlideTools"
 import { useSlideExercises, clock, type SlideExercise } from "./slide-exercise/slideExercises"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
+import { CloseConfirm } from "./ViewerBar"
 
 interface VideoPlayerProps {
   isOpen: boolean
@@ -547,6 +548,8 @@ export default function VideoPlayer({
     onNotesStateChange?.(false);
   };
 
+  // Back (or Esc) asks "Close this file?" first, so a stray click or key doesn't close the video
+  const [askClose, setAskClose] = useState(false);
   const handleClose = () => {
     setSidebarOpen(false);
     setAiOpen(false);
@@ -725,7 +728,7 @@ export default function VideoPlayer({
           } else if (isFullscreen) {
             handleFullscreen()
           } else {
-            onClose()
+            setAskClose(true)
           }
           break
       }
@@ -778,6 +781,14 @@ export default function VideoPlayer({
       className="fixed inset-0 z-50 bg-gray-900 flex flex-col"
     >
       {exerciseEnabled && <style>{TEACHER_TOOLS_CSS}</style>}
+      {askClose && (
+        <CloseConfirm
+          name={title}
+          where={duration > 0 ? `${formatTime(currentTime)} of ${formatTime(duration)}` : undefined}
+          onNo={() => setAskClose(false)}
+          onYes={() => { setAskClose(false); handleClose() }}
+        />
+      )}
       {/* Top Navigation Bar */}
       <div
         className="w-full flex items-center justify-between bg-white/95 backdrop-blur-lg shadow-sm border-b border-gray-200/80 px-4 py-3"
@@ -786,7 +797,7 @@ export default function VideoPlayer({
         {/* Left section */}
         <div className="flex items-center gap-2 sm:gap-3 truncate min-w-0">
           <button
-            onClick={handleClose}
+            onClick={() => setAskClose(true)}
             className="flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-gray-300 shadow-sm hover:bg-gray-50 hover:text-gray-700 transition-all cursor-pointer flex-shrink-0"
             title="Back"
           >

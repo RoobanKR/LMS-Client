@@ -2,14 +2,14 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  X, Download, Maximize, Minimize,
+  X, Download,
   FileText, HelpCircle, Check,
   Sparkles, MessageCircle, BookOpen, Book,
 } from "lucide-react"
 import NotesPanel from "./notes-panel"
 import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
-import ViewerBar, { BarButton, BarClose, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
+import ViewerBar, { BarButton, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
 import AnchorNoteIndicator, { hasAnchoredNotes } from "./AnchorNoteIndicator"
 import { fetchNotesByResource, type Note } from "../api/notesPanelService"
 import {
@@ -1012,6 +1012,9 @@ export default function PDFViewer({
           trail={hierarchy}
           title={fileName}
           pager={pager}
+          onClose={handleClose}
+          confirmClose={!teacherMode}
+          fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
@@ -1024,10 +1027,6 @@ export default function PDFViewer({
               )}
               <BarButton icon={<Book size={14} />} label="Dictionary" on={dictionaryOn} onClick={toggleDictionary} extra
                 title={dictionaryOn ? "Dictionary on — hover any word to see its meaning" : "Dictionary off — click to enable hover meanings"} />
-              <BarButton icon={isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
-                label={isFullscreen ? "Exit full view" : "Full view"}
-                title={isFullscreen ? "Exit full view (Esc)" : "Full view (F)"} onClick={handleFullscreen} iconOnly />
-              <BarClose onClick={handleClose} />
             </>
           }
         />

@@ -2,14 +2,14 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  X, Download, Maximize, Minimize, FileText,
+  X, Download, FileText,
   Sparkles, MessageCircle,
   BookOpen, RefreshCw, ExternalLink, AlertCircle,
 } from "lucide-react"
 import NotesPanel from "./notes-panel"
 import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
-import ViewerBar, { BarButton, BarClose, type ViewerPager } from "./ViewerBar"
+import ViewerBar, { BarButton, type ViewerPager } from "./ViewerBar"
 import { API_ORIGIN } from '@/lib/apiBase'
 import { getToken } from "@/lib/session"
 import { fetchFileMcqs } from "../../components/fileMcqList"
@@ -685,6 +685,9 @@ export default function WordViewer({
           trail={hierarchy}
           title={fileName}
           pager={pager}
+          onClose={handleClose}
+          confirmClose={!teacherMode}
+          fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
@@ -695,10 +698,6 @@ export default function WordViewer({
                 <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
                   title={notesOpen ? "Close notes" : "Your notes on this file"} />
               )}
-              <BarButton icon={isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
-                label={isFullscreen ? "Exit full view" : "Full view"}
-                title={isFullscreen ? "Exit full view (Esc)" : "Full view (F)"} onClick={handleFullscreen} iconOnly />
-              <BarClose onClick={handleClose} />
             </>
           }
         />
