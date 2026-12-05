@@ -1148,6 +1148,7 @@ export default function DynamicLMSCoordinator() {
   const [showWordViewer, setShowWordViewer] = useState(false);
   const [currentWordUrl, setCurrentWordUrl] = useState("");
   const [currentWordName, setCurrentWordName] = useState("");
+  const [currentWordFileId, setCurrentWordFileId] = useState("");
   const [showTxtViewer, setShowTxtViewer] = useState(false);
   const [currentTxtUrl, setCurrentTxtUrl] = useState("");
   const [currentTxtName, setCurrentTxtName] = useState("");
@@ -3678,6 +3679,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     if (type.includes("wordprocessingml") || type.includes("msword") || type.includes("opendocument.text") || wordExts.some((e) => name.endsWith(e))) {
       setCurrentWordUrl(fileUrl);
       setCurrentWordName(file.name);
+      setCurrentWordFileId(file.id);
       setShowWordViewer(true);
       return;
     }
@@ -6226,15 +6228,27 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   <WordViewer
     fileUrl={currentWordUrl}
     fileName={currentWordName}
+    fileId={currentWordFileId}
+    entityType={selectedNode?.type || ""}
+    entityId={selectedNode?.id || ""}
+    tabType={toBackendTab(activeTab)}
+    subcategory={activeSubcategory}
+    folderPath={getCurrentNavState().currentFolderPath}
+    apiBaseUrl={API_BASE_URL}
+    courseId={courseId || ""}
+    // Course Setup › Resource Type › Word › MCQ (on unless turned off) / Exercise
+    mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.mcq !== false}
+    exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.exercise === true}
+    configuredLanguages={configuredLanguages}
     onClose={() => {
       setShowWordViewer(false);
       setCurrentWordUrl("");
       setCurrentWordName("");
+      setCurrentWordFileId("");
     }}
     isTeacher={true}
     breadcrumbs={breadcrumbs}
     currentCourseName={courseStructureResponse?.data?.courseName || "Course"}
-    
   />
 )}
 
@@ -6328,6 +6342,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           }}
           apiBaseUrl={API_BASE_URL}
           isTeacher={true}
+          courseId={courseId || ""}
+          hierarchy={breadcrumbs.map(b => b.label)}
+          // Course Setup › Resource Type › Video › MCQ (on unless turned off) / Exercise
+          mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.mcq !== false}
+          exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.exercise === true}
+          configuredLanguages={configuredLanguages}
         />
       )}
     </>

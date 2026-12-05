@@ -2,13 +2,16 @@ import { getToken } from "@/lib/session";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { fetchFileMcqs } from "./fileMcqList";
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm";
+import { TEACHER_TOOLS_CSS, CornerBadges } from "../coursesdetailedview/components/TeacherSlideTools";
+import { useSlideExercises, clock, type ConfiguredLanguages } from "../coursesdetailedview/components/slide-exercise/slideExercises";
+import ManageSlideExercise from "../coursesdetailedview/components/slide-exercise/ManageSlideExercise";
 import {
   X, Play, Pause, Volume2, VolumeX, Maximize, Minimize,
   FileText, Sparkles, HelpCircle,
   Plus, Trash2, AlertCircle, Loader, Copy, ChevronUp, ChevronDown,
   List, CheckSquare, AlignLeft, Bold, Italic, Underline, Image,
   ZoomIn, ZoomOut, Check, Save,
-  BookOpen, ChevronRight, SlidersHorizontal,
+  BookOpen, ChevronRight, SlidersHorizontal, Code2,
 } from "lucide-react";
 import { API_ORIGIN } from '@/lib/apiBase'
 
@@ -1142,6 +1145,14 @@ export default function VideoViewer({
   aiChatEnabled = false,
   aiSummaryEnabled = false,
   notesEnabled = false,
+  courseId = "",
+  hierarchy = [] as string[],
+  // Course Setup → Resource Type → Video → MCQ (on unless turned off) and
+  // Exercise (coding questions at a moment of the video; off unless turned on)
+  mcqEnabled = true,
+  exerciseEnabled = false,
+  // The node's languages — which question forms an exercise may use
+  configuredLanguages = null as ConfiguredLanguages | null,
 }) {
   const videoRef        = useRef(null);
   const playerRef       = useRef(null);
@@ -1294,6 +1305,35 @@ export default function VideoViewer({
   const [showAnnotationModal, setShowAnnotationModal] = useState(false);
   const [annotationTimestamp, setAnnotationTimestamp] = useState(0);
 
+  // ── Exercises at moments of the video (Course Setup → Video → Exercise):
+  // right-click → Add / Manage Exercise at that moment, or the bar's button at
+  // the current time; blue marks on the timeline and a blinking badge while
+  // playback is at one. Students get it in a code editor pop-up there
+  // (video-player.tsx). Stored at whole seconds.
+  const exTarget = {
+    apiBaseUrl, entityType, entityId, tabType: tabType || "", subcategory: subcategory || "",
+    folderPath: JSON.parse(folderKey) as string[], fileId, fileName, fileType: "video" as const, courseId,
+  };
+  const canExercise = exerciseEnabled && !!fileId && !!entityId;
+  const { byPosition: exercisesBy, reload: reloadExercises } = useSlideExercises(exTarget, canExercise);
+  const exerciseList = [...exercisesBy.values()].sort((a, b) => a.position - b.position);
+  const exerciseNear = (t: number) => exerciseList.find(e => Math.abs(e.position - t) <= 1);
+  const [exerciseEditAt, setExerciseEditAt] = useState<number | null>(null);
+  const openExerciseEditor = (t: number) => {
+    const near = exerciseNear(t);
+    setContextMenu({ x: 0, y: 0, show: false });
+    if (isPlaying) safePause();
+    // The editor is page-size: full view (the player only) gives way to it
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    setExerciseEditAt(near ? near.position : Math.max(0, Math.floor(t)));
+  };
+  const toolsHint = mcqEnabled && canExercise
+    ? "Right-click anywhere on the video to add an MCQ question or a coding exercise"
+    : mcqEnabled
+      ? "Right-click anywhere on the video to add an MCQ question"
+      : "Right-click anywhere on the video to add a coding exercise";
+  const atExercise = canExercise ? exerciseNear(currentTime) : undefined;
+
   // ── Playback ────────────────────────────────────────────────────────────────
   const safePlay = async () => {
     if (!videoRef.current) return;
@@ -1346,8 +1386,13 @@ export default function VideoViewer({
 
 
   useEffect(()=>{
-    if (showMcqForm) return;
+    // Not while a question / exercise editor is open, nor while typing
+    if (showMcqForm || showAnnotationModal || exerciseEditAt !== null) return;
     const h=(e)=>{
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || t.tagName === "TEXTAREA" ||
+        (t.tagName === "INPUT" && !["range", "checkbox", "radio", "button"].includes((t as HTMLInputElement).type)));
+      if (typing) return;
       switch(e.key){
         case " ": case "k": e.preventDefault(); handlePlayPause(); break;
         case "f": e.preventDefault(); handleFullscreen(); break;
@@ -1358,7 +1403,7 @@ export default function VideoViewer({
     };
     document.addEventListener("keydown",h);
     return ()=>document.removeEventListener("keydown",h);
-  },[isPlaying,currentTime,duration,showMcqForm]);
+  },[isPlaying,currentTime,duration,showMcqForm,showAnnotationModal,exerciseEditAt]);
 
   useEffect(()=>{
     const h=()=>setIsFullscreen(!!document.fullscreenElement);
@@ -1402,6 +1447,7 @@ const openMcqForm = () => {
 
   return (
     <div className="fixed inset-0 z-40 bg-black">
+      {canExercise && <style>{TEACHER_TOOLS_CSS}</style>}
       <div ref={playerRef} className="w-full h-full relative" onMouseMove={showControlsTemporarily} onContextMenu={handleContextMenu}>
 
         {/* Video element */}
@@ -1438,12 +1484,37 @@ const openMcqForm = () => {
             <div className="px-3 py-2 text-xs text-gray-400 border-b border-gray-700">
               At <span className="font-mono text-yellow-400">{formatTime(menuTimestamp)}</span>
             </div>
-            <button onClick={openMcqForm}
-              className="w-full px-3 py-2.5 text-left text-sm text-white hover:bg-gray-800 flex items-center gap-2 transition-colors">
-              <HelpCircle className="w-4 h-4 text-violet-400"/>
-              <span>Add MCQ Question</span>
-            </button>
+            {mcqEnabled && (
+              <button onClick={openMcqForm}
+                className="w-full px-3 py-2.5 text-left text-sm text-white hover:bg-gray-800 flex items-center gap-2 transition-colors">
+                <HelpCircle className="w-4 h-4 text-violet-400"/>
+                <span>Add MCQ Question</span>
+              </button>
+            )}
+            {canExercise && (
+              <button onClick={() => openExerciseEditor(menuTimestamp)}
+                className="w-full px-3 py-2.5 text-left text-sm text-white hover:bg-gray-800 flex items-center gap-2 transition-colors">
+                <Code2 className="w-4 h-4 text-blue-400"/>
+                <span>{exerciseNear(menuTimestamp) ? `Manage Exercise (${exerciseNear(menuTimestamp)!.questions.length})` : "Add Exercise"}</span>
+              </button>
+            )}
+            {!mcqEnabled && !canExercise && (
+              <div className="px-3 py-2.5 text-xs text-gray-400">MCQ and Exercise are off for videos in Course Setup.</div>
+            )}
           </div>
+        )}
+
+        {/* Blinking badge while playback is at an exercise — opens it */}
+        {atExercise && (
+          <CornerBadges
+            top={72}
+            word="Video"
+            mcqCount={0}
+            exerciseCount={atExercise.questions.length}
+            onMcq={() => {}}
+            onExercise={() => openExerciseEditor(atExercise.position)}
+            exerciseTitle={`Manage the exercise at ${clock(atExercise.position)}`}
+          />
         )}
 
         {/* Controls overlay */}
@@ -1457,19 +1528,30 @@ const openMcqForm = () => {
                 <div className="text-white/60 text-xs bg-black/40 px-2 py-1 rounded">Right-click to add MCQ</div>
               </div> */}
               <div className="flex items-center gap-1.5">
-                {savedMcqs.length>0 && (
+                {mcqEnabled && savedMcqs.length>0 && (
                   <button onClick={()=>setShowMcqList(!showMcqList)}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors ${showMcqList?"bg-yellow-500 text-black":"text-white hover:bg-white/20"}`}>
                     <HelpCircle className="w-4 h-4"/>MCQs ({savedMcqs.length})
                   </button>
                 )}
-                <button
-                  onClick={() => { setAnnotationTimestamp(currentTime); setShowAnnotationModal(true) }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-white hover:bg-white/20 transition-colors"
-                  title="Add MCQ at current timestamp"
-                >
-                  <HelpCircle className="w-4 h-4 text-violet-400"/>+ Add MCQ
-                </button>
+                {mcqEnabled && (
+                  <button
+                    onClick={() => { setAnnotationTimestamp(currentTime); setShowAnnotationModal(true) }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-white hover:bg-white/20 transition-colors"
+                    title="Add MCQ at current timestamp"
+                  >
+                    <HelpCircle className="w-4 h-4 text-violet-400"/>+ Add MCQ
+                  </button>
+                )}
+                {canExercise && (
+                  <button
+                    onClick={() => openExerciseEditor(currentTime)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-white hover:bg-white/20 transition-colors"
+                    title={atExercise ? "Manage the exercise at this moment" : "Add a coding exercise at the current time"}
+                  >
+                    <Code2 className="w-4 h-4 text-blue-400"/>{atExercise ? "Manage Exercise" : "+ Add Exercise"}
+                  </button>
+                )}
                 {notesEnabled && (
                   <button onClick={()=>{ setNotesOpen(!notesOpen); setAiOpen(false); }}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors ${notesOpen?"bg-blue-600 text-white":"text-white hover:bg-white/20"}`}>
@@ -1506,7 +1588,15 @@ const openMcqForm = () => {
               {/* Progress bar */}
               <div className="relative group">
                 <div className="h-2 bg-gray-600 rounded-full cursor-pointer relative overflow-visible">
-                  {mcqMarkers.map((m,i)=>{
+                  {canExercise && exerciseList.map(ex=>{
+                    const pct=duration>0?(ex.position/duration)*100:0;
+                    return (
+                      <div key={ex._id} style={{left:`${pct}%`}} title={`Exercise at ${clock(ex.position)} · ${ex.questions.length} question${ex.questions.length===1?"":"s"}`}
+                        onClick={()=>handleSeek(ex.position)}
+                        className="absolute top-1/2 -translate-y-1/2 w-3 h-3 bg-blue-500 rounded-sm cursor-pointer border-2 border-blue-200 shadow z-10 -translate-x-1/2 hover:scale-125 transition-transform"/>
+                    );
+                  })}
+                  {mcqEnabled && mcqMarkers.map((m,i)=>{
                     const pct=duration>0?(m.timestamp/duration)*100:0;
                     return (
                       <div key={i} style={{left:`${pct}%`}} title={`MCQ at ${formatTime(m.timestamp)}`}
@@ -1658,11 +1748,11 @@ const openMcqForm = () => {
         )}
 
         {/* Hint */}
-        {!isPlaying && savedMcqs.length===0 && showControls && (
+        {!isPlaying && savedMcqs.length===0 && exerciseList.length===0 && showControls && (mcqEnabled || canExercise) && (
           <div className="absolute bottom-32 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
             <div className="bg-black/60 text-white text-xs px-4 py-2 rounded-full border border-white/20 backdrop-blur-sm flex items-center gap-2">
               <HelpCircle className="w-3.5 h-3.5 text-violet-400"/>
-              Right-click anywhere on the video to add an MCQ question
+              {toolsHint}
             </div>
           </div>
         )}
@@ -1705,6 +1795,20 @@ const openMcqForm = () => {
             })
           }}
           onClose={() => setShowAnnotationModal(false)}
+        />
+      )}
+
+      {/* Add / Manage the exercise at a moment of the video */}
+      {exerciseEditAt !== null && (
+        <ManageSlideExercise
+          target={exTarget}
+          position={exerciseEditAt}
+          word="Video"
+          existing={exercisesBy.get(exerciseEditAt)}
+          configuredLanguages={configuredLanguages}
+          hierarchy={hierarchy}
+          onChanged={reloadExercises}
+          onClose={() => { setExerciseEditAt(null); reloadExercises(); }}
         />
       )}
     </div>

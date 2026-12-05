@@ -137,7 +137,7 @@ export function SlideMenu({ menu, word, mcqCount, exerciseCount, hasExercise, mc
 /** Blinking badges in the stage's top-right corner: the slide has MCQs / an exercise. */
 export function CornerBadges({ top, mcqCount, exerciseCount, onMcq, onExercise, exerciseTitle = "Manage this slide's exercise", word = "Slide" }: {
   top: number
-  word?: "Slide" | "Page"
+  word?: "Slide" | "Page" | "Video"
   mcqCount: number
   exerciseCount: number | null
   onMcq: () => void
@@ -148,7 +148,7 @@ export function CornerBadges({ top, mcqCount, exerciseCount, onMcq, onExercise, 
   return (
     <div className="tst-corner" style={{ top }}>
       {mcqCount > 0 && (
-        <button type="button" className="tst-badge tst-badge-mcq" onClick={onMcq} title={`Edit the MCQs on this ${word.toLowerCase()}`}>
+        <button type="button" className="tst-badge tst-badge-mcq" onClick={onMcq} title={word === "Video" ? "Edit the MCQs at this moment" : `Edit the MCQs on this ${word.toLowerCase()}`}>
           <HelpCircle size={14} /> MCQ · {mcqCount}
         </button>
       )}

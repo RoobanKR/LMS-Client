@@ -20,6 +20,7 @@ import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type Slid
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
+import { mcqText } from "./mcqText"
 
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -178,9 +179,8 @@ function MCQDisplayOverlay({
     const q = questions[currentIdx]
     if (!q) return { questionTitle: "", options: [], explanation: "" }
     const inner = q.mcqQuestion || q
-    const title = (inner.questionTitle || inner.mcqQuestionTitle || inner.title || "")
-      .replace(/<[^>]*>/g, "").trim()
-    const expl = inner.explanation || inner.mcqQuestionDescription || ""
+    const title = mcqText(inner.questionTitle || inner.mcqQuestionTitle || inner.title || "")
+    const expl = mcqText(inner.explanation || inner.mcqQuestionDescription || "")
     const raw: any[] = inner.options || inner.mcqQuestionOptions || []
     const opts = raw.map((opt: any) => {
       if (typeof opt.text === "string") return opt
@@ -276,7 +276,7 @@ function MCQDisplayOverlay({
           <div style={{ height:"100%",background:"linear-gradient(90deg,#F97316,#EA580C)",transition:"width 0.4s cubic-bezier(0.4,0,0.2,1)",width:`${(currentIdx/questions.length)*100}%` }} />
         </div>
         <div style={{ overflowY:"auto",padding:"24px 24px 0",flex:1 }}>
-          <p style={{ fontSize:15,fontWeight:700,color:"#111827",lineHeight:1.6,marginBottom:20 }}>{questionTitle || "Untitled question"}</p>
+          <p style={{ fontSize:15,fontWeight:700,color:"#111827",lineHeight:1.6,marginBottom:20,whiteSpace:"pre-line" }}>{questionTitle || "Untitled question"}</p>
           <div style={{ display:"flex",flexDirection:"column",gap:10 }}>
             {options.map((opt: any, oi: number) => {
               let bg="white",border="1.5px solid #E5E7EB",textColor="#374151",labelBg="#F3F4F6",labelColor="#6b7280"
@@ -300,7 +300,7 @@ function MCQDisplayOverlay({
           {submitted && explanation && (
             <div style={{ marginTop:16,padding:"13px 15px",background:"#FFFBEB",borderRadius:12,border:"1px solid #FDE68A",display:"flex",gap:10,alignItems:"flex-start" }}>
               <span style={{ fontSize:16,flexShrink:0,marginTop:1 }}>💡</span>
-              <p style={{ fontSize:12,color:"#92400E",lineHeight:1.6,margin:0 }}>{explanation}</p>
+              <p style={{ fontSize:12,color:"#92400E",lineHeight:1.6,margin:0,whiteSpace:"pre-line" }}>{explanation}</p>
             </div>
           )}
           {submitted && (

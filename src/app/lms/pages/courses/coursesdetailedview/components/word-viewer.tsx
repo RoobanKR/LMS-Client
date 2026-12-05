@@ -11,6 +11,14 @@ import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
 import ViewerBar, { BarButton, BarClose, type ViewerPager } from "./ViewerBar"
 import { API_ORIGIN } from '@/lib/apiBase'
+import { getToken } from "@/lib/session"
+import { fetchFileMcqs } from "../../components/fileMcqList"
+import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
+import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
+import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
+import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
+import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
+import { MCQDisplayOverlay, type FileMcqAnswer } from "./pdf-viewer"
 
 // ─── STYLES ───────────────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -189,6 +197,24 @@ interface WordViewerProps {
   fileId?: string
   entityType?: string
   entityId?: string
+  // Where the file sits (the keys its MCQs and exercises are found by)
+  tabType?: string
+  subcategory?: string
+  folderPath?: string[]
+  apiBaseUrl?: string
+  courseId?: string
+  // The file's MCQs as the page's resource list carries them; each pops up
+  // on its page (pageNumber) the first time a student reaches it
+  initialMcqs?: any[]
+  // Trainer view (Course Resources): the same viewer with a "Teacher Mode"
+  // badge — right-click a page to add / edit its MCQs and its exercise.
+  teacherMode?: boolean
+  // Course Setup › Resource Type › Word › MCQ (on unless turned off) / Exercise
+  mcqEnabled?: boolean
+  exerciseEnabled?: boolean
+  // Trainer: the node's languages (Course Structure skills) — which question
+  // forms an exercise may use
+  configuredLanguages?: ConfiguredLanguages | null
   aiChatEnabled?: boolean
   aiSummaryEnabled?: boolean
   notesEnabled?: boolean
@@ -240,6 +266,10 @@ export default function WordViewer({
   hierarchy = [], currentItemTitle = "",
   onNotesClick, showNotesPanel, onNotesStateChange,
   onBreadcrumbNavigate,
+  fileId, entityType, entityId, tabType, subcategory, folderPath,
+  apiBaseUrl = API_ORIGIN, courseId,
+  initialMcqs, teacherMode = false, mcqEnabled = true, exerciseEnabled = false,
+  configuredLanguages = null,
 }: WordViewerProps) {
 
   // ── The document: its PDF (made once on the server), a page at a time on a canvas
@@ -384,6 +414,121 @@ export default function WordViewer({
 
   const retryOpen = () => { docPdfCache.delete(fileUrl); setRetryCount(c => c + 1) }
 
+  // ── MCQs and exercises on a page (as the PDF viewer has them)
+  // Student: a page's quiz pops up the first time the page is reached (the
+  // answers are kept with the file's progress), then the page's exercise
+  // opens in the student's code editor; a blinking button on the page reopens
+  // it. Trainer (teacherMode): right-click a page → Add / Edit MCQ, Add /
+  // Manage Exercise; blinking badges mark a page that has some.
+  const getMcqPage = (q: any): number => {
+    const raw = q?.pageNumber ?? q?.videoTimestamp ?? q?.timestamp ?? 0
+    return typeof raw === "number" ? Math.round(raw) : parseInt(String(raw)) || 0
+  }
+  const mcqQuestions = React.useMemo(
+    () => (mcqEnabled && !teacherMode && Array.isArray(initialMcqs) ? initialMcqs : []).filter((q: any) => q && q.isActive !== false),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fileId, fileUrl, mcqEnabled, teacherMode, initialMcqs?.length])
+  const mcqPages = React.useMemo(() => new Set(mcqQuestions.map(getMcqPage).filter(p => p > 0)), [mcqQuestions])
+  const [activeMcqGroup, setActiveMcqGroup] = useState<{ page: number; questions: any[] } | null>(null)
+  const triggeredPages = useRef<Set<number>>(new Set())
+  const highestPageRef = useRef(0)
+  const folderKey = JSON.stringify(Array.isArray(folderPath) ? folderPath : [])
+  const progressReady = !teacherMode && !!(fileId && entityType && entityId && tabType && subcategory)
+  const [progressLoaded, setProgressLoaded] = useState(false)
+  const authHeader = (): Record<string, string> => {
+    const t = typeof window !== "undefined" ? getToken() : null
+    return t ? { Authorization: `Bearer ${t}` } : {}
+  }
+
+  // Pages already answered (the file's progress) don't quiz again
+  useEffect(() => {
+    triggeredPages.current = new Set()
+    if (!progressReady || !mcqQuestions.length) { setProgressLoaded(true); return }
+    let off = false
+    setProgressLoaded(false)
+    const q = new URLSearchParams({ tabType: tabType || "", subcategory: subcategory || "", folderPath: folderKey, fileId: fileId || "" })
+    fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}?${q}`, { headers: authHeader() })
+      .then(r => (r.ok ? r.json() : null))
+      .then(json => {
+        if (off || !json?.data) return
+        const { highestPageReached, attemptedPages } = json.data
+        if (highestPageReached) highestPageRef.current = Math.max(highestPageRef.current, Number(highestPageReached) || 0)
+        if (Array.isArray(attemptedPages)) attemptedPages.forEach((p: any) => triggeredPages.current.add(Number(p)))
+      })
+      .catch(() => {})
+      .finally(() => { if (!off) setProgressLoaded(true) })
+    return () => { off = true }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progressReady, fileId, entityId, folderKey, mcqQuestions.length])
+
+  useEffect(() => { if (currentPage > highestPageRef.current) highestPageRef.current = currentPage }, [currentPage])
+
+  // A finished quiz: its answers go with the file's progress (as PDF's do)
+  const saveMcqAnswers = async (page: number, answers: FileMcqAnswer[]) => {
+    if (!progressReady) return
+    try {
+      await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeader() },
+        body: JSON.stringify({
+          tabType, subcategory, folderPath: JSON.parse(folderKey), fileId, fileName,
+          highestPageReached: highestPageRef.current, totalPages, courseId,
+          attendedPageNumber: page,
+          ...(answers.length ? { answers } : {}),
+        }),
+      })
+    } catch {}
+  }
+
+  // Trainer: the file's saved MCQs come from the server, reloaded after each
+  // edit so Edit / Delete get the saved _ids.
+  const [teacherMcqs, setTeacherMcqs] = useState<any[]>([])
+  const reloadTeacherMcqs = useCallback(async () => {
+    if (!teacherMode) return
+    const qs = await fetchFileMcqs({ apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "", subcategory: subcategory || "", folderPath: JSON.parse(folderKey), fileId: fileId || "" })
+    if (qs) setTeacherMcqs(qs)
+  }, [teacherMode, apiBaseUrl, entityType, entityId, tabType, subcategory, folderKey, fileId])
+  useEffect(() => { reloadTeacherMcqs() }, [reloadTeacherMcqs])
+  const teacherMcqsOn = (page: number) => teacherMcqs.filter(q => getMcqPage(q) === page)
+  const [slideMenu, setSlideMenu] = useState<SlideMenuState | null>(null)
+  const [mcqEditPage, setMcqEditPage] = useState<number | null>(null)
+
+  // Page exercises
+  const exTarget = {
+    apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "",
+    subcategory: subcategory || "", folderPath: JSON.parse(folderKey) as string[], fileId: fileId || "", fileName,
+    fileType: "word" as const, courseId,
+  }
+  const { byPosition: exercisesBy, reload: reloadExercises } = useSlideExercises(exTarget, exerciseEnabled && !!fileId && !!entityId)
+  const exerciseOn = (page: number) => exercisesBy.get(page)
+  const [exerciseEditPage, setExerciseEditPage] = useState<number | null>(null)
+  const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
+  const shownExercises = useRef<Set<number>>(new Set())
+  const canAnnotate = teacherMode && !!fileId && !!entityId && (mcqEnabled || exerciseEnabled)
+  // Something is open over the pages: the keys don't turn pages under it
+  const overlayOpen = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || !!activeMcqGroup
+  const openPageMenu = (e: React.MouseEvent) => {
+    e.preventDefault()
+    if (!canAnnotate || !pdfReady) return
+    setSlideMenu({ x: e.clientX, y: e.clientY, position: currentPage })
+  }
+
+  // Student: reaching a page — its quiz first, then its exercise (once each)
+  useEffect(() => {
+    if (teacherMode || !pdfReady || !pageRendered || !progressLoaded || activeMcqGroup || openExercise) return
+    if (mcqPages.has(currentPage) && !triggeredPages.current.has(currentPage)) {
+      triggeredPages.current.add(currentPage)
+      setActiveMcqGroup({ page: currentPage, questions: mcqQuestions.filter(q => getMcqPage(q) === currentPage) })
+      return
+    }
+    const ex = exerciseEnabled ? exercisesBy.get(currentPage) : undefined
+    if (ex && !shownExercises.current.has(currentPage)) {
+      shownExercises.current.add(currentPage)
+      setOpenExercise(ex)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacherMode, pdfReady, pageRendered, progressLoaded, currentPage, mcqPages, exercisesBy, exerciseEnabled, activeMcqGroup, openExercise])
+
   // ── Show notes panel from outside
   useEffect(() => { if (showNotesPanel) setNotesOpen(true) }, [showNotesPanel])
 
@@ -411,6 +556,7 @@ export default function WordViewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (overlayOpen) return
       const t = e.target as HTMLElement
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
       if (pdfReady && (e.key === "ArrowRight" || e.key === "PageDown")) { e.preventDefault(); goToPage(currentPage + 1) }
@@ -420,7 +566,7 @@ export default function WordViewer({
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pdfReady, currentPage, goToPage, isFullscreen])
+  }, [pdfReady, currentPage, goToPage, isFullscreen, overlayOpen])
 
   // ── Compute panel layout
   const computeLayout = useCallback(() => {
@@ -522,6 +668,7 @@ export default function WordViewer({
   return (
     <>
       <style>{GLOBAL_STYLES}</style>
+      {(teacherMode || exerciseEnabled) && <style>{TEACHER_TOOLS_CSS}</style>}
       <div
         ref={containerRef}
         style={{
@@ -540,6 +687,7 @@ export default function WordViewer({
           pager={pager}
           actions={
             <>
+              {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -637,13 +785,37 @@ export default function WordViewer({
             >
               {pdfReady && (
                 <div style={{ display:"flex", justifyContent:"center", alignItems:"flex-start", width:"max-content", minWidth:"100%", minHeight:"100%", padding: isFullscreen ? "12px 0" : "8px 0 16px", boxSizing:"border-box" }}>
-                  <canvas
-                    ref={canvasRef}
-                    role="img"
-                    aria-label={`${fileName} — page ${currentPage} of ${totalPages}`}
-                    onContextMenu={e => e.preventDefault()}
-                    style={{ display:"block", background:"white", borderRadius: isFullscreen ? 2 : 6, boxShadow: "0 6px 32px rgba(0,0,0,0.18)", visibility: pageRendered ? "visible" : "hidden" }}
-                  />
+                  <div style={{ position:"relative" }} onContextMenu={openPageMenu}>
+                    <canvas
+                      ref={canvasRef}
+                      role="img"
+                      aria-label={`${fileName} — page ${currentPage} of ${totalPages}`}
+                      style={{ display:"block", background:"white", borderRadius: isFullscreen ? 2 : 6, boxShadow: "0 6px 32px rgba(0,0,0,0.18)", visibility: pageRendered ? "visible" : "hidden" }}
+                    />
+                    {/* Blinking badges: the page has MCQs / an exercise (trainer),
+                        or an exercise to reopen (student) */}
+                    {pageRendered && (teacherMode ? (
+                      <CornerBadges
+                        top={10}
+                        word="Page"
+                        mcqCount={mcqEnabled ? teacherMcqsOn(currentPage).length : 0}
+                        exerciseCount={exerciseEnabled && exerciseOn(currentPage) ? exerciseOn(currentPage)!.questions.length : null}
+                        onMcq={() => setMcqEditPage(currentPage)}
+                        onExercise={() => setExerciseEditPage(currentPage)}
+                        exerciseTitle="Manage this page's exercise"
+                      />
+                    ) : exerciseEnabled && exerciseOn(currentPage) ? (
+                      <CornerBadges
+                        top={10}
+                        word="Page"
+                        mcqCount={0}
+                        exerciseCount={exerciseOn(currentPage)!.questions.length}
+                        onMcq={() => {}}
+                        onExercise={() => setOpenExercise(exerciseOn(currentPage)!)}
+                        exerciseTitle="Open this page's coding exercise"
+                      />
+                    ) : null)}
+                  </div>
                 </div>
               )}
 
@@ -697,6 +869,17 @@ export default function WordViewer({
                 </div>
               )}
             </div>
+
+            {/* Student: the page's quiz */}
+            {activeMcqGroup && (
+              <MCQDisplayOverlay
+                questions={activeMcqGroup.questions}
+                pageNumber={activeMcqGroup.page}
+                onResume={() => setActiveMcqGroup(null)}
+                onDismiss={() => setActiveMcqGroup(null)}
+                onComplete={answers => saveMcqAnswers(activeMcqGroup.page, answers)}
+              />
+            )}
           </div>
 
           {/* ─── RIGHT: Notes Panel ─────────────────────────────────────── */}
@@ -734,6 +917,69 @@ export default function WordViewer({
             </>
           )}
         </div>
+
+        {/* Trainer: right-click menu, the page's MCQ editor, its exercise */}
+        {teacherMode && slideMenu && (
+          <SlideMenu
+            menu={slideMenu}
+            word="Page"
+            mcqCount={teacherMcqsOn(slideMenu.position).length}
+            exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
+            hasExercise={!!exerciseOn(slideMenu.position)}
+            mcqEnabled={mcqEnabled}
+            exerciseEnabled={exerciseEnabled}
+            onMcq={page => setMcqEditPage(page)}
+            onExercise={page => setExerciseEditPage(page)}
+            onClose={() => setSlideMenu(null)}
+          />
+        )}
+        {teacherMode && mcqEditPage !== null && (
+          <FileMCQAnnotationForm
+            positionValue={mcqEditPage}
+            positionLabel={`Page ${mcqEditPage}`}
+            positionField="pageNumber"
+            entityType={entityType || ""}
+            entityId={entityId || ""}
+            tabType={tabType || ""}
+            subcategory={subcategory || ""}
+            folderPath={JSON.parse(folderKey)}
+            fileId={fileId || ""}
+            apiBaseUrl={apiBaseUrl}
+            initialQuestions={teacherMcqsOn(mcqEditPage)}
+            onQuestionsChanged={updated => {
+              const page = mcqEditPage
+              setTeacherMcqs(prev => [...prev.filter(q => getMcqPage(q) !== page), ...updated])
+            }}
+            onClose={() => { setMcqEditPage(null); reloadTeacherMcqs() }}
+          />
+        )}
+        {teacherMode && exerciseEditPage !== null && (
+          <ManageSlideExercise
+            target={exTarget}
+            position={exerciseEditPage}
+            word="Page"
+            existing={exerciseOn(exerciseEditPage)}
+            configuredLanguages={configuredLanguages}
+            hierarchy={hierarchy}
+            onChanged={reloadExercises}
+            onClose={() => { setExerciseEditPage(null); reloadExercises() }}
+          />
+        )}
+        {/* Student: the page's exercise in the student's editor for its module */}
+        {!teacherMode && openExercise && (
+          <SlideExercisePopup
+            exercise={openExercise}
+            word="Page"
+            apiBaseUrl={apiBaseUrl}
+            courseId={courseId}
+            entityId={entityId}
+            entityType={entityType}
+            subcategory={subcategory}
+            hierarchy={hierarchy}
+            onAttempt={reloadExercises}
+            onClose={() => setOpenExercise(null)}
+          />
+        )}
       </div>
     </>
   )

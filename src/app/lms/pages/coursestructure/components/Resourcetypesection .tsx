@@ -185,6 +185,10 @@ const InlineOption: React.FC<{
 // The server takes uploads up to 100 MB per file (server.js fileUpload limit).
 const UPLOAD_LIMIT_MB = 100;
 
+// The file types whose viewers let the trainer add MCQs and exercises
+// (right-click a slide / page, or a moment of a video).
+const HAS_MCQ_EXERCISE: string[] = ['ppt', 'pdf', 'video', 'word'];
+
 const FileResourceRow: React.FC<{
   icon: React.ReactNode;
   label: string;
@@ -807,11 +811,12 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                           allowAiSummary={row.adminCfg ? !!row.adminCfg.aiSummary : true}
                           allowNotes={row.adminCfg ? !!row.adminCfg.notes : true}
                           onViewerChange={fileKey === 'ppt' ? viewer => updateIDoFile('ppt', { viewer }) : undefined}
-                          // Slide / page MCQ and Exercise — what the trainer's right-click offers
-                          onMcqToggle={fileKey === 'ppt' || fileKey === 'pdf'
+                          // MCQ and Exercise on a slide / page / moment of a video —
+                          // what the trainer's right-click offers
+                          onMcqToggle={HAS_MCQ_EXERCISE.includes(fileKey)
                             ? () => updateIDoFile(fileKey, { mcq: rt.iDo[fileKey]?.mcq === false })
                             : undefined}
-                          onExerciseToggle={fileKey === 'ppt' || fileKey === 'pdf'
+                          onExerciseToggle={HAS_MCQ_EXERCISE.includes(fileKey)
                             ? () => updateIDoFile(fileKey, { exercise: rt.iDo[fileKey]?.exercise !== true })
                             : undefined}
                         />

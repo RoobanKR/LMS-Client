@@ -12,8 +12,8 @@ import React, { useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import { X, Plus, Pencil, Trash2, Eye, Code2, Loader2 } from "lucide-react"
 import {
-  type SlideExercise, type SlideExerciseTarget, type SlideModule, type ConfiguredLanguages,
-  modulesFor, asEditorExercise, saveSlideExercise, newQuestionId, plainTitle, questionTypeOf,
+  type SlideExercise, type SlideExerciseTarget, type SlideModule, type ConfiguredLanguages, type PlaceWord,
+  modulesFor, asEditorExercise, saveSlideExercise, newQuestionId, plainTitle, questionTypeOf, placeName, placeWhere,
 } from "./slideExercises"
 import SlideExercisePopup from "./SlideExercisePopup"
 
@@ -32,7 +32,7 @@ export default function ManageSlideExercise({
 }: {
   target: SlideExerciseTarget
   position: number
-  word: "Slide" | "Page"
+  word: PlaceWord
   existing?: SlideExercise
   configuredLanguages?: ConfiguredLanguages | null
   hierarchy?: string[]
@@ -41,7 +41,8 @@ export default function ManageSlideExercise({
 }) {
   const options = useMemo(() => modulesFor(configuredLanguages), [configuredLanguages])
   const [exerciseId, setExerciseId] = useState<string | undefined>(existing?._id)
-  const [title, setTitle] = useState(existing?.title || `Exercise · ${word} ${position}`)
+  const place = placeName(word, position)
+  const [title, setTitle] = useState(existing?.title || `Exercise · ${place}`)
   const [module, setModule] = useState<SlideModule>(() => {
     if (existing?.module) return existing.module
     return options[0]?.module || "Core Programming"
@@ -123,12 +124,13 @@ export default function ManageSlideExercise({
 
   const removeAll = async () => {
     if (!questions.length) { onClose(); return }
-    if (!window.confirm(`Remove this ${word.toLowerCase()}'s exercise and its ${questions.length} question(s)? Student attempts stay saved.`)) return
+    const what = word === "Video" ? `the exercise at ${place}` : `this ${word.toLowerCase()}'s exercise`
+    if (!window.confirm(`Remove ${what} and its ${questions.length} question(s)? Student attempts stay saved.`)) return
     if (await persist([])) onClose()
   }
 
   const saveTitle = async () => {
-    const t = (titleDraft ?? title).trim() || `Exercise · ${word} ${position}`
+    const t = (titleDraft ?? title).trim() || `Exercise · ${place}`
     setTitleDraft(null)
     if (t === title) return
     setTitle(t)
@@ -144,7 +146,7 @@ export default function ManageSlideExercise({
       {/* Out of the way while the question form or the student preview is up */}
       {!form && !preview && (
       <div
-        role="dialog" aria-modal="true" aria-label={`${word} ${position} exercise`}
+        role="dialog" aria-modal="true" aria-label={`${place} exercise`}
         style={{ position: "fixed", inset: 0, zIndex: 9000, background: "rgba(23,24,27,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
         onMouseDown={e => { if (e.target === e.currentTarget && !saving) onClose() }}
       >
@@ -155,8 +157,8 @@ export default function ManageSlideExercise({
               <Code2 size={17} color="#1D4ED8" />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: "#17181b" }}>{questions.length ? "Manage Exercise" : "Add Exercise"} · {word} {position}</div>
-              <div style={{ fontSize: 12, color: "#6b6f76" }}>Students get it in a code editor pop-up on this {word.toLowerCase()}. Practice — not graded; every submit is kept.</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "#17181b" }}>{questions.length ? "Manage Exercise" : "Add Exercise"} · {place}</div>
+              <div style={{ fontSize: 12, color: "#6b6f76" }}>Students get it in a code editor pop-up {placeWhere(word, position)}. Practice — not graded; every submit is kept.</div>
             </div>
             <button type="button" onClick={onClose} disabled={saving} aria-label="Close"
               style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "#f5f5f4", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>

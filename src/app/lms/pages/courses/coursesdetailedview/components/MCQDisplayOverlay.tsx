@@ -3,6 +3,7 @@ import {
   CheckCircle, XCircle, ChevronRight, ChevronLeft,
   HelpCircle, Award, RotateCcw, Play, X
 } from "lucide-react";
+import { mcqText } from "./mcqText";
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function formatTime(seconds) {
@@ -15,15 +16,19 @@ function formatTime(seconds) {
 }
 
 // ─── Single Question Card ──────────────────────────────────────────────────────
-function QuestionCard({ question, questionIndex, totalQuestions, onNext, onPrev, onFinish, isLast }) {
-  const [selectedOption, setSelectedOption] = useState(null);
-  const [revealed, setRevealed] = useState(false);
+// Mounted once per question (keyed by index): a checked answer comes back in
+// `savedAnswer` (Prev shows it, the summary counts it); a new question
+// starts unanswered.
+function QuestionCard({ question, questionIndex, totalQuestions, onNext, onPrev, onFinish, isLast, savedAnswer = null, onAnswer = (_idx: number) => {} }) {
+  const [selectedOption, setSelectedOption] = useState(savedAnswer);
+  const [revealed, setRevealed] = useState(savedAnswer !== null);
   const [shake, setShake] = useState(false);
 
   const options = question.mcqQuestion?.options || [];
   const correctAnswers = question.mcqQuestion?.correctAnswers || [];
-  const questionTitle = question.mcqQuestion?.questionTitle || "Question";
-  const explanation = question.mcqQuestion?.explanation || "";
+  // Stored as rich-text HTML; shown as plain text
+  const questionTitle = mcqText(question.mcqQuestion?.questionTitle) || "Question";
+  const explanation = mcqText(question.mcqQuestion?.explanation);
   const questionImageUrl = question.mcqQuestion?.questionImageUrl || null;
   const optionsPerRow = question.mcqQuestion?.mcqQuestionOptionsPerRow || 1;
 
@@ -53,6 +58,7 @@ function QuestionCard({ question, questionIndex, totalQuestions, onNext, onPrev,
   const handleReveal = () => {
     if (selectedOption === null) return;
     setRevealed(true);
+    onAnswer(selectedOption);
   };
 
   const getOptionState = (idx) => {
@@ -108,7 +114,7 @@ function QuestionCard({ question, questionIndex, totalQuestions, onNext, onPrev,
             <span className="text-[11px] font-black text-violet-300">{questionIndex + 1}</span>
           </div>
           <div className="flex-1">
-            <p className="text-sm font-semibold text-white leading-relaxed">{questionTitle}</p>
+            <p className="text-sm font-semibold text-white leading-relaxed whitespace-pre-line">{questionTitle}</p>
             {questionImageUrl && (
               <img src={questionImageUrl} alt="Question" className="mt-2 rounded-lg max-h-28 object-contain border border-white/10" />
             )}
@@ -159,7 +165,7 @@ function QuestionCard({ question, questionIndex, totalQuestions, onNext, onPrev,
       {revealed && explanation && (
         <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 flex-shrink-0">
           <p className="text-[11px] font-semibold text-amber-300 mb-1">Explanation</p>
-          <p className="text-xs text-amber-100/80 leading-relaxed">{explanation}</p>
+          <p className="text-xs text-amber-100/80 leading-relaxed whitespace-pre-line">{explanation}</p>
         </div>
       )}
 
@@ -384,6 +390,9 @@ export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDi
             />
           ) : (
             <QuestionCard
+              key={currentIndex}
+              savedAnswer={answers[currentIndex] ?? null}
+              onAnswer={(idx) => setAnswers(a => { const next = [...a]; next[currentIndex] = idx; return next; })}
               question={questions[currentIndex]}
               questionIndex={currentIndex}
               totalQuestions={questions.length}

@@ -1,7 +1,8 @@
 "use client"
 
-// Slide exercises: coding questions a trainer puts on one PPT slide / PDF page
-// (Server: controllers/courses/slideExerciseController.js). The trainer adds
+// Slide exercises: coding questions a trainer puts on one PPT slide, one PDF /
+// Word page or one moment of a video (Server:
+// controllers/courses/slideExerciseController.js). The trainer adds
 // them from the viewer's right-click menu; a student meets them in a pop-up
 // with the student's own editor for the exercise's module, and every submit
 // is kept as an attempt.
@@ -12,11 +13,33 @@ export type SlideModule = "Core Programming" | "Frontend" | "Database"
 export const SLIDE_MODULES: SlideModule[] = ["Core Programming", "Frontend", "Database"]
 
 export interface SlideAttemptSummary { attempts: number; best: any; last: any }
+
+/** The kind of file an exercise sits in. */
+export type SlideFileType = "ppt" | "pdf" | "video" | "word"
+/** How a place in that file is named: "Slide 3", "Page 3", or a time in a
+ *  video ("Video" — the position is whole seconds). */
+export type PlaceWord = "Slide" | "Page" | "Video"
+
+/** m:ss (h:mm:ss past an hour) for a time in seconds. */
+export const clock = (sec: number): string => {
+  const s = Math.max(0, Math.floor(Number(sec) || 0))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = String(s % 60).padStart(2, "0")
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`
+}
+/** "Slide 3" / "Page 3" / "1:23" */
+export const placeName = (word: PlaceWord, position: number): string =>
+  word === "Video" ? clock(position) : `${word} ${position}`
+/** "on this slide" / "on this page" / "when the video reaches 1:23" */
+export const placeWhere = (word: PlaceWord, position: number): string =>
+  word === "Video" ? `when the video reaches ${clock(position)}` : `on this ${word.toLowerCase()}`
+
 export interface SlideExercise {
   _id: string
   position: number
   title: string
-  fileType: "ppt" | "pdf"
+  fileType: SlideFileType
   module: SlideModule
   languages: string[]
   questions: any[]
@@ -34,7 +57,7 @@ export interface SlideExerciseTarget {
   folderPath: string[]
   fileId: string
   fileName?: string
-  fileType: "ppt" | "pdf"
+  fileType: SlideFileType
   courseId?: string
 }
 

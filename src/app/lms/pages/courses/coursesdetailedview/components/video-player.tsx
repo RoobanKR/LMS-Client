@@ -26,6 +26,10 @@ import AIChat from "./ai-chat"
 import AnchorNoteIndicator, { formatTs, getTimestampAnchors } from "./AnchorNoteIndicator"
 import { fetchNotesByResource, type Note } from "../api/notesPanelService"
 import MCQDisplayOverlay from "./MCQDisplayOverlay"
+import { API_ORIGIN } from "@/lib/apiBase"
+import { TEACHER_TOOLS_CSS, CornerBadges } from "./TeacherSlideTools"
+import { useSlideExercises, clock, type SlideExercise } from "./slide-exercise/slideExercises"
+import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 
 interface VideoPlayerProps {
   isOpen: boolean
@@ -69,6 +73,19 @@ interface VideoPlayerProps {
   // Shown as a Download button only when passed — the page passes it just
   // for a file whose Allow Download is on.
   onDownload?: () => void
+
+  // Where the file sits (its exercises are found by node + file id)
+  entityType?: string
+  entityId?: string
+  tabType?: string
+  subcategory?: string
+  folderPath?: string[]
+  apiBaseUrl?: string
+  courseId?: string
+  // Course Setup › Resource Type › Video › MCQ (on unless turned off) and
+  // Exercise (coding questions at a moment of the video; off unless turned on)
+  mcqEnabled?: boolean
+  exerciseEnabled?: boolean
 }
 
 // Helper function to detect if URL is a streaming service
@@ -149,6 +166,9 @@ export default function VideoPlayer({
   hierarchy = [],
   currentItemTitle = "",
   fileId,
+  entityType, entityId, tabType, subcategory, folderPath,
+  apiBaseUrl = API_ORIGIN, courseId,
+  mcqEnabled = true, exerciseEnabled = false,
 }: VideoPlayerProps) {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -259,7 +279,8 @@ export default function VideoPlayer({
   };
 
   const [mcqQuestions] = useState<any[]>(() => {
-    const normalized = (mcqQuestionsProp || []).map(q => ({
+    // Course Setup › Video › MCQ off: no quizzes
+    const normalized = (mcqEnabled ? mcqQuestionsProp || [] : []).map(q => ({
       ...q,
       mcqQuestion: q.mcqQuestion
         ? { ...q.mcqQuestion, options: normalizeOptions(q.mcqQuestion.options || []) }
@@ -270,6 +291,30 @@ export default function VideoPlayer({
 
   const [activeMcqGroup, setActiveMcqGroup] = useState<{ timestamp: number; questions: any[] } | null>(null)
   const triggeredTimestamps = useRef<Set<number>>(new Set())
+  // Where the last time update left playback: the stretch from there to the
+  // next update is what was just watched (seeking moves it without watching)
+  const lastTimeRef = useRef(0)
+
+  // ── Exercises at moments of the video: when playback reaches one, the
+  // video pauses and the exercise opens in the student's code editor (after a
+  // quiz at the same moment); a blinking button reopens the last one passed.
+  const exTarget = {
+    apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "",
+    subcategory: subcategory || "", folderPath: Array.isArray(folderPath) ? folderPath : [], fileId: fileId || "",
+    fileName: title, fileType: "video" as const, courseId,
+  }
+  const { byPosition: exercisesBy, reload: reloadExercises } = useSlideExercises(
+    exTarget, exerciseEnabled && !!fileId && !!entityId && !isStreamingUrl(videoUrl))
+  const exerciseList = useMemo(() => [...exercisesBy.values()].sort((a, b) => a.position - b.position), [exercisesBy])
+  const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
+  const shownExercises = useRef<Set<number>>(new Set())
+  const pendingExercise = useRef<SlideExercise | null>(null)
+  const resumeAfterExercise = useRef(false)
+  const passedExercise = useMemo(() => {
+    let found: SlideExercise | null = null
+    for (const e of exerciseList) { if (e.position <= currentTime + 0.05) found = e; else break }
+    return found
+  }, [exerciseList, currentTime])
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const iframeRef = useRef<HTMLIFrameElement>(null)
@@ -319,8 +364,11 @@ export default function VideoPlayer({
     }, 100);
   };
 
-  // ─── Find ALL MCQ questions at a matching timestamp ────────────────────────
-  const getMcqAtTime = useCallback((time: number) => {
+  // ─── Find ALL MCQ questions at a moment just watched ───────────────────────
+  // Any quiz in the stretch from the last time update to this one fires. Time
+  // updates come about 4× a second, so waiting for one within 0.1 s of the
+  // quiz's moment (as before) missed some quizzes.
+  const getMcqInStretch = useCallback((from: number, time: number) => {
     if (!mcqQuestions.length) return null;
 
     for (const q of mcqQuestions) {
@@ -328,7 +376,7 @@ export default function VideoPlayer({
       const ts = q.videoTimestamp ?? q.timestamp;
       if (ts === undefined || ts === null) continue;
 
-      if (Math.abs(time - ts) < 0.1 && !triggeredTimestamps.current.has(ts)) {
+      if (ts > from - 0.05 && ts <= time + 0.1 && !triggeredTimestamps.current.has(ts)) {
         const groupQuestions = mcqQuestions.filter(mq => {
           if (!mq.isActive) return false;
           const mqTs = mq.videoTimestamp ?? mq.timestamp;
@@ -341,46 +389,83 @@ export default function VideoPlayer({
     return null;
   }, [mcqQuestions]);
 
-  // ─── MCQ-aware time update handler ─────────────────────────────────────────
+  // ─── MCQ- and exercise-aware time update handler ───────────────────────────
   const handleTimeUpdate = () => {
     if (isStreaming || !videoRef.current) return;
     const time = videoRef.current.currentTime;
+    const from = lastTimeRef.current;
+    lastTimeRef.current = time;
     setCurrentTime(time);
 
-    if (activeMcqGroup) return;
+    if (activeMcqGroup || openExercise) return;
+    // Only playing forward counts as watching, not a jump
+    if (time < from || time - from > 3) return;
 
-    const match = getMcqAtTime(time);
+    const match = getMcqInStretch(from, time);
+    const ex = exerciseEnabled
+      ? exerciseList.find(e => !shownExercises.current.has(e.position) && e.position > from - 0.05 && e.position <= time + 0.1)
+      : undefined;
     if (match) {
       videoRef.current.pause();
       setIsPlaying(false);
+      // An exercise at the same moment opens when the quiz closes
+      pendingExercise.current = ex || null;
       setActiveMcqGroup(match);
+    } else if (ex) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+      openExerciseNow(ex, true);
     }
   };
 
-  // ─── Resume after MCQ completion ───────────────────────────────────────────
-  const handleMcqResume = () => {
+  // ─── The exercise pop-up ───────────────────────────────────────────────────
+  // It is a page-size editor, so full view (the player only) gives way to it.
+  const openExerciseNow = (ex: SlideExercise, resume: boolean) => {
+    shownExercises.current.add(ex.position);
+    resumeAfterExercise.current = resume;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    setOpenExercise(ex);
+  };
+  // The blinking button: pause, and play on afterwards if it was playing
+  const reopenExercise = (ex: SlideExercise) => {
+    const v = videoRef.current;
+    const wasPlaying = !!v && !v.paused;
+    if (wasPlaying) { v!.pause(); setIsPlaying(false); }
+    openExerciseNow(ex, wasPlaying);
+  };
+  const closeExercise = () => {
+    setOpenExercise(null);
+    if (resumeAfterExercise.current && videoRef.current) {
+      resumeAfterExercise.current = false;
+      videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+    }
+  };
+
+  // ─── Quiz done or skipped: on to an exercise at the same moment, or play on
+  // from where it paused (the quiz's moment is marked done, so it won't fire
+  // again — before, playback jumped 0.6 s ahead to get past it).
+  const finishMcq = () => {
     if (!activeMcqGroup || !videoRef.current) return;
     triggeredTimestamps.current.add(activeMcqGroup.timestamp);
     setActiveMcqGroup(null);
-    videoRef.current.currentTime = activeMcqGroup.timestamp + 0.6;
-    videoRef.current.play();
+    const ex = pendingExercise.current;
+    pendingExercise.current = null;
+    if (ex) { openExerciseNow(ex, true); return; }
+    videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
     setIsPlaying(true);
   };
 
+  // ─── Resume after MCQ completion ───────────────────────────────────────────
+  const handleMcqResume = finishMcq;
+
   // ─── Dismiss/skip MCQ ──────────────────────────────────────────────────────
-  const handleMcqDismiss = () => {
-    if (!activeMcqGroup || !videoRef.current) return;
-    triggeredTimestamps.current.add(activeMcqGroup.timestamp);
-    setActiveMcqGroup(null);
-    videoRef.current.currentTime = activeMcqGroup.timestamp + 0.6;
-    videoRef.current.play();
-    setIsPlaying(true);
-  };
+  const handleMcqDismiss = finishMcq;
 
   // ─── Reset triggered timestamps on seek backward ───────────────────────────
   const handleSeeked = () => {
     if (!videoRef.current) return;
     const seekTime = videoRef.current.currentTime;
+    lastTimeRef.current = seekTime;
     const toRemove: number[] = [];
     triggeredTimestamps.current.forEach(ts => {
       if (ts >= seekTime - 0.1) toRemove.push(ts);
@@ -598,7 +683,7 @@ export default function VideoPlayer({
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
       if (!isOpen) return
-      if (activeMcqGroup) return
+      if (activeMcqGroup || openExercise) return
 
       switch (e.key) {
         case ' ':
@@ -648,7 +733,7 @@ export default function VideoPlayer({
 
     document.addEventListener('keydown', handleKeyPress)
     return () => document.removeEventListener('keydown', handleKeyPress)
-  }, [isOpen, isPlaying, currentTime, duration, sidebarOpen, notesOpen, aiOpen, isFullscreen, isStreaming, activeMcqGroup])
+  }, [isOpen, isPlaying, currentTime, duration, sidebarOpen, notesOpen, aiOpen, isFullscreen, isStreaming, activeMcqGroup, openExercise])
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -665,6 +750,10 @@ export default function VideoPlayer({
     setAiOpen(false)
     setActiveMcqGroup(null)
     triggeredTimestamps.current = new Set()
+    setOpenExercise(null)
+    shownExercises.current = new Set()
+    pendingExercise.current = null
+    lastTimeRef.current = 0
     onNotesStateChange?.(false);
   }, [videoUrl])
 
@@ -688,6 +777,7 @@ export default function VideoPlayer({
       ref={containerRef}
       className="fixed inset-0 z-50 bg-gray-900 flex flex-col"
     >
+      {exerciseEnabled && <style>{TEACHER_TOOLS_CSS}</style>}
       {/* Top Navigation Bar */}
       <div
         className="w-full flex items-center justify-between bg-white/95 backdrop-blur-lg shadow-sm border-b border-gray-200/80 px-4 py-3"
@@ -836,6 +926,7 @@ export default function VideoPlayer({
                 onTimeUpdate={handleTimeUpdate}
                 onLoadedMetadata={handleLoadedMetadata}
                 onEnded={handleEnded}
+                onSeeking={() => { if (videoRef.current) lastTimeRef.current = videoRef.current.currentTime }}
                 onSeeked={handleSeeked}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -856,6 +947,19 @@ export default function VideoPlayer({
                   setNotesOpen(true)
                   onNotesStateChange?.(true)
                 }}
+              />
+            )}
+
+            {/* The last exercise playback passed: a blinking button reopens it */}
+            {exerciseEnabled && passedExercise && !activeMcqGroup && !openExercise && !isStreaming && (
+              <CornerBadges
+                top={14}
+                word="Video"
+                mcqCount={0}
+                exerciseCount={passedExercise.questions.length}
+                onMcq={() => {}}
+                onExercise={() => reopenExercise(passedExercise)}
+                exerciseTitle={`Open the exercise at ${clock(passedExercise.position)}`}
               />
             )}
 
@@ -888,6 +992,29 @@ export default function VideoPlayer({
                       >
                         <div className="absolute right-0 top-1/2 transform -translate-y-1/2 w-3 h-3 bg-red-600 rounded-full opacity-0 group-hover:opacity-100 transition-opacity" />
                       </div>
+                      {/* Exercise marks — a click goes to the exercise's moment */}
+                      {exerciseEnabled && duration > 0 && exerciseList.map(ex => (
+                        <button
+                          key={ex._id}
+                          onClick={(e) => { e.stopPropagation(); handleSeek(ex.position) }}
+                          title={`Exercise at ${clock(ex.position)} — ${ex.title || 'Coding exercise'}`}
+                          style={{
+                            position: 'absolute',
+                            left: `${Math.min(100, Math.max(0, (ex.position / duration) * 100))}%`,
+                            top: '50%',
+                            transform: 'translate(-50%, -50%)',
+                            width: 10,
+                            height: 10,
+                            borderRadius: 3,
+                            background: '#2563EB',
+                            border: '1.5px solid white',
+                            boxShadow: '0 0 0 1px rgba(0,0,0,0.35)',
+                            cursor: 'pointer',
+                            zIndex: 2,
+                            padding: 0,
+                          }}
+                        />
+                      ))}
                       {/* Anchored-note ticks */}
                       {notesEnabled && fileId && duration > 0 && getTimestampAnchors(resourceNotes).map(({ note, timestamp }) => {
                         const pct = Math.min(100, Math.max(0, (timestamp / duration) * 100))
@@ -1267,6 +1394,22 @@ export default function VideoPlayer({
             pdfUrl: videoUrl,
             isPDF: false,
           }}
+        />
+      )}
+
+      {/* The exercise at this moment, in the student's editor for its module */}
+      {openExercise && (
+        <SlideExercisePopup
+          exercise={openExercise}
+          word="Video"
+          apiBaseUrl={apiBaseUrl}
+          courseId={courseId}
+          entityId={entityId}
+          entityType={entityType}
+          subcategory={subcategory}
+          hierarchy={hierarchy}
+          onAttempt={reloadExercises}
+          onClose={closeExercise}
         />
       )}
     </div>

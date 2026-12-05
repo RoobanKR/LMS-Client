@@ -485,9 +485,10 @@ useEffect(() => {
   // govern the Notes button inside their own viewers.
   const courseNotesEnabled = courseData?.resourcesType?.iDo?.notes?.enabled === true;
 
-  // Course Setup › PPT / PDF › MCQ (slide quizzes; on unless turned off) and
-  // Exercise (coding questions on a slide / page; off unless turned on).
-  const slideToolsFor = (type: "ppt" | "pdf") => {
+  // Course Setup › PPT / PDF / Video / Word › MCQ (quizzes on a slide, page or
+  // moment of a video; on unless turned off) and Exercise (coding questions
+  // there; off unless turned on).
+  const slideToolsFor = (type: "ppt" | "pdf" | "video" | "word") => {
     const cfg = courseData?.resourcesType?.iDo?.[type] as { mcq?: boolean; exercise?: boolean } | undefined;
     return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true };
   };
@@ -3452,23 +3453,36 @@ const getExercisesForActivity = (): any[] => {
           isOpen={true}
         />
       )}
-      {activeViewer.type === "word" && activeViewer.resource && (
-        <WordViewer
-          onDownload={viewerDownload}
-          isOpen={true}
-          fileUrl={getFileUrl(activeViewer.resource.fileUrl || '')}
-          fileName={activeViewer.resource.title}
-          onClose={closeAllViewers}
-          aiChatEnabled={courseData?.resourcesType?.iDo?.word?.aiChat ?? true}
-          aiSummaryEnabled={courseData?.resourcesType?.iDo?.word?.aiSummary ?? true}
-          notesEnabled={courseData?.resourcesType?.iDo?.notes?.enabled ?? true}
-          hierarchy={viewerTrail("Word")}
-          currentItemTitle={selectedItem?.title}
-          onNotesClick={() => setShowNotesPanel(true)}
-          onNotesStateChange={v => setShowNotesPanel(v)}
-          showNotesPanel={showNotesPanel}
-        />
-      )}
+      {activeViewer.type === "word" && activeViewer.resource && (() => {
+        const loc = getFileMcqLocator()
+        return (
+          <WordViewer
+            onDownload={viewerDownload}
+            isOpen={true}
+            fileUrl={getFileUrl(activeViewer.resource.fileUrl || '')}
+            fileName={activeViewer.resource.title}
+            onClose={closeAllViewers}
+            aiChatEnabled={courseData?.resourcesType?.iDo?.word?.aiChat ?? true}
+            aiSummaryEnabled={courseData?.resourcesType?.iDo?.word?.aiSummary ?? true}
+            notesEnabled={courseData?.resourcesType?.iDo?.notes?.enabled ?? true}
+            hierarchy={viewerTrail("Word")}
+            currentItemTitle={selectedItem?.title}
+            onNotesClick={() => setShowNotesPanel(true)}
+            onNotesStateChange={v => setShowNotesPanel(v)}
+            showNotesPanel={showNotesPanel}
+            // Page quizzes and exercises (Course Setup › Word › MCQ / Exercise)
+            initialMcqs={activeViewer.resource.mcqQuestions || []}
+            fileId={activeViewer.resource.id}
+            entityType={selectedItem?.type || "subtopic"}
+            entityId={selectedItem?.id || ""}
+            tabType={loc.tabType}
+            subcategory={loc.subcategory}
+            folderPath={loc.folderPath}
+            courseId={courseId}
+            {...slideToolsFor("word")}
+          />
+        )
+      })()}
 
 
       {activeViewer.type === "txt" && activeViewer.resource && (
@@ -3508,7 +3522,9 @@ const getExercisesForActivity = (): any[] => {
           }}
         />
       )}
-      {activeViewer.type === "video" && activeViewer.resource && (
+      {activeViewer.type === "video" && activeViewer.resource && (() => {
+        const loc = getFileMcqLocator()
+        return (
         <VideoPlayer
           onDownload={viewerDownload}
           isOpen={true}
@@ -3525,11 +3541,20 @@ const getExercisesForActivity = (): any[] => {
           availableResolutions={activeViewer.resource.availableResolutions || []}
           fileUrlMap={activeViewer.resource.fileUrlMap || {}}
           {...viewerFeaturesFor("video")}
+          // Quizzes and exercises at moments of the video (Course Setup › Video › MCQ / Exercise)
+          {...slideToolsFor("video")}
+          entityType={selectedItem?.type || "subtopic"}
+          entityId={selectedItem?.id || ""}
+          tabType={loc.tabType}
+          subcategory={loc.subcategory}
+          folderPath={loc.folderPath}
+          courseId={courseId}
           onResolutionChange={(resolution, url) => {
             if (activeViewer.resource) setActiveViewer({ ...activeViewer, resource: { ...activeViewer.resource, fileUrl: url, currentResolution: resolution } })
           }}
         />
-      )}
+        )
+      })()}
       {activeViewer.type === "ppt" && activeViewer.resource && (() => {
         const loc = getFileMcqLocator()
         return (

@@ -16,7 +16,7 @@ import dynamic from "next/dynamic"
 import { useTheme } from "next-themes"
 import { ArrowLeft, Code2 } from "lucide-react"
 import {
-  type SlideExercise, asEditorExercise, judgeSlideQuestion, recordSlideAttempt,
+  type SlideExercise, type PlaceWord, asEditorExercise, judgeSlideQuestion, recordSlideAttempt, placeName,
 } from "./slideExercises"
 
 const MultiFileCodeEditor = dynamic(() => import("../multi-file-code-editor"), { ssr: false })
@@ -28,7 +28,7 @@ export default function SlideExercisePopup({
   hierarchy = [], trainerPreview = false, onClose, onAttempt,
 }: {
   exercise: SlideExercise
-  word: "Slide" | "Page"
+  word: PlaceWord
   apiBaseUrl: string
   courseId?: string
   entityId?: string
@@ -43,7 +43,8 @@ export default function SlideExercisePopup({
   const { resolvedTheme } = useTheme()
   const theme = resolvedTheme === "dark" ? "dark" : "light"
   const ex = asEditorExercise(exercise)
-  const crumbs = [...hierarchy, `${word} ${exercise.position}`]
+  const place = placeName(word, exercise.position)
+  const crumbs = [...hierarchy, place]
 
   // Esc while no editor field has focus: back to the slides
   useEffect(() => {
@@ -80,17 +81,17 @@ export default function SlideExercisePopup({
 
   return (
     <div
-      role="dialog" aria-modal="true" aria-label={`${word} ${exercise.position} exercise`}
+      role="dialog" aria-modal="true" aria-label={`${place} exercise`}
       style={{ position: "fixed", inset: 0, zIndex: 9500, display: "flex", flexDirection: "column", overflow: "hidden", background: theme === "dark" ? "#1e1e1e" : "#fff" }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px", borderBottom: "1px solid #eae9e5", background: "#fff", flexShrink: 0, fontFamily: "inherit" }}>
         <button type="button" onClick={onClose}
           style={{ height: 30, padding: "0 10px", borderRadius: 7, border: "1px solid #e2e0db", background: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <ArrowLeft size={14} /> Back to {word === "Slide" ? "slides" : "pages"}
+          <ArrowLeft size={14} /> Back to {word === "Slide" ? "slides" : word === "Page" ? "pages" : "the video"}
         </button>
         <Code2 size={16} color="#1D4ED8" />
         <span style={{ fontSize: 13, fontWeight: 700, color: "#17181b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {exercise.title || "Exercise"} · {word} {exercise.position}
+          {exercise.title || "Exercise"} · {place}
         </span>
         <span style={{ flex: 1 }} />
         <span style={{ fontSize: 12, color: "#6b6f76", whiteSpace: "nowrap" }}>

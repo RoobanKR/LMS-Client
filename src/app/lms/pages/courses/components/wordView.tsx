@@ -7,11 +7,14 @@
  * (they send COEP: "view.officeapps.live.com refused to connect").
  *
  * Same props as before, so the pages that open it don't change. The trainer
- * gets no notes or AI panels here, and can always download the file.
+ * gets no notes or AI panels here, and can always download the file. In
+ * teacher mode (as PPT / PDF): right-click a page to add its MCQs or its
+ * exercise, when Course Setup › Word turns them on.
  */
 
 import React from "react"
 import StudentWordViewer from "../coursesdetailedview/components/word-viewer"
+import type { ConfiguredLanguages } from "../coursesdetailedview/components/slide-exercise/slideExercises"
 
 const safeDownloadName = (name: string) => name.replace(/\.ocx$/i, ".docx")
 
@@ -46,6 +49,12 @@ interface WordViewerProps {
   subcategory?: string
   folderPath?: string[]
   apiBaseUrl?: string
+  courseId?: string
+  // Course Setup › Resource Type › Word › MCQ / Exercise
+  mcqEnabled?: boolean
+  exerciseEnabled?: boolean
+  // The node's languages — which question forms an exercise may use
+  configuredLanguages?: ConfiguredLanguages | null
   onClose: () => void
   isTeacher?: boolean
   breadcrumbs?: BreadcrumbItem[]
@@ -63,6 +72,8 @@ export default function WordViewer({
   onClose,
   breadcrumbs = [],
   currentCourseName = "Course",
+  fileId, entityType, entityId, tabType, subcategory, folderPath, apiBaseUrl, courseId,
+  mcqEnabled = true, exerciseEnabled = false, configuredLanguages = null,
 }: WordViewerProps) {
   const url = normalizeUrl(fileUrl)
 
@@ -91,6 +102,18 @@ export default function WordViewer({
       aiSummaryEnabled={false}
       notesEnabled={false}
       onDownload={handleDownload}
+      teacherMode
+      fileId={fileId}
+      entityType={entityType}
+      entityId={entityId}
+      tabType={tabType}
+      subcategory={subcategory}
+      folderPath={folderPath}
+      {...(apiBaseUrl ? { apiBaseUrl } : {})}
+      courseId={courseId}
+      mcqEnabled={mcqEnabled}
+      exerciseEnabled={exerciseEnabled}
+      configuredLanguages={configuredLanguages}
     />
   )
 }
