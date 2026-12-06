@@ -255,27 +255,29 @@ function Detail({ icon, label, full, children }: { icon: React.ReactNode; label:
 }
 
 /** One table under the card's main row: grading, marks and the test's rules. */
-function FactsTable({ f }: { f: AssessmentFacts }) {
+function FactsTable({ f, hideEmpty = false }: { f: AssessmentFacts; hideEmpty?: boolean }) {
   const none = <span className="ma-none">—</span>
   const pct = f.passMark != null && f.totalMarks ? Math.round((f.passMark / f.totalMarks) * 100) : null
   const pass = f.graded && f.passMark != null ? `${f.passMark}${pct != null ? ` (${pct}%)` : ""}` : null
-  const cols: { key: string; label: string; value: React.ReactNode; full?: string | null }[] = [
-    { key: "type", label: "Test Type", value: f.testType || none, full: f.testType },
+  const cols: { key: string; label: string; value: React.ReactNode; full?: string | null; empty?: boolean }[] = [
+    { key: "type", label: "Test Type", value: f.testType || none, full: f.testType, empty: !f.testType },
     {
       key: "grading", label: "Grading",
       value: <span className={`ma-grade ${f.graded ? "on" : "off"}`}>{f.graded ? "Graded" : "Non-graded"}</span>,
     },
-    { key: "marks", label: "Total Marks", value: f.graded && f.totalMarks ? f.totalMarks : none },
-    { key: "pass", label: "Pass Mark", value: pass || none, full: pass },
+    { key: "marks", label: "Total Marks", value: f.graded && f.totalMarks ? f.totalMarks : none, empty: !(f.graded && f.totalMarks) },
+    { key: "pass", label: "Pass Mark", value: pass || none, full: pass, empty: !pass },
     { key: "attempts", label: "Attempts", value: f.attempts, full: f.attempts },
     { key: "eval", label: "Evaluation", value: f.evaluation, full: f.evaluation },
-    { key: "lang", label: "Language", value: f.languages || none, full: f.languages },
+    { key: "lang", label: "Language", value: f.languages || none, full: f.languages, empty: !f.languages },
   ]
+  // Students see only what applies: no "—" cells (no pass mark set, not graded).
+  const shown = hideEmpty ? cols.filter(c => !c.empty) : cols
   return (
     <div className="ma-facts">
       <table className="ma-ftable">
-        <thead><tr>{cols.map(c => <th key={c.key} scope="col">{c.label}</th>)}</tr></thead>
-        <tbody><tr>{cols.map(c => <td key={c.key} title={c.full || undefined}>{c.value}</td>)}</tr></tbody>
+        <thead><tr>{shown.map(c => <th key={c.key} scope="col">{c.label}</th>)}</tr></thead>
+        <tbody><tr>{shown.map(c => <td key={c.key} title={c.full || undefined}>{c.value}</td>)}</tr></tbody>
       </table>
     </div>
   )
@@ -293,12 +295,15 @@ function StudentButton({ item, onAction, busy }: { item: ModuleAssessmentCardDat
     case "resume":
       return <button className="ma-act ma-act-solid" disabled={busy} onClick={go}><RotateCcw size={15} />{busy ? "Opening…" : "Resume Assessment"}</button>
     case "result":
+      // Submitted, with its result to open. A test with attempts left (Re
+      // Submit / Retake / Retest) gets that button on a row of its own.
       return (
         <>
           <div className="ma-act-row">
+            <span className="ma-act ma-act-done" role="status"><BadgeCheck size={15} />Submitted</span>
             <button className="ma-act ma-act-outline" disabled={busy} onClick={go}><Eye size={15} />View Result</button>
-            {again(a.again)}
           </div>
+          {a.again && <div className="ma-act-row" style={{ marginTop: 8 }}>{again(a.again)}</div>}
           {a.hint && <div className="ma-act-hint">{a.hint}</div>}
         </>
       )
@@ -434,7 +439,7 @@ export default function ModuleAssessmentsView({
                   )}
                 </div>
               </div>
-              {item.facts && <FactsTable f={item.facts} />}
+              {item.facts && <FactsTable f={item.facts} hideEmpty={!trainer} />}
             </article>
           ))}
         </div>

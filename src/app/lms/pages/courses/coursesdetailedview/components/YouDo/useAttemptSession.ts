@@ -580,10 +580,9 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
             resumeState: (payload.resumeState || prev.resumeState) as ResumeState,
             resumeApprovedAt: payload.resumeApprovedAt ?? prev.resumeApprovedAt,
           } : prev));
-          if (payload.resumeState) {
-            const needs = payload.resumeState !== "active" && payload.resumeState !== "approved_for_resume";
-            setRequiresApproval(needs);
-          }
+          // Reopening resumes without approval (2026-12-06): no broadcast
+          // gates the student any more — when Start is offered, Start works.
+          if (payload.resumeState) setRequiresApproval(false);
         };
         sock.emit("student:join_attempt_room", { exerciseId });
         sock.on("attempt:resume_state", handler);
