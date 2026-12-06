@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { resolveExerciseInstructions } from "@/lib/exerciseInstructions";
 import { resolveMarkPlan } from "@/lib/exerciseMarks";
+import { attemptsAllowedOf } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat";
 import { API_ORIGIN } from '@/lib/apiBase'
  
 const FONT = "'Poppins','Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif";
@@ -103,14 +104,10 @@ const AI_CRITERIA_LABEL: Record<string, string> = {
   correctness: "Correctness", codeQuality: "Code quality", efficiency: "Efficiency",
   readability: "Readability", edgeCases: "Edge cases", bestPractices: "Best practices",
 };
+// The rule the server enforces on submit (utils/attemptLimit.js): attempt
+// limit switched off → 1 attempt, on → the configured number.
 function pickAttempts(ex: any): { left: number; total: number } {
-  const total =
-    ex?.programmingSettings?.submissionAttempts ||
-    ex?.evaluationSettings?.submissionAttempts ||
-    ex?.questionConfiguration?.programmingQuestionConfiguration?.submissionAttempts ||
-    ex?.questionConfiguration?.mcqQuestionConfiguration?.submissionAttempts ||
-    ex?.questionConfiguration?.othersQuestionConfiguration?.submissionAttempts ||
-    1;
+  const total = attemptsAllowedOf(ex);
   return { left: total, total }; // Actual "left" needs studentAnswers, unavailable on this page — show configured attempts.
 }
 // The exercise's own Beginner / Intermediate / Expert level — not the
@@ -264,6 +261,9 @@ function WedoInstructionsContent() {
   const dueRight = dueDate ? `Due ${formatDateTime(dueDate)}` : "";
   const instructions = useMemo(() => resolveExerciseInstructions(exercise || {}), [exercise]);
   const passing = marks.passPercent;
+  // Timed only when Time based is on and a duration is set — the editors run
+  // no timer otherwise, so the page says nothing about time.
+  const timed = info.isTimeBased !== false && Number(info.totalDuration) > 0;
  
   // Breadcrumb trail — Home → course → module → sub-module → topic → sub-topic
   // → activity → assignment → Instructions.
@@ -517,13 +517,17 @@ function WedoInstructionsContent() {
           ...CARD, padding: "16px 20px", marginBottom: 16,
           display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "16px 20px",
         }}>
-          <InfoCell icon={<Clock size={16} />} label="Duration" value={info.totalDuration ? `${info.totalDuration} min` : "—"} />
-          <InfoCell icon={<FileText size={16} />} label="Questions" value={totalQ ? `${totalQ} problem${totalQ === 1 ? "" : "s"}` : "—"} />
-          <InfoCell icon={<Award size={16} />} label="Total marks" value={isGraded ? (marks.totalMarks ? `${marks.totalMarks}` : "—") : "Practice"} />
+          {/* Only what applies: no Duration when untimed, no marks or pass
+              score on practice (not graded) work, no empty "—" cells. */}
+          {timed && <InfoCell icon={<Clock size={16} />} label="Duration" value={`${info.totalDuration} min`} />}
+          {totalQ > 0 && <InfoCell icon={<FileText size={16} />} label="Questions" value={`${totalQ} problem${totalQ === 1 ? "" : "s"}`} />}
+          {isGraded && marks.totalMarks > 0 && <InfoCell icon={<Award size={16} />} label="Total marks" value={`${marks.totalMarks}`} />}
           <InfoCell icon={<RotateCcw size={16} />} label="Attempts" value={`${attempts.total}`} />
-          <InfoCell icon={<Trophy size={16} />} label="Passing score" value={passing != null ? `${passing}%` : marks.passMark != null ? `${marks.passMark} marks` : "—"} />
+          {isGraded && (passing != null || marks.passMark != null) && (
+            <InfoCell icon={<Trophy size={16} />} label="Passing score" value={passing != null ? `${passing}%` : `${marks.passMark} marks`} />
+          )}
           <InfoCell icon={<ClipboardCheck size={16} />} label="Evaluation" value={evalLabel} />
-          <InfoCell icon={<Code2 size={16} />} label={languages.length > 1 ? "Languages" : "Language"} value={languages.length ? languages.join(", ") : "—"} />
+          {languages.length > 0 && <InfoCell icon={<Code2 size={16} />} label={languages.length > 1 ? "Languages" : "Language"} value={languages.join(", ")} />}
         </section>
  
         {/* ── Body ─────────────────────────────────────────────────────── */}
@@ -561,7 +565,8 @@ function WedoInstructionsContent() {
                 />
               )}
  
-              {/* Important callout */}
+              {/* Important callout — about the timer, so timed work only */}
+              {timed && (
               <div style={{
                 display: "flex", gap: 11, marginTop: 18, padding: "13px 15px",
                 borderRadius: 10, background: T.o50,
@@ -576,14 +581,17 @@ function WedoInstructionsContent() {
                   </p>
                 </div>
               </div>
+              )}
             </section>
  
-            {/* Marks & evaluation */}
+            {/* Marks & evaluation — graded work only. Practice is not scored,
+                so marks / pass score / "marks are awarded…" don't apply. */}
+            {isGraded && (
             <section style={{ ...CARD, padding: "20px 22px" }}>
               <CardHead
                 icon={<Award size={17} />}
                 title="Marks &amp; evaluation"
-                note={isGraded ? marks.scoreNote : `This ${noun} is for practice — your work is not scored and does not affect your grade.`}
+                note={marks.scoreNote}
               />
  
               {isGraded && (
@@ -754,6 +762,7 @@ function WedoInstructionsContent() {
                 </div>
               </div>
             </section>
+            )}
  
             {/* Assignment details */}
             {details.length > 0 && (
@@ -786,7 +795,9 @@ function WedoInstructionsContent() {
                 <div>
                   <h3 style={{ fontSize: 16, fontWeight: 700, color: T.text, margin: 0 }}>Ready to begin?</h3>
                   <p style={{ fontSize: 12, color: T.sub, margin: "3px 0 0", lineHeight: 1.5 }}>
-                    Once you start, the timer will begin and cannot be paused.
+                    {timed
+                      ? "Once you start, the timer will begin and cannot be paused."
+                      : "Confirm you have read the instructions, then start."}
                   </p>
                 </div>
               </div>
@@ -813,7 +824,7 @@ function WedoInstructionsContent() {
                     </span>
                   </div>
                 )}
-                {info.totalDuration ? (
+                {timed ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
                     <Clock size={14} style={{ color: T.o600, flexShrink: 0 }} />
                     <span><b>{info.totalDuration} min</b> <span style={{ color: T.sub }}>to complete</span></span>

@@ -508,7 +508,7 @@ function buildInstructionList(ex: any, sec: AssessmentSecurityConfig, mock = fal
   const info = ex?.exerciseInformation || {};
   const qc = ex?.questionConfiguration || {};
   const prog = qc.programmingQuestionConfiguration;
-  const duration = num(info.totalDuration);
+  const duration = info.isTimeBased === false ? 0 : num(info.totalDuration);
   const attempts = getSubmissionAttempts(ex);
   const total = getTotalQuestions(ex);
   const type = ex?.exerciseType;
@@ -527,7 +527,12 @@ function buildInstructionList(ex: any, sec: AssessmentSecurityConfig, mock = fal
   }
 
   if (isCoding && prog?.showSampleCases) out.push("Run the sample test cases before submitting your solutions.");
-  if (isCoding && prog?.enableTestCases) out.push("Hidden test cases will be used for final evaluation.");
+  if (isCoding && prog?.enableTestCases) {
+    // Not graded: nothing is "evaluated" for marks — just say what runs.
+    out.push(ex?.isGraded === false
+      ? "Hidden test cases also check your solutions when you submit."
+      : "Hidden test cases will be used for final evaluation.");
+  }
   if (qc.mcqQuestionConfiguration?.shuffleQuestions) out.push("Questions are shown in a random order, so your sequence differs from other students.");
 
   if (isSectionBased(ex)) out.push("Complete each section in order — a section cannot be revisited once you move forward.");
@@ -790,7 +795,7 @@ function InstructionsContent() {
   const questionMode = useMemo(() => getQuestionMode(exercise), [exercise]);
   const instructionList = useMemo(() => (exercise ? buildInstructionList(exercise, security, mock) : []), [exercise, security, mock]);
 
-  const duration = num(info.totalDuration);
+  const duration = info.isTimeBased === false ? 0 : num(info.totalDuration);
   const languages: string[] = useMemo(
     () => (Array.isArray(info.selectedLanguages) ? info.selectedLanguages.filter(Boolean) : []),
     [info.selectedLanguages],
@@ -822,10 +827,7 @@ function InstructionsContent() {
   // ── Summary metrics — every entry omitted when not configured ─────────────
   const metrics = useMemo(() => {
     const rows: { key: string; icon: React.ReactNode; label: string; value: string }[] = [];
-    rows.push({
-      key: "duration", icon: <Clock size={16} />, label: "Duration",
-      value: duration > 0 ? `${duration} min` : "No time limit",
-    });
+    if (duration > 0) rows.push({ key: "duration", icon: <Clock size={16} />, label: "Duration", value: `${duration} min` });
     if (totalQuestions > 0) {
       rows.push({
         key: "questions", icon: <ClipboardList size={16} />, label: "Questions",
@@ -867,7 +869,7 @@ function InstructionsContent() {
     }
     if (isCoding && prog?.allowCodeExecution) rows.push({ label: "Run code", value: "Enabled before submitting" });
     if (isCoding && prog?.showSampleCases) rows.push({ label: "Sample test cases", value: "Visible while solving" });
-    if (isCoding && prog?.enableTestCases) rows.push({ label: "Hidden test cases", value: "Used for final marks" });
+    if (isGraded && isCoding && prog?.enableTestCases) rows.push({ label: "Hidden test cases", value: "Used for final marks" });
     rows.push({ label: "Attempts allowed", value: attemptsText });
     rows.push({ label: "Evaluation", value: evaluation.label });
     // Security settings have their own card (Security features), so not here.
@@ -1328,16 +1330,6 @@ function InstructionsContent() {
                     </span>
                   </div>
                   <div style={{ fontSize: 13.5, color: C.sub, lineHeight: 1.6 }}>{evaluation.description}</div>
-                </div>
-              </SectionCard>
-            ) : !isGraded ? (
-              <SectionCard
-                icon={<Award size={17} />}
-                title="Marks &amp; evaluation"
-                subtitle="This assessment is not graded."
-              >
-                <div style={{ fontSize: 14, color: C.sub, lineHeight: 1.6 }}>
-                  Your work is not scored and there is no pass mark. Use it to practise and check your understanding.
                 </div>
               </SectionCard>
             ) : null}
