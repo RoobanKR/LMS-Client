@@ -29,7 +29,7 @@ import WordViewer from "../components/word-viewer"
 import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
 import ModuleAssessmentsStudent, { readAssessmentReturn } from "../components/ModuleAssessmentsStudent"
-import { useAssessmentGroups, useServerClockOffset } from "@/apiServices/moduleAssessments"
+import { useAssessmentGroups, useServerClockOffset, withAssessmentModuleGroups, isAssessmentModule, assessmentModuleKey } from "@/apiServices/moduleAssessments"
 import { useTheme as useNextTheme } from "next-themes"
 import DBQueryEditor from "@/app/lms/pages/courses/coursesdetailedview/components/db-queryEditor"
 import { toast, ToastContainer } from 'react-toastify'
@@ -209,7 +209,6 @@ export default function LMSPage() {
   // Module "Assessment" items in the sidebar (Course Structure's merged You Do
   // assessment hours), and the server's clock for their Start buttons.
   const assessmentGroupsQuery = useAssessmentGroups(courseId)
-  const assessmentGroups = assessmentGroupsQuery.data
   const clockOffsetMs = useServerClockOffset(courseId)
 
   // ── Direct-URL gate ──────────────────────────────────────────────────────
@@ -240,6 +239,12 @@ export default function LMSPage() {
   const load = (k: string) => { if (typeof window !== 'undefined') return localStorage.getItem(k); return null }
 
   const [courseData, setCourseData] = useState<CourseData | null>(null)
+  // The sidebar's Assessment items; an assessment module (Course Structure's
+  // "Assessment" box) has its own even while the list loads.
+  const assessmentGroups = useMemo(
+    () => withAssessmentModuleGroups(assessmentGroupsQuery.data, courseData?.modules as any[] | undefined),
+    [assessmentGroupsQuery.data, courseData?.modules],
+  )
   const [error, setError] = useState<string | null>(null)
   const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null)
   const [selectedMethod, setSelectedMethod] = useState<string>(() => load('lms_student_selected_method') || "")
@@ -1204,6 +1209,17 @@ const subcategories = useMemo(() => {
     // it at its topic's place. A test started from one comes back with the
     // module as restoreNodeId (the test is stored there) — back to the item.
     const asmtId = nid && fromUrl && sm === 'you-do' ? (readAssessmentReturn(nid) || nid) : nid
+    // An assessment module opens as its Assessment item, by its own id too (a
+    // test stored on it comes back with the module as restoreNodeId).
+    const asmtModule = asmtId
+      ? (courseData.modules as any[]).find((m: any) => isAssessmentModule(m) && (asmtId === m._id || asmtId === assessmentModuleKey(m._id)))
+      : null
+    if (asmtModule) {
+      handleItemSelect(assessmentModuleKey(asmtModule._id), asmtModule.title, 'assessment', [asmtModule._id])
+      if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
+      setIsLoading(false)
+      return
+    }
     if (asmtId && asmtId.startsWith('asmt-')) {
       const topicId = asmtId.slice('asmt-'.length)
       let parents: string[] | null = null

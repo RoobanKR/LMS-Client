@@ -65,11 +65,11 @@ import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout";
 import { usesTrainerShellRole } from "@/lib/dashboardRoutes";
 
 import { CourseSidebar } from "./components/Coursesidebar";
-import { transformToCourseNodes, withAssessmentNodes } from "./components/courseTree";
+import { transformToCourseNodes, withAssessmentNodes, findSidebarNode } from "./components/courseTree";
 // Module "Assessment" items: where they go (Course Structure's merged You Do
 // assessment hours) and the page they open — the module's own You Do ›
 // Assessment list, laid out as cards.
-import { useAssessmentGroups } from "@/apiServices/moduleAssessments";
+import { useAssessmentGroups, isAssessmentModule } from "@/apiServices/moduleAssessments";
 import Assessment, { type ModuleAssessmentSlot } from "./components/youdo/Assessment";
 import { CourseContent, VisibilityConfirmModal, type VisibilityRequest } from "./components/Coursecontent";
 // Warm-prefetch plumbing: the exact query keys + fetchers the We Do / You Do
@@ -926,6 +926,22 @@ export default function DynamicLMSCoordinator() {
     () => withAssessmentNodes(courseData, assessmentGroups),
     [courseData, assessmentGroups],
   );
+  // A node to reopen by id (URL / remembered): an assessment module (Course
+  // Structure's "Assessment" box) and an "Assessment" item's id open the
+  // sidebar's Assessment item; every other node is the course tree's own.
+  const nodeToOpen = (id: string): CourseNode | null => {
+    const find = (nodes: CourseNode[]): CourseNode | null => {
+      for (const n of nodes) {
+        if (n.id === id) return n;
+        const found = find(n.children || []);
+        if (found) return found;
+      }
+      return null;
+    };
+    const raw = find(courseData);
+    if (raw && !(raw.type === "module" && isAssessmentModule(raw.originalData))) return raw;
+    return findSidebarNode(sidebarCourseData, id);
+  };
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const [selectedNode, setSelectedNode] = useState<CourseNode | null>(null);
   // The open Assessment item's slot (its group and its module's other slots).
@@ -1809,10 +1825,11 @@ const refreshContentData = useCallback(async (node: CourseNode, backendData?: an
     const base: BreadcrumbItem[] = [{ label: "Dashboard", type: "dashboard", id: "dashboard", path: "/lms/pages/dashboard" }, { label: parentSection.label, type: "courses", id: "courses", path: parentSection.href }];
     if (!node || !courseData.length) return base;
     const findPath = (nodes: CourseNode[], id: string, path: CourseNode[] = []): CourseNode[] | null => { for (const n of nodes) { if (n.id === id) return [...path, n]; const found = findPath(n.children || [], id, [...path, n]); if (found) return found; } return null; };
-    const nodePath = findPath(courseData, node.id);
+    // An Assessment item is only in the sidebar's tree.
+    const nodePath = findPath(courseData, node.id) || (node.type === "assessment" ? findPath(sidebarCourseData, node.id) : null);
     if (!nodePath) return [...base, { label: courseStructureResponse?.data?.courseName || "Course", type: "course", id: courseId || "" }];
     return [...base, { label: courseStructureResponse?.data?.courseName || "Course", type: "course", id: nodePath.find((n) => n.type === "course")?.id || courseId || "" }, ...nodePath.filter((n) => n.type !== "course").map((n) => ({ label: n.name, type: n.type, id: n.id }))];
-  }, [courseData, courseStructureResponse, courseId, parentSection.href, parentSection.label]);
+  }, [courseData, sidebarCourseData, courseStructureResponse, courseId, parentSection.href, parentSection.label]);
 
 
 
@@ -3883,11 +3900,13 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     const firstModule = courseData[0]?.children?.[0];
     if (!firstModule) return;
 
-    const deepestNode = getDeepestFirstLeaf(firstModule);
+    // An assessment module opens as its Assessment item (it has no topics).
+    const firstItem = nodeToOpen(firstModule.id);
+    const deepestNode = firstItem?.type === "assessment" ? firstItem : getDeepestFirstLeaf(firstModule);
     hasAutoSelected.current = true;
 
     // Expand path so the sidebar shows the selected item
-    const path = findPathToNode(courseData, deepestNode.id);
+    const path = findPathToNode(deepestNode.type === "assessment" ? sidebarCourseData : courseData, deepestNode.id);
     if (path?.length) {
       setExpandedNodes(prev => {
         const n = new Set(prev);
@@ -3905,11 +3924,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
 
     // Select the node — also flip isNodeSelected so the welcome screen hides
     setIsNodeSelected(true);
-    setIsContentLoading(true);
+    // An Assessment item loads its own list (no node content to wait for).
+    setIsContentLoading(deepestNode.type !== "assessment");
     setSelectedNodePersistent(deepestNode);
     setBreadcrumbs(generateBreadcrumbs(deepestNode));
     updateNavState({ currentFolderPath: [], currentFolderId: null });
-  }, [courseData, selectedNode, subcategories, findPathToNode, generateBreadcrumbs]);
+  }, [courseData, sidebarCourseData, selectedNode, subcategories, findPathToNode, generateBreadcrumbs]);
 
   // A section with no configured activities is no longer rendered as a tab (see
   // TabBar in Coursecontent), but `activeTab` can still arrive pointing at one:
@@ -4020,10 +4040,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         }
         return null;
       };
-      const target = findNode(courseData);
+      const target = nodeToOpen(urlNodeId) || findNode(courseData);
       if (target) {
         setSelectedNodePersistent(target);
-        const path = findPathToNode(courseData, urlNodeId);
+        const path = target.type === "assessment" ? findPathToNode(sidebarCourseData, target.id) : findPathToNode(courseData, urlNodeId);
         if (path) {
           setExpandedNodes((prev) => {
             const n = new Set(prev);
@@ -4067,10 +4087,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           return null;
         };
 
-        const found = findNode(courseData);
+        const found = nodeToOpen(storedId) || findNode(courseData);
         if (found) {
           setSelectedNodePersistent(found);
-          const path = findPathToNode(courseData, storedId);
+          const path = found.type === "assessment" ? findPathToNode(sidebarCourseData, found.id) : findPathToNode(courseData, storedId);
           if (path) {
             setExpandedNodes((prev) => {
               const n = new Set(prev);

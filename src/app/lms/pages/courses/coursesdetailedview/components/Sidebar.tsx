@@ -257,6 +257,41 @@ const TreeModuleRow: React.FC<{
   )
 }
 
+/** An assessment module (Course Structure's "Assessment" box): one row with no
+ *  dropdown and no number, lined up with the module rows; it opens the
+ *  module's assessments. */
+const TreeAssessmentModuleRow: React.FC<{
+  label: string; isActive: boolean; onClick: () => void
+}> = ({ label, isActive, onClick }) => {
+  const [hover, setHover] = useState(false)
+  return (
+    <div
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      title={label}
+      style={{
+        display: "flex", alignItems: "center", gap: 8,
+        padding: "7px 10px 7px 6px",
+        borderRadius: 8, margin: "1px 8px 1px 0",
+        cursor: "pointer", userSelect: "none",
+        background: isActive ? TREE.selBg : hover ? TREE.rowHover : "transparent",
+        transition: "background 0.12s",
+      }}
+    >
+      <span aria-hidden style={{ width: 14, flexShrink: 0 }} />
+      <ClipboardCheck size={17} strokeWidth={1.8} color={isActive ? C.accent : TREE.folder} style={{ flexShrink: 0 }} />
+      <span style={{
+        fontFamily: C.font, flex: 1, minWidth: 0,
+        fontSize: 14, fontWeight: 600, color: C.text,
+        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+      }}>
+        {label}
+      </span>
+    </div>
+  )
+}
+
 /* ─── Phase header — a flat section title, not a boxed dropdown ──────────── */
 const PhaseRow: React.FC<{
   label: string; count: number; isOpen: boolean; onToggle: () => void
@@ -614,7 +649,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return { done: a.done + p.done, total: a.total + p.total }
     }, { done: 0, total: 0 })
   }
-  const totalLessons = filtered.reduce((s: number, m: any) => s + leafProgress(m).total, 0)
+  // An assessment module's own slot (Course Structure's "Assessment" box).
+  const ownSlot = (m: any) => (assessmentGroups || []).find(g => g.assessmentModule && g.moduleId === String(m?._id))
+  // An assessment module is no lesson.
+  const totalLessons = filtered.reduce((s: number, m: any) => s + (ownSlot(m) ? 0 : leafProgress(m).total), 0)
+  // "01.", "02." number the modules only: an assessment module gets none.
+  const moduleNumber = (items: any[], i: number): number | undefined =>
+    ownSlot(items[i]) ? undefined : items.slice(0, i).filter((m: any) => !ownSlot(m)).length
   const courseName = courseData.courseName || "Course"
 
   // Module "Assessment" items: right after the last topic a merged cell
@@ -622,6 +663,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const asmtAfter = new Map<string, AssessmentGroup[]>()
   const asmtAtEnd = new Map<string, AssessmentGroup[]>()
   for (const g of assessmentGroups || []) {
+    if (g.assessmentModule) continue // the module's own row (below)
     const [map, at] = g.wholeModule ? [asmtAtEnd, g.moduleId] : [asmtAfter, g.anchorTopicId]
     map.set(at, [...(map.get(at) || []), g])
   }
@@ -647,6 +689,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ): React.ReactNode => {
     const isSel = selectedItem?.id === node._id
     const kids = childrenOf(node)
+
+    const slot = type === "module" ? ownSlot(node) : undefined
+    if (slot) {
+      return (
+        <div key={node._id} style={{ marginBottom: depth === 0 ? 2 : 0 }}>
+          <TreeAssessmentModuleRow
+            label={node.title}
+            isActive={selectedItem?.id === slot.key}
+            onClick={() => sel(slot.key, node.title, "assessment", [node._id])}
+          />
+        </div>
+      )
+    }
 
     if (!kids) {
       return (
@@ -749,13 +804,13 @@ ${FONT_INTER_IMPORT}          .sbd-scroll::-webkit-scrollbar{width:3px}
                   />
                   <AnimCollapse open={open}>
                     <div style={{ paddingTop: 2 }}>
-                      {g.items.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, i))}
+                      {g.items.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, moduleNumber(g.items, i)))}
                     </div>
                   </AnimCollapse>
                 </div>
               )
             })
-          : filtered.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, i))}
+          : filtered.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, moduleNumber(filtered, i)))}
       </div>
       <div style={{ height: 8 }} />
     </div>

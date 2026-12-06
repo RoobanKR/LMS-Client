@@ -95,6 +95,8 @@ export interface ModuleFormData {
     level: string;
     duration?: number;
     index?: number;
+    /** "Assessment" box: an assessment module (no topics; the course sidebar opens its assessments). */
+    isAssessment?: boolean;
 }
 
 // Add this to your existing interfaces

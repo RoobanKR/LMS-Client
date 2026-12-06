@@ -21,6 +21,39 @@ export interface AssessmentGroup {
   hours: number;
   /** The merge spans every topic of the module. */
   wholeModule: boolean;
+  /**
+   * The slot of an assessment module (Course Structure's "Assessment" box):
+   * key "asmt-<module id>", no topics. The sidebar shows the module itself as
+   * the item, with no dropdown.
+   */
+  assessmentModule?: boolean;
+}
+
+/** A module ticked "Assessment" in Course Structure (`isAssessment`): it holds no topics. */
+export const isAssessmentModule = (module: any): boolean => module?.isAssessment === true;
+
+/** The sidebar item id of an assessment module. */
+export const assessmentModuleKey = (moduleId: string) => `asmt-${moduleId}`;
+
+/**
+ * The course's slots, plus one for each assessment module the list lacks
+ * (the list is still loading, or the server predates the flag), so such a
+ * module always opens as its Assessment item, never as an empty folder.
+ */
+export function withAssessmentModuleGroups(
+  groups: AssessmentGroup[] | undefined,
+  modules: any[] | undefined,
+): AssessmentGroup[] | undefined {
+  const missing = (modules || []).filter((m) =>
+    isAssessmentModule(m) && !groups?.some((g) => g.moduleId === String(m._id) && g.assessmentModule));
+  if (!missing.length) return groups;
+  return [
+    ...(groups || []).filter((g) => !missing.some((m) => String(m._id) === g.moduleId)),
+    ...missing.map((m): AssessmentGroup => ({
+      key: assessmentModuleKey(String(m._id)), moduleId: String(m._id),
+      topicIds: [], topics: [], anchorTopicId: "", hours: 0, wholeModule: true, assessmentModule: true,
+    })),
+  ];
 }
 
 export interface AssessmentGroupsData {

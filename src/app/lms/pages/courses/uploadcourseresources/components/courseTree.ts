@@ -9,7 +9,7 @@ import type {
 } from "@/app/lms/pages/courses/api/coursesData";
 import type { CourseNode } from "./Types";
 import { groupByPhase } from "@/lib/phaseGroups";
-import type { AssessmentGroup } from "@/apiServices/moduleAssessments";
+import { withAssessmentModuleGroups, type AssessmentGroup } from "@/apiServices/moduleAssessments";
 
 /**
  * The modules this rail may show: a phase that Service Mapping hides ("Hide"
@@ -72,12 +72,23 @@ export function findPathToNode(nodes: CourseNode[], targetId: string, trail: str
  * item sits right after the last topic it covers — at the end of the module
  * when it covers all of it. Only the Resources workspace adds them; the shared
  * transform above stays as it is (the Grades rail has no such items).
+ *
+ * An assessment module (Course Structure's "Assessment" box) becomes its own
+ * item: the module's row itself, with its title and no dropdown, id
+ * "asmt-<module id>" (its `originalData.phase` keeps it in its phase).
  */
-export function withAssessmentNodes(tree: CourseNode[], groups: AssessmentGroup[] | undefined): CourseNode[] {
-  if (!groups?.length || !tree.length) return tree;
+export function withAssessmentNodes(tree: CourseNode[], serverGroups: AssessmentGroup[] | undefined): CourseNode[] {
+  if (!tree.length) return tree;
+  const groups = withAssessmentModuleGroups(
+    serverGroups,
+    tree.flatMap((c) => (c.children || []).filter((m) => m.type === "module").map((m) => m.originalData)),
+  );
+  if (!groups?.length) return tree;
+  const ownSlot = new Map(groups.filter((g) => g.assessmentModule).map((g) => [g.moduleId, g]));
   const afterTopic = new Map<string, AssessmentGroup[]>();
   const endOfModule = new Map<string, AssessmentGroup[]>();
   for (const g of groups) {
+    if (g.assessmentModule) continue;
     const at = g.wholeModule ? endOfModule : afterTopic;
     const k = g.wholeModule ? g.moduleId : g.anchorTopicId;
     at.set(k, [...(at.get(k) || []), g]);
@@ -98,12 +109,31 @@ export function withAssessmentNodes(tree: CourseNode[], groups: AssessmentGroup[
       if (c.type !== "topic") return [c];
       return [c, ...(afterTopic.get(c.id) || []).map((g) => item(g, c.level, module))];
     });
+  const moduleItem = (g: AssessmentGroup, module: CourseNode): CourseNode => {
+    const it = item(g, module.level, module);
+    return { ...it, name: module.name, originalData: { ...it.originalData, phase: module.originalData?.phase, assessmentModule: true } };
+  };
   return tree.map((course) => ({
     ...course,
     children: (course.children || []).map((m) =>
-      m.type !== "module" ? m : {
+      m.type !== "module" ? m
+      : ownSlot.has(m.id) ? moduleItem(ownSlot.get(m.id)!, m)
+      : {
         ...m,
         children: [...place(m.children || [], m), ...(endOfModule.get(m.id) || []).map((g) => item(g, m.level + 1, m))],
       }),
   }));
+}
+
+/** A node in the sidebar's tree; an assessment module's id finds its Assessment item. */
+export function findSidebarNode(tree: CourseNode[], id: string): CourseNode | null {
+  const find = (nodes: CourseNode[], target: string): CourseNode | null => {
+    for (const n of nodes) {
+      if (n.id === target) return n;
+      const found = find(n.children || [], target);
+      if (found) return found;
+    }
+    return null;
+  };
+  return find(tree, id) || find(tree, `asmt-${id}`);
 }

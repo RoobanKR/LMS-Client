@@ -166,6 +166,10 @@ export interface PedagogyMainViewDeps {
 export function renderMainContent(deps: PedagogyMainViewDeps) {
     const { phaseOptions = [], currentPhase, handlePhaseSelect, embedded, AddCellButton, CellActionsMenu, MergeButton, ValidationFeedback, actionsEnabled, activateHierarchicalDeleteMode, activityTypes, calculateTotalHours, cancelDeleteMode, confirmMerge, contentHeight, deleteMode, directActionsEnabled, duplicateChecked, filterPlaceholders2, fullscreenContainerRef, getImmediateChildrenForParent, getItemsForDeletion, handleDeleteClick, handleDeleteModeSelectAll, handleDeleteModeSelection, handleDragOver, handleEdit, handleModuleDragEnd, handleModuleDragStart, handleModuleDrop, handleMultipleDeleteClick, handleSubModuleDragEnd, handleSubModuleDragStart, handleSubModuleDrop, handleSubtopicDragEnd, handleSubtopicDragStart, handleSubtopicDrop, handleTopicDragEnd, handleTopicDragStart, handleTopicDrop, hierarchicalDeleteMode, hierarchyWidthPercentage, isCellMerged, isDefaultItem, isLastHierarchy2, isMergeConfirm, isOpen, isTableFullView, setIsTableFullView, mergeHours, moduleSearchQuery, moduleSpans: moduleSpansBase, modules, pendingMerge, renderActivityCell, renderAddFirstMessages, renderLevelCell, resetTableZoom, scaledContentRef, selected, selectedCourse, selectedModuleToHighlight, selectedPedagogyTypes, setActionsEnabled, setAddOnlyPedagogyLevel, setDialogType, setDirectActionsEnabled, setDisableAddonlyMode, setDuplicateChecked, setIsMoveModeActive, setIsOpen, setMergeHours, setModuleSearchQuery, setMovableCell, setPendingMerge, setSelectedModuleForSubModule, setSelectedModuleToHighlight, setSelectedPedagogyTypes, setSelectedSubModuleForTopic, setSelectedTopicForSubTopic, setShowDeleteConfirmation, setShowDialog, setShowDuplicatePopup, setShowInstructions, setShowMainFullPreviewDialog, setShowMergeDialog, setShowPreviewDialog, setShowSummaryDialog, shouldDisableControls, shouldShowHierarchicalCheckbox, showAddModuleFirst, showAddTopicFirst, showInstructions, showMergeDialog, showSuccessMessage, sortedModules, subModuleSpans: subModuleSpansBase, subModules, subTopics, tableRows, tableZoomLevel, topicSpans: topicSpansBase, topics, zoomTableIn, zoomTableOut, calculateNegativeMargin, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId, isCellMovable, movableCell, ondragover, pedagogyExtras } = deps
 
+    // Modules ticked "Assessment" (an assessment module holds no topics): the
+    // module cell says so, and its empty row offers no "+ Sub Module / Topic".
+    const asmtModuleIds = new Set((modules || []).filter((m: any) => m?.isAssessment === true).map((m: any) => m._id))
+
     // With a structure template on, real rows and empty slot rows are laid out
     // together, so the hierarchy rowSpans come from that combined layout.
     const templateLayout = pedagogyExtras?.templateLayout ?? null
@@ -1260,6 +1264,11 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                         className="flex-[0.8] text-center px-2 break-words whitespace-normal overflow-hidden text-ellipsis"
                                                                                     >
                                                                                         {row.moduleName === "Default Module" ? "-" : row.moduleName}
+                                                                                        {asmtModuleIds.has(row.moduleId) && (
+                                                                                            <span className="block mt-0.5">
+                                                                                                <span className="inline-block rounded px-1.5 py-px text-[10px] font-semibold text-[#C2410C] bg-[#FFEDD5] border border-[#FDBA74]">Assessment</span>
+                                                                                            </span>
+                                                                                        )}
                                                                                     </span>
 
                                                                                     {actionsEnabled && !isDefaultItem(row.moduleName) && deleteMode.type !== 'module' && (
@@ -1319,7 +1328,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                             />
                                                                                         </div>
                                                                                     ) : null}
-                                                                                    {actionsEnabled && isDefaultItem(row.subModuleName) ? (
+                                                                                    {actionsEnabled && isDefaultItem(row.subModuleName) && !asmtModuleIds.has(row.moduleId) ? (
                                                                                         <AddCellButton
                                                                                             onClick={() => {
                                                                                                 const parentModule = modules.find((m: any) => m._id === row.moduleId);
@@ -1424,7 +1433,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                             />
                                                                                         </div>
                                                                                     ) : null}
-                                                                                    {actionsEnabled && isDefaultItem(row.topicName) ? (
+                                                                                    {actionsEnabled && isDefaultItem(row.topicName) && !asmtModuleIds.has(row.moduleId) ? (
                                                                                         <AddCellButton
                                                                                             onClick={() => {
                                                                                                 const hierarchyLevels = selectedCourse?.courseHierarchy.map((l: any) => l.toLowerCase()) || [];
