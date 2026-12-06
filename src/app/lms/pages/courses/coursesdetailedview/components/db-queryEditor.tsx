@@ -111,6 +111,8 @@ interface DBQueryEditorProps {
     }
     /** Where the exercise sits (Course › Module › Topic …); else read from the URL. */
     trail?: string[]
+    /** Trainer's Mock Preview: the X at the top bar's far right closes it. */
+    onClosePreview?: () => void
 }
 
 // Monaco Editor Configuration
@@ -842,7 +844,8 @@ export default function DBQueryEditorPage({
     initialQuestionIndex = 0,
     preview = false,
     practice,
-    trail: givenTrail
+    trail: givenTrail,
+    onClosePreview
 }: DBQueryEditorProps) {
     const [currentTheme, setCurrentTheme] = useState<string>(theme)
     const [queryTabs, setQueryTabs] = useState<QueryTab[]>(() => [
@@ -1705,6 +1708,7 @@ export default function DBQueryEditorPage({
                 submitDisabled={isSubmitDisabled()}
                 submitLabel={isSubmitDisabled() ? 'Max attempts reached' : 'Submit'}
                 submitTitle={isSubmitDisabled() ? `Maximum attempts reached (${Math.max(previousAttempts, userAttempts[currentQuestion._id] || 0)}/${exerciseData?.questionBehavior?.maxAttempts})` : 'Submit your answer'}
+                onClose={onClosePreview}
             />
 
             {/* Main Content Area — phones: one scroll column (question →

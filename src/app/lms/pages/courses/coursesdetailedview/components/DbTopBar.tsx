@@ -7,7 +7,7 @@
 // difficulty) with Previous / Next — then the tools and the run / submit
 // actions. A thin bar under it fills as questions are submitted.
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle, Database, History, Loader2, Play, RotateCcw, SplitSquareHorizontal, SplitSquareVertical } from "lucide-react";
+import { ArrowLeft, CheckCircle, Database, History, Loader2, Play, RotateCcw, SplitSquareHorizontal, SplitSquareVertical, X } from "lucide-react";
 import ProblemNavigator, { type NavProblem } from "./ProblemNavigator";
 import { API_ORIGIN } from "@/lib/apiBase";
 import { getToken } from "@/lib/session";
@@ -152,6 +152,8 @@ type Props = {
     submitTitle?: string;
     /** Extra controls before the actions (the proctor's message bell). */
     extra?: React.ReactNode;
+    /** Trainer's Mock Preview: an X at the far right closes it. */
+    onClose?: () => void;
 };
 
 export default function DbTopBar(p: Props) {
@@ -247,6 +249,11 @@ export default function DbTopBar(p: Props) {
                         {p.submitting ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle size={13} />}
                         {p.submitLabel}
                     </button>
+                    {p.onClose && (
+                        <button type="button" onClick={p.onClose} title="Close preview" aria-label="Close preview" style={iconBtn()}>
+                            <X size={16} />
+                        </button>
+                    )}
                 </div>
             </header>
             {/* How far through: submitted of all. */}

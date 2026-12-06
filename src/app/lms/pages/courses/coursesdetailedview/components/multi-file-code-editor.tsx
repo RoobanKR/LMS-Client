@@ -181,6 +181,8 @@ interface MultiFileCodeEditorProps {
   onBack?: () => void
   onCloseExercise?: () => void
   onNavigateToBreadcrumb?: (level: "course" | "hierarchy" | "category") => void
+  /** Trainer's Mock Preview: an X at the top toolbar's far right closes it. */
+  onClosePreview?: () => void
   courseName?: string
   hierarchy?: string[]
   exam?: MultiFileExamHooks
@@ -343,6 +345,7 @@ export default function MultiFileCodeEditor({
   onBack,
   onCloseExercise,
   onNavigateToBreadcrumb,
+  onClosePreview,
   courseName,
   hierarchy = [],
   exam,
@@ -2757,6 +2760,11 @@ export default function MultiFileCodeEditor({
     background: active ? UI.mint : UI.panel, color: active ? UI.tealDark : UI.text,
     cursor: "pointer", flexShrink: 0,
   })
+  const closePreviewBtn = onClosePreview ? (
+    <button type="button" onClick={onClosePreview} title="Close preview" aria-label="Close preview" style={toolIconBtn(false)}>
+      <X size={16} />
+    </button>
+  ) : null
   const softBtn: React.CSSProperties = {
     display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, height: 32,
     borderRadius: 6, border: `1px solid ${UI.border}`, background: UI.soft, color: UI.text,
@@ -2859,7 +2867,9 @@ export default function MultiFileCodeEditor({
 
           {/* Right: the actions on the code (kept as a cell for a link
               question too, so the centre group stays centred). */}
-          {isLinkQ ? <div aria-hidden="true" className="max-lg:hidden" /> : (
+          {isLinkQ ? (closePreviewBtn
+            ? <div className="flex items-center gap-2 flex-shrink-0 lg:justify-self-end lg:justify-end">{closePreviewBtn}</div>
+            : <div aria-hidden="true" className="max-lg:hidden" />) : (
             <div className="flex items-center gap-2 flex-wrap flex-shrink-0 max-lg:flex-shrink lg:justify-self-end lg:justify-end">
               {workspaceActions}
               {visualizeAction}
@@ -2876,6 +2886,7 @@ export default function MultiFileCodeEditor({
               >
                 {availableLanguages.map((lang) => <option key={lang} value={lang}>{LANGUAGE_CONFIG[lang].label}</option>)}
               </select>
+              {closePreviewBtn}
 
             </div>
           )}

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useTheme } from 'next-themes';
 import MultiFileCodeEditor from '../../coursesdetailedview/components/multi-file-code-editor';
 
-type Props = Omit<ComponentProps<typeof MultiFileCodeEditor>, 'preview' | 'theme'> & { onClose: () => void };
+type Props = Omit<ComponentProps<typeof MultiFileCodeEditor>, 'preview' | 'theme' | 'onClosePreview'> & { onClose: () => void };
 
 export default function StudentMultiFilePreview({ onClose, ...props }: Props) {
   const { resolvedTheme } = useTheme();
@@ -16,10 +16,8 @@ export default function StudentMultiFilePreview({ onClose, ...props }: Props) {
   }, []);
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Student mock preview" style={{ position: 'fixed', inset: 0, zIndex: 10001, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-surface px-4 py-1 text-xs text-subtle">
-        <span>Mock Preview · Student view</span><button type="button" onClick={onClose} className="font-medium text-heading">Close preview</button>
-      </div>
-      <div className="min-h-0 flex-1"><MultiFileCodeEditor {...props} preview theme={resolvedTheme === 'dark' ? 'dark' : 'light'} onBack={onClose} onCloseExercise={onClose} onNavigateToBreadcrumb={onClose} /></div>
+      {/* The X at the editor's top bar's far right closes the preview. */}
+      <div className="min-h-0 flex-1"><MultiFileCodeEditor {...props} preview theme={resolvedTheme === 'dark' ? 'dark' : 'light'} onBack={onClose} onCloseExercise={onClose} onNavigateToBreadcrumb={onClose} onClosePreview={onClose} /></div>
     </div>, document.body,
   );
 }

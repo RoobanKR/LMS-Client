@@ -21,7 +21,7 @@ import { createPortal } from 'react-dom';
 import DOMPurify from 'dompurify';
 import {
   ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Circle, CircleDot, FileText, Info,
-  ListOrdered, Loader2, MoreHorizontal, Play, Send, X,
+  ListOrdered, Loader2, MoreHorizontal, Play, Save, Send, X,
 } from 'lucide-react';
 
 export const FONT = "var(--font-poppins), 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
@@ -120,6 +120,7 @@ const CSS = `
 .fw-finish:hover:not(:disabled) { background: #15803d; }
 .fw-ghost { background: #fff; color: ${UI.navy}; border-color: ${UI.border}; }
 .fw-ghost:hover:not(:disabled) { background: ${UI.soft}; border-color: #D9D6CE; }
+.fw-ghost.is-saved { color: ${UI.green}; background: #F0FDF4; border-color: #BBF7D0; }
 .fw-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 6px; flex-shrink: 0;
   border: 1px solid ${UI.border}; background: #fff; color: ${UI.text}; cursor: pointer;
   transition: background-color .12s ease, border-color .12s ease, color .12s ease; }
@@ -306,6 +307,14 @@ type TopBarProps = {
   submitting?: boolean;
   submitDisabled?: boolean;
   submitTitle?: string;
+  /** This question's submitted code is unchanged: Submit reads "Submitted". */
+  submitted?: boolean;
+  /** Save keeps the code on this computer (nothing is submitted); `saved`
+   *  while the code is unchanged since the last Save. */
+  onSave?: () => void;
+  saved?: boolean;
+  /** Mock Preview: an X at the far right closes it. */
+  onClose?: () => void;
   // Timer / proctoring / messages (You Do) — sits before Run.
   extra?: React.ReactNode;
 };
@@ -366,10 +375,26 @@ export function WorkspaceTopBar(p: TopBarProps) {
         <button type="button" className="fw-btn fw-run" onClick={p.onRun} title="Run your code and refresh the preview">
           <Play size={14} fill="currentColor" /> Run
         </button>
+        {p.onSave && (
+          <button
+            type="button"
+            className={`fw-btn fw-ghost${p.saved ? ' is-saved' : ''}`}
+            onClick={p.onSave}
+            title={p.saved ? 'Saved on this computer. Your code is here when you come back.' : 'Save your code. Nothing is submitted; it is here when you come back.'}
+          >
+            {p.saved ? <CheckCircle2 size={14} /> : <Save size={14} />}
+            {p.saved ? 'Saved' : 'Save'}
+          </button>
+        )}
         {p.onSubmit && (
           <button type="button" className="fw-btn fw-submit" onClick={p.onSubmit} disabled={p.submitting || p.submitDisabled} title={p.submitTitle || 'Submit this question'}>
-            {p.submitting ? <Loader2 size={15} className="animate-spin" /> : <Send size={14} />}
-            {p.submitting ? 'Submitting…' : 'Submit'}
+            {p.submitting ? <Loader2 size={15} className="animate-spin" /> : p.submitted ? <CheckCircle2 size={14} /> : <Send size={14} />}
+            {p.submitting ? 'Submitting…' : p.submitted ? 'Submitted' : 'Submit'}
+          </button>
+        )}
+        {p.onClose && (
+          <button type="button" className="fw-icon fw-tip fw-tip-end" data-tip="Close preview" aria-label="Close preview" onClick={p.onClose}>
+            <X size={17} />
           </button>
         )}
       </div>

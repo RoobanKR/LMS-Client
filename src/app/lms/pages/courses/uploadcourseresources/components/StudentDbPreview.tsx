@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { useTheme } from 'next-themes';
 import DBQueryEditor from '../../coursesdetailedview/components/db-queryEditor';
 
-type Props = Omit<ComponentProps<typeof DBQueryEditor>, 'preview' | 'theme' | 'onBack' | 'onCloseExercise'> & { onClose: () => void };
+type Props = Omit<ComponentProps<typeof DBQueryEditor>, 'preview' | 'theme' | 'onBack' | 'onCloseExercise' | 'onClosePreview'> & { onClose: () => void };
 
 export default function StudentDbPreview({ onClose, ...props }: Props) {
   const { resolvedTheme } = useTheme();
@@ -20,13 +20,10 @@ export default function StudentDbPreview({ onClose, ...props }: Props) {
   }, []);
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Student mock preview" style={{ position: 'fixed', inset: 0, zIndex: 10001, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-surface px-4 py-1 text-xs text-subtle">
-        <span>Mock Preview · Student view — Run uses a real database; Submit checks the answer and saves nothing</span>
-        <button type="button" onClick={onClose} className="font-medium text-heading">Close preview</button>
-      </div>
-      {/* The editor is a full-page screen (h-screen); here it fills what is left under the strip. */}
+      {/* The editor is a full-page screen (h-screen); here it fills the dialog.
+          The X at its top bar's far right closes the preview. */}
       <div className="min-h-0 flex-1 [&>div]:h-full!">
-        <DBQueryEditor {...props} preview theme={resolvedTheme === 'dark' ? 'dark' : 'light'} onBack={onClose} onCloseExercise={onClose} />
+        <DBQueryEditor {...props} preview theme={resolvedTheme === 'dark' ? 'dark' : 'light'} onBack={onClose} onCloseExercise={onClose} onClosePreview={onClose} />
       </div>
     </div>, document.body,
   );

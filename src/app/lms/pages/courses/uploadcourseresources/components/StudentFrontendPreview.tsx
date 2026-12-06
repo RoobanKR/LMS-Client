@@ -2,9 +2,9 @@
 
 // Mock Preview of a Frontend (Web) exercise: the student's own frontend
 // compiler (frontendCompiler.tsx), full screen, fed the way the student's
-// /coursesdetailedview/frontend page feeds it. Editing, Run and the live
-// preview work as for a student; Submit / Submit Exercise save nothing (the
-// compiler's `preview` mode).
+// /coursesdetailedview/frontend page feeds it. Editing, Run, Save and the live
+// preview work as for a student; there is no Submit / Submit Exercise (the
+// compiler's `preview` mode). The X at the top bar's far right closes it.
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import FrontendCompiler from '../../coursesdetailedview/components/frontendCompiler';
@@ -34,16 +34,13 @@ export default function StudentFrontendPreview({ exercise, courseId = '', nodeId
     : Array.isArray(info?.questions) ? info.questions : [];
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Student mock preview" style={{ position: 'fixed', inset: 0, zIndex: 10001, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-surface px-4 py-1 text-xs text-subtle">
-        <span>Mock Preview · Student view — Run and the live preview work; Submit saves nothing</span>
-        <button type="button" onClick={onClose} className="font-medium text-heading">Close preview</button>
-      </div>
-      {/* The compiler is a full-page screen (h-screen); here it fills what is left under the strip. */}
+      {/* The compiler is a full-page screen (h-screen); here it fills the dialog. */}
       <div className="min-h-0 flex-1 overflow-hidden bg-[#1e1e1e] [&>div]:h-full!">
         <FrontendCompiler
           preview
           exerciseData={exercise}
           onBack={onClose}
+          onClosePreview={onClose}
           title={info.exerciseName || 'Frontend Lab'}
           questions={questions}
           selectedLanguages={settings.selectedLanguages}

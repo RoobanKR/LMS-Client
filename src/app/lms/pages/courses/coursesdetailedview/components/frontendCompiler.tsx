@@ -1,5 +1,5 @@
 "use client";
-import { getToken } from "@/lib/session";
+import { getToken, getUserId } from "@/lib/session";
 import { uploadRecordingToVps } from '@/lib/uploadRecording';
 import { applyFrontendLibraries, isBootstrapEnabled, BOOTSTRAP_LABEL } from "@/lib/frontendLibraries";
 
@@ -126,7 +126,21 @@ interface FrontendCompilerProps {
   practice?: {
     record: (r: { questionId: string; language: string; files: { path: string; content: string }[] }) => Promise<{ attemptNo?: number } | null>;
   };
+  /** Mock Preview: the X at the top bar's far right closes it. */
+  onClosePreview?: () => void;
 }
+
+// A short fingerprint of the workspace (paths + contents), to tell whether the
+// code is unchanged since the last Save or Submit.
+const hashWorkspace = (
+  files: { path?: string; filename?: string; content?: string }[],
+  folders: { path?: string }[],
+): string => {
+  const s = JSON.stringify([files.map(f => [f.path || f.filename || '', f.content || '']), folders.map(f => f.path || '')]);
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return `${(h >>> 0).toString(36)}.${s.length}`;
+};
 
 // --- HELPER: SWITCH ---
 const ToggleSwitch = ({ checked, onChange, label }: { checked: boolean, onChange: (v: boolean) => void, label?: string }) => (
@@ -366,6 +380,7 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
   hierarchy = [],
   preview = false,
   practice,
+  onClosePreview,
 }) => {
   const router = useRouter();
 
@@ -608,6 +623,7 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
       }
 
       setIsTestSubmitted(true);
+      if (courseId && exerciseId && questionId) keepSubmitted(currentQuestionIndex, true);
       try { sessionStorage.setItem('lms_submit_toast', `"${title}" submitted successfully`); } catch {}
       setTimeout(() => { performExit(); }, 800);
 
@@ -1245,6 +1261,86 @@ console.log('Project utilities available at window.projectUtils');`,
     return i === currentQuestionIndex ? 'in-progress' : 'not-submitted';
   }, [questions, submittedKeys, userAttempts, currentQuestionIndex]);
   const submittedCount = questions.reduce((n: number, _q: any, i: number) => n + (questionStatus(i) === 'submitted' ? 1 : 0), 0);
+
+  // ── Save: the workspace kept on this computer ─────────────────────────────
+  // Save keeps the files, folders, open file and question in this browser
+  // (per user and exercise), so closing and coming back finds the code there.
+  // Nothing goes to the database: Submit stays the only submission. A
+  // successful Submit is kept the same way, so coming back after a Submit
+  // shows the submitted code, with Submit reading "Submitted".
+  // Trainer's Mock Preview: Run and Save only (no Submit / Submit Exercise).
+  const mockPreview = preview && !practice;
+  const savedKey = `fe_saved_${getUserId() || 'guest'}_${exerciseId || 'exercise'}`;
+  const workspaceHash = useMemo(() => hashWorkspace(files, folders), [files, folders]);
+  const [savedHash, setSavedHash] = useState<string | null>(null);
+  const [submittedHashes, setSubmittedHashes] = useState<Record<string, string>>({});
+  // The code the whole exercise was submitted with (Submit Exercise).
+  const [finalHash, setFinalHash] = useState<string | null>(null);
+  const currentKey = questionKey(currentQuestion, currentQuestionIndex);
+  const isSaved = savedHash === workspaceHash;
+  const isSubmittedUnchanged = submittedHashes[currentKey] === workspaceHash;
+  const exerciseDone = isTestSubmitted || (!!finalHash && finalHash === workspaceHash);
+
+  const keepWorkspace = useCallback((questionIndex: number, submitted: Record<string, string>, final: string | null): boolean => {
+    try {
+      localStorage.setItem(savedKey, JSON.stringify({
+        v: 1, savedAt: new Date().toISOString(), questionIndex, submitted, final, activeFileId, files, folders,
+      }));
+      setSavedHash(workspaceHash);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [savedKey, workspaceHash, activeFileId, files, folders]);
+
+  const handleSave = useCallback(() => {
+    if (keepWorkspace(currentQuestionIndex, submittedHashes, finalHash)) toast.success('Saved. Your code will be here when you come back.');
+    else toast.error('Could not save: this browser has no room for saved data, or blocks it.');
+  }, [keepWorkspace, currentQuestionIndex, submittedHashes, finalHash]);
+
+  // After a successful Submit: this question's code is the submitted one, and
+  // the workspace is kept for coming back (at `nextIndex`). After Submit
+  // Exercise (`exerciseFinished`) the whole exercise reads "Submitted" too.
+  const keepSubmitted = (nextIndex: number, exerciseFinished = false) => {
+    const next = { ...submittedHashes, [currentKey]: workspaceHash };
+    const final = exerciseFinished ? workspaceHash : finalHash;
+    setSubmittedHashes(next);
+    if (exerciseFinished) setFinalHash(final);
+    keepWorkspace(nextIndex, next, final);
+  };
+
+  // Coming back: the kept workspace replaces the starting code.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    let rec: any = null;
+    try { rec = JSON.parse(localStorage.getItem(savedKey) || 'null'); } catch { rec = null; }
+    if (!rec || !Array.isArray(rec.files) || rec.files.length === 0) return;
+    const restored: FileType[] = rec.files.map((f: any) => ({
+      ...f, lastModified: f.lastModified ? new Date(f.lastModified) : new Date(), isDirty: false,
+    }));
+    const restoredFolders: FolderType[] = Array.isArray(rec.folders) && rec.folders.length > 0 ? rec.folders : folders;
+    const active = restored.find(f => f.id === rec.activeFileId) || restored.find(f => f.isEntryPoint) || restored[0];
+    setFiles(restored);
+    setFolders(restoredFolders);
+    setActiveFileId(active.id);
+    setOpenFiles([active.id]);
+    if (Number.isInteger(rec.questionIndex) && rec.questionIndex >= 0 && rec.questionIndex < questions.length) {
+      setCurrentQuestionIndex(rec.questionIndex);
+    }
+    if (rec.submitted && typeof rec.submitted === 'object') {
+      setSubmittedHashes(rec.submitted);
+      // Submitted from this computer: the Problem list says so straight away.
+      const keys = Object.keys(rec.submitted);
+      if (keys.length) setSubmittedKeys(prev => new Set([...prev, ...keys]));
+    }
+    if (typeof rec.final === 'string') setFinalHash(rec.final);
+    setSavedHash(hashWorkspace(restored, restoredFolders));
+    toast.info('Your saved code is back.');
+    // Once, on opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Earlier submissions: the first time the list opens, ask the existing
   // previous-submission endpoint about each question (one small request each).
   useEffect(() => {
@@ -3387,7 +3483,10 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           language: 'web',
           files: files.filter((f: any) => f.type !== 'folder').map((f: any) => ({ path: f.path || f.name, content: f.content || '' })),
         }).catch(() => null);
-        if (saved) toast.success(`Attempt ${saved.attemptNo ?? ''} saved. You can retake it any time.`);
+        if (saved) {
+          keepSubmitted(isLast ? currentQuestionIndex : currentQuestionIndex + 1);
+          toast.success(`Attempt ${saved.attemptNo ?? ''} saved. You can retake it any time.`);
+        }
         else toast.error('The attempt could not be saved.');
         if (!isLast) setTimeout(() => { setCurrentQuestionIndex(prev => prev + 1); }, 1200);
         return;
@@ -3476,6 +3575,8 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           ...prev,
           [questionId]: currentAttempts + 1
         }));
+        // Coming back shows this code, with Submit reading "Submitted".
+        keepSubmitted(isLastQuestion ? currentQuestionIndex : currentQuestionIndex + 1);
 
         // ── Show different message on last question ────────────────────────────
         if (isLastQuestion) {
@@ -4284,7 +4385,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
         position="bottom-right"
         autoClose={3000}
         theme="light"
-        style={{ bottom: isLastQuestion ? 68 : 16 }}
+        style={{ bottom: isLastQuestion && !mockPreview ? 68 : 16 }}
         toastStyle={{
           backgroundColor: UI.panel,
           color: UI.text,
@@ -4309,10 +4410,14 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
         prevDisabled={currentQuestionIndex <= 0}
         nextDisabled={currentQuestionIndex >= questions.length - 1}
         onRun={compileCode}
-        onSubmit={handleSubmit}
+        onSave={handleSave}
+        saved={isSaved}
+        onSubmit={mockPreview ? undefined : handleSubmit}
+        submitted={isSubmittedUnchanged}
         submitting={isSubmitting && !confirmFinish}
-        submitDisabled={isTestSubmitted || (isSubmitting && confirmFinish)}
-        submitTitle={isTestSubmitted ? 'This exercise is already submitted' : 'Submit this question'}
+        submitDisabled={isTestSubmitted || isSubmittedUnchanged || (isSubmitting && confirmFinish)}
+        submitTitle={isTestSubmitted ? 'This exercise is already submitted' : isSubmittedUnchanged ? 'Already submitted — change your code to submit again' : 'Submit this question'}
+        onClose={onClosePreview}
         extra={isAssessmentMode ? (
           <>
             {activeSecurity.timerEnabled && timeLeft !== null && (
@@ -4628,13 +4733,13 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
         </div>
       )}
 
-      {/* Last question only: finish the whole exercise */}
-      {isLastQuestion && (
+      {/* Last question only: finish the whole exercise (not in Mock Preview) */}
+      {isLastQuestion && !mockPreview && (
         <SubmitExerciseBar
           label="Submit Exercise"
           onClick={() => setConfirmFinish(true)}
           busy={isSubmitting && confirmFinish}
-          done={isTestSubmitted}
+          done={exerciseDone}
         />
       )}
 
