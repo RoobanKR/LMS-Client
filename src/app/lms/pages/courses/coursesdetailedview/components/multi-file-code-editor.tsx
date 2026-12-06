@@ -48,7 +48,7 @@ import {
 import ProblemNavigator from "./ProblemNavigator"
 import {
   LANGUAGE_CONFIG, STARTER_CODE,
-  normalizeLanguage, detectLanguageFromFilename, exerciseLanguages,
+  normalizeLanguage, detectLanguageFromFilename, exerciseLanguages, starterFitsLanguage,
   type SupportedLanguage,
 } from "@/lib/codeLanguages"
 import {
@@ -144,6 +144,9 @@ export interface MultiFileExamHooks {
   /** Live Dashboard hooks. */
   onQuestionChange?: (fromQuestionId: string | null, toQuestionId: string | null) => void
   onAnswerSaved?: (questionId: string) => void
+  /** A reopened attempt: the question the student was on when it closed —
+   *  the editor opens there instead of at question 1. */
+  initialQuestionId?: string | null
 }
 
 /** Slide exercises (a PPT slide / PDF page): the editor runs in `preview`
@@ -845,10 +848,15 @@ export default function MultiFileCodeEditor({
 
     // seedFiles() creates one empty entry file; if the question shipped a
     // Starter Code, drop it into that file's content so the student opens
-    // to the author's scaffold instead of a blank editor.
+    // to the author's scaffold instead of a blank editor — only when it is
+    // written in that language (the question's Code Setup language, else
+    // told from the code): a test moved from Python to Java opens a blank
+    // Main.java, not the Python starter inside it.
+    const starterDeclared: string | undefined =
+      typeof cq.starterCode === "string" && cq.codeSetupLanguage ? String(cq.codeSetupLanguage) : undefined
     const seedWithAuthorStarter = (lang: SupportedLanguage): FileNode[] => {
       const seed = seedFiles(lang)
-      if (authoredStarter && seed[0]) seed[0].content = authoredStarter
+      if (authoredStarter && seed[0] && starterFitsLanguage(authoredStarter, lang, starterDeclared)) seed[0].content = authoredStarter
       return seed
     }
 
@@ -2372,6 +2380,16 @@ export default function MultiFileCodeEditor({
   useEffect(() => {
     exam?.registerFinalSubmit?.((reason: string) => finalSubmitRef.current(reason))
   }, [exam?.registerFinalSubmit])
+
+  // Exam mode, a reopened attempt: open the question the student was on.
+  const resumedAtRef = useRef(false)
+  useEffect(() => {
+    const want = exam?.initialQuestionId
+    if (resumedAtRef.current || !want || questions.length === 0) return
+    resumedAtRef.current = true
+    const idx = questions.findIndex((q: any) => String(q?._id) === String(want))
+    if (idx > 0) setCurrentQuestionIndex(idx)
+  }, [exam?.initialQuestionId, questions])
 
   // Exam mode: tell the Live Dashboard which question the student is on.
   const shownQuestionIdRef = useRef<string | null>(null)

@@ -9,9 +9,12 @@
 //   • Reads /attempt/state so `savedAnswers` and `currentQuestionId` are
 //     available on first render — the page can hydrate its buffers instead
 //     of restarting from question 1.
-//   • Owns a server-authoritative countdown. `timeLeft` is derived from
-//     `serverExpiresAt - now`, corrected once for clock skew on load. The
-//     student cannot extend the timer by refreshing.
+//   • Owns a server-authoritative countdown. The clock runs while the test
+//     is open: the page beats every 15 s (PATCH /attempt/heartbeat), and a
+//     test closed and opened again goes on with the time that was left when
+//     it closed, at the question the student was on (`resumeQuestionId`).
+//     Refreshing never adds time. Rows from before this model keep their
+//     wall-clock deadline (`serverExpiresAt`).
 //   • Wraps `saveAnswer(questionId, payload)` — enqueues the write to
 //     IndexedDB, tries the network. Offline? The queue keeps it and
 //     flushes on the next `online` event (or every 15 s).
@@ -44,7 +47,10 @@ export interface AttemptShape {
   startedAt: string;              // ISO
   serverExpiresAt: string | null; // ISO or null (untimed) — legacy wall-clock
   totalDurationSeconds: number | null;
-  remainingSeconds: number | null; // elapsed-time model (frozen at lastSubmittedAt)
+  remainingSeconds: number | null; // time left by the server's clock (runs while open)
+  /** Seconds the attempt has run while open — a page with its own timer
+   *  starts it at (its duration − this). */
+  elapsedSeconds?: number | null;
   lastSubmittedAt: string | null;
   status: AttemptStatus;
   terminationReason: TerminationReason;
@@ -92,6 +98,12 @@ export interface UseAttemptSessionResult {
   requiresApproval: boolean;
   savedAnswers: SavedAnswer[];
   questionStatuses: QuestionStatusRich[];
+  /** Reopened an attempt already under way: the question the student was on
+   *  when it closed (null on a first start). Pages open this one. */
+  resumeQuestionId: string | null;
+  /** Seconds the attempt had already run when this page opened (0 on a first
+   *  start). Pages that run their own timer start it at duration − this. */
+  elapsedAtOpenSeconds: number;
   timeLeftSeconds: number | null;  // null when the exercise has no timer
   hasTimer: boolean;
   netStatus: NetStatus;
@@ -139,6 +151,8 @@ const CURRENT = "/courses/attempt/current-question";
 const SUBMIT_ATTEMPT = "/courses/attempt/submit";
 const SUBMIT_ANSWER = "/courses/answers/submit";
 const REQUEST_RESUME = "/courses/attempt/request-resume";
+const HEARTBEAT = "/courses/attempt/heartbeat";
+const BEAT_MS = 15000;
 
 async function jsonFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken() || (typeof window !== "undefined" ? window.localStorage.getItem("token") : "") || "";
@@ -175,6 +189,8 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   const [requiresApproval, setRequiresApproval] = useState(false);
   const [savedAnswers, setSavedAnswers] = useState<SavedAnswer[]>([]);
   const [questionStatuses, setQuestionStatuses] = useState<QuestionStatusRich[]>([]);
+  const [resumeQuestionId, setResumeQuestionId] = useState<string | null>(null);
+  const [elapsedAtOpenSeconds, setElapsedAtOpenSeconds] = useState(0);
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0); // serverNow - clientNow
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number | null>(null);
   const [netStatus, setNetStatus] = useState<NetStatus>(
@@ -208,6 +224,11 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       setNotStarted(null);
       setAttempt(startResp.attempt);
       setCanResume(startResp.canResume);
+      // Where and how far the attempt had got, read once as it opens — the
+      // page's own question changes and the clock move on from here.
+      const reopened = !!startResp.canResume && startResp.attempt?.status === "active";
+      setResumeQuestionId(reopened ? startResp.attempt?.currentQuestionId || null : null);
+      setElapsedAtOpenSeconds(reopened ? Math.max(0, Math.floor(Number(startResp.attempt?.elapsedSeconds) || 0)) : 0);
       setRequiresApproval(!!startResp.requiresApproval);
       setServerClockOffsetMs(new Date(startResp.serverNow).getTime() - Date.now());
 
@@ -277,11 +298,10 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
     }));
   }, [notStarted, loading, load]);
 
-  // ── Countdown — elapsed-time model with wall-clock fallback ─────────────
-  // Preferred: `attempt.remainingSeconds` (server-computed, frozen at
-  // lastSubmittedAt). The client counts DOWN from that value locally while
-  // the student is answering the current question (post-submit the clock
-  // freezes again on the next /state fetch).
+  // ── Countdown — time used while open, with wall-clock fallback ──────────
+  // Preferred: `attempt.remainingSeconds` (the server's: duration − time the
+  // test has been open). The client counts DOWN from that value locally, and
+  // every heartbeat sets it to the server's figure again.
   //
   // Legacy fallback: `attempt.serverExpiresAt` for rows created before the
   // elapsed-time model shipped.
@@ -306,6 +326,54 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
     const id = window.setInterval(() => { compute(); }, 1000);
     return () => window.clearInterval(id);
   }, [attempt?.remainingSeconds, attempt?.serverExpiresAt, serverClockOffsetMs]);
+
+  // ── Heartbeat — the server's clock runs while this page is open ─────────
+  // Every 15 s while the attempt is active, and once more as the page goes
+  // away (keepalive), so a closed test stops using time where it closed. The
+  // reply's remaining time keeps the countdown on the server's figure.
+  const beatable = !!attempt?.id && attempt?.status === "active" && !requiresApproval && !notStarted;
+  useEffect(() => {
+    if (!enabled || !beatable || !exerciseId) return;
+    let stopped = false;
+    const beat = async () => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      try {
+        const resp = await jsonFetch<{ remainingSeconds?: number | null; attemptStatus?: AttemptStatus }>(HEARTBEAT, {
+          method: "PATCH",
+          body: JSON.stringify({ exerciseId }),
+        });
+        if (stopped) return;
+        // Ended on the server (time up, a trainer, another tab): the pages
+        // watch attempt.status and close the test.
+        if (resp?.attemptStatus && resp.attemptStatus !== "active") {
+          const ended = resp.attemptStatus;
+          setAttempt((prev) => (prev ? { ...prev, status: ended } : prev));
+          return;
+        }
+        if (typeof resp?.remainingSeconds === "number") {
+          setTimeLeftSeconds(Math.max(0, Math.floor(resp.remainingSeconds)));
+        }
+      } catch { /* the next beat tries again */ }
+    };
+    const id = window.setInterval(() => { void beat(); }, BEAT_MS);
+    const onHide = () => {
+      try {
+        const token = getToken() || window.localStorage.getItem("token") || "";
+        void fetch(`${API_BASE_URL}${HEARTBEAT}`, {
+          method: "PATCH",
+          keepalive: true,
+          headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ exerciseId }),
+        }).catch(() => { /* best effort */ });
+      } catch { /* best effort */ }
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, [enabled, beatable, exerciseId]);
 
   // ── Online/offline listener + queue count polling ───────────────────────
   const refreshQueueCount = useCallback(async () => {
@@ -529,11 +597,13 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
 
   const value: UseAttemptSessionResult = useMemo(() => ({
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
+    resumeQuestionId, elapsedAtOpenSeconds,
     timeLeftSeconds, hasTimer, netStatus, queueCount: queueSize,
     saveAnswer, setCurrentQuestion, submit, refresh: load, requestResume,
     notStarted: notStarted ? { startsAt: notStarted.startsAt } : null,
   }), [
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
+    resumeQuestionId, elapsedAtOpenSeconds,
     timeLeftSeconds, hasTimer, netStatus, queueSize,
     saveAnswer, setCurrentQuestion, submit, load, requestResume, notStarted,
   ]);

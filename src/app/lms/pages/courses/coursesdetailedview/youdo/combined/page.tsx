@@ -149,6 +149,32 @@ const CombinedExercise = () => {
     }
   }, [exerciseData, mcqQuestions.length, progQuestions.length]);
 
+  // ── Reopened attempt: the time that was left, in the same part ─────────────
+  // The clock runs only while the test is open (useAttemptSession), so the
+  // timer goes on from duration − time used. The part on screen (MCQ /
+  // Programming) is kept on this device per attempt; elsewhere the question
+  // the attempt was on decides.
+  const phaseKey = attemptSession.attempt?.id ? `yd_combined_${attemptSession.attempt.id}` : '';
+  const resumeAppliedRef = useRef(false);
+  useEffect(() => {
+    if (resumeAppliedRef.current || attemptSession.loading || !attemptSession.attempt || !exerciseData) return;
+    resumeAppliedRef.current = true;
+    const used = attemptSession.elapsedAtOpenSeconds;
+    if (used <= 0) return; // a first start
+    if (totalDuration > 0) setTimeLeft(Math.max(1, Math.round(totalDuration * 60) - used));
+    let saved: string | null = null;
+    try { saved = phaseKey ? localStorage.getItem(phaseKey) : null; } catch { /* ignore */ }
+    const want = attemptSession.resumeQuestionId;
+    const onProgramming = saved === 'programming'
+      || (!saved && !!want && progQuestions.some((q: any) => String(q?._id) === String(want)));
+    if (onProgramming && progQuestions.length > 0) setPhase('programming');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the attempt and the test are known
+  }, [attemptSession.loading, attemptSession.attempt, exerciseData]);
+  useEffect(() => {
+    if (!phaseKey || !resumeAppliedRef.current) return;
+    try { localStorage.setItem(phaseKey, phase); } catch { /* ignore */ }
+  }, [phaseKey, phase]);
+
   // ── Build exercise objects for embedded components ─────────────────────────
   const mcqExercise = useMemo(() => {
     if (!exerciseData) return null;

@@ -52,6 +52,37 @@ export const exerciseLanguages = (ex: any): string[] => {
   return Array.isArray(info) ? info : []
 }
 
+/**
+ * The language a question's authored Starter Code is written in: the
+ * question's Code Setup language when it names one, else told from the code
+ * itself; null when it can't be told. A starter written for one language
+ * must not seed another's entry file — a test moved from Python to Java
+ * would otherwise open Python inside Main.java.
+ */
+export const starterLanguageOf = (code: string, declared?: string | null): SupportedLanguage | null => {
+  const named = normalizeLanguage(String(declared || ""))
+  if (named) return named
+  const c = String(code || "")
+  if (!c.trim()) return null
+  if (/#include\s*<(?:iostream|bits\/stdc\+\+\.h|vector|string|map|algorithm)>|\bstd::|\bcout\s*<<|\bcin\s*>>/.test(c)) return "cpp"
+  if (/#include\s*</.test(c)) return "c"
+  if (/\bpublic\s+(?:final\s+)?class\b|\bSystem\.(?:out|in)\b|\bimport\s+java\.|\bstatic\s+void\s+main\s*\(\s*String/.test(c)) return "java"
+  if (/^\s*package\s+main\b|\bfunc\s+main\s*\(|\bfmt\.Print/m.test(c)) return "go"
+  if (/\binterface\s+\w+\s*\{|:\s*(?:string|number|boolean)\b/.test(c) && /\b(?:let|const|function)\b/.test(c)) return "typescript"
+  if (/\bconsole\.log\b|\brequire\(|\bprocess\.stdin\b|\bfunction\s+\w+\s*\(|=>/.test(c)) return "javascript"
+  // Python: no line ends in a brace or semicolon, and a Python-only shape.
+  const noBraces = !/[{};]\s*$/m.test(c)
+  if (noBraces && /^\s*(?:def\s+\w+\s*\(.*\)\s*(?:->\s*[\w\[\], ]+)?:|class\s+\w+.*:\s*$|import\s+\w+|from\s+[\w.]+\s+import\b|if\s+__name__\s*==|print\(|input\()/m.test(c)) return "python"
+  if (noBraces && /^\s*#(?!include|define|pragma|if|endif|else)/m.test(c)) return "python"
+  return null
+}
+
+/** True when an authored starter may seed `lang`'s entry file. */
+export const starterFitsLanguage = (code: string, lang: string, declared?: string | null): boolean => {
+  const of = starterLanguageOf(code, declared)
+  return !of || of === normalizeLanguage(lang)
+}
+
 export const detectLanguageFromFilename = (filename: string): SupportedLanguage | "text" => {
   const ext = filename.includes(".") ? filename.split(".").pop()!.toLowerCase() : ""
   const map: Record<string, SupportedLanguage> = {

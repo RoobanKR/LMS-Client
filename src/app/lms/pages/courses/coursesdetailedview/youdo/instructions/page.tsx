@@ -6,9 +6,10 @@ import { getToken } from "@/lib/session";
 // You-Do · Assessment instruction page
 // ----------------------------------------------------------------------------
 // Opened in a NEW TAB when a student clicks "Start" on a You-Do assessment.
-// A full pre-assessment briefing — hero, summary metrics, dynamic instructions,
-// marks & evaluation, assessment details, and a sticky "Ready to begin" panel
-// whose acknowledgement gates the Start button.
+// A full pre-assessment briefing, read top to bottom: hero, summary metrics,
+// instructions and marks (left), security features, special rules and every
+// setting (right), then "Ready to begin" — the acknowledgement and the Start
+// button, always the page's last element, below the security features.
 //
 // EVERY value comes from the exercise the trainer configured in the You-Do
 // create-assessment flow; the readers below mirror the ones the assessment list
@@ -27,6 +28,7 @@ import {
 } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/useAssessmentSecurity";
 import { captureSharedScreen } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/screenStreamStore";
 import { isMockAssessment } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/mockTest";
+import { attemptsAllowedOf } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat";
 import {
   Home, ChevronRight, ArrowLeft, CalendarDays, Clock, ClipboardList, Award,
   RotateCcw, Trophy, Code2, Gauge, ListChecks, SlidersHorizontal, Play,
@@ -297,17 +299,11 @@ function getPassMark(ex: any): number | null {
   return partSum > 0 ? partSum : null;
 }
 
+/** Attempt limit ON → its "Attempts allowed"; OFF (the default) → one. A Mock
+ *  test's Retest is a new attempt and counts too. The list's cards and the
+ *  server (utils/attemptLimit.js) use the same rule. */
 function getSubmissionAttempts(ex: any): number {
-  if (!ex) return 1;
-  if (isSectionBased(ex)) {
-    const first = normalizeSectionConfigs(ex)[0];
-    return num(first?.submissionAttempts) || num(ex.questionConfiguration?.submissionAttempts) || 1;
-  }
-  const qc = ex.questionConfiguration || {};
-  return num(qc.programmingQuestionConfiguration?.submissionAttempts)
-    || num(qc.mcqQuestionConfiguration?.submissionAttempts)
-    || num(qc.othersQuestionConfiguration?.submissionAttempts)
-    || 1;
+  return attemptsAllowedOf(ex);
 }
 
 interface LevelRow { level: Level; label: string; questions: number; marksEach: number | null; total: number | null }
@@ -525,7 +521,7 @@ function buildInstructionList(ex: any, sec: AssessmentSecurityConfig, mock = fal
   out.push(`Read each ${noun} carefully before ${isCoding ? "writing your solution" : "answering"}.`);
 
   if (total > 0) {
-    const lead = langs.length === 1 ? `Use ${langs[0]} in the provided editor and complete` : "Complete";
+    const lead = langs.length === 1 ? `Use ${skillList(langs)} in the provided editor and complete` : "Complete";
     const within = duration > 0 ? ` within ${plural(duration, "minute")}` : "";
     out.push(`${lead} all ${plural(total, noun)}${within}.`);
   }
@@ -548,12 +544,15 @@ function buildInstructionList(ex: any, sec: AssessmentSecurityConfig, mock = fal
   if (cameraOn) out.push("Keep your camera on and stay in frame; you are monitored throughout the assessment.");
   if (sec.screenRecordingEnabled) out.push("Share your screen when prompted — it is recorded and reviewed with your submission.");
   if (sec.preventRefresh || sec.preventBrowserClose || sec.preventBackNavigation) {
-    out.push("Do not refresh or close this tab once you have started; you may lose unsaved answers.");
+    out.push("Do not refresh or close this tab once you have started.");
   }
+  out.push(duration > 0
+    ? "If the test closes by accident, open it again: you continue from the same question with the time you had left, unless the attempt was submitted or ended for breaking a rule."
+    : "If the test closes by accident, open it again to continue from the same question, unless the attempt was submitted or ended for breaking a rule.");
 
-  const attemptsLine = mock
-    ? "This is a mock test: you can take it again any time with Retest."
-    : `You have ${plural(attempts, "attempt")}.`;
+  const attemptsLine = attempts === 1
+    ? "You have one attempt."
+    : `You have ${attempts} attempts${mock ? " (start the next one with Retest after you finish)" : ""}.`;
   out.push(duration > 0
     ? `All answers must be submitted before the timer expires. ${attemptsLine}`
     : `All answers must be submitted before you finish. ${attemptsLine}`);
@@ -604,12 +603,16 @@ function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; 
   );
 }
 
-function SummaryRow({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+function Chip({ icon, text }: { icon: React.ReactNode; text: string }) {
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "6px 0" }}>
-      <span style={{ color: C.orange, display: "flex", flexShrink: 0, marginTop: 1 }}>{icon}</span>
-      <span style={{ fontSize: 13.5, color: C.sub, lineHeight: 1.45 }}>{children}</span>
-    </div>
+    <span style={{
+      display: "inline-flex", alignItems: "center", gap: 7,
+      fontSize: 13, fontWeight: 600, color: C.text, background: "#fafbfd",
+      border: `1px solid ${C.border}`, borderRadius: 999, padding: "6px 12px",
+    }}>
+      <span style={{ color: C.orange, display: "flex" }}>{icon}</span>
+      {text}
+    </span>
   );
 }
 
@@ -634,13 +637,25 @@ function Crumb({ label, last }: { label: string; last?: boolean }) {
   );
 }
 
-function SecurityLine({ icon, text }: { icon: React.ReactNode; text: string }) {
+function SecurityLine({ icon, title, note }: { icon: React.ReactNode; title: string; note?: string }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-      <span style={{ color: C.orange, display: "flex", flexShrink: 0 }}>{icon}</span>
-      <span style={{ fontSize: 13, color: C.sub }}>{text}</span>
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+      <span style={{
+        width: 26, height: 26, borderRadius: 8, flexShrink: 0,
+        background: C.orangeSoft, color: C.orange,
+        display: "flex", alignItems: "center", justifyContent: "center",
+      }}>{icon}</span>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 600, color: C.text, lineHeight: 1.4 }}>{title}</div>
+        {note ? <div style={{ fontSize: 12.5, color: C.sub, lineHeight: 1.45 }}>{note}</div> : null}
+      </div>
     </div>
   );
+}
+
+/** "a", "a and b", "a, b and c". */
+function joinAnd(list: string[]): string {
+  return list.length <= 1 ? (list[0] || "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 }
 
 const TH: React.CSSProperties = {
@@ -764,10 +779,10 @@ function InstructionsContent() {
   const totalQuestions = useMemo(() => getTotalQuestions(exercise), [exercise]);
   const totalMarks = useMemo(() => getTotalMarks(exercise), [exercise]);
   const passMark = useMemo(() => getPassMark(exercise), [exercise]);
+  // Attempt limit ON → its count; OFF → one. A Mock test's Retest counts too.
   const attempts = useMemo(() => getSubmissionAttempts(exercise), [exercise]);
-  // A Mock / Practice assessment never locks — it can be retaken any time.
   const mock = useMemo(() => isMockAssessment(exercise, context?.subcategory), [exercise, context?.subcategory]);
-  const attemptsText = mock ? "Unlimited" : String(attempts);
+  const attemptsText = String(attempts);
   const levelRows = useMemo(() => getLevelRows(exercise), [exercise]);
   const partRows = useMemo(() => getParts(exercise), [exercise]);
   const flatPerQuestion = useMemo(() => getFlatMarksPerQuestion(exercise), [exercise]);
@@ -855,15 +870,11 @@ function InstructionsContent() {
     if (isCoding && prog?.enableTestCases) rows.push({ label: "Hidden test cases", value: "Used for final marks" });
     rows.push({ label: "Attempts allowed", value: attemptsText });
     rows.push({ label: "Evaluation", value: evaluation.label });
-    if (security.requireFullscreen) rows.push({ label: "Full screen", value: "Required" });
-    if (security.preventTabSwitch) rows.push({ label: "Tab switching", value: "Not allowed" });
-    if (security.preventCopyPaste) rows.push({ label: "Copy / paste", value: "Disabled" });
-    if (cameraOn) rows.push({ label: "Camera", value: "Required" });
-    if (security.screenRecordingEnabled) rows.push({ label: "Screen recording", value: "Enabled" });
+    // Security settings have their own card (Security features), so not here.
     if (ap.startDate) rows.push({ label: "Opens", value: formatDateTime(ap.startDate) });
     if (ap.endDate) rows.push({ label: "Due", value: formatDateTime(ap.endDate) });
     return rows;
-  }, [exercise, exerciseType, info, isGraded, languages, totalQuestions, questionNoun, duration, flow, isCoding, prog, attempts, attemptsText, evaluation.label, security, cameraOn, ap, questionMode]);
+  }, [exercise, exerciseType, info, isGraded, languages, totalQuestions, questionNoun, duration, flow, isCoding, prog, attemptsText, evaluation.label, ap, questionMode]);
 
   // ── Optional sidebar hints — only genuinely special rules ─────────────────
   const hints = useMemo(() => {
@@ -883,6 +894,46 @@ function InstructionsContent() {
     }
     return list;
   }, [levelRows, partRows]);
+
+  // ── Security features — only what the trainer switched on ─────────────────
+  const securityLines = useMemo(() => {
+    const list: { key: string; icon: React.ReactNode; title: string; note: string }[] = [];
+    if (security.requireFullscreen) {
+      list.push({ key: "fs", icon: <Maximize size={14} />, title: "Full screen required", note: "Leaving full screen is recorded." });
+    }
+    if (security.preventTabSwitch) {
+      list.push({
+        key: "tab", icon: <ArrowLeftRight size={14} />, title: "Tab switching restricted",
+        note: num(security.maxTabSwitches) > 0
+          ? `Up to ${plural(num(security.maxTabSwitches), "switch", "switches")}, then the test is submitted.`
+          : "Leaving this tab is recorded.",
+      });
+    }
+    if (security.preventCopyPaste) {
+      list.push({ key: "copy", icon: <Copy size={14} />, title: "Copy and paste disabled", note: "Type your answers yourself." });
+    }
+    const blocked = [
+      security.preventRefresh ? "refresh" : "",
+      security.preventBackNavigation ? "Back" : "",
+      security.preventBrowserClose ? "closing the tab" : "",
+    ].filter(Boolean);
+    if (blocked.length > 0) {
+      list.push({
+        key: "nav", icon: <Lock size={14} />, title: "Stay on the test page",
+        note: `${titleCase(joinAnd(blocked))} ${blocked.length === 1 ? "is" : "are"} blocked.`,
+      });
+    }
+    if (cameraOn) {
+      list.push({ key: "cam", icon: <Camera size={14} />, title: "Camera required", note: "Keep your face in frame for the whole test." });
+    }
+    if (security.screenRecordingEnabled) {
+      list.push({ key: "rec", icon: <MonitorPlay size={14} />, title: "Screen recording", note: "Share your entire screen when asked." });
+    }
+    if (flow === "controlled" && !isSectionBased(exercise)) {
+      list.push({ key: "order", icon: <Lock size={14} />, title: "No going back", note: "Questions are answered in the given order." });
+    }
+    return list;
+  }, [security, cameraOn, flow, exercise]);
 
   // ── Start — unchanged flow (attempt routing, fullscreen gesture, payload) ──
   const handleStartTest = useCallback(async () => {
@@ -968,6 +1019,23 @@ function InstructionsContent() {
     info.testType ? `${titleCase(info.testType)} test` : "",
   ].filter(Boolean);
   const showMarksCard = isGraded && (levelRows.length > 0 || partRows.length > 1 || flatPerQuestion != null || !!totalMarks);
+  // A recap of what matters most, right above Start.
+  const readyChips: { key: string; icon: React.ReactNode; text: string }[] = [
+    {
+      key: "attempts", icon: <RotateCcw size={14} />,
+      text: attempts === 1 ? "1 attempt" : `${attempts} attempts${mock ? " · Retest after you finish" : ""}`,
+    },
+  ];
+  if (duration > 0) readyChips.push({ key: "time", icon: <Clock size={14} />, text: `${duration} min` });
+  if (isGraded && totalMarks) readyChips.push({ key: "marks", icon: <Award size={14} />, text: `${totalMarks} marks` });
+  if (isGraded && passMark != null) {
+    readyChips.push({
+      key: "pass", icon: <Trophy size={14} />,
+      text: `Pass ${passPercent != null ? `${passPercent}% (${passMark} marks)` : `${passMark} marks`}`,
+    });
+  }
+  if (languages.length > 0) readyChips.push({ key: "lang", icon: <Code2 size={14} />, text: skillList(languages) });
+  if (ap.endDate) readyChips.push({ key: "due", icon: <CalendarDays size={14} />, text: `Due ${formatDueShort(ap.endDate)}` });
 
   return (
     <div style={{ minHeight: "calc(100dvh * var(--ui-scale-inv, 1))", background: C.page, fontFamily: FONT }}>
@@ -1059,14 +1127,16 @@ function InstructionsContent() {
           {metrics.map((m) => <Metric key={m.key} icon={m.icon} label={m.label} value={m.value} />)}
         </div>
 
-        {/* ── Main two-column area ── */}
+        {/* ── Read first: instructions and marks (left); security, special rules
+               and every setting (right). On narrow screens the right column
+               follows the left, so Start below stays the last element. ── */}
         <div style={{
           display: "grid", gap: wide ? 18 : 16,
-          gridTemplateColumns: wide ? "minmax(0,1fr) 320px" : "minmax(0,1fr)",
+          gridTemplateColumns: wide ? "minmax(0,1fr) 380px" : "minmax(0,1fr)",
           alignItems: "start",
         }}>
           {/* LEFT */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0, order: wide ? 0 : 2 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
 
             {/* Instructions for students */}
             <SectionCard
@@ -1109,8 +1179,8 @@ function InstructionsContent() {
                   <div style={{ fontSize: 13.5, fontWeight: 700, color: C.orange, marginBottom: 3 }}>Important</div>
                   <div style={{ fontSize: 13.5, color: C.sub, lineHeight: 1.55 }}>
                     {duration > 0
-                      ? `All answers must be submitted before the time expires. The timer starts only after you click "Start assessment" and cannot be paused.`
-                      : `All answers must be submitted before you finish. Once you click "Start assessment" the attempt cannot be paused.`}
+                      ? `All answers must be submitted before the time runs out. The timer starts when you click "Start assessment" at the end of this page.`
+                      : `All answers must be submitted before you finish. Your attempt starts when you click "Start assessment" at the end of this page.`}
                   </div>
                 </div>
               </div>
@@ -1271,134 +1341,31 @@ function InstructionsContent() {
                 </div>
               </SectionCard>
             ) : null}
-
-            {/* Assessment details */}
-            <SectionCard
-              icon={<SlidersHorizontal size={17} />}
-              title="Assessment details"
-              subtitle="Everything your trainer configured for this assessment."
-            >
-              <div style={{
-                display: "grid", columnGap: 28, rowGap: 0,
-                gridTemplateColumns: wide ? "repeat(2, minmax(0,1fr))" : "minmax(0,1fr)",
-              }}>
-                {details.map((d) => <DetailPair key={d.label} label={d.label} value={d.value} />)}
-              </div>
-            </SectionCard>
           </div>
 
-          {/* RIGHT — Ready to begin */}
-          <aside style={{
-            display: "flex", flexDirection: "column", gap: 16, minWidth: 0,
-            order: wide ? 0 : 1,
-            position: wide ? "sticky" : "static", top: 24,
-          }}>
-            <div style={{ ...CARD, padding: 20 }}>
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 16 }}>
-                <IconTile><CheckCircle2 size={17} /></IconTile>
+          {/* RIGHT */}
+          <aside style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
+            {/* Security features — what the trainer switched on */}
+            <section style={{ ...CARD, padding: 20 }}>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: securityLines.length > 0 ? 16 : 0 }}>
+                <IconTile><ShieldCheck size={17} /></IconTile>
                 <div style={{ minWidth: 0 }}>
-                  <h2 style={{ fontSize: 17, fontWeight: 700, color: C.text, margin: 0, lineHeight: 1.3 }}>Ready to begin?</h2>
-                  <p style={{ fontSize: 13, color: C.sub, margin: "4px 0 0", lineHeight: 1.5 }}>
-                    {duration > 0
-                      ? "Once you start, the timer will begin and cannot be paused."
-                      : "Once you start, the attempt cannot be paused."}
+                  <h2 style={{ fontSize: 17, fontWeight: 700, color: C.text, margin: 0, lineHeight: 1.3 }}>Security features</h2>
+                  <p style={{ fontSize: 13, color: C.sub, margin: "3px 0 0", lineHeight: 1.5 }}>
+                    {securityLines.length > 0
+                      ? "Switched on by your trainer. Breaking a rule is recorded."
+                      : "None are switched on for this assessment."}
                   </p>
                 </div>
               </div>
-
-              <div style={{ height: 1, background: C.border, margin: "0 0 12px" }} />
-
-              <div>
-                <SummaryRow icon={<RotateCcw size={15} />}>
-                  {mock
-                    ? <><b style={{ color: C.text }}>Unlimited</b> retests — this is a mock test</>
-                    : <><b style={{ color: C.text }}>{attempts}</b> {attempts === 1 ? "attempt" : "attempts"} available</>}
-                </SummaryRow>
-                {isGraded && totalMarks ? (
-                  <SummaryRow icon={<Award size={15} />}>
-                    <b style={{ color: C.text }}>{totalMarks}</b> marks in total
-                  </SummaryRow>
-                ) : null}
-                {isGraded && passMark != null ? (
-                  <SummaryRow icon={<Trophy size={15} />}>
-                    <b style={{ color: C.text }}>{passPercent != null ? `${passPercent}%` : `${passMark} marks`}</b> passing score
-                    {passPercent != null ? ` (${passMark} marks)` : ""}
-                  </SummaryRow>
-                ) : null}
-                {duration > 0 ? (
-                  <SummaryRow icon={<Clock size={15} />}>
-                    <b style={{ color: C.text }}>{duration} min</b> to complete
-                  </SummaryRow>
-                ) : null}
-                {languages.length > 0 ? (
-                  <SummaryRow icon={<Code2 size={15} />}>
-                    <b style={{ color: C.text }}>{languages.join(", ")}</b> in the editor
-                  </SummaryRow>
-                ) : null}
-                {ap.endDate ? (
-                  <SummaryRow icon={<CalendarDays size={15} />}>
-                    <span style={{ color: C.orange, fontWeight: 600 }}>Due {formatDueShort(ap.endDate)}</span>
-                  </SummaryRow>
-                ) : null}
-              </div>
-
-              <div style={{ height: 1, background: C.border, margin: "14px 0" }} />
-
-              {/* Acknowledgement */}
-              <label style={{
-                display: "flex", alignItems: "flex-start", gap: 11, cursor: "pointer", userSelect: "none",
-                background: acknowledged ? C.orangeSoft : "#fafbfd",
-                border: `1px solid ${acknowledged ? C.orangeBorder : C.border}`,
-                borderRadius: 10, padding: "13px 14px", transition: "background 120ms ease, border-color 120ms ease",
-              }}>
-                <input
-                  type="checkbox"
-                  checked={acknowledged}
-                  onChange={(e) => setAcknowledged(e.target.checked)}
-                  style={{ width: 19, height: 19, accentColor: C.orange, cursor: "pointer", flexShrink: 0, marginTop: 1 }}
-                />
-                <span style={{ fontSize: 13.5, color: C.text, lineHeight: 1.45 }}>
-                  I&apos;ve read and understood the instructions.
-                </span>
-              </label>
-
-              {/* Start */}
-              <button
-                type="button"
-                onClick={handleStartTest}
-                disabled={!canStart}
-                style={{
-                  width: "100%", marginTop: 14, padding: "14px 0", borderRadius: 12, border: "none",
-                  fontSize: 15, fontWeight: 600,
-                  background: canStart ? C.orange : C.disabled,
-                  color: canStart ? "#fff" : C.muted,
-                  cursor: canStart ? "pointer" : "not-allowed",
-                  display: "flex", alignItems: "center", justifyContent: "center", gap: 9,
-                  transition: "background 120ms ease",
-                }}
-                onMouseEnter={(e) => { if (canStart) e.currentTarget.style.background = C.orangeHover; }}
-                onMouseLeave={(e) => { if (canStart) e.currentTarget.style.background = C.orange; }}
-              >
-                {starting
-                  ? <><Loader2 size={17} className="animate-spin" /> Starting…</>
-                  : <><Play size={16} /> Start assessment</>}
-              </button>
-
-              {startError ? (
-                <div style={{ fontSize: 12, textAlign: "center", marginTop: 9, lineHeight: 1.4, color: C.orange }}>
-                  {startError}
+              {securityLines.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {securityLines.map((l) => <SecurityLine key={l.key} icon={l.icon} title={l.title} note={l.note} />)}
                 </div>
-              ) : null}
+              )}
+            </section>
 
-              {availability?.message ? (
-                <div style={{
-                  fontSize: 12, textAlign: "center", marginTop: 9, lineHeight: 1.4,
-                  color: availability.canStart ? C.sub : C.orange,
-                }}>{availability.message}</div>
-              ) : null}
-            </div>
-
-            {/* Contextual hints — only genuinely special rules */}
+            {/* Special rules — only genuinely special ones */}
             {hints.map((h) => (
               <div key={h.key} style={{ ...CARD, padding: 16 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 5 }}>
@@ -1409,26 +1376,109 @@ function InstructionsContent() {
               </div>
             ))}
 
-            {/* Security summary — only what the trainer switched on */}
-            {(security.requireFullscreen || security.preventTabSwitch || security.preventCopyPaste
-              || cameraOn || security.screenRecordingEnabled || flow === "controlled") && (
-              <div style={{ ...CARD, padding: 16 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 9 }}>
-                  <ShieldCheck size={15} style={{ color: C.orange }} />
-                  <span style={{ fontSize: 14, fontWeight: 700, color: C.text }}>Monitored assessment</span>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                  {security.requireFullscreen && <SecurityLine icon={<Maximize size={13} />} text="Full screen required" />}
-                  {security.preventTabSwitch && <SecurityLine icon={<ArrowLeftRight size={13} />} text="Tab switching restricted" />}
-                  {security.preventCopyPaste && <SecurityLine icon={<Copy size={13} />} text="Copy and paste disabled" />}
-                  {cameraOn && <SecurityLine icon={<Camera size={13} />} text="Camera required" />}
-                  {security.screenRecordingEnabled && <SecurityLine icon={<MonitorPlay size={13} />} text="Screen recording enabled" />}
-                  {flow === "controlled" && !isSectionBased(exercise) && <SecurityLine icon={<Lock size={13} />} text="No backward navigation" />}
-                </div>
+            {/* Assessment details */}
+            <SectionCard
+              icon={<SlidersHorizontal size={17} />}
+              title="Assessment details"
+              subtitle="The settings your trainer chose for this assessment."
+            >
+              <div style={{
+                display: "grid", columnGap: 28, rowGap: 0,
+                gridTemplateColumns: "minmax(0,1fr)",
+              }}>
+                {details.map((d) => <DetailPair key={d.label} label={d.label} value={d.value} />)}
               </div>
-            )}
+            </SectionCard>
           </aside>
         </div>
+
+        {/* ── Ready to begin — last on the page, ending with Start ── */}
+        <section style={{ ...CARD, padding: wide ? "22px 24px" : 18, marginTop: wide ? 18 : 16 }}>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
+            <IconTile><CheckCircle2 size={17} /></IconTile>
+            <div style={{ minWidth: 0 }}>
+              <h2 style={{ fontSize: 19, fontWeight: 700, color: C.text, margin: 0, lineHeight: 1.3 }}>Ready to begin?</h2>
+              <p style={{ fontSize: 13.5, color: C.sub, margin: "3px 0 0", lineHeight: 1.5 }}>
+                {duration > 0 ? "The timer starts when you click Start." : "Your attempt starts when you click Start."}
+                {" "}If the test closes by accident, open it again to continue from the same question
+                {duration > 0 ? " with the time you had left" : ""}.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+            {readyChips.map((c) => <Chip key={c.key} icon={c.icon} text={c.text} />)}
+          </div>
+
+          <div style={{ height: 1, background: C.border, margin: "0 0 16px" }} />
+
+          {availability?.message ? (
+            <div style={{
+              display: "flex", alignItems: "center", gap: 8, marginBottom: 12,
+              fontSize: 13, lineHeight: 1.45, fontWeight: 600,
+              color: availability.canStart ? C.sub : C.orange,
+            }}>
+              <Clock size={14} style={{ flexShrink: 0 }} />
+              {availability.message}
+            </div>
+          ) : null}
+
+          {startError ? (
+            <div style={{
+              display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 12,
+              fontSize: 13, lineHeight: 1.45, color: C.orange,
+            }}>
+              <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+              {startError}
+            </div>
+          ) : null}
+
+          <div style={{
+            display: "flex", flexDirection: wide ? "row" : "column",
+            alignItems: wide ? "center" : "stretch", gap: 14,
+          }}>
+            {/* Acknowledgement */}
+            <label style={{
+              flex: 1, minWidth: 0,
+              display: "flex", alignItems: "flex-start", gap: 11, cursor: "pointer", userSelect: "none",
+              background: acknowledged ? C.orangeSoft : "#fafbfd",
+              border: `1px solid ${acknowledged ? C.orangeBorder : C.border}`,
+              borderRadius: 10, padding: "13px 14px", transition: "background 120ms ease, border-color 120ms ease",
+            }}>
+              <input
+                type="checkbox"
+                checked={acknowledged}
+                onChange={(e) => setAcknowledged(e.target.checked)}
+                style={{ width: 19, height: 19, accentColor: C.orange, cursor: "pointer", flexShrink: 0, marginTop: 1 }}
+              />
+              <span style={{ fontSize: 13.5, color: C.text, lineHeight: 1.45 }}>
+                I&apos;ve read the instructions and the security features above.
+              </span>
+            </label>
+
+            {/* Start — always the last element */}
+            <button
+              type="button"
+              onClick={handleStartTest}
+              disabled={!canStart}
+              style={{
+                width: wide ? 280 : "100%", flexShrink: 0, padding: "14px 0", borderRadius: 12, border: "none",
+                fontSize: 15, fontWeight: 600,
+                background: canStart ? C.orange : C.disabled,
+                color: canStart ? "#fff" : C.muted,
+                cursor: canStart ? "pointer" : "not-allowed",
+                display: "flex", alignItems: "center", justifyContent: "center", gap: 9,
+                transition: "background 120ms ease",
+              }}
+              onMouseEnter={(e) => { if (canStart) e.currentTarget.style.background = C.orangeHover; }}
+              onMouseLeave={(e) => { if (canStart) e.currentTarget.style.background = C.orange; }}
+            >
+              {starting
+                ? <><Loader2 size={17} className="animate-spin" /> Starting…</>
+                : <><Play size={16} /> Start assessment</>}
+            </button>
+          </div>
+        </section>
       </div>
     </div>
   );

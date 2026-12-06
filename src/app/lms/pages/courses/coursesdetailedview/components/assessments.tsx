@@ -24,7 +24,7 @@ import ModuleAssessmentsView from "@/app/lms/pages/courses/components/moduleAsse
 import type {
   AsmtStatus, CardMenuItem, ModuleAssessmentCardData, StudentAction, StudentButtonKey,
 } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
-import { cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
+import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
 
@@ -310,19 +310,43 @@ function getMarksPerQuestion(exercise: Exercise): number | null {
   return exercise.questionConfiguration?.mcqQuestionConfiguration?.marksPerQuestion ?? null
 }
 
+// Attempts the test allows: the Attempt limit's count when it is on, ONE when
+// it is off (the default) — the cards' rule (cardFormat.attemptsAllowedOf).
+// A stored count with the limit off no longer counts.
 function getSubmissionAttempts(exercise: Exercise): number {
-  const ex = exercise as any
-  if (isSectionBased(ex)) {
-    const configs = normalizeSectionConfigs(ex)
-    const fromSection = configs[0]?.submissionAttempts
-    return fromSection ?? ex?.questionConfiguration?.submissionAttempts ?? 1
+  return attemptsAllowedOf(exercise)
+}
+
+// The student's answer record for this test, wherever the answers keep it.
+function findAnswerEntry(exercise: Exercise, studentAnswers?: ExercisesProps['studentAnswers']): any {
+  if (!studentAnswers) return null
+  const matchId = (a: any) => a?.exerciseId === exercise._id || a?._id === exercise._id || a?.id === exercise._id
+  const seen = new Set<any>()
+  const walk = (node: any): any => {
+    if (!node || typeof node !== 'object' || seen.has(node)) return null
+    seen.add(node)
+    if (Array.isArray(node)) {
+      const hit = node.find(matchId)
+      if (hit) return hit
+      for (const item of node) { const r = walk(item); if (r) return r }
+      return null
+    }
+    for (const v of Object.values(node)) { const r = walk(v); if (r) return r }
+    return null
   }
-  return (
-    exercise.questionConfiguration?.programmingQuestionConfiguration?.submissionAttempts ??
-    exercise.questionConfiguration?.mcqQuestionConfiguration?.submissionAttempts ??
-    (exercise.questionConfiguration as any)?.othersQuestionConfiguration?.submissionAttempts ??
-    1
-  )
+  return walk(studentAnswers)
+}
+
+// A Mock test's attempts so far: the ones Retest already cleared (the server's
+// `retakesTaken`) plus the current one once it is finished. Retest is offered
+// only while this is below the test's attempts.
+function getMockAttemptsUsed(
+  exercise: Exercise,
+  studentAnswers: ExercisesProps['studentAnswers'] | undefined,
+  testSubmissions: number,
+): number {
+  const retaken = Math.max(0, Number(findAnswerEntry(exercise, studentAnswers)?.retakesTaken) || 0)
+  return retaken + (testSubmissions >= 1 ? 1 : 0)
 }
 
 function getTestSubmissions(
@@ -1739,7 +1763,11 @@ export default function Assessments({
       const submissionAttempts = getSubmissionAttempts(exercise)
       const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
       const mock = isMockAssessment(exercise, subcategory)
-      if (mock && testSubmissions >= 1) { setMockRetestExercise(exercise); return }
+      if (mock && testSubmissions >= 1) {
+        // Retest only while attempts remain (1 when the Attempt limit is off).
+        if (getMockAttemptsUsed(exercise, studentAnswers, testSubmissions) < submissionAttempts) setMockRetestExercise(exercise)
+        return
+      }
       if (!mock && testSubmissions >= submissionAttempts) return
       const isYouDo = (method || '').toLowerCase().replace(/[-_\s]/g, '').includes('youdo')
       if (isYouDo) { openInstructionsTab(exercise); return }
@@ -1757,9 +1785,13 @@ export default function Assessments({
     const submissionAttempts = getSubmissionAttempts(exercise)
     const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
     const isCompleted = testSubmissions >= 1
-    // A Mock test never runs out: a finished one is retaken (fresh) instead.
+    // A finished Mock test is retaken fresh (Retest) while attempts remain —
+    // the Attempt limit's count, or one attempt when the limit is off.
     const mock = isMockAssessment(exercise, subcategory)
-    if (mock && isCompleted) { setMockRetestExercise(exercise); return }
+    if (mock && isCompleted) {
+      if (getMockAttemptsUsed(exercise, studentAnswers, testSubmissions) < submissionAttempts) setMockRetestExercise(exercise)
+      return
+    }
     const limitReached = !mock && testSubmissions >= submissionAttempts
     const isRetake = isCompleted && !limitReached
 
@@ -1890,10 +1922,13 @@ export default function Assessments({
     const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
     const isCompleted = testSubmissions >= 1
     const mock = isMockAssessment(exercise, subcategory)
-    const limitReached = !mock && testSubmissions >= submissionAttempts
+    // A Mock test has run out once its attempts are used (1 with the limit off).
+    const limitReached = mock
+      ? isCompleted && getMockAttemptsUsed(exercise, studentAnswers, testSubmissions) >= submissionAttempts
+      : testSubmissions >= submissionAttempts
     const canRetake = isCompleted && !limitReached && availability.canStart
     const startable = availability.canStart && !limitReached
-    const againLabel = mock && isCompleted ? 'Retest' : canRetake ? (isSec ? 'Retake' : 'Re Submit') : (retestOpen ? 'Start Retest' : undefined)
+    const againLabel = mock && isCompleted ? (limitReached ? undefined : 'Retest') : canRetake ? (isSec ? 'Retake' : 'Re Submit') : (retestOpen ? 'Start Retest' : undefined)
 
     // A topic's list also holds tests with no schedule yet: not missed, just not open.
     const scheduled = !!(exercise.availabilityPeriod?.startDate || exercise.availabilityPeriod?.endDate)
@@ -2067,6 +2102,11 @@ export default function Assessments({
             </div>
             <p style={{ padding: '6px 20px 0', margin: 0, fontSize: 13, color: '#475569', lineHeight: 1.6 }}>
               You start a fresh attempt with all the test&apos;s rules. Your previous answers and score for this mock test are replaced by the new attempt.
+              {(() => {
+                const allowed = getSubmissionAttempts(mockRetestExercise)
+                const used = getMockAttemptsUsed(mockRetestExercise, studentAnswers, getTestSubmissions(mockRetestExercise, studentAnswers, method, subcategory))
+                return <> This will be attempt <b style={{ color: '#0f172a' }}>{used + 1} of {allowed}</b>.</>
+              })()}
             </p>
             <div style={{ display: 'flex', gap: 10, padding: '16px 20px 18px' }}>
               <button

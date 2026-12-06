@@ -948,6 +948,8 @@ export default function DBQueryEditorPage({
         // This editor runs no countdown of its own, so the hook owns the timer
         // and takes its duration from the assessment itself.
         durationMinutes: (exercise as any)?.exerciseInformation?.totalDuration,
+        // A reopened attempt counts down from the time it had left.
+        secondsUsed: attemptSession.elapsedAtOpenSeconds,
         onTabSwitchViolation: (count, max) => {
             toast.warning(`⚠️ Tab switch ${count}/${max}. Continued violations will end the test.`, { toastId: 'sql-tab' });
             if (count >= max) terminateAssessment('Maximum tab switches exceeded');
@@ -1756,6 +1758,24 @@ export default function DBQueryEditorPage({
         setActiveTab('tab-1')
         setQueryResults({})
     }
+
+    // A reopened attempt opens at the question the student was on…
+    const resumeQuestionAppliedRef = useRef(false)
+    useEffect(() => {
+        const want = attemptSession.resumeQuestionId
+        if (embedded || resumeQuestionAppliedRef.current || !want || questions.length === 0) return
+        resumeQuestionAppliedRef.current = true
+        const idx = questions.findIndex((q: any) => String(q?._id) === String(want))
+        if (idx > 0) goToQuestion(idx)
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when both are known
+    }, [embedded, attemptSession.resumeQuestionId, questions.length])
+    // …and the attempt keeps the question on screen for the next reopen.
+    const shownQuestionId = questions[currentQuestionIndex]?._id
+    const setAttemptQuestion = attemptSession.setCurrentQuestion
+    useEffect(() => {
+        if (embedded || !assessmentActive || !shownQuestionId) return
+        setAttemptQuestion(String(shownQuestionId))
+    }, [embedded, assessmentActive, shownQuestionId, setAttemptQuestion])
 
     const toggleQuestionPanel = () => {
         setIsQuestionCollapsed(!isQuestionCollapsed)

@@ -5,8 +5,8 @@
 // explorer, tabs, terminal, Run, Run Testcase, console, expected output; no
 // visualizer — wrapped in the same exam layer every proctored You Do test has:
 //
-//   • the attempt session (server-held timer, resume permission gate,
-//     offline queue) — useAttemptSession
+//   • the attempt session (server-held timer that runs while the test is
+//     open, reopening at the same question, offline queue) — useAttemptSession
 //   • every Security setting — fullscreen, tab-switch budget, copy / paste,
 //     right-click, print, refresh, devtools, back / close protection
 //     (useAssessmentSecurity), camera + screen recording (useScreenRecording),
@@ -450,13 +450,20 @@ export default function MockMultiFileTest({
   const registerFinalSubmit = useCallback((submit: (reason: string) => Promise<boolean | null>) => {
     finalSubmitRef.current = submit;
   }, []);
+  // The attempt keeps the question too, so a reopened test opens there.
+  const setAttemptQuestionRef = useRef(attempt.setCurrentQuestion);
+  setAttemptQuestionRef.current = attempt.setCurrentQuestion;
   const onQuestionChange = useCallback((from: string | null, to: string | null) => {
     try { liveRef.current.questionChanged(from, to); } catch { /* ignore */ }
+    if (to) setAttemptQuestionRef.current(to);
   }, []);
   const onAnswerSaved = useCallback((qid: string) => {
     try { liveRef.current.answerSaved(qid); } catch { /* ignore */ }
   }, []);
-  const examHooks: MultiFileExamHooks = { headerSlot, registerFinalSubmit, onQuestionChange, onAnswerSaved };
+  const examHooks: MultiFileExamHooks = {
+    headerSlot, registerFinalSubmit, onQuestionChange, onAnswerSaved,
+    initialQuestionId: attempt.resumeQuestionId,
+  };
 
   // ── Render ───────────────────────────────────────────────────────────────
   const screen = (children: ReactNode) => (
@@ -488,8 +495,8 @@ export default function MockMultiFileTest({
     );
   }
 
-  // Leaving mid-attempt arms the server's resume gate; re-entry waits for the
-  // trainer's approval, exactly as on every other You Do test.
+  // Closing and reopening continues the attempt (same question, the time that
+  // was left). Only an attempt the trainer refused to resume stays shut.
   if (attempt.requiresApproval && phase !== "ended") {
     return (
       <ResumeGate

@@ -187,9 +187,10 @@ function passMarkOf(ex: any): number | null {
 }
 
 /** Attempts per the Attempt limit setting: its count when the limit is on,
- *  1 (the default) when it is off. Records saved before the switch existed
- *  keep their stored count. */
-function attemptsOf(ex: any): number {
+ *  1 when it is off (the default; a record without the switch counts as off,
+ *  as on the server). The student's list and instructions page use the same
+ *  rule (a Mock test's Retest too); the server's is utils/attemptLimit.js. */
+export function attemptsAllowedOf(ex: any): number {
   if (!ex) return 1;
   const qc = ex.questionConfiguration || {};
   // The config of the test's own type first: an MCQ test also carries a
@@ -200,7 +201,7 @@ function attemptsOf(ex: any): number {
   const cfg = isSectionBased(ex)
     ? entriesOf(ex.sectionConfigs)[0] || qc
     : order.find((c: any) => c && (c.attemptLimitEnabled != null || num(c.submissionAttempts) > 0)) || {};
-  if (cfg.attemptLimitEnabled === false) return 1;
+  if (cfg.attemptLimitEnabled !== true) return 1;
   return Math.max(1, num(cfg.submissionAttempts) || num(qc.submissionAttempts) || 1);
 }
 
@@ -226,7 +227,7 @@ export function cardFacts(ex: any): AssessmentFacts {
     graded,
     totalMarks: graded ? totalMarksOf(ex) : null,
     passMark: graded ? passMarkOf(ex) : null,
-    attempts: String(attemptsOf(ex)),
+    attempts: String(attemptsAllowedOf(ex)),
     evaluation: evaluationOf(ex),
     languages: skillList(languages) || null,
   };
