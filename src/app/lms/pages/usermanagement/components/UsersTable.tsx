@@ -36,9 +36,15 @@ interface UsersTableProps {
   onSort: (key: string) => void;
   selectedIds: string[];
   onToggleOne: (id: string) => void;
-  allPageSelected: boolean;
-  somePageSelected: boolean;
-  onToggleAllPage: () => void;
+  /** Header checkbox = Select all: every user matching the search and
+   *  filters (all pages), not just the rows on screen. */
+  allSelected: boolean;
+  someSelected: boolean;
+  onToggleAll: () => void;
+  /** The checkbox's label and tooltip, e.g. "Select all 199 users". */
+  selectAllLabel?: string;
+  /** True while the full list is being read. */
+  selectAllBusy?: boolean;
   renderStatus: (user: User) => React.ReactNode;
   renderActions: (user: User) => React.ReactNode;
   emptyState: React.ReactNode;
@@ -132,9 +138,11 @@ export function UsersTable({
   onSort,
   selectedIds,
   onToggleOne,
-  allPageSelected,
-  somePageSelected,
-  onToggleAllPage,
+  allSelected,
+  someSelected,
+  onToggleAll,
+  selectAllLabel = "Select all users",
+  selectAllBusy = false,
   renderStatus,
   renderActions,
   emptyState,
@@ -145,9 +153,9 @@ export function UsersTable({
   // Native checkboxes can't express "some but not all" declaratively.
   useEffect(() => {
     if (headerCheckboxRef.current) {
-      headerCheckboxRef.current.indeterminate = somePageSelected && !allPageSelected;
+      headerCheckboxRef.current.indeterminate = someSelected && !allSelected;
     }
-  }, [somePageSelected, allPageSelected]);
+  }, [someSelected, allSelected]);
 
   // checkbox + user + email + phone + role + first login + status (+ actions when shown)
   const COL_SPAN = 7 + (showActionsColumn ? 1 : 0);
@@ -173,10 +181,11 @@ export function UsersTable({
               <input
                 ref={headerCheckboxRef}
                 type="checkbox"
-                aria-label="Select all rows on this page"
-                checked={allPageSelected}
-                onChange={onToggleAllPage}
-                disabled={isLoading || users.length === 0}
+                aria-label={selectAllLabel}
+                title={selectAllLabel}
+                checked={allSelected}
+                onChange={onToggleAll}
+                disabled={isLoading || selectAllBusy || users.length === 0}
                 className="size-[14px] rounded border-hairline-strong accent-brand cursor-pointer align-middle disabled:opacity-40"
               />
             </th>

@@ -22,6 +22,8 @@ import {
   UserCog,
   Layers,
   BarChart3,
+  ListChecks,
+  Send,
 } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import DashboardLayout from "../../component/layout";
@@ -33,6 +35,12 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { userPermission } from "@/apiServices/tokenVerify";
 import { useUsersPageQuery, useUsersListQuery, useRolesQuery, transformUser } from "./queries/users";
+import {
+  bulkSendCredentials,
+  fetchUsersForExport as fetchMatchingUsers,
+  SEND_CREDENTIALS_CHUNK,
+  type SendCredentialsResult,
+} from "./api/userService";
 import { useUserRoleCountsQuery } from "@/queries/userRoleCounts";
 import { UserCountModal } from "./components/UserCountModal";
 import { queryKeys } from "@/lib/queryKeys";
@@ -202,6 +210,13 @@ export default function UserManagementPage() {
   const bulkBarBoundsRef = useRef<HTMLDivElement | null>(null);
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  // Select all = every user matching the search and filters (all pages).
+  const [selectAllBusy, setSelectAllBusy] = useState(false);
+  // Send Credentials dialog (bulk bar).
+  const [showSendCreds, setShowSendCreds] = useState(false);
+  const [credsSkipSignedIn, setCredsSkipSignedIn] = useState(true);
+  const [credsProgress, setCredsProgress] = useState<{ done: number; total: number } | null>(null);
+  const [credsResult, setCredsResult] = useState<(SendCredentialsResult & { error?: string; notSent: number }) | null>(null);
 
   const [newUser, setNewUser] = useState<UserFormData>({
     id: "", firstName: "", lastName: "", email: "", phone: "", password: "",
@@ -273,12 +288,29 @@ export default function UserManagementPage() {
   const filterSignature = JSON.stringify([
     debouncedSearchTerm, searchField, selectedRoles, selectedStatus,
     selectedClients, selectedServices, selectedServiceModels, selectedStatuses,
+    selectedProvidingYears, selectedCourses,
     selectedDegree, selectedDepartment, selectedYear, firstLoginParam,
   ]);
   const [lastFilterSignature, setLastFilterSignature] = useState(filterSignature);
   if (lastFilterSignature !== filterSignature) {
     setLastFilterSignature(filterSignature);
     setCurrentPage(1);
+  }
+
+  // Filters the page cannot re-check on a selected row: they sit on the
+  // user's enrolments / service mapping or are applied by the server alone
+  // (matchesCurrentFilters below covers search, role and the single status).
+  // When one of them changes, a kept selection could hold users the list no
+  // longer shows, and a bulk action (Send Credentials, Delete) would still
+  // reach them, so the selection starts over.
+  const serverFilterSignature = JSON.stringify([
+    selectedClients, selectedServices, selectedServiceModels, selectedStatuses,
+    selectedProvidingYears, selectedCourses, firstLoginParam,
+  ]);
+  const [lastServerFilterSignature, setLastServerFilterSignature] = useState(serverFilterSignature);
+  if (lastServerFilterSignature !== serverFilterSignature) {
+    setLastServerFilterSignature(serverFilterSignature);
+    if (Object.keys(selectedRows).length) setSelectedRows({});
   }
 
   // ── The directory read ─────────────────────────────────────────────────────
@@ -305,6 +337,8 @@ export default function UserManagementPage() {
       services: selectedServices,
       serviceModels: selectedServiceModels,
       statuses: selectedStatuses,
+      providingYears: selectedProvidingYears,
+      courses: selectedCourses,
       degree: selectedDegree,
       department: selectedDepartment,
       year: selectedYear,
@@ -314,6 +348,7 @@ export default function UserManagementPage() {
     }),
     [currentPage, pageSize, debouncedSearchTerm, searchField, selectedRoles, selectedStatus,
       selectedClients, selectedServices, selectedServiceModels, selectedStatuses,
+      selectedProvidingYears, selectedCourses,
       selectedDegree, selectedDepartment, selectedYear, firstLoginParam, sortKey, sortDir],
   );
 
@@ -701,22 +736,60 @@ export default function UserManagementPage() {
   );
 
   // ── Selection ──────────────────────────────────────────────────────────────
-  const pageIds = currentUsers.map(u => u.id);
-  const allPageSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.includes(id));
-  const somePageSelected = pageIds.some(id => selectedIds.includes(id));
-  // (The header checkbox's indeterminate state is owned by UsersTable, which
-  // receives somePageSelected/allPageSelected as props.)
+  // Select all (toolbar button, header checkbox, bulk bar link) picks every
+  // user matching the search and filters, the same rows the footer counts,
+  // not just the ten on screen. Off-page rows are read from the server in the
+  // slim export shape; rows already selected keep their fuller table copy.
+  //
+  // "All selected" is a count: every selected row still matches the current
+  // filters (matchesCurrentFilters drops the rest, and a change to a filter it
+  // cannot check clears the selection), so as many as the footer counts means
+  // all of them, however they were ticked.
+  const allMatchingSelected = totalFiltered > 0 && visibleSelectedIds.length === totalFiltered;
 
-  const toggleSelectAllPage = () => {
-    setSelectedRows(prev => {
-      const next = { ...prev };
-      if (allPageSelected) {
-        pageIds.forEach(id => { delete next[id]; });
-      } else {
-        currentUsers.forEach(u => { next[u.id] = u; });
-      }
-      return next;
-    });
+  const toggleSelectAll = async () => {
+    if (allMatchingSelected) {
+      setSelectedRows({});
+      return;
+    }
+    if (selectAllBusy || !institutionId || !token) return;
+    setSelectAllBusy(true);
+    try {
+      const raw = await fetchMatchingUsers(
+        institutionId,
+        token,
+        {
+          search: debouncedSearchTerm,
+          searchField,
+          roles: selectedRoles,
+          status: selectedStatus,
+          clients: selectedClients,
+          services: selectedServices,
+          serviceModels: selectedServiceModels,
+          statuses: selectedStatuses,
+          providingYears: selectedProvidingYears,
+          courses: selectedCourses,
+          degree: selectedDegree,
+          department: selectedDepartment,
+          year: selectedYear,
+          firstLogin: firstLoginParam,
+          sortKey,
+          sortDir,
+        },
+        undefined,
+        { timeout: 60000 },
+      );
+      const rows = raw.map(transformUser);
+      setSelectedRows(prev => {
+        const next: Record<string, User> = {};
+        rows.forEach(u => { next[u.id] = prev[u.id] || u; });
+        return next;
+      });
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Could not select all users"));
+    } finally {
+      setSelectAllBusy(false);
+    }
   };
 
   const toggleSelectOne = (id: string) => {
@@ -765,6 +838,66 @@ export default function UserManagementPage() {
     } finally {
       setBulkBusy(false);
     }
+  };
+
+  // ── Send Credentials ───────────────────────────────────────────────────────
+  // Passwords are stored hashed, so the server gives each user a NEW temporary
+  // password and mails it with their login email; they set their own at the
+  // next sign-in. Sent in small chunks so every request stays short, with a
+  // running count in the dialog.
+  const signedInSelected = visibleSelectedRows.filter(u => !!u.firstLoginAt).length;
+  const inactiveSelected = visibleSelectedRows.filter(u => u.status === 'inactive').length;
+
+  const openSendCredentials = () => {
+    setCredsResult(null);
+    setCredsProgress(null);
+    setCredsSkipSignedIn(true);
+    setShowSendCreds(true);
+  };
+
+  const sendCredentials = async () => {
+    if (!token || !visibleSelectedIds.length || credsProgress) return;
+    const ids = [...visibleSelectedIds];
+    const total: SendCredentialsResult = { sent: 0, failed: 0, skipped: 0, results: [] };
+    let error: string | undefined;
+    setBulkBusy(true);
+    setCredsProgress({ done: 0, total: ids.length });
+    for (let i = 0; i < ids.length; i += SEND_CREDENTIALS_CHUNK) {
+      const chunk = ids.slice(i, i + SEND_CREDENTIALS_CHUNK);
+      try {
+        const r = await bulkSendCredentials(chunk, credsSkipSignedIn, token);
+        total.sent += r.sent || 0;
+        total.failed += r.failed || 0;
+        total.skipped += r.skipped || 0;
+        total.results.push(...(r.results || []));
+      } catch (e) {
+        error = getApiErrorMessage(e, "Sending stopped");
+        break;
+      }
+      setCredsProgress({ done: i + chunk.length, total: ids.length });
+    }
+    setCredsProgress(null);
+    setCredsResult({ ...total, error, notSent: ids.length - total.results.length });
+    setBulkBusy(false);
+    if (total.sent) toast.success(`Login details sent to ${total.sent} user${total.sent > 1 ? 's' : ''}`);
+    if (error) toast.error(error);
+    queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+  };
+
+  const closeSendCredentials = () => {
+    if (credsProgress) return; // still sending
+    if (credsResult) {
+      // All done: clear the selection. If sending stopped part-way, keep only
+      // the users it never reached, so a retry does not mail the others a
+      // second new password.
+      if (credsResult.error) {
+        const reached = new Set(credsResult.results.map(r => r._id));
+        setSelectedRows(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !reached.has(id))));
+      } else {
+        setSelectedRows({});
+      }
+    }
+    setShowSendCreds(false);
   };
 
   // ── Export ─────────────────────────────────────────────────────────────────
@@ -966,6 +1099,17 @@ export default function UserManagementPage() {
           Permissions
         </button>
       )}
+      {canAddUser && (
+        <button
+          type="button"
+          onClick={openSendCredentials}
+          disabled={!visibleSelectedIds.length || bulkBusy}
+          className={BULK_BAR_BTN}
+          title="Email each selected user their login email and a new temporary password"
+        >
+          Send Credentials
+        </button>
+      )}
       <button
         type="button"
         onClick={() => exportUsers('selected')}
@@ -1053,7 +1197,8 @@ export default function UserManagementPage() {
     })),
     ...selectedCourses.map((course) => ({
       key: `course-${course}`,
-      label: course,
+      // The value is the lower-cased name; show the course's own spelling.
+      label: labelOf(filterOptions.courses, course),
       onRemove: () => setSelectedCourses(selectedCourses.filter((c) => c !== course)),
     })),
     ...(isSet(selectedStatus) ? [{ key: "status", label: selectedStatus === "active" ? "Active" : "Inactive", onRemove: () => setSelectedStatus("") }] : []),
@@ -1184,6 +1329,27 @@ export default function UserManagementPage() {
 
           {/* Secondary-action cluster (Show filters · Bulk Actions · Reports) pushed right */}
           <div className="ml-auto flex items-center gap-1.5 flex-wrap">
+            {/* Select all: every user matching the search and filters, on
+                every page (the header checkbox does the same). */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={toggleSelectAll}
+              disabled={selectAllBusy || isTableLoading || (!allMatchingSelected && totalFiltered === 0)}
+              aria-pressed={allMatchingSelected}
+              title={allMatchingSelected
+                ? "Clear the selection"
+                : `Select all ${totalFiltered} user${totalFiltered === 1 ? "" : "s"} matching the search and filters`}
+              className="text-xs"
+            >
+              {selectAllBusy ? <Loader2 className="size-3.5 animate-spin" /> : <ListChecks className="size-3.5" />}
+              {selectAllBusy
+                ? "Selecting…"
+                : allMatchingSelected
+                  ? "Unselect all"
+                  : `Select all${totalFiltered ? ` (${totalFiltered})` : ""}`}
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -1373,9 +1539,13 @@ export default function UserManagementPage() {
             onSort={toggleSort}
             selectedIds={selectedIds}
             onToggleOne={toggleSelectOne}
-            allPageSelected={allPageSelected}
-            somePageSelected={somePageSelected}
-            onToggleAllPage={toggleSelectAllPage}
+            allSelected={allMatchingSelected}
+            someSelected={visibleSelectedIds.length > 0}
+            onToggleAll={toggleSelectAll}
+            selectAllLabel={allMatchingSelected
+              ? "Unselect all users"
+              : `Select all ${totalFiltered} user${totalFiltered === 1 ? "" : "s"}`}
+            selectAllBusy={selectAllBusy}
             renderStatus={renderStatus}
             renderActions={renderActions}
             emptyState={usersEmptyState}
@@ -1433,6 +1603,140 @@ export default function UserManagementPage() {
               This action cannot be undone. The selected user accounts will be permanently removed.
             </p>
           </div>
+        </Modal>
+
+        {/* ── Send Credentials: confirm, progress, then the result ── */}
+        <Modal
+          open={showSendCreds}
+          onClose={closeSendCredentials}
+          size="md"
+          title={credsResult
+            ? "Login details"
+            : `Send login details to ${visibleSelectedIds.length} user${visibleSelectedIds.length === 1 ? "" : "s"}?`}
+          footer={
+            credsResult ? (
+              <button
+                type="button"
+                onClick={closeSendCredentials}
+                className="h-9 px-3.5 rounded-control bg-brand-strong text-white text-sm font-semibold shadow-xs hover:bg-brand-800 transition-colors duration-150"
+              >
+                Done
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={closeSendCredentials}
+                  disabled={!!credsProgress}
+                  className="h-9 px-3.5 rounded-control border border-hairline-strong bg-surface text-sm font-medium text-body hover:bg-row-hover hover:text-heading disabled:opacity-50 transition-colors duration-150"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={sendCredentials}
+                  disabled={!!credsProgress || !visibleSelectedIds.length}
+                  className="inline-flex items-center gap-2 h-9 px-3.5 rounded-control bg-brand-strong text-white text-sm font-semibold shadow-xs hover:bg-brand-800 disabled:opacity-60 transition-colors duration-150"
+                >
+                  {credsProgress ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  {credsProgress ? "Sending…" : "Send"}
+                </button>
+              </>
+            )
+          }
+        >
+          {credsResult ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2 text-xs font-semibold tabular-nums">
+                <span className="rounded-full bg-success-50 px-2.5 py-1 text-success-700">Sent {credsResult.sent}</span>
+                <span className="rounded-full bg-danger-50 px-2.5 py-1 text-danger-700">Failed {credsResult.failed}</span>
+                <span className="rounded-full bg-ink-100 px-2.5 py-1 text-body">Skipped {credsResult.skipped}</span>
+              </div>
+              {credsResult.error && (
+                <p className="rounded-control bg-danger-50 px-3 py-2 text-xs text-danger-700">
+                  Stopped: {credsResult.error}. {credsResult.notSent} user{credsResult.notSent === 1 ? " was" : "s were"} not reached and stay selected.
+                </p>
+              )}
+              {credsResult.results.some(r => r.status !== "sent") ? (
+                <div className="max-h-64 overflow-y-auto rounded-control border border-hairline">
+                  <table className="w-full text-xs">
+                    <thead className="sticky top-0 bg-canvas text-left text-subtle">
+                      <tr>
+                        <th className="px-3 py-1.5 font-medium">User</th>
+                        <th className="px-3 py-1.5 font-medium">Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {credsResult.results
+                        .filter(r => r.status !== "sent")
+                        .sort((a, b) => (a.status === b.status ? 0 : a.status === "failed" ? -1 : 1))
+                        .map(r => (
+                          <tr key={r._id} className="border-t border-hairline align-top">
+                            <td className="px-3 py-1.5">
+                              <div className="font-medium text-heading">{r.name || "—"}</div>
+                              <div className="text-subtle">{r.email}</div>
+                            </td>
+                            <td className={`px-3 py-1.5 ${r.status === "failed" ? "text-danger-700" : "text-subtle"}`}>
+                              {r.status === "failed" ? "Failed" : "Skipped"}: {r.reason}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                !credsResult.error && (
+                  <p className="text-sm text-subtle">Every selected user was sent their login details.</p>
+                )
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-tile bg-brand-wash flex items-center justify-center flex-shrink-0">
+                  <KeyRound className="w-5 h-5 text-brand-strong" />
+                </div>
+                <p className="text-sm text-subtle pt-0.5">
+                  Each user gets an email with their login email and a new temporary password.
+                  Their current password stops working, and they set their own after signing in.
+                </p>
+              </div>
+              {signedInSelected > 0 && (
+                <label className="flex items-start gap-2 rounded-control border border-hairline px-3 py-2 text-sm text-body cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={credsSkipSignedIn}
+                    onChange={e => setCredsSkipSignedIn(e.target.checked)}
+                    disabled={!!credsProgress}
+                    className="mt-0.5 size-[14px] accent-brand"
+                  />
+                  <span>
+                    Skip the {signedInSelected} user{signedInSelected === 1 ? " who has" : "s who have"} already signed in
+                    <span className="block text-xs text-subtle">They already know a password. Untick to reset theirs too.</span>
+                  </span>
+                </label>
+              )}
+              {inactiveSelected > 0 && (
+                <p className="text-xs text-subtle">
+                  {inactiveSelected} inactive user{inactiveSelected === 1 ? " is" : "s are"} skipped. Activate them first to send their details.
+                </p>
+              )}
+              {credsProgress && (
+                <div>
+                  <div className="mb-1 flex justify-between text-xs text-subtle">
+                    <span>Sending… keep this page open</span>
+                    <span className="tabular-nums">{credsProgress.done} / {credsProgress.total}</span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-ink-100">
+                    <div
+                      className="h-full bg-brand transition-all duration-300"
+                      style={{ width: `${credsProgress.total ? (credsProgress.done / credsProgress.total) * 100 : 0}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </Modal>
 
         <UserModals
@@ -1555,8 +1859,19 @@ export default function UserManagementPage() {
               className="pointer-events-auto flex max-w-full flex-wrap sm:flex-nowrap cursor-move touch-none select-none items-center justify-center gap-x-3 gap-y-1 rounded-2xl sm:rounded-full bg-ink-900 py-2 pl-4 pr-2 text-white shadow-xl active:cursor-grabbing"
             >
               <span className="text-xs font-semibold whitespace-nowrap tabular-nums">
-                {visibleSelectedIds.length} selected
+                {allMatchingSelected ? `All ${visibleSelectedIds.length} selected` : `${visibleSelectedIds.length} selected`}
               </span>
+              {!allMatchingSelected && totalFiltered > visibleSelectedIds.length && (
+                <button
+                  type="button"
+                  onClick={toggleSelectAll}
+                  disabled={selectAllBusy || bulkBusy}
+                  className="inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap tabular-nums text-white/80 underline-offset-2 hover:text-white hover:underline disabled:opacity-60"
+                >
+                  {selectAllBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+                  Select all {totalFiltered}
+                </button>
+              )}
               <span className="hidden sm:block h-4 w-px bg-white/20" />
               <span className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1.5">{renderBulkActions()}</span>
               <button
