@@ -9,7 +9,7 @@ import {
   Loader2, LayoutDashboard, BookMarked, GraduationCap, ChevronLeft as ChevronLeftIcon,
   X, Sparkles, Hash, Layers, Eye, CheckCircle, Clock, Search, Filter, LayoutGrid, List, ChevronDown,
   ArrowUpDown, ArrowUp, ArrowDown, Calendar, Type, FileDigit, FolderOpen, Users, Zap,
-  GripVertical, Bookmark, ArrowRight, User, Info, Network, Link2, Pencil,
+  GripVertical, Bookmark, ArrowRight, User, Info, Network, Link2, Pencil, ClipboardCheck,
 } from "lucide-react"
 import VideoPlayer from "../components/video-player"
 import PDFViewer from "../components/pdf-viewer"
@@ -2365,6 +2365,15 @@ const getExercisesForActivity = (): any[] => {
     </div>
   )
 
+  // An assessment module (Course Structure's "Assessment" box) opens as its
+  // Assessment item (the test cards), never as a module with I Do / We Do /
+  // You Do tabs: the Course Overview rows and Continue Learning go through here.
+  const isAsmtModule = (m: any): boolean =>
+    isAssessmentModule(m) || !!assessmentGroups?.some((g) => g.assessmentModule && g.moduleId === String(m?._id))
+  const openModule = (m: any) => isAsmtModule(m)
+    ? handleItemSelect(assessmentModuleKey(String(m._id)), m.title, 'assessment', [m._id])
+    : handleItemSelect(m._id, m.title, 'module', [m._id], m.pedagogy)
+
   // ── Submodule Details "Back" button — steps up one hierarchy level ────────
   const findNodeMeta = useCallback((id: string): { id: string; title: string; type: SelectedItemType; hierarchy: string[]; pedagogy?: any } | null => {
     if (!courseData?.modules) return null
@@ -2737,7 +2746,7 @@ const getExercisesForActivity = (): any[] => {
                         <button
                           onClick={() => {
                             const first = courseData?.modules?.[0]
-                            if (first) handleItemSelect(first._id, first.title, 'module', [first._id], (first as any).pedagogy)
+                            if (first) openModule(first)
                           }}
                           className="inline-flex items-center gap-1.5 rounded-xl text-white font-semibold cursor-pointer transition-transform hover:-translate-y-0.5"
                           style={{ height: 36, padding: '0 16px', fontSize: 12.5, background: `linear-gradient(135deg, ${DETAIL_UI.orangeDeep}, ${DETAIL_UI.orange})`, boxShadow: '0 6px 14px rgba(244,81,22,0.25)' }}
@@ -2879,7 +2888,11 @@ const getExercisesForActivity = (): any[] => {
                     <div className="flex flex-col gap-3 mb-6">
                       {(courseData?.modules || [])
                         .filter((m: any) => !structureSearch.trim() || (m.title || '').toLowerCase().includes(structureSearch.trim().toLowerCase()))
-                        .map((module: any, idx: number) => {
+                        .map((module: any, idx: number, shown: any[]) => {
+                          // An assessment module: one row with no dropdown and no
+                          // number (the modules keep theirs), like the sidebar.
+                          const asmt = isAsmtModule(module)
+                          const num = shown.slice(0, idx).filter((m: any) => !isAsmtModule(m)).length + 1
                           const c = MODULE_PALETTE[idx % MODULE_PALETTE.length]
                           const info = moduleChildInfo(module)
                           const dur = fmtDuration(hoursMap[module._id] || 0)
@@ -2894,18 +2907,24 @@ const getExercisesForActivity = (): any[] => {
                             <div key={module._id} className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm">
                               <div
                                 className="flex items-center gap-2 sm:gap-4 px-3 sm:px-4 py-3 sm:py-3.5 cursor-pointer hover:bg-gray-50 transition-colors"
-                                onClick={() => handleItemSelect(module._id, module.title, 'module', [module._id], (module as any).pedagogy)}
+                                onClick={() => openModule(module)}
                               >
                                 <GripVertical className="w-4 h-4 text-gray-300 flex-shrink-0 hidden sm:block" />
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); toggleModule(module._id) }}
-                                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center flex-shrink-0"
-                                  style={{ background: '#FFF7ED', color: '#F97316' }}
-                                >
-                                  <ChevronRight className="w-4 h-4" style={{ transform: isOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
-                                </button>
-                                <Folder className="w-5 h-5 sm:w-6 sm:h-6 flex-shrink-0" style={{ color: c.icon, fill: c.icon }} />
-                                <span className="font-bold text-[14.5px] sm:text-[16.5px] text-gray-800 truncate min-w-0">{idx + 1}. {module.title}</span>
+                                {asmt ? (
+                                  <span aria-hidden className="w-8 h-8 sm:w-7 sm:h-7 flex-shrink-0" />
+                                ) : (
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); toggleModule(module._id) }}
+                                    className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center flex-shrink-0"
+                                    style={{ background: '#FFF7ED', color: '#F97316' }}
+                                  >
+                                    <ChevronRight className="w-4 h-4" style={{ transform: isOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
+                                  </button>
+                                )}
+                                {asmt
+                                  ? <ClipboardCheck className="w-5 h-5 sm:w-6 sm:h-6 flex-shrink-0" style={{ color: c.icon }} />
+                                  : <Folder className="w-5 h-5 sm:w-6 sm:h-6 flex-shrink-0" style={{ color: c.icon, fill: c.icon }} />}
+                                <span className="font-bold text-[14.5px] sm:text-[16.5px] text-gray-800 truncate min-w-0">{asmt ? module.title : `${num}. ${module.title}`}</span>
                                 {info.n > 0 && (
                                   <span className="hidden sm:inline text-[12.5px] font-bold px-2.5 py-1 rounded-full flex-shrink-0" style={{ background: '#FFEDD5', color: '#F97316' }}>
                                     {info.n} {info.label}
@@ -2922,12 +2941,20 @@ const getExercisesForActivity = (): any[] => {
                                     <User className="w-4 h-4 text-gray-400" />{level}
                                   </span>
                                 )}
-                                <span className="text-[12.5px] sm:text-[14.5px] font-bold flex-shrink-0 sm:w-32 text-right whitespace-nowrap" style={{ color: pct > 0 ? '#059669' : '#9ca3af' }}>
-                                  {pct}%<span className="hidden sm:inline"> Completed</span>
-                                </span>
-                                <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" style={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
+                                {asmt ? (
+                                  <span className="text-[12.5px] sm:text-[14.5px] font-bold flex-shrink-0 sm:w-32 text-right whitespace-nowrap" style={{ color: '#F97316' }}>
+                                    Assessment
+                                  </span>
+                                ) : (
+                                  <span className="text-[12.5px] sm:text-[14.5px] font-bold flex-shrink-0 sm:w-32 text-right whitespace-nowrap" style={{ color: pct > 0 ? '#059669' : '#9ca3af' }}>
+                                    {pct}%<span className="hidden sm:inline"> Completed</span>
+                                  </span>
+                                )}
+                                {asmt
+                                  ? <span aria-hidden className="w-4 h-4 flex-shrink-0" />
+                                  : <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" style={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />}
                               </div>
-                              {isOpen && children.length > 0 && (
+                              {!asmt && isOpen && children.length > 0 && (
                                 <div className="border-t border-gray-100 bg-gray-50/50 px-2 sm:px-4 py-2">
                                   {children.map((ch: any) => (
                                     <div
