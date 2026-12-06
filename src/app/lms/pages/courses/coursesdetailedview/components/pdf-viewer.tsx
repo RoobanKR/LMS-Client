@@ -599,8 +599,8 @@ export default function PDFViewer({
   const [livePage, setLivePage] = useState<number | null>(null)
 
   // ── Page exercises: the trainer adds / manages them (right-click or the
-  // badge); a student gets the page's exercise in a code editor pop-up when
-  // reaching the page, and a blinking button on the page reopens it.
+  // badge); a student gets the page's exercise in a code editor pop-up after
+  // the page (on moving on from it), and a blinking button opens it any time.
   const exTarget = {
     apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "",
     subcategory: subcategory || "", folderPath, fileId: fileId || "", fileName, fileType: "pdf" as const, courseId,
@@ -749,27 +749,54 @@ export default function PDFViewer({
     return () => observer.disconnect()
   }, [pdfDoc, totalPages, scale])
 
-  // ── MCQ trigger
-  // Student: the page's exercise opens once when reaching it (after its quiz)
+  // ── Student: a page's quiz, then its exercise, come AFTER the page, not
+  // when it appears. Next (the button or the keys) on a page whose quiz /
+  // exercise still waits opens them first, then moves on when they close;
+  // scrolling on past the page opens them over the next one. Each shows
+  // once; on the last page Next stays on while they wait.
+  const pagePending = (p: number) =>
+    (mcqQuestions.some(q => getMcqPage(q) === p) && !triggeredPages.current.has(p)) ||
+    (exerciseEnabled && !!exercisesBy.get(p) && !shownExercises.current.has(p))
+  const [duePages, setDuePages] = useState<number[]>([])
+  const queuePage = (p: number) => setDuePages(d => (d.includes(p) ? d : [...d, p]))
+  const advanceAfter = useRef<number | null>(null)
+  const pageWaiting = !teacherMode && totalPages > 0 && pagePending(currentPage)
+  const nextPage = () => {
+    if (pageWaiting) {
+      advanceAfter.current = currentPage
+      queuePage(currentPage)
+    } else scrollToPage(currentPage + 1)
+  }
+  const lastPageRef = useRef(currentPage)
   useEffect(() => {
-    if (teacherMode || !exerciseEnabled || activeMcqGroup || openExercise) return
-    // The page's quiz comes first; the exercise follows when it closes
-    if (pagesWithMcqs.has(currentPage) && !triggeredPages.current.has(currentPage)) return
-    const ex = exercisesBy.get(currentPage)
-    if (ex && !shownExercises.current.has(currentPage)) {
-      shownExercises.current.add(currentPage)
+    const from = lastPageRef.current
+    lastPageRef.current = currentPage
+    if (!teacherMode && currentPage > from && pagePending(from)) queuePage(from)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPage, teacherMode])
+  useEffect(() => {
+    if (teacherMode || !duePages.length || activeMcqGroup || openExercise) return
+    const p = duePages[0]
+    const pageQuestions = mcqQuestions.filter(q => getMcqPage(q) === p)
+    if (pageQuestions.length > 0 && !triggeredPages.current.has(p)) {
+      triggeredPages.current.add(p)
+      setActiveMcqGroup({ page: p, questions: pageQuestions })
+      return
+    }
+    const ex = exerciseEnabled ? exercisesBy.get(p) : undefined
+    if (ex && !shownExercises.current.has(p)) {
+      shownExercises.current.add(p)
       setOpenExercise(ex)
+      return
     }
-  }, [teacherMode, exerciseEnabled, currentPage, exercisesBy, activeMcqGroup, openExercise])
-
-  useEffect(() => {
-    if (teacherMode || activeMcqGroup) return
-    const pageQuestions = mcqQuestions.filter(q => getMcqPage(q)===currentPage)
-    if (pageQuestions.length>0 && !triggeredPages.current.has(currentPage)) {
-      triggeredPages.current.add(currentPage)
-      setActiveMcqGroup({ page:currentPage, questions:pageQuestions })
+    setDuePages(d => d.slice(1))
+    // Done with the page Next was pressed on: now go on to the next one
+    if (advanceAfter.current === p) {
+      advanceAfter.current = null
+      if (currentPage === p && p < totalPages) scrollToPage(p + 1)
     }
-  }, [currentPage])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacherMode, duePages, activeMcqGroup, openExercise, exerciseEnabled, exercisesBy])
 
   // ── Progress helpers
   const getAuthHeader = (): Record<string, string> => {
@@ -893,14 +920,17 @@ export default function PDFViewer({
       const t = e.target as HTMLElement
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
       if (e.key==="Escape" && isFullscreen) document.exitFullscreen?.()
-      if (e.key==="ArrowRight"||e.key==="ArrowDown"||e.key==="PageDown") { e.preventDefault(); scrollToPage(currentPage+1) }
+      if (e.key==="ArrowRight"||e.key==="ArrowDown"||e.key==="PageDown") {
+        e.preventDefault()
+        nextPage()
+      }
       if (e.key==="ArrowLeft"||e.key==="ArrowUp"||e.key==="PageUp") { e.preventDefault(); scrollToPage(currentPage-1) }
       if (e.key==="f"||e.key==="F") { e.preventDefault(); handleFullscreen() }
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage, totalPages, isFullscreen, activeMcqGroup, teacherBusy])
+  }, [currentPage, totalPages, isFullscreen, activeMcqGroup, teacherBusy, pageWaiting])
 
   useEffect(() => {
     const fn = () => setIsFullscreen(!!document.fullscreenElement)
@@ -966,9 +996,10 @@ export default function PDFViewer({
     total: totalPages,
     onPage: scrollToPage,
     onPrev: () => scrollToPage(currentPage - 1),
-    onNext: () => scrollToPage(currentPage + 1),
+    // A waiting quiz / exercise first, then the next page
+    onNext: nextPage,
     atStart: currentPage <= 1,
-    atEnd: currentPage >= totalPages,
+    atEnd: currentPage >= totalPages && !pageWaiting,
     disabled: !totalPages || !!activeMcqGroup,
     zoom: {
       value: scale, min: 0.5, max: 3,
@@ -1236,7 +1267,7 @@ export default function PDFViewer({
                       mcqCount={0}
                       exerciseCount={exerciseOn(pg)!.questions.length}
                       onMcq={() => {}}
-                      onExercise={() => setOpenExercise(exerciseOn(pg)!)}
+                      onExercise={() => { shownExercises.current.add(pg); setOpenExercise(exerciseOn(pg)!) }}
                       exerciseTitle="Open this page's coding exercise"
                     />
                   )}

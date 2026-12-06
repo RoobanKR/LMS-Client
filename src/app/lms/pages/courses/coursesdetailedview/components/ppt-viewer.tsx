@@ -626,8 +626,8 @@ export default function PPTViewer({
   const [mcqEditSlide, setMcqEditSlide] = useState<number | null>(null)
 
   // ── Slide exercises: the trainer adds / manages them (right-click or the
-  // badge); a student gets the slide's exercise in a code editor pop-up when
-  // reaching the slide, and a blinking button reopens it after closing.
+  // badge); a student gets the slide's exercise in a code editor pop-up after
+  // the slide (on moving on from it), and a blinking button opens it any time.
   const exTarget = {
     apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath, fileId,
     fileName: title, fileType: "ppt" as const, courseId,
@@ -699,27 +699,56 @@ export default function PPTViewer({
     triggeredSlides.current.clear()
   }, [slideImages])
 
-  // ── MCQ trigger on slide change
-  // Student: the slide's exercise opens once when reaching it (after its quiz)
+  // ── Student: a slide's quiz, then its exercise, come AFTER the slide, not
+  // when it appears. Next (the button or the keys) on a slide whose quiz /
+  // exercise still waits opens them first, then moves on when they close;
+  // moving on another way (inside the show) opens them over the next slide.
+  // Each shows once; on the last slide Next stays on while they wait. In the
+  // LibreOffice show Next may still have the slide's animations to play, so
+  // there the show moves first (but on its last slide Next opens them).
+  const slidePending = (s: number) =>
+    (mcqQuestions.some(q => getMcqSlide(q) === s) && !triggeredSlides.current.has(s)) ||
+    (exerciseEnabled && !!exercisesBy.get(s) && !shownExercises.current.has(s))
+  const [dueSlides, setDueSlides] = useState<number[]>([])
+  const queueSlide = (s: number) => setDueSlides(d => (d.includes(s) ? d : [...d, s]))
+  const advanceAfter = useRef<number | null>(null)
+  const slideWaiting = !teacherMode && !!totalSlides && slidePending(currentSlide)
+  const nextSlide = () => {
+    if (slideWaiting && (!isLibreShow || atLastSlide)) {
+      advanceAfter.current = currentSlide
+      queueSlide(currentSlide)
+    } else if (!atLastSlide) goToSlide(currentSlide + 1)
+  }
+  const lastSlideRef = useRef(currentSlide)
   useEffect(() => {
-    if (teacherMode || !exerciseEnabled || activeMcqGroup || openExercise) return
-    // The slide's quiz comes first; the exercise follows when it closes
-    if (slidesWithMcqs.has(currentSlide) && !triggeredSlides.current.has(currentSlide)) return
-    const ex = exercisesBy.get(currentSlide)
-    if (ex && !shownExercises.current.has(currentSlide)) {
-      shownExercises.current.add(currentSlide)
+    const from = lastSlideRef.current
+    lastSlideRef.current = currentSlide
+    if (!teacherMode && currentSlide > from && slidePending(from)) queueSlide(from)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSlide, teacherMode])
+  useEffect(() => {
+    if (teacherMode || !dueSlides.length || activeMcqGroup || openExercise) return
+    const s = dueSlides[0]
+    const slideQuestions = mcqQuestions.filter(q => getMcqSlide(q) === s)
+    if (slideQuestions.length > 0 && !triggeredSlides.current.has(s)) {
+      triggeredSlides.current.add(s)
+      setActiveMcqGroup({ slide: s, questions: slideQuestions })
+      return
+    }
+    const ex = exerciseEnabled ? exercisesBy.get(s) : undefined
+    if (ex && !shownExercises.current.has(s)) {
+      shownExercises.current.add(s)
       setOpenExercise(ex)
+      return
     }
-  }, [teacherMode, exerciseEnabled, currentSlide, exercisesBy, activeMcqGroup, openExercise])
-
-  useEffect(() => {
-    if (teacherMode || activeMcqGroup) return
-    const slideQuestions = mcqQuestions.filter(q => getMcqSlide(q) === currentSlide)
-    if (slideQuestions.length > 0 && !triggeredSlides.current.has(currentSlide)) {
-      triggeredSlides.current.add(currentSlide)
-      setActiveMcqGroup({ slide: currentSlide, questions: slideQuestions })
+    setDueSlides(d => d.slice(1))
+    // Done with the slide Next was pressed on: now go on to the next one
+    if (advanceAfter.current === s) {
+      advanceAfter.current = null
+      if (currentSlide === s && !atLastSlide) goToSlide(s + 1)
     }
-  }, [currentSlide, mcqQuestions, activeMcqGroup])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacherMode, dueSlides, activeMcqGroup, openExercise, mcqQuestions, exerciseEnabled, exercisesBy])
 
   // ── Fullscreen
   const handleFullscreen = async () => {
@@ -800,7 +829,7 @@ export default function PPTViewer({
       // Space on a focused button presses that button instead
       if ((next || back) && !(e.key === " " && t.tagName === "BUTTON")) {
         e.preventDefault()
-        if (next && !atLastSlide) goToSlide(currentSlide + 1)
+        if (next) nextSlide()
         if (back && !atFirstSlide) goToSlide(currentSlide - 1)
       } else if (e.key === "f" || e.key === "F") {
         e.preventDefault()
@@ -810,7 +839,7 @@ export default function PPTViewer({
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMcqGroup, teacherBusy, isFullscreen, currentSlide, goToSlide, atFirstSlide, atLastSlide])
+  }, [activeMcqGroup, teacherBusy, isFullscreen, currentSlide, goToSlide, atFirstSlide, atLastSlide, slideWaiting])
 
   useEffect(() => {
     const fn = () => setIsFullscreen(!!document.fullscreenElement)
@@ -906,9 +935,10 @@ export default function PPTViewer({
     total: totalSlides,
     onPage: goToSlide,
     onPrev: () => goToSlide(currentSlide - 1),
-    onNext: () => goToSlide(currentSlide + 1),
+    // A waiting quiz / exercise first, then the next slide
+    onNext: nextSlide,
     atStart: atFirstSlide,
-    atEnd: atLastSlide,
+    atEnd: atLastSlide && !slideWaiting,
     disabled: !totalSlides || !!activeMcqGroup,
     // Zoom is for slide images only: the show sizes itself to the stage
     zoom: !showMode && useImageMode ? { value: slideScale, min: 0.5, max: 3, onIn: handleZoomIn, onOut: handleZoomOut } : undefined,
@@ -1201,7 +1231,7 @@ export default function PPTViewer({
                 mcqCount={0}
                 exerciseCount={exerciseOn(currentSlide)!.questions.length}
                 onMcq={() => {}}
-                onExercise={() => setOpenExercise(exerciseOn(currentSlide)!)}
+                onExercise={() => { shownExercises.current.add(currentSlide); setOpenExercise(exerciseOn(currentSlide)!) }}
                 exerciseTitle="Open this slide's coding exercise"
               />
             )}
