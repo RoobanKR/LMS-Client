@@ -1,11 +1,12 @@
 "use client";
 import { getToken } from "@/lib/session";
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import OthersExam from '@/app/lms/pages/courses/coursesdetailedview/components/OthersExam';
+import { othersExamSignature, othersRefusal, readStashedOthersExercise, useIsoLayoutEffect } from '@/app/lms/pages/courses/coursesdetailedview/components/othersInstantOpen';
 import { Loading } from '@/components/loading-ui/loading';
 import { API_ORIGIN } from '@/lib/apiBase'
 
@@ -31,47 +32,83 @@ const OthersPageContent = () => {
   const nodeType = searchParams.get('nodeType');
   const hierarchyParam = searchParams.get('hierarchy') || "";
 
-  useEffect(() => {
-    const fetchExerciseData = async () => {
-      setIsLoading(true);
-      setError(null);
+  useIsoLayoutEffect(() => {
+    let cancelled = false;
+
+    const applyMeta = (ex: any) => {
+      setCourseId(urlCourseId || ex.courseId || ex.context?.courseId || "");
+      setCourseName(urlCourseName || ex.courseName || "Course");
+      if (hierarchyParam) {
+        setHierarchy(hierarchyParam.split(',').map((s: string) => s.trim()).filter(Boolean));
+      } else if (ex.context?.hierarchy) {
+        setHierarchy(ex.context.hierarchy);
+      }
+    };
+
+    // quiet: the exam is already open from the stored copy, so no loader, and only a
+    // refusal (no token, 401 / 403 / 404) swaps it for the error screen.
+    const fetchExerciseData = async (quiet: boolean) => {
+      if (!quiet) {
+        setIsLoading(true);
+        setError(null);
+      }
       try {
         const token = getToken() || localStorage.getItem('token') || '';
-        if (!token) throw new Error('Authentication token not found');
-        if (!exerciseId) throw new Error('Exercise ID is required');
+        if (!token) throw othersRefusal('Authentication token not found');
 
         const response = await fetch(`${API_ORIGIN}/exercise/${exerciseId}`, {
           method: 'GET',
           headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
         });
 
-        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+        if (!response.ok) {
+          const message = `HTTP error! status: ${response.status}`;
+          throw [401, 403, 404].includes(response.status) ? othersRefusal(message) : new Error(message);
+        }
         const data = await response.json();
 
         if (data.message?.[0]?.key === 'success' && data.data?.exercise) {
           const fetchedExercise = data.data.exercise;
-          setExerciseData(fetchedExercise);
-          setCourseId(urlCourseId || fetchedExercise.courseId || fetchedExercise.context?.courseId || "");
-          setCourseName(urlCourseName || fetchedExercise.courseName || "Course");
-          if (hierarchyParam) {
-            setHierarchy(hierarchyParam.split(',').map((s: string) => s.trim()).filter(Boolean));
-          } else if (fetchedExercise.context?.hierarchy) {
-            setHierarchy(fetchedExercise.context.hierarchy);
-          }
+          if (cancelled) return;
+          // Keep the open exam's object when nothing it shows changed: its timer
+          // restarts whenever the exercise prop changes.
+          setExerciseData((prev: any) =>
+            prev && othersExamSignature(prev) === othersExamSignature(fetchedExercise) ? prev : fetchedExercise);
+          applyMeta(fetchedExercise);
         } else {
           throw new Error('Invalid exercise data received from API');
         }
       } catch (err: any) {
+        if (cancelled) return;
+        if (quiet && !err?.refused) {
+          console.warn('Others exercise: background refresh failed, keeping the stored copy', err);
+          return;
+        }
         console.error("Error loading Others exercise:", err);
         setError(err.message || 'Failed to load exercise');
         toast.error(err.message || 'Failed to load exercise');
       } finally {
-        setIsLoading(false);
+        if (!cancelled && !quiet) setIsLoading(false);
       }
     };
 
-    if (exerciseId) fetchExerciseData();
-    else { setError('No exercise ID provided'); setIsLoading(false); }
+    if (!exerciseId) {
+      setError('No exercise ID provided');
+      setIsLoading(false);
+      return;
+    }
+    // Open at once from the copy the launcher stored; the server copy follows quietly.
+    const stashed = readStashedOthersExercise(exerciseId);
+    if (stashed) {
+      setExerciseData(stashed);
+      applyMeta(stashed);
+      setError(null);
+      setIsLoading(false);
+      fetchExerciseData(true);
+    } else {
+      fetchExerciseData(false);
+    }
+    return () => { cancelled = true; };
   }, [exerciseId, urlCourseId, urlCourseName, hierarchyParam]);
 
   const handleClose = () => {
