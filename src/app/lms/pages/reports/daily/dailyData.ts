@@ -167,8 +167,10 @@ const toolsFor = (course: Loose, kind: FileKind) => {
  *  everything in it. */
 const hidden = (x: Loose | null | undefined) => x?.fileSettings?.showToStudents === false;
 
-/** An exercise held back by an approval workflow is not shown to students. */
+/** An exercise held back by an approval workflow, or hidden from students by
+ *  the trainer (assessment card ⋮ Hide), is not shown to students. */
 const visibleToStudents = (exercise: Loose) => {
+  if (exercise?.hiddenFromStudents === true || exercise?.hiddenFromStudents === "true") return false;
   const wf = exercise?.approvalWorkflow;
   return !wf?.steps?.length || !!wf.studentVisible;
 };

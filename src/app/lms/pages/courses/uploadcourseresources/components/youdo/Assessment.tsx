@@ -14,7 +14,7 @@ import {
   List, Code, Layers, Brain, FlaskConical, PenLine, Settings,
   X, AlertTriangle, ChevronLeft, ChevronsLeft, ChevronRight as ChevronRightIcon, ChevronsRight,
   Check, Calendar, Search, RefreshCw, Activity, Users, ClipboardCheck,
-  GraduationCap, ChevronDown, CalendarClock, Eye,
+  GraduationCap, ChevronDown, CalendarClock, Eye, EyeOff,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useQuery } from "@tanstack/react-query";
@@ -123,6 +123,9 @@ interface AssessmentRecord {
    * (dashboard hidden), the safer default.
    */
   hasParticipants?: boolean;
+  /** Card ⋮ "Hide from students": students don't get this assessment at all
+   *  (server drops it from their course data and refuses to open it). */
+  hiddenFromStudents: boolean;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -450,7 +453,86 @@ const transformExerciseToAssessment = (ex: any): AssessmentRecord => {
     // AssessmentRecord interface note above for why this stays permanently
     // true once flipped.
     hasParticipants: !!src.hasParticipants,
+    hiddenFromStudents: src.hiddenFromStudents === true || src.hiddenFromStudents === "true",
   };
+};
+
+// ─── Hidden from students: card pill + Yes / No ──────────────────────────────
+// Same look as Course Resources' Hide / Show (Coursecontent.tsx), which can't
+// be imported here: Coursecontent imports this file.
+const HiddenFromStudentsBadge: React.FC = () => (
+  <span
+    className="flex-shrink-0 inline-flex items-center gap-1"
+    title="Hidden from students"
+    style={{
+      fontSize: 9.5, fontWeight: 800, padding: "2px 7px", borderRadius: 4,
+      textTransform: "uppercase", letterSpacing: "0.07em",
+      background: "rgba(100,116,139,0.12)", color: "#475569",
+      border: "1px solid rgba(100,116,139,0.28)",
+    }}
+  >
+    <EyeOff size={9} />
+    Hidden
+  </span>
+);
+
+const HideFromStudentsConfirm: React.FC<{
+  target: { name: string; hide: boolean } | null;
+  saving: boolean;
+  onNo: () => void;
+  onYes: () => void;
+}> = ({ target, saving, onNo, onYes }) => {
+  if (!target) return null;
+  const { hide, name } = target;
+  return (
+    <div className="fixed inset-0 backdrop-blur-sm flex items-center justify-center z-[1000]"
+      style={{ background: "rgba(0,0,0,0.5)" }}
+      role="dialog" aria-modal="true"
+      aria-label={hide ? "Hide from students" : "Show to students"}>
+      <div className="mx-4 p-6 rounded-2xl"
+        style={{ background: "#ffffff", border: "1.5px solid #eef0f4", width: "100%", maxWidth: "360px", boxShadow: "0 20px 50px rgba(0,0,0,0.15)" }}>
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+            style={{ background: hide ? "rgba(100,116,139,0.12)" : "rgba(5,150,105,0.10)" }}>
+            {hide
+              ? <EyeOff size={20} style={{ color: "#475569" }} />
+              : <Eye size={20} style={{ color: "#059669" }} />}
+          </div>
+          <div>
+            <h3 className="text-[14px] font-bold" style={{ color: "#0F172A" }}>
+              {hide ? "Hide from students?" : "Show to students?"}
+            </h3>
+            <p className="text-[12px] mt-0.5" style={{ color: "#475569" }}>
+              {hide ? "You can show it again any time" : "It will appear in their list again"}
+            </p>
+          </div>
+        </div>
+        <p className="text-[13px] mb-5" style={{ color: "#334155" }}>
+          {hide ? "Students will not see \"" : "Students will see \""}
+          <span style={{ color: "#0F172A", fontWeight: 700 }}>{name}</span>
+          {hide ? "\" in their list, and cannot open it." : "\" in their list."}
+        </p>
+        <div className="flex justify-end gap-3">
+          <button
+            onClick={onNo}
+            disabled={saving}
+            className="px-4 py-2 rounded-xl text-[12px] font-bold transition-all disabled:opacity-60"
+            style={{ background: "#f8fafc", color: "#334155", border: "1.5px solid #eef0f4" }}
+          >
+            No
+          </button>
+          <button
+            onClick={onYes}
+            disabled={saving}
+            className="px-4 py-2 rounded-xl text-[12px] font-bold text-white transition-all flex items-center gap-1.5 disabled:opacity-70 disabled:cursor-not-allowed"
+            style={{ background: hide ? "#475569" : "#059669" }}
+          >
+            {saving ? <><div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />Saving…</> : "Yes"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 // ─── Delete Confirmation Modal ────────────────────────────────────────────────
@@ -1070,6 +1152,7 @@ export default function Assessment({
         durationLabel: durationLabel(ex),
         status: SLOT_STATUS[asm.status] ?? "draft",
         facts: cardFacts(ex),
+        badges: asm.hiddenFromStudents ? <HiddenFromStudentsBadge /> : undefined,
       }));
   }, [moduleSlot, rawExercises, assessments]);
   // A new slot assessment starts on the slot's topics, timed to its Course
@@ -1090,6 +1173,9 @@ export default function Assessment({
     isOpen: false, id: "", name: "", _id: undefined
   });
   const [isDeleting, setIsDeleting] = useState(false);
+  // Card ⋮ Hide from students / Show to students → Yes / No first.
+  const [visibilityTarget, setVisibilityTarget] = useState<{ asm: AssessmentRecord; hide: boolean } | null>(null);
+  const [visibilitySaving, setVisibilitySaving] = useState(false);
   const [showQuestionsTest, setShowQuestionsTest] = useState(false);
   // Grade opens IN PLACE like Manage Questions — same URL, same syllabus
   // rail, only this panel swaps. See the early return below.
@@ -1275,6 +1361,22 @@ export default function Assessment({
       toast.error(err.message || 'Failed to delete assessment');
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleVisibility = async () => {
+    if (!visibilityTarget) return;
+    const { asm, hide } = visibilityTarget;
+    setVisibilitySaving(true);
+    try {
+      await exerciseApi.setYouDoExerciseVisibility(getEntityType(nodeType), nodeId, asm._id || asm.id, subcategory, !hide);
+      await refetchExercises();
+      toast.success(hide ? 'Hidden from students' : 'Students can see this assessment again');
+      setVisibilityTarget(null);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not change who can see this assessment');
+    } finally {
+      setVisibilitySaving(false);
     }
   };
 
@@ -1558,6 +1660,9 @@ export default function Assessment({
     const asm = slotAsm(card);
     if (!asm) return [];
     const items: CardMenuItem[] = [
+      asm.hiddenFromStudents
+        ? { key: "visibility", label: "Show to students", icon: <Eye size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: false }) }
+        : { key: "visibility", label: "Hide from students", icon: <EyeOff size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: true }) },
       { key: "edit", label: "Edit", icon: <Edit2 size={15} />, onSelect: () => openSlotEditor(asm) },
       { key: "reschedule", label: "Reschedule", icon: <CalendarClock size={15} />, onSelect: () => openSlotEditor(asm, "Schedule") },
       { key: "details", label: "View Details", icon: <Eye size={15} />, onSelect: () => openAssessmentReport(asm) },
@@ -1631,7 +1736,7 @@ export default function Assessment({
       durationLabel: durationLabel(ex),
       status: SLOT_STATUS[asm.status] ?? "draft",
       facts: cardFacts(ex),
-      badges: <><ApprovalPill asm={asm} /><SetupStatusBadge setup={asm.setup} /></>,
+      badges: <>{asm.hiddenFromStudents && <HiddenFromStudentsBadge />}<ApprovalPill asm={asm} /><SetupStatusBadge setup={asm.setup} /></>,
     };
   });
 
@@ -1922,6 +2027,13 @@ export default function Assessment({
         onConfirm={handleDelete}
         assessmentName={deleteModal.name}
         isDeleting={isDeleting}
+      />
+
+      <HideFromStudentsConfirm
+        target={visibilityTarget ? { name: visibilityTarget.asm.name, hide: visibilityTarget.hide } : null}
+        saving={visibilitySaving}
+        onNo={() => setVisibilityTarget(null)}
+        onYes={handleVisibility}
       />
 
       {/* Overlay while Manage Test / Add Question fetches the full exercise.

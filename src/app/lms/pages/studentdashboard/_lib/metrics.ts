@@ -100,6 +100,8 @@ export const collectNodes = (course: any): ContentNode[] => {
  * Exercises with no workflow configured (the common case) are always visible.
  */
 const isVisibleExercise = (ex: any) => {
+    // Trainer's card ⋮ "Hide from students".
+    if (ex?.hiddenFromStudents === true || ex?.hiddenFromStudents === 'true') return false;
     const wf = ex?.approvalWorkflow;
     if (!wf || !Array.isArray(wf.steps) || wf.steps.length === 0) return true;
     return wf.overallStatus === 'approved' || wf.studentVisible === true;

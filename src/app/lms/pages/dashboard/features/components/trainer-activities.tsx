@@ -36,6 +36,7 @@ type Exercise = {
   approvalWorkflow?: { steps?: unknown[]; studentVisible?: boolean };
   availabilityPeriod?: { startDate?: string | number | Date; endDate?: string | number | Date };
   subcategory?: string;
+  hiddenFromStudents?: boolean | string;
 };
 type CourseNode = {
   _id?: unknown;
@@ -69,6 +70,8 @@ function activitiesForToday(course: CourseTree | undefined, courseId: string, co
           if (!id || seen.has(id)) continue;
           const workflow = exercise?.approvalWorkflow;
           if (Array.isArray(workflow?.steps) && workflow.steps.length && workflow.studentVisible !== true) continue;
+          // Hidden from students (assessment card ⋮ Hide): not a class activity.
+          if (exercise?.hiddenFromStudents === true || exercise?.hiddenFromStudents === "true") continue;
           const start = timeOf(exercise?.availabilityPeriod?.startDate);
           const end = timeOf(exercise?.availabilityPeriod?.endDate);
           // An undated activity cannot be called a task for today.

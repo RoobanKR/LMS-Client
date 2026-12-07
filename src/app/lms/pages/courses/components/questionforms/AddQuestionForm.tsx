@@ -208,6 +208,12 @@ const [diffRefreshTrigger, setDiffRefreshTrigger] = useState(0);
 
     // For editing mode, check initialData thoroughly
     if (isEditing && initialData) {
+      // Check 0: Other (file-upload) questions, and every question of an "Other"
+      // exercise, edit in the Others form. Without this, Check 2 below claims them
+      // as MCQ: every saved question carries the schema's empty mcqQuestionOptions.
+      const editExType = (fullEx?.exerciseType || exerciseData?.exerciseType || '').toLowerCase();
+      if (initialData.questionType === 'others' || editExType === 'other') return 'others';
+
       // Check 1: Explicit questionType field
       if (initialData.questionType) {
         if (initialData.questionType === 'mcq') return 'mcq';

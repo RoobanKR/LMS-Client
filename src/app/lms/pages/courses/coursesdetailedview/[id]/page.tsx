@@ -79,6 +79,7 @@ import StudentTestYourSkillsMCQQuestion from "@/app/lms/pages/courses/coursesdet
 import { Loading } from "@/components/loading-ui/loading"
 import { useCourseDetailQuery } from "@/queries/courses"
 import { useQueryClient } from "@tanstack/react-query"
+import { withoutHiddenExercises } from "@/lib/hiddenFromStudents"
 import { queryKeys } from "@/lib/queryKeys"
 import { groupByPhase } from "@/lib/phaseGroups"
 
@@ -963,7 +964,9 @@ const subcategories = useMemo(() => {
           ...(raw.batchAndParticipants || []).map((b: any) => b?.phase),
         ], raw.hiddenPhases)
       : null
-    const info = visiblePhases ? { ...raw, modules: visiblePhases.flatMap((g) => g.items) } : raw
+    // Assessments a trainer hid from students (card ⋮ Hide) — the server
+    // already drops them for students; this covers "Switch to Student".
+    const info = withoutHiddenExercises(visiblePhases ? { ...raw, modules: visiblePhases.flatMap((g) => g.items) } : raw)
     setCourseData(info)
     const hasRestore = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('restoreNodeId')
     if (!hasRestore && !load('lms_student_selected_node_id')) {
