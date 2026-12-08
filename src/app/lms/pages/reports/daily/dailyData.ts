@@ -6,7 +6,8 @@
 //     exercise, and every I Do file with its slide quizzes (MCQs);
 //   - `/slide-exercises/course/:id/report`: the slide exercises and every
 //     attempt on them.
-// The report itself is a pure function of those two, a date range and a batch.
+// The report itself is a pure function of those two, a date range and a
+// Phase / Batch pick.
 //
 // What a date range takes in ("conducted"):
 //   - a We Do / You Do exercise with a schedule: its start day is in the range;
@@ -24,6 +25,7 @@ import axios from "axios";
 import { API_ORIGIN } from "@/lib/apiBase";
 import { getStudentQuestionsBreakdown } from "@/app/lms/pages/courses/liveDashboard/utils/computeStudentMarks";
 import { fetchReportPayload, liveBatches, type ExerciseView } from "@/app/lms/pages/courses/courseReport/reportApi";
+import { phaseOrdinal } from "@/lib/phaseGroups";
 import {
   appliesTo, batchLabel, collectExercises, collectStudents,
   type ReportStudent,
@@ -79,19 +81,26 @@ export interface DailyItem {
   scheduledAt: number | null;
   /** The batches it is set for; null when every batch has it. */
   batchIds: Set<string> | null;
+  /** Its module's phase, lower-cased ("phase ii"): the work of that phase's
+   *  batches. "" = every batch's (a course whose modules have no phases). */
+  phase: string;
   /** Each student's stored work on it, by student id (absent = nothing). */
   progress: Map<string, Progress>;
   /** Syllabus order within its section. */
   order: number;
 }
 
-export interface BatchOption { id: string; label: string }
+/** A batch for the filters: its own name ("Batch I") and its phase
+ *  ("Phase II"; "" in a course that runs in no phases). */
+export interface BatchOption { id: string; name: string; phase: string }
 
 export interface DailyModel {
   courseId: string;
   courseName: string;
   students: ReportStudent[];
   batches: BatchOption[];
+  /** Every batch's phase, lower-cased, by batch id (archived ones too). */
+  phaseByBatch: Map<string, string>;
   items: DailyItem[];
   /** False when the slide exercises could not be read (an older server). */
   slideExercisesRead: boolean;
@@ -192,8 +201,66 @@ async function fetchSlideReport(courseId: string): Promise<SlideReport | null> {
   }
 }
 
-const batchOptions = (course: Loose | null | undefined): BatchOption[] =>
-  liveBatches(course).map((b) => ({ id: idOf(b._id), label: batchLabel(b) || "Batch" }));
+/** A course's phases in order (Phase I, II, …): those its service mapping
+ *  configures (`phaseNames`, on the full read), then any a batch or a module
+ *  names. Empty for a course that runs in none. */
+const phaseList = (...lists: unknown[][]): string[] => {
+  const seen = new Map<string, string>();
+  for (const list of lists) {
+    for (const v of list) {
+      const n = text(v);
+      if (n && !seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n);
+    }
+  }
+  return [...seen.values()]
+    .map((name, i) => ({ name, i }))
+    .sort((a, b) => phaseOrdinal(a.name) - phaseOrdinal(b.name) || a.i - b.i)
+    .map((p) => p.name);
+};
+
+/** A batch's phase. One without a phase, in a course that has phases, is
+ *  the first phase's — as the Course Report and the course sidebars file it. */
+const phaseOfBatch = (b: Loose, phases: string[]) => text(b?.phase) || phases[0] || "";
+
+const batchOptions = (course: Loose | null | undefined, modulePhases: string[] = []): BatchOption[] => {
+  const all = ((course?.batchAndParticipants || []) as Loose[]).filter(Boolean);
+  const phases = phaseList((course?.phaseNames || []) as unknown[], all.map((b) => b?.phase), modulePhases);
+  return liveBatches(course).map((b) => ({
+    id: idOf(b._id),
+    name: text(b.batchName) || batchLabel(b) || "Batch",
+    phase: phaseOfBatch(b, phases),
+  }));
+};
+
+/** The phases the batches run in, in order — the Phase filter's choices. */
+export const phasesOf = (batches: BatchOption[]): string[] =>
+  phaseList(batches.map((b) => b.phase));
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The batch names in a phase ("" = every phase), Phase I's first — the
+ *  Batch filter's choices. "Batch I" stands for every phase's Batch I. */
+export const batchNamesIn = (batches: BatchOption[], phase: string): string[] => {
+  const order = phasesOf(batches).map((p) => p.toLowerCase());
+  const names: string[] = [];
+  [...batches]
+    .filter((b) => !phase || sameName(b.phase, phase))
+    .sort((a, b) => order.indexOf(a.phase.toLowerCase()) - order.indexOf(b.phase.toLowerCase()))
+    .forEach((b) => { if (!names.some((n) => sameName(n, b.name))) names.push(b.name); });
+  return names;
+};
+
+/** The Phase / Batch pick. Both "" = the whole course. */
+export interface BatchScope { phase: string; batch: string }
+
+/** The batches a pick takes in: Phase II + All = Phase II's batches;
+ *  All + Batch I = every phase's Batch I; null = every batch. */
+export const pickedBatches = (batches: BatchOption[], scope: BatchScope): Set<string> | null =>
+  scope.phase || scope.batch
+    ? new Set(batches
+      .filter((b) => (!scope.phase || sameName(b.phase, scope.phase)) && (!scope.batch || sameName(b.name, scope.batch)))
+      .map((b) => b.id))
+    : null;
 
 /** The course's batches, from the light roster read — for the Batch filter
  *  before the report is generated. */
@@ -217,11 +284,28 @@ export async function loadDailyModel(courseId: string): Promise<DailyModel> {
     ...slideQuizItems(courseId, course, views, students),
     ...exerciseItems(courseId, views, students),
   ];
+
+  // Phases: a module of Phase II is the work of Phase II's batches — once
+  // the course files its modules under phases (a module without one sits
+  // under the first phase, as the sidebars show it). A phase no batch runs
+  // in scopes nothing: its items stay everyone's rather than vanish.
+  const modulePhases = views.flatMap((v) => ((v.data?.modules || []) as Loose[]).map((m) => text(m?.phase)));
+  const allBatches = ((course?.batchAndParticipants || []) as Loose[]).filter(Boolean);
+  const phases = phaseList((course?.phaseNames || []) as unknown[], allBatches.map((b) => b?.phase), modulePhases);
+  const phaseByBatch = new Map(allBatches.map((b) => [idOf(b._id), phaseOfBatch(b, phases).toLowerCase()]));
+  const batchPhases = new Set([...phaseByBatch.values()].filter(Boolean));
+  const modulesPhased = modulePhases.some(Boolean);
+  for (const item of items) {
+    const p = modulesPhased ? (item.phase || phases[0] || "").toLowerCase() : "";
+    item.phase = batchPhases.has(p) ? p : "";
+  }
+
   return {
     courseId,
     courseName: text(course?.courseName) || "Course",
     students,
-    batches: batchOptions(course),
+    batches: batchOptions(course, modulePhases),
+    phaseByBatch,
     items,
     slideExercisesRead: slide !== null,
     loadedAt: Date.now(),
@@ -262,6 +346,7 @@ function exerciseItems(courseId: string, views: ExerciseView[], students: Report
         questions: ex.questionCount,
         scheduledAt: timeOf(ex.startDate),
         batchIds: ex.batchIds,
+        phase: ex.phase,
         progress,
         order,
       };
@@ -277,6 +362,8 @@ interface FileHit {
   kind: FileKind;
   location: string;
   batchIds: Set<string> | null;
+  /** The module's phase ("" = none). */
+  phase: string;
   order: number;
 }
 
@@ -297,7 +384,7 @@ function collectFiles(views: ExerciseView[]): Map<string, FileHit> {
         }
       }
     };
-    const take = (pedagogy: Loose | undefined, location: string) => {
+    const take = (pedagogy: Loose | undefined, location: string, phase: string) => {
       nodeSeq += 1;
       if (!pedagogy) return;
       let pos = 0;
@@ -323,6 +410,7 @@ function collectFiles(views: ExerciseView[]): Map<string, FileHit> {
               kind: kindOf(file),
               location,
               batchIds: view.batchIds ? new Set(view.batchIds) : null,
+              phase,
               order: nodeSeq * 1e5 + pos,
             });
           });
@@ -331,20 +419,21 @@ function collectFiles(views: ExerciseView[]): Map<string, FileHit> {
     };
     for (const mod of data.modules as Loose[]) {
       const module = text(mod?.title);
-      take(mod?.pedagogy, module);
+      const phase = text(mod?.phase);
+      take(mod?.pedagogy, module, phase);
       const topicsUnder = (topics: Loose[] | undefined, subModule: string) => {
         for (const topic of topics || []) {
           const topicName = text(topic?.title);
-          take(topic?.pedagogy, [module, subModule, topicName].filter(Boolean).join(" › "));
+          take(topic?.pedagogy, [module, subModule, topicName].filter(Boolean).join(" › "), phase);
           for (const st of topic?.subTopics || []) {
-            take(st?.pedagogy, [module, subModule, topicName, text(st?.title)].filter(Boolean).join(" › "));
+            take(st?.pedagogy, [module, subModule, topicName, text(st?.title)].filter(Boolean).join(" › "), phase);
           }
         }
       };
       topicsUnder(mod?.topics, "");
       for (const sub of mod?.subModules || []) {
         const subModule = text(sub?.title);
-        take(sub?.pedagogy, [module, subModule].filter(Boolean).join(" › "));
+        take(sub?.pedagogy, [module, subModule].filter(Boolean).join(" › "), phase);
         topicsUnder(sub?.topics, subModule);
       }
     }
@@ -413,6 +502,7 @@ function slideQuizItems(courseId: string, course: Loose, views: ExerciseView[], 
         questions: ids.size,
         scheduledAt: null,
         batchIds: hit.batchIds,
+        phase: hit.phase,
         progress,
         order: hit.order * 1e4 + at,
       });
@@ -475,6 +565,7 @@ function slideExerciseItems(course: Loose, views: ExerciseView[], students: Repo
       questions: qids.size,
       scheduledAt: null,
       batchIds: hit.batchIds,
+      phase: hit.phase,
       progress,
       order: hit.order * 1e4 + position,
     });
@@ -525,12 +616,19 @@ export interface DailyReportData {
 
 const SECTION_ORDER: Record<DailySection, number> = { idoEx: 0, idoMcq: 1, weDo: 2, youDo: 3 };
 
-const setFor = (item: DailyItem, st: ReportStudent) =>
-  !item.batchIds || st.batchIds.some((b) => item.batchIds!.has(b));
-
-export function buildReport(model: DailyModel, range: DayRange, batchId: string): DailyReportData {
-  const students = batchId ? model.students.filter((s) => s.batchIds.includes(batchId)) : model.students;
+export function buildReport(model: DailyModel, range: DayRange, scope: BatchScope): DailyReportData {
+  const picked = pickedBatches(model.batches, scope);
+  /** A student's batches the pick takes in (all of them with no pick). */
+  const ownBatches = (st: ReportStudent) => (picked ? st.batchIds.filter((b) => picked.has(b)) : st.batchIds);
+  const students = picked ? model.students.filter((s) => ownBatches(s).length) : model.students;
   const inScope = new Set(students.map((s) => s.id));
+  // An item is a student's when one of their (picked) batches has it: it is
+  // set for that batch (or for every batch), and of that batch's phase.
+  const setFor = (item: DailyItem, st: ReportStudent) => {
+    const own = ownBatches(st);
+    return (!item.batchIds || own.some((b) => item.batchIds!.has(b)))
+      && (!item.phase || own.some((b) => model.phaseByBatch.get(b) === item.phase));
+  };
 
   const items: ItemLine[] = [];
   for (const item of model.items) {
@@ -573,7 +671,11 @@ export function buildReport(model: DailyModel, range: DayRange, batchId: string)
       add(by[l.item.section], l.item.questions, p);
       add(total, l.item.questions, p);
     }
-    return { student, by, total };
+    if (!picked) return { student, by, total };
+    // The Batch column shows the batches the pick took in.
+    const own = ownBatches(student);
+    const names = model.batches.filter((b) => own.includes(b.id)).map((b) => [b.phase, b.name].filter(Boolean).join(" · "));
+    return { student: { ...student, batchIds: own, batch: names.join(", ") || student.batch }, by, total };
   });
   // Batch by batch (the printed sheet merges the Batch cell), then by name.
   lines.sort((a, b) =>
@@ -596,6 +698,23 @@ export function buildReport(model: DailyModel, range: DayRange, batchId: string)
     SECTIONS.map((s) => [s.key, figures((l) => l.item.section === s.key)]),
   ) as Record<DailySection, SectionFigures>;
   return { items, students: lines, sections, total: figures(() => true) };
+}
+
+export type TotalKey = DailySection | "total";
+
+/** Each column's question count — every item in the range added up (two
+ *  exercises of 10 = 20) — when it is the same for every student listed: the
+ *  usual case (one batch, or items set for every batch). null when batch-only
+ *  items make it differ; each student's own count then goes in their cell. */
+export function sharedQuestionCounts(lines: StudentLine[]): Record<TotalKey, number | null> {
+  const keys: TotalKey[] = [...SECTIONS.map((s) => s.key), "total"];
+  const out = {} as Record<TotalKey, number | null>;
+  for (const k of keys) {
+    const count = (l: StudentLine) => (k === "total" ? l.total : l.by[k]).questions;
+    const first = lines.length ? count(lines[0]) : 0;
+    out[k] = lines.every((l) => count(l) === first) ? first : null;
+  }
+  return out;
 }
 
 // ─── Dates ──────────────────────────────────────────────────────────────────
