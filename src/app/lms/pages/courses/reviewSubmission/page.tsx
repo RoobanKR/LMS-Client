@@ -84,6 +84,7 @@ import { exerciseLanguageVersion, withExerciseVersion } from '@/lib/pistonVersio
 import { buildAiTestResultState } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/aiTestResult';
 import { resolveEvaluationMethod } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/resolveEvaluationMethod';
 import { NotionPagesViewer, PageData as NotionPageData } from '@/app/lms/pages/courses/reviewSubmission/components/OthersNotionEditor';
+import UploadedPdfPreview from '@/app/lms/pages/courses/coursesdetailedview/components/UploadedPdfPreview';
 // ── Grading Console shell ────────────────────────────────────────────────────
 // Presentational only: they take derived view data + callbacks and render the
 // three-column console. All fetching, scoring and persistence stays in this
@@ -969,14 +970,8 @@ const OthersReviewPanel = ({
             ↗ Open
           </a>
         </div>
-        {isPdf && (
-          <iframe
-            src={file.url}
-            className="w-full rounded-lg border border-slate-200"
-            style={{ height: 520 }}
-            title={file.name}
-          />
-        )}
+        {/* A storage PDF in an <iframe> is blocked by these pages' COEP: drawn with pdf.js */}
+        {isPdf && <UploadedPdfPreview url={file.url} name={file.name} height={520} />}
         {isImage && (
           <img
             src={file.url}

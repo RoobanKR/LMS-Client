@@ -12,6 +12,7 @@ import OthersNotionEditor, { PageData } from '../../reviewSubmission/components/
 import ExerciseInfoModals, { ExerciseInfoButtons } from './ExerciseInfoModals';
 import toast from 'react-hot-toast';
 import ConnectionStatusBanner from "./YouDo/ConnectionStatusBanner";
+import UploadedPdfPreview from "./UploadedPdfPreview";
 import { API_ORIGIN } from '@/lib/apiBase'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -450,10 +451,8 @@ const FilePreviewModal: React.FC<{
         <div style={{ flex: 1, overflow: 'auto', padding: noPad ? 0 : 20 }}>
 
           {/* PDF */}
-          {isPdf && (
-            <iframe src={file.url} style={{ width: '100%', height: '78vh', border: 'none', display: 'block' }}
-              title={file.name} />
-          )}
+          {/* A storage PDF in an <iframe> is blocked by these pages' COEP: drawn with pdf.js */}
+          {isPdf && <UploadedPdfPreview url={file.url} name={file.name} height="78vh" framed={false} />}
 
           {/* Image */}
           {isImage && (
