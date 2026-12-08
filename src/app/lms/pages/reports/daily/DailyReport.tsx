@@ -6,7 +6,7 @@
  *   I Do Exercises (slide exercises) · I Do MCQs (slide quizzes) · We Do · You Do,
  * each with its own Questions / Submitted / Solved columns, then the totals.
  *
- * Course → Batch → Date or Date range → Generate Report. Nothing shows ("No
+ * Course → Phase → Batch → Date or Date range → Generate Report. Nothing shows ("No
  * record") until the report is generated. Preview & Print goes through the
  * shared Print Preview (Student-wise / Item-wise sheets). Data: dailyData.ts.
  */
@@ -28,12 +28,12 @@ import {
 import { usePrintSetup } from "@/app/lms/pages/courses/courseReport/usePrintSetup";
 import { round1 } from "@/app/lms/pages/courses/courseReport/reportData";
 import {
-  buildReport, fetchBatchOptions, formatDay, loadDailyModel, percentOf, rangeOf, rangeText,
-  SECTION_BY_KEY, SECTIONS, ymdOf,
-  type DailyModel, type DailySection, type DayRange, type Tally,
+  batchNamesIn, buildReport, fetchBatchOptions, formatDay, loadDailyModel, percentOf, phasesOf, rangeOf, rangeText,
+  SECTION_BY_KEY, SECTIONS, sharedQuestionCounts, ymdOf,
+  type BatchScope, type DailyModel, type DailySection, type DayRange, type Tally,
 } from "./dailyData";
 import {
-  DAILY_LAYOUTS, ITEM_DEFAULTS, ITEM_FIELDS, itemBlocks, STUDENT_DEFAULTS, STUDENT_FIELDS, studentBlocks,
+  DAILY_LAYOUTS, ITEM_DEFAULTS, ITEM_FIELDS, itemBlocks, STUDENT_DEFAULTS, studentBlocks, studentFields,
   type DailyLayout,
 } from "./dailyPrint";
 
@@ -83,7 +83,10 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
   // ── Filters (draft until Generate) ──
   const today = ymdOf(new Date());
   const [courseId, setCourseId] = useState("");
-  const [batchId, setBatchId] = useState("");
+  // Phase and Batch pick on their own: Phase II + All batches = that phase's
+  // batches; All phases + Batch I = every phase's Batch I.
+  const [phase, setPhase] = useState("");
+  const [batch, setBatch] = useState("");
   const [mode, setMode] = useState<"day" | "range">("day");
   const [day, setDay] = useState(today);
   const [from, setFrom] = useState(today);
@@ -108,7 +111,7 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
 
   // ── Generate ──
   const [model, setModel] = useState<DailyModel | null>(null);
-  const [applied, setApplied] = useState<{ courseId: string; batchId: string; range: DayRange } | null>(null);
+  const [applied, setApplied] = useState<{ courseId: string; scope: BatchScope; range: DayRange } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const runRef = useRef(0);
@@ -136,20 +139,29 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
       setModel(m);
       setLoading(false);
     }
-    setApplied({ courseId, batchId, range: draftRange });
+    setApplied({ courseId, scope: { phase, batch }, range: draftRange });
   };
 
   const report = useMemo(
-    () => (model && applied && model.courseId === applied.courseId ? buildReport(model, applied.range, applied.batchId) : null),
+    () => (model && applied && model.courseId === applied.courseId ? buildReport(model, applied.range, applied.scope) : null),
     [model, applied],
   );
   const dirty = Boolean(applied) && (
-    applied!.courseId !== courseId || applied!.batchId !== batchId || !draftRange
+    applied!.courseId !== courseId || applied!.scope.phase !== phase || applied!.scope.batch !== batch || !draftRange
     || applied!.range.from !== draftRange.from || applied!.range.to !== draftRange.to
   );
 
   const batchList = (model && model.courseId === courseId ? model.batches : batchesQ.data) || [];
-  const batchName = (id: string) => batchList.find((b) => b.id === id)?.label || "Batch";
+  const phaseList = phasesOf(batchList);
+  const batchNames = batchNamesIn(batchList, phase);
+  const pickPhase = (p: string) => {
+    setPhase(p);
+    // A batch name the new phase does not have goes back to All batches.
+    if (batch && !batchNamesIn(batchList, p).some((n) => n.toLowerCase() === batch.toLowerCase())) setBatch("");
+  };
+  /** "Phase II · Batch I", "Phase II · All batches", "All batches" (no phases). */
+  const scopeText = (sc: BatchScope) =>
+    [phaseList.length ? sc.phase || "All phases" : "", sc.batch || "All batches"].filter(Boolean).join(" · ");
 
   // ── View ──
   const [tab, setTab] = useState<"students" | "items">("students");
@@ -164,7 +176,11 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
   const { letterhead, initialFormat } = usePrintSetup();
   const [printLayout, setPrintLayout] = useState<DailyLayout | null>(null);
   const filterLine = applied
-    ? [`Date: ${rangeText(applied.range)}`, `Batch: ${applied.batchId ? batchName(applied.batchId) : "All batches"}`].join("   |   ")
+    ? [
+      `Date: ${rangeText(applied.range)}`,
+      phaseList.length ? `Phase: ${applied.scope.phase || "All phases"}` : "",
+      `Batch: ${applied.scope.batch || "All batches"}`,
+    ].filter(Boolean).join("   |   ")
     : "";
   const printMeta = useMemo(() => ({
     title: printLayout === "items" ? "Daily Report — Item-wise" : "Daily Report — Student-wise",
@@ -181,6 +197,9 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
     () => (!report || !printLayout ? [] : printLayout === "items" ? itemBlocks(report) : studentBlocks(report)),
     [report, printLayout],
   );
+  const printStudentFields = useMemo(() => (report ? studentFields(report) : []), [report]);
+  // Each column's question count for the students table's header row (null: differs by batch).
+  const shared = useMemo(() => sharedQuestionCounts(report?.students || []), [report]);
   const fileBase = applied && model
     ? `${fileSafe(model.courseName)}-daily-report-${ymdOf(new Date(applied.range.from))}${
       applied.range.to - applied.range.from > 86_400_000 + 3_600_000 ? `-to-${ymdOf(new Date(applied.range.to - 1))}` : ""}`
@@ -212,12 +231,12 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
 
       {/* Filters */}
       <div className="mb-4 rounded-xl border border-hairline bg-surface p-3 sm:p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(220px,1.4fr)_minmax(160px,1fr)_auto_minmax(260px,1.3fr)]">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(200px,1.3fr)_minmax(120px,0.7fr)_minmax(120px,0.7fr)_auto_minmax(260px,1.3fr)]">
           <label className="flex min-w-0 flex-col gap-1">
             <span className="text-2xs font-semibold uppercase tracking-wider text-subtle">Course</span>
             <select
               value={courseId}
-              onChange={(e) => { setCourseId(e.target.value); setBatchId(""); setError(null); }}
+              onChange={(e) => { setCourseId(e.target.value); setPhase(""); setBatch(""); setError(null); }}
               className={FIELD}
               disabled={coursesQ.isLoading}
             >
@@ -231,10 +250,20 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
           </label>
 
           <label className="flex min-w-0 flex-col gap-1">
+            <span className="text-2xs font-semibold uppercase tracking-wider text-subtle">Phase</span>
+            <select value={phase} onChange={(e) => pickPhase(e.target.value)} className={FIELD} disabled={!courseId || !phaseList.length}>
+              <option value="">
+                {courseId && batchesQ.isLoading && !batchList.length ? "Loading phases…" : courseId && !phaseList.length ? "No phases" : "All phases"}
+              </option>
+              {phaseList.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
+
+          <label className="flex min-w-0 flex-col gap-1">
             <span className="text-2xs font-semibold uppercase tracking-wider text-subtle">Batch</span>
-            <select value={batchId} onChange={(e) => setBatchId(e.target.value)} className={FIELD} disabled={!courseId}>
-              <option value="">{courseId && batchesQ.isLoading ? "Loading batches…" : "All batches"}</option>
-              {batchList.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+            <select value={batch} onChange={(e) => setBatch(e.target.value)} className={FIELD} disabled={!courseId}>
+              <option value="">{courseId && batchesQ.isLoading && !batchList.length ? "Loading batches…" : "All batches"}</option>
+              {batchNames.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
 
@@ -341,14 +370,14 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
           <p className="text-xs text-subtle">
             <span className="font-semibold text-heading">{model?.courseName}</span>
             {" · "}{rangeText(applied.range)}
-            {" · "}{applied.batchId ? batchName(applied.batchId) : "All batches"}
+            {" · "}{scopeText(applied.scope)}
           </p>
 
           {/* Headline figures */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <Tile label="Conducted" value={String(report.total.items)} note="exercises & slide quizzes" />
             <Tile label="Questions" value={String(report.total.questions)} note="in those items" />
-            <Tile label="Students" value={String(studentCount)} note={applied.batchId ? batchName(applied.batchId) : "all batches"} />
+            <Tile label="Students" value={String(studentCount)} note={scopeText(applied.scope)} />
             <Tile
               label="Solved per student"
               value={studentCount && total ? `${round1(total.slots.solved / studentCount)} / ${round1(total.slots.questions / studentCount)}` : "—"}
@@ -430,29 +459,27 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
 
             {tab === "students" ? (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1180px] border-collapse">
+                <table className="w-full min-w-[900px] border-collapse">
                   <thead className="bg-canvas">
                     <tr>
                       <th rowSpan={2} className={`${TH0} w-10 text-right align-bottom`}>#</th>
                       <th rowSpan={2} className={`${TH} align-bottom`}>Student</th>
                       <th rowSpan={2} className={`${TH} align-bottom`}>Batch</th>
                       {SECTIONS.map((s) => (
-                        <th key={s.key} colSpan={3} className={`${TH0} border-l border-hairline text-center text-heading`}>{s.label}</th>
+                        <th key={s.key} colSpan={2} className={`${TH0} border-l border-hairline text-center text-heading`}>{s.label}</th>
                       ))}
-                      <th colSpan={4} className={`${TH0} border-l border-hairline text-center text-heading`}>Total</th>
+                      <th colSpan={2} className={`${TH0} border-l border-hairline text-center text-heading`}>Total</th>
                     </tr>
+                    {/* First row under each section: its question count, every item in
+                        the range added up (two exercises of 10 = 20). Below it, each
+                        student's completed count, and that as a % of the count. */}
                     <tr className="border-t border-hairline">
-                      {SECTIONS.map((s) => (
-                        <React.Fragment key={s.key}>
-                          <th className={`${TH0} border-l border-hairline text-right`}>Questions</th>
-                          <th className={`${TH0} text-right`}>{s.submitted}</th>
-                          <th className={`${TH0} text-right`}>{s.solved}</th>
+                      {[...SECTIONS.map((s) => s.key), "total" as const].map((k) => (
+                        <React.Fragment key={k}>
+                          <th className={`${TH0} border-l border-hairline text-right`}><QuestionsHead n={shared[k]} /></th>
+                          <th className={`${TH0} text-right`}>% Completed</th>
                         </React.Fragment>
                       ))}
-                      <th className={`${TH0} border-l border-hairline text-right`}>Questions</th>
-                      <th className={`${TH0} text-right`}>Submitted</th>
-                      <th className={`${TH0} text-right`}>Solved</th>
-                      <th className={`${TH0} text-right`}>Solved %</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -464,13 +491,12 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
                           <span className="block truncate text-2xs text-subtle">{l.student.regNo || l.student.email || "—"}</span>
                         </td>
                         <td className={`${TD} max-w-[160px]`}><span className="block truncate" title={l.student.batch}>{l.student.batch || "—"}</span></td>
-                        {SECTIONS.map((s) => <Counts key={s.key} t={l.by[s.key]} />)}
-                        <Counts t={l.total} />
-                        <td className={`${NUM} font-semibold text-heading`}>{pctText(l.total.solved, l.total.questions)}</td>
+                        {SECTIONS.map((s) => <DoneCells key={s.key} t={l.by[s.key]} shared={shared[s.key]} />)}
+                        <DoneCells t={l.total} shared={shared.total} strong />
                       </tr>
                     ))}
                     {!studentRows.length && (
-                      <tr><td colSpan={3 + SECTIONS.length * 3 + 4} className="px-3 py-8 text-center text-xs text-subtle">
+                      <tr><td colSpan={3 + (SECTIONS.length + 1) * 2} className="px-3 py-8 text-center text-xs text-subtle">
                         {report.students.length ? "No student matches the search." : "This batch has no students."}
                       </td></tr>
                     )}
@@ -533,7 +559,9 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
               </div>
             )}
             <p className="border-t border-hairline px-4 py-2.5 text-2xs leading-relaxed text-faint">
-              Submitted = questions the student answered; Solved = every test case passed (slide quiz: the latest answer is correct), up to now.
+              {tab === "students"
+                ? "Completed = questions the student submitted (slide quiz: answered), up to now; % = completed out of the column’s questions, which add up every item in the range (two exercises of 10 = 20). "
+                : "Submitted = questions the student answered; Solved = every test case passed (slide quiz: the latest answer is correct), up to now. "}
               We Do / You Do exercises with a schedule fall on their start day; exercises without one, slide exercises and slide quizzes fall on the days students answered them.
             </p>
           </Panel>
@@ -548,7 +576,7 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
         letterhead={letterhead}
         initialFormat={initialFormat}
         meta={printMeta}
-        fields={printLayout === "items" ? ITEM_FIELDS : STUDENT_FIELDS}
+        fields={printLayout === "items" ? ITEM_FIELDS : printStudentFields}
         defaultEnabled={printLayout === "items" ? ITEM_DEFAULTS : STUDENT_DEFAULTS}
         filenameBase={`${fileBase}-${printLayout === "items" ? "items" : "students"}`}
         keepBlocksTogether={printLayout === "items"}
@@ -596,20 +624,34 @@ function Tile({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
-/** Three cells: questions, submitted, solved — solved tinted by how much. */
-function Counts({ t }: { t: Tally }) {
-  const tone = t.questions === 0 || t.solved === 0
-    ? "text-faint"
-    : t.solved >= t.questions ? "text-success-700" : "text-warn-700";
+/** A column's question count, heading the students' completed counts. */
+function QuestionsHead({ n }: { n: number | null }) {
+  if (n == null) return <span title="Batch-only items: each student's own count is in their cell">Varies by batch</span>;
   return (
-    <>
-      <td className={`${NUM} border-l border-hairline ${t.questions ? "" : "text-faint"}`}>{t.questions}</td>
-      <td className={`${NUM} ${t.submitted ? "" : "text-faint"}`}>{t.submitted}</td>
-      <td className={`${NUM} font-semibold ${tone}`}>{t.solved}</td>
-    </>
+    <span className="inline-flex items-baseline gap-1">
+      <span className="text-sm font-bold tabular-nums text-heading">{n}</span>
+      <span>{n === 1 ? "question" : "questions"}</span>
+    </span>
   );
 }
 
+/** Two cells: questions completed (submitted / answered) and that as a % of the
+ *  column's question count, tinted by how much. With no shared count (batch-only
+ *  items) the first cell carries the student's own: "8 / 10". */
+function DoneCells({ t, shared, strong }: { t: Tally; shared: number | null; strong?: boolean }) {
+  const p = percentOf(t.submitted, t.questions);
+  const tone = p == null || t.submitted === 0
+    ? "text-faint"
+    : t.submitted >= t.questions ? "text-success-700" : "text-warn-700";
+  return (
+    <>
+      <td className={`${NUM} border-l border-hairline ${t.submitted ? "text-heading" : "text-faint"} ${strong ? "font-semibold" : ""}`}>
+        {t.questions === 0 ? "—" : shared == null ? `${t.submitted} / ${t.questions}` : t.submitted}
+      </td>
+      <td className={`${NUM} font-semibold ${tone}`}>{p == null ? "—" : `${round1(p)}%`}</td>
+    </>
+  );
+}
 const BAR_PARTS = [
   { key: "solved", label: "Solved / correct", swatch: "bg-success-500" },
   { key: "submitted", label: "Submitted, not solved", swatch: "bg-warn-500" },
