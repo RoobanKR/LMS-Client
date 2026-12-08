@@ -487,6 +487,8 @@ const FilePreviewModal: React.FC<{
                 src={officeViewerUrl(file.url)}
                 style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
                 title={file.name}
+                // These pages send COEP: Microsoft's viewer loads only as a credentialless frame.
+                {...{ credentialless: '' }}
                 onError={() => setOfficeError(true)}
               />
               {/* Subtle note */}
@@ -828,6 +830,30 @@ const OthersExam: React.FC<OthersExamProps> = ({
   const exerciseName = exerciseInfo.exerciseName || exercise.title || 'Exercise';
   const exerciseId = exercise._id;
   const currentQuestion = questions[currentIndex] ?? null;
+
+  // ── Reopened attempt: the time that was left, at the same question ────────
+  // The clock runs only while the test is open (useAttemptSession): a test
+  // closed and opened again counts down from what was left, and opens the
+  // question the student was on.
+  const resumeAppliedRef = useRef(false);
+  useEffect(() => {
+    if (resumeAppliedRef.current || attemptSession.loading || !attemptSession.attempt || questions.length === 0) return;
+    resumeAppliedRef.current = true;
+    const used = attemptSession.elapsedAtOpenSeconds;
+    const minutes = Number(exerciseInfo?.totalDuration) || 0;
+    if (used > 0 && minutes > 0) setTimeLeft(Math.max(1, Math.round(minutes * 60) - used));
+    const want = attemptSession.resumeQuestionId;
+    const idx = want ? questions.findIndex((q: any) => String(q?._id) === String(want)) : -1;
+    if (idx > 0) setCurrentIndex(idx);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the attempt is known
+  }, [attemptSession.loading, attemptSession.attempt, questions.length]);
+  // The attempt keeps the question on screen for the next reopen.
+  const shownQuestionId = currentQuestion?._id;
+  const setAttemptQuestion = attemptSession.setCurrentQuestion;
+  useEffect(() => {
+    if (!shownQuestionId || !resumeAppliedRef.current) return;
+    setAttemptQuestion(String(shownQuestionId));
+  }, [shownQuestionId, setAttemptQuestion]);
 
   const setNotionPages = useCallback((qId: string, pages: PageData[]) => {
     setAnswers(prev => ({ ...prev, [qId]: { type: 'notion', notionPages: pages } }));

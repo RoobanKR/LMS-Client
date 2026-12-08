@@ -767,3 +767,23 @@ export const updateFileSettingsInComponent = async (
 
   return await fileSettingsApi.updateFileSettings(entityType, entityId, data);
 };
+
+/**
+ * Hide a resource from students, or show it again — a file, a page or a
+ * folder, found by its id anywhere in the subcategory (server:
+ * setResourceVisibility). Saved as fileSettings.showToStudents in the
+ * container the Resources page is working in (shared or this batch's).
+ */
+export const setResourceVisibility = async (
+  entityType: "module" | "submodule" | "topic" | "subtopic",
+  entityId: string,
+  data: { tabType: "I_Do" | "We_Do" | "You_Do"; subcategory: string; itemId: string; show: boolean }
+) => {
+  const token = getToken();
+  const response = await axios.put(
+    `${BASE_URL}/uploadResourses/${modelMap[entityType].path}/${entityId}/visibility`,
+    withBatchBody(data),
+    { headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) } }
+  );
+  return response.data;
+};

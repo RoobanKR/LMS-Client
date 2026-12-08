@@ -1,15 +1,16 @@
 "use client";
 import { getToken } from "@/lib/session";
 
-// You Do · Mock programming test — the multi-file editor with the exam layer
-// (components/YouDo/MockMultiFileTest). The instructions page routes a Mock /
-// Practice programming assessment here; Final tests keep youdo/programming.
+// You Do · programming test — the practice multi-file editor with the exam
+// layer (components/YouDo/MockMultiFileTest). The instructions page routes a
+// Mock / Practice programming assessment here and a Final one to
+// youdo/programming, which renders this same page.
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import MockMultiFileTest from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/MockMultiFileTest";
-import type { MockExercise } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/mockTest";
+import { isMockAssessment, type MockExercise } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/mockTest";
 import { API_ORIGIN } from "@/lib/apiBase";
 
 const MockProgrammingContent = () => {
@@ -127,6 +128,7 @@ const MockProgrammingContent = () => {
       subcategory={subcategory}
       hierarchy={hierarchy}
       securityAck={securityAck}
+      mock={isMockAssessment(exerciseData, subcategory)}
       onExit={backToList}
     />
   );

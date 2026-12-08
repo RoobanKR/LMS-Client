@@ -3,19 +3,22 @@
 // The bar over a full-page document viewer (PPT, PDF, Word), laid out like
 // Kalvi's (Kalvi11.11.26 client/src/components/lms/ResourceStage.tsx):
 //
-//   Course › Module › Topic › I Do › Learning Resources › PPT
-//   File name               ‹ Prev [ 3 ] of 24 Next ›  − 100% +      Notes  Full view  ✕
+//   Course › Module › Topic › I Do › Learning Resources › PPT                              ✕
+//   File name               ‹ Prev [ 3 ] of 24 Next ›  − 100% +  ⛶            Notes  Download
 //
-// Where the file is runs across the top. Below it, the file's name is on the
-// left, the pager sits in the very middle (zoom and the slide's quiz or note
-// chips beside it, so "‹ n of N ›" stays centred), and what to do with the file
-// is on the right. On a narrower viewer (under 820 px) the pager moves under
-// the name; under 480 px everything stacks. The pager's box takes a number:
-// Enter or leaving it goes to that slide or page. In full view of slides the
-// bar floats over the slide (`float`), so the slide fills the screen, and
+// Where the file is runs across the top, with ✕ (close) at the end of that row.
+// Below it, the file's name is on the left, the pager sits in the very middle
+// (zoom, Full view and the slide's note chip beside it, so "‹ n of N ›"
+// stays centred), and what to do with the file is on the right. Full view used
+// to sit right beside ✕, so a click meant for Full view could close the file on
+// slide 10; now the two are apart, and for a student ✕ asks "Close this file?"
+// first (`confirmClose`). On a narrower viewer (under 820 px) the pager moves
+// under the name; under 480 px everything stacks. The pager's box takes a
+// number: Enter or leaving it goes to that slide or page. In full view of slides
+// the bar floats over the slide (`float`), so the slide fills the screen, and
 // fades away while the mouse rests (`away`).
-import React, { Fragment, useState } from "react"
-import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react"
+import React, { Fragment, useEffect, useRef, useState } from "react"
+import { ChevronLeft, ChevronRight, Maximize, Minimize, Minus, Plus, X } from "lucide-react"
 
 const CSS = `
   .vb-wrap { container-type: inline-size; flex-shrink: 0; position: relative; z-index: 5; }
@@ -27,8 +30,10 @@ const CSS = `
     align-items: center; column-gap: 12px; row-gap: 8px;
     min-height: 56px; padding: 6px 16px; background: #fff; border-bottom: 1px solid #eae9e5;
   }
+  .vb-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; min-width: 0; padding-top: 4px; }
+  .vb-top > .vb-close { margin-left: auto; }
   .vb-trail {
-    grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; padding-top: 4px;
+    flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0;
     overflow: hidden; white-space: nowrap; font-size: 13px; color: #6b6f76;
   }
   .vb-trail > span { overflow: hidden; text-overflow: ellipsis; min-width: 3ch; max-width: 32%; flex-shrink: 1; }
@@ -77,8 +82,6 @@ const CSS = `
     font: inherit; font-size: 11px; font-weight: 600; line-height: 1;
   }
   .vb-chip > i { width: 6px; height: 6px; border-radius: 999px; }
-  .vb-chip-quiz { border: 1px solid #F0D9AD; background: #fbf1e1; color: #6e4100; }
-  .vb-chip-quiz > i { background: #b26b00; }
   .vb-chip-note { border: 1px solid #D5E6CC; background: #F4F8F1; color: #2E6B31; cursor: pointer; }
   .vb-chip-note:hover { background: #E8F1E2; }
   .vb-chip-note > i { background: #3E8E5A; }
@@ -124,9 +127,12 @@ export interface ViewerPager {
   /** Everything off, e.g. while a quiz is open or the file is still loading. */
   disabled?: boolean
   zoom?: { value: number; min: number; max: number; onIn: () => void; onOut: () => void }
-  /** Chips beside the pager: the slide's quiz, its notes. */
+  /** Chips beside the pager: the slide's notes (no quiz badge — the quiz pops up on its own). */
   chips?: React.ReactNode
 }
+
+/** Full view (the file fills the screen): `on` while it does. */
+export interface FullView { on: boolean; onToggle: () => void }
 
 export default function ViewerBar({
   trail = [],
@@ -137,6 +143,9 @@ export default function ViewerBar({
   float,
   away,
   onHover,
+  onClose,
+  confirmClose,
+  fullView,
 }: {
   /** Where the file is: Course › Module › Topic › I Do › Learning Resources › PPT. */
   trail?: Array<string | null | undefined | false>
@@ -150,30 +159,75 @@ export default function ViewerBar({
   away?: boolean
   /** The mouse came onto the bar (true) or left it (false), so it can stay while the mouse is on it. */
   onHover?: (over: boolean) => void
+  /** ✕ at the end of the crumbs' row. */
+  onClose?: () => void
+  /** Ask "Close this file?" (No / Yes) before closing — students, so a stray click doesn't lose their place. */
+  confirmClose?: boolean
+  /** The Full view button, beside zoom (away from ✕). */
+  fullView?: FullView
 }) {
+  const [asking, setAsking] = useState(false)
+  // While the bar is away, the first tap at the top of the screen only brings it back (vb-wake).
+  // ✕ sits in that row, so a click just after the bar came back is not taken as a close.
+  const backAt = useRef(0)
+  const wasAway = useRef(false)
+  useEffect(() => {
+    const isAway = !!(float && away)
+    if (wasAway.current && !isAway) backAt.current = Date.now()
+    wasAway.current = isAway
+  }, [float, away])
+  const requestClose = () => {
+    if (!onClose || Date.now() - backAt.current < 500) return
+    if (confirmClose) setAsking(true)
+    else onClose()
+  }
+  const hasTrail = trail.some(x => typeof x === "string" && !!x.trim())
+  const where = pager && pager.total ? `${pager.word.toLowerCase()} ${pager.page} of ${pager.total}` : undefined
   return (
     <>
       <div className={`vb-wrap${float ? " vb-float" : ""}${float && away ? " vb-away" : ""}`}
         onPointerEnter={onHover && (() => onHover(true))} onPointerLeave={onHover && (() => onHover(false))}>
         <style>{CSS}</style>
         <header className="vb-bar">
-          <Trail items={trail} keep={3} />
+          {(hasTrail || onClose) && (
+            <div className="vb-top">
+              <Trail items={trail} keep={3} />
+              {onClose && <BarClose onClick={requestClose} />}
+            </div>
+          )}
           <div className="vb-title">
             <div style={{ minWidth: 0, flex: 1 }}>
               <h2 className="vb-name" title={title}>{title}</h2>
               {subtitle && <p className="vb-sub">{subtitle}</p>}
             </div>
           </div>
-          <div className="vb-mid">{pager && <Pager {...pager} />}</div>
+          <div className="vb-mid">
+            {pager ? <Pager {...pager} full={fullView} /> : fullView && <FullViewButton {...fullView} />}
+          </div>
           <div className="vb-actions">{actions}</div>
         </header>
       </div>
       {/* While the bar is away: a strip along the top edge of the screen. A slideshow's frame keeps
           the mouse's moves to itself, so this is where the mouse coming up is seen (its moves reach
-          the viewer's listeners), bringing the bar back. It covers only the crumbs' row, which has
-          nothing to click, so a tap that brings the bar back can't land on a button. */}
+          the viewer's listeners), bringing the bar back. It lies over the crumbs' row, ✕ included,
+          so a tap that brings the bar back lands on the strip, not on ✕ (and requestClose ignores
+          a click in the moment after the bar came back). */}
       {float && away && <div className="vb-wake" aria-hidden="true" />}
+      {/* Outside vb-wrap: its container-type would hold a fixed box inside the bar */}
+      {asking && onClose && (
+        <CloseConfirm name={title} where={where}
+          onNo={() => setAsking(false)} onYes={() => { setAsking(false); onClose() }} />
+      )}
     </>
+  )
+}
+
+function FullViewButton({ on, onToggle }: FullView) {
+  return (
+    <button type="button" className="vb-btn vb-square" aria-label={on ? "Exit full view" : "Full view"}
+      title={on ? "Exit full view (Esc)" : "Full view (F)"} onClick={onToggle}>
+      {on ? <Minimize size={14} /> : <Maximize size={14} />}
+    </button>
   )
 }
 
@@ -195,7 +249,7 @@ function Trail({ items, keep }: { items: Array<string | null | undefined | false
   )
 }
 
-function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, disabled, zoom, chips }: ViewerPager) {
+function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, disabled, zoom, chips, full }: ViewerPager & { full?: FullView }) {
   // What's being typed into the box, until Enter or leaving it.
   const [typed, setTyped] = useState<string | null>(null)
   const lower = word.toLowerCase()
@@ -240,6 +294,7 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, disa
             <button type="button" className="vb-btn vb-icon" aria-label="Zoom in" title="Zoom in" disabled={zoom.value >= zoom.max} onClick={zoom.onIn}><Plus size={14} /></button>
           </span>
         )}
+        {full && <FullViewButton {...full} />}
         {chips}
       </span>
     </div>
@@ -277,9 +332,78 @@ export function BarClose({ onClick }: { onClick: () => void }) {
   )
 }
 
-/** The slide or page has quiz questions (`open`: they're on screen now). */
-export function QuizChip({ open }: { open?: boolean }) {
-  return <span className="vb-chip vb-chip-quiz" title={open ? "Answer the questions to go on" : "Quiz on this slide"}><i />{open ? "Quiz open" : "Quiz"}</span>
+const CONFIRM_CSS = `
+  .vb-cf-back {
+    position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center;
+    padding: 16px; background: rgba(15,17,20,.45);
+  }
+  .vb-cf {
+    width: 100%; max-width: 360px; border-radius: 14px; background: #fff; padding: 20px;
+    box-shadow: 0 20px 50px rgba(0,0,0,.25); font-family: 'Poppins','Google Sans','Segoe UI',system-ui,sans-serif;
+  }
+  .vb-cf-title { margin: 0; font-size: 15px; font-weight: 600; color: #17181b; }
+  .vb-cf-text { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: #6b6f76; overflow-wrap: anywhere; }
+  .vb-cf-text b { color: #17181b; font-weight: 600; }
+  .vb-cf-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .vb-cf-btn {
+    height: 34px; min-width: 76px; padding: 0 14px; border-radius: 8px; border: 1px solid #e2e0db; background: #fff;
+    color: #17181b; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .1s, border-color .1s;
+  }
+  .vb-cf-btn:hover { background: #f7f6f4; border-color: #d3d1cb; }
+  .vb-cf-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(29,93,82,.25); }
+  .vb-cf-btn.vb-cf-yes { background: #b42318; border-color: #b42318; color: #fff; }
+  .vb-cf-btn.vb-cf-yes:hover { background: #912018; border-color: #912018; }
+`
+
+/**
+ * "Close this file?" — No / Yes, before a student's file viewer closes (✕ or Esc). Keys stay
+ * with the dialog while it's open: behind it the viewer would turn the slide (arrows, space), go
+ * full view (F) or close (Esc). Esc or a click beside the box is No. Render it as a child of the
+ * viewer's own full-screen box, so it also shows in full view.
+ */
+export function CloseConfirm({ name, where, onNo, onYes }: {
+  /** The file's name. */
+  name?: string
+  /** Where the student is, e.g. "slide 10 of 24". */
+  where?: string
+  onNo: () => void
+  onYes: () => void
+}) {
+  const boxRef = useRef<HTMLDivElement>(null)
+  const noRef = useRef<HTMLButtonElement>(null)
+  const act = useRef({ onNo, onYes })
+  act.current = { onNo, onYes }
+  useEffect(() => {
+    noRef.current?.focus()
+    // Caught on the way down, at the window: no key reaches the viewer while the dialog is open.
+    // The viewers listen on the document, where React's own listener sits too, so stopping a key
+    // in a React handler would come too late. What a key does by default still happens: Tab moves
+    // between No and Yes, Enter or Space presses the one in focus.
+    const onKey = (e: KeyboardEvent) => {
+      e.stopPropagation()
+      if (e.key === "Escape") { e.preventDefault(); act.current.onNo(); return }
+      // Focus left the box (a click beside it): bring it back to No
+      if (!boxRef.current?.contains(e.target as Node)) { e.preventDefault(); noRef.current?.focus() }
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [])
+  return (
+    <div className="vb-cf-back" onClick={e => { if (e.target === e.currentTarget) act.current.onNo() }}>
+      <style>{CONFIRM_CSS}</style>
+      <div ref={boxRef} className="vb-cf" role="alertdialog" aria-modal="true"
+        aria-labelledby="vb-cf-title" aria-describedby="vb-cf-text">
+        <h3 id="vb-cf-title" className="vb-cf-title">Close this file?</h3>
+        <p id="vb-cf-text" className="vb-cf-text">
+          {name ? <><b>{name}</b> will close</> : "The file will close"}{where ? ` — you are on ${where}.` : "."}
+        </p>
+        <div className="vb-cf-row">
+          <button ref={noRef} type="button" className="vb-cf-btn" onClick={() => act.current.onNo()}>No</button>
+          <button type="button" className="vb-cf-btn vb-cf-yes" onClick={() => act.current.onYes()}>Yes</button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 /** "2 notes" on this slide or page — opens them. */

@@ -1149,7 +1149,9 @@ export default function CoursesPage() {
     );
   }
 
-  if (userRole === 'admin' || userRole === 'ldhead' || userRole === 'subhead' || userRole === 'programcoordinator') {
+  // isStudent is also true while staff preview as a student — that view gets
+  // the student shell whatever the real role is.
+  if (!isStudent && (userRole === 'admin' || userRole === 'ldhead' || userRole === 'subhead' || userRole === 'programcoordinator')) {
     return <DashboardLayout>{content}</DashboardLayout>;
   }
 

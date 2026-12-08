@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  X, Download, Maximize, Minimize,
+  X, Download,
   FileText, HelpCircle, Check,
   Sparkles, MessageCircle, BookOpen,
 } from "lucide-react"
@@ -13,7 +13,14 @@ import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
 import { API_ORIGIN } from '@/lib/apiBase'
 import PptShowFrame, { usePptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "../../components/PptShowFrame"
-import ViewerBar, { BarButton, BarClose, QuizChip, NoteChip, type ViewerPager } from "./ViewerBar"
+import ViewerBar, { BarButton, NoteChip, type ViewerPager } from "./ViewerBar"
+import { fetchFileMcqs } from "../../components/fileMcqList"
+import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
+import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
+import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
+import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
+import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
+import { mcqText } from "./mcqText"
 
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -172,9 +179,8 @@ function MCQDisplayOverlay({
     const q = questions[currentIdx]
     if (!q) return { questionTitle: "", options: [], explanation: "" }
     const inner = q.mcqQuestion || q
-    const title = (inner.questionTitle || inner.mcqQuestionTitle || inner.title || "")
-      .replace(/<[^>]*>/g, "").trim()
-    const expl = inner.explanation || inner.mcqQuestionDescription || ""
+    const title = mcqText(inner.questionTitle || inner.mcqQuestionTitle || inner.title || "")
+    const expl = mcqText(inner.explanation || inner.mcqQuestionDescription || "")
     const raw: any[] = inner.options || inner.mcqQuestionOptions || []
     const opts = raw.map((opt: any) => {
       if (typeof opt.text === "string") return opt
@@ -270,7 +276,7 @@ function MCQDisplayOverlay({
           <div style={{ height:"100%",background:"linear-gradient(90deg,#F97316,#EA580C)",transition:"width 0.4s cubic-bezier(0.4,0,0.2,1)",width:`${(currentIdx/questions.length)*100}%` }} />
         </div>
         <div style={{ overflowY:"auto",padding:"24px 24px 0",flex:1 }}>
-          <p style={{ fontSize:15,fontWeight:700,color:"#111827",lineHeight:1.6,marginBottom:20 }}>{questionTitle || "Untitled question"}</p>
+          <p style={{ fontSize:15,fontWeight:700,color:"#111827",lineHeight:1.6,marginBottom:20,whiteSpace:"pre-line" }}>{questionTitle || "Untitled question"}</p>
           <div style={{ display:"flex",flexDirection:"column",gap:10 }}>
             {options.map((opt: any, oi: number) => {
               let bg="white",border="1.5px solid #E5E7EB",textColor="#374151",labelBg="#F3F4F6",labelColor="#6b7280"
@@ -294,7 +300,7 @@ function MCQDisplayOverlay({
           {submitted && explanation && (
             <div style={{ marginTop:16,padding:"13px 15px",background:"#FFFBEB",borderRadius:12,border:"1px solid #FDE68A",display:"flex",gap:10,alignItems:"flex-start" }}>
               <span style={{ fontSize:16,flexShrink:0,marginTop:1 }}>💡</span>
-              <p style={{ fontSize:12,color:"#92400E",lineHeight:1.6,margin:0 }}>{explanation}</p>
+              <p style={{ fontSize:12,color:"#92400E",lineHeight:1.6,margin:0,whiteSpace:"pre-line" }}>{explanation}</p>
             </div>
           )}
           {submitted && (
@@ -361,6 +367,17 @@ interface PPTViewerProps {
   // Shown as a Download button only when passed — the page passes it just
   // for a file whose Allow Download is on.
   onDownload?: () => void
+  // Trainer view (Course Resources): the same viewer the student gets, with a
+  // "Teacher Mode" badge. No progress is saved and no quiz pops up; the
+  // trainer right-clicks a slide to add / edit its MCQs (and exercise), and a
+  // blinking corner badge marks a slide that has some.
+  teacherMode?: boolean
+  // Course Setup › Resource Type › PPT › MCQ / Exercise
+  mcqEnabled?: boolean
+  exerciseEnabled?: boolean
+  // Trainer: the node's languages (Course Structure skills) — which question
+  // forms an exercise may use
+  configuredLanguages?: ConfiguredLanguages | null
 }
 
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
@@ -422,6 +439,10 @@ export default function PPTViewer({
   apiBaseUrl = `${API_ORIGIN}`,
   courseId,
   viewerMode,
+  teacherMode = false,
+  mcqEnabled = true,
+  exerciseEnabled = false,
+  configuredLanguages = null,
 }: PPTViewerProps) {
   const [autoSlideImages, setAutoSlideImages] = useState<string[]>(slideImages ?? [])
   const [autoConverting, setAutoConverting] = useState(false)
@@ -547,7 +568,7 @@ export default function PPTViewer({
   }
 
   const saveProgress = async (extra?: { attendedPageNumber?: number; answers?: FileMcqAnswer[] }) => {
-    if (!fileId || !entityType || !entityId || !tabType || !subcategory) return
+    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return
     try {
       const { answers: mcqAnswers, ...restExtra } = extra || {}
       await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
@@ -568,7 +589,7 @@ export default function PPTViewer({
 
   // Load attempted slides on mount so we don't re-trigger already-answered quizzes
   useEffect(() => {
-    if (!fileId || !entityType || !entityId || !tabType || !subcategory) return
+    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return
     fetch(
       `${apiBaseUrl}/student-file-progress/${entityType}/${entityId}?tabType=${encodeURIComponent(tabType)}&subcategory=${encodeURIComponent(subcategory)}&folderPath=${encodeURIComponent(JSON.stringify(folderPath))}&fileId=${encodeURIComponent(fileId)}`,
       { headers: getAuthHeader() }
@@ -583,12 +604,42 @@ export default function PPTViewer({
   }, [fileId, entityType, entityId])
 
   // ── MCQ setup
-  const mcqQuestions = React.useMemo(() => (initialMcqs || []).filter((q: any) => q.isActive !== false), [initialMcqs])
+  const mcqQuestions = React.useMemo(() => (mcqEnabled ? initialMcqs || [] : []).filter((q: any) => q.isActive !== false), [initialMcqs, mcqEnabled])
   const getMcqSlide = (q: any): number => {
     const raw = q.videoTimestamp ?? q.pageNumber ?? q.timestamp ?? q.slideNumber ?? 0
     return typeof raw === "number" ? Math.round(raw) : parseInt(String(raw)) || 0
   }
-  const slidesWithMcqs = new Set(mcqQuestions.map((q: any) => getMcqSlide(q)))
+
+  // ── Teacher mode: the file's saved MCQs come from the server (the trainer's
+  // resource list carries none), and are reloaded after each edit so Edit /
+  // Delete get the saved _ids.
+  const [teacherMcqs, setTeacherMcqs] = useState<any[]>([])
+  const folderKey = JSON.stringify(Array.isArray(folderPath) ? folderPath : [])
+  const reloadTeacherMcqs = useCallback(async () => {
+    if (!teacherMode) return
+    const qs = await fetchFileMcqs({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath: JSON.parse(folderKey), fileId })
+    if (qs) setTeacherMcqs(qs)
+  }, [teacherMode, apiBaseUrl, entityType, entityId, tabType, subcategory, folderKey, fileId])
+  useEffect(() => { reloadTeacherMcqs() }, [reloadTeacherMcqs])
+  const teacherMcqsOn = (slide: number) => teacherMcqs.filter(q => getMcqSlide(q) === slide)
+  const [slideMenu, setSlideMenu] = useState<SlideMenuState | null>(null)
+  const [mcqEditSlide, setMcqEditSlide] = useState<number | null>(null)
+
+  // ── Slide exercises: the trainer adds / manages them (right-click or the
+  // badge); a student gets the slide's exercise in a code editor pop-up after
+  // the slide (on moving on from it), and a blinking button opens it any time.
+  const exTarget = {
+    apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath, fileId,
+    fileName: title, fileType: "ppt" as const, courseId,
+  }
+  const { byPosition: exercisesBy, reload: reloadExercises } = useSlideExercises(exTarget, exerciseEnabled && !!fileId)
+  const [exerciseEditSlide, setExerciseEditSlide] = useState<number | null>(null)
+  const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
+  const shownExercises = useRef<Set<number>>(new Set())
+  const exerciseOn = (slide: number) => exercisesBy.get(slide)
+  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise
+
+  const slidesWithMcqs = new Set((teacherMode ? teacherMcqs : mcqQuestions).map((q: any) => getMcqSlide(q)))
   const [activeMcqGroup, setActiveMcqGroup] = useState<{ slide: number; questions: any[] } | null>(null)
   const triggeredSlides = useRef<Set<number>>(new Set())
 
@@ -648,15 +699,56 @@ export default function PPTViewer({
     triggeredSlides.current.clear()
   }, [slideImages])
 
-  // ── MCQ trigger on slide change
+  // ── Student: a slide's quiz, then its exercise, come AFTER the slide, not
+  // when it appears. Next (the button or the keys) on a slide whose quiz /
+  // exercise still waits opens them first, then moves on when they close;
+  // moving on another way (inside the show) opens them over the next slide.
+  // Each shows once; on the last slide Next stays on while they wait. In the
+  // LibreOffice show Next may still have the slide's animations to play, so
+  // there the show moves first (but on its last slide Next opens them).
+  const slidePending = (s: number) =>
+    (mcqQuestions.some(q => getMcqSlide(q) === s) && !triggeredSlides.current.has(s)) ||
+    (exerciseEnabled && !!exercisesBy.get(s) && !shownExercises.current.has(s))
+  const [dueSlides, setDueSlides] = useState<number[]>([])
+  const queueSlide = (s: number) => setDueSlides(d => (d.includes(s) ? d : [...d, s]))
+  const advanceAfter = useRef<number | null>(null)
+  const slideWaiting = !teacherMode && !!totalSlides && slidePending(currentSlide)
+  const nextSlide = () => {
+    if (slideWaiting && (!isLibreShow || atLastSlide)) {
+      advanceAfter.current = currentSlide
+      queueSlide(currentSlide)
+    } else if (!atLastSlide) goToSlide(currentSlide + 1)
+  }
+  const lastSlideRef = useRef(currentSlide)
   useEffect(() => {
-    if (activeMcqGroup) return
-    const slideQuestions = mcqQuestions.filter(q => getMcqSlide(q) === currentSlide)
-    if (slideQuestions.length > 0 && !triggeredSlides.current.has(currentSlide)) {
-      triggeredSlides.current.add(currentSlide)
-      setActiveMcqGroup({ slide: currentSlide, questions: slideQuestions })
+    const from = lastSlideRef.current
+    lastSlideRef.current = currentSlide
+    if (!teacherMode && currentSlide > from && slidePending(from)) queueSlide(from)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSlide, teacherMode])
+  useEffect(() => {
+    if (teacherMode || !dueSlides.length || activeMcqGroup || openExercise) return
+    const s = dueSlides[0]
+    const slideQuestions = mcqQuestions.filter(q => getMcqSlide(q) === s)
+    if (slideQuestions.length > 0 && !triggeredSlides.current.has(s)) {
+      triggeredSlides.current.add(s)
+      setActiveMcqGroup({ slide: s, questions: slideQuestions })
+      return
     }
-  }, [currentSlide, mcqQuestions, activeMcqGroup])
+    const ex = exerciseEnabled ? exercisesBy.get(s) : undefined
+    if (ex && !shownExercises.current.has(s)) {
+      shownExercises.current.add(s)
+      setOpenExercise(ex)
+      return
+    }
+    setDueSlides(d => d.slice(1))
+    // Done with the slide Next was pressed on: now go on to the next one
+    if (advanceAfter.current === s) {
+      advanceAfter.current = null
+      if (currentSlide === s && !atLastSlide) goToSlide(s + 1)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacherMode, dueSlides, activeMcqGroup, openExercise, mcqQuestions, exerciseEnabled, exercisesBy])
 
   // ── Fullscreen
   const handleFullscreen = async () => {
@@ -728,7 +820,7 @@ export default function PPTViewer({
   // view. Not while typing (the slide box, notes, AI chat) or in a quiz.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (activeMcqGroup || e.ctrlKey || e.metaKey || e.altKey) return
+      if (activeMcqGroup || teacherBusy || e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
       if (e.key === "Escape" && isFullscreen) document.exitFullscreen?.()
@@ -737,7 +829,7 @@ export default function PPTViewer({
       // Space on a focused button presses that button instead
       if ((next || back) && !(e.key === " " && t.tagName === "BUTTON")) {
         e.preventDefault()
-        if (next && !atLastSlide) goToSlide(currentSlide + 1)
+        if (next) nextSlide()
         if (back && !atFirstSlide) goToSlide(currentSlide - 1)
       } else if (e.key === "f" || e.key === "F") {
         e.preventDefault()
@@ -747,7 +839,7 @@ export default function PPTViewer({
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMcqGroup, isFullscreen, currentSlide, goToSlide, atFirstSlide, atLastSlide])
+  }, [activeMcqGroup, teacherBusy, isFullscreen, currentSlide, goToSlide, atFirstSlide, atLastSlide, slideWaiting])
 
   useEffect(() => {
     const fn = () => setIsFullscreen(!!document.fullscreenElement)
@@ -775,13 +867,43 @@ export default function PPTViewer({
   const { pdfFlex, aiFlexActual, notesFlexActual } = computeLayout()
   const currentImageUrl = safeSlideImages[currentSlide - 1]
 
+  // ── Teacher mode: right-click a slide. Office Online pages itself and reports
+  // no slide number, so there the menu stays off (as before).
+  const canAnnotate = teacherMode && (mcqEnabled || exerciseEnabled) &&
+    (isLibreShow ? !!showState?.total : !showMode && useImageMode)
+  const openSlideMenu = (e: React.MouseEvent) => {
+    if (!canAnnotate) return
+    e.preventDefault()
+    setSlideMenu({ x: e.clientX, y: e.clientY, position: currentSlide })
+  }
+  // Over the LibreOffice show the frame (another origin) swallows mouse
+  // events, so a clear layer takes them: click / wheel move the show as the
+  // frame itself does for a student, right-click opens the menu.
+  const wheelAt = useRef(0)
+  const showCover = canAnnotate && isLibreShow ? (
+    <div
+      aria-hidden
+      onContextMenu={openSlideMenu}
+      onClick={() => { if (!atLastSlide) goToSlide(currentSlide + 1) }}
+      onWheel={e => {
+        const now = Date.now()
+        if (now - wheelAt.current < 350 || Math.abs(e.deltaY) < 4) return
+        wheelAt.current = now
+        if (e.deltaY > 0 && !atLastSlide) goToSlide(currentSlide + 1)
+        if (e.deltaY < 0 && !atFirstSlide) goToSlide(currentSlide - 1)
+      }}
+      style={{ position: "absolute", inset: 0, zIndex: 2, background: "transparent", cursor: "default" }}
+    />
+  ) : null
+  const mcqsHere = teacherMode && mcqEnabled ? teacherMcqsOn(currentSlide).length : 0
+
   // ── Full view (as Kalvi): the slides fill the screen. Kept on top of the page, the bar
   // left a strip of the screen wider than 16:9 under it, so the slide stood between two
   // black bands. Now the bar lies over the slide's top and steps aside once the mouse has
   // rested 2.5 s; a move (over the slideshow's frame: up at the screen's top edge), a click
   // or a key brings it back, and it stays while the mouse is on it. With notes, the AI or
   // a quiz open it keeps its place above them.
-  const floatBar = isFullscreen && !notesOpen && !aiOpen && !activeMcqGroup
+  const floatBar = isFullscreen && !notesOpen && !aiOpen && !activeMcqGroup && !teacherBusy
   const [barAway, setBarAway] = useState(false)
   const barHover = useRef(false)
   const barTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -813,15 +935,15 @@ export default function PPTViewer({
     total: totalSlides,
     onPage: goToSlide,
     onPrev: () => goToSlide(currentSlide - 1),
-    onNext: () => goToSlide(currentSlide + 1),
+    // A waiting quiz / exercise first, then the next slide
+    onNext: nextSlide,
     atStart: atFirstSlide,
-    atEnd: atLastSlide,
+    atEnd: atLastSlide && !slideWaiting,
     disabled: !totalSlides || !!activeMcqGroup,
     // Zoom is for slide images only: the show sizes itself to the stage
     zoom: !showMode && useImageMode ? { value: slideScale, min: 0.5, max: 3, onIn: handleZoomIn, onOut: handleZoomOut } : undefined,
     chips: (
       <>
-        {(activeMcqGroup || (totalSlides > 0 && slidesWithMcqs.has(currentSlide))) && <QuizChip open={!!activeMcqGroup} />}
         <NoteChip count={slideNotes.length} word="Slide" page={currentSlide}
           onClick={() => { setPendingFilterNoteId(slideNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
       </>
@@ -831,6 +953,7 @@ export default function PPTViewer({
   return (
     <>
       <style>{GLOBAL_STYLES}</style>
+      {(teacherMode || exerciseEnabled) && <style>{TEACHER_TOOLS_CSS}</style>}
       <div
         ref={containerRef}
         style={{
@@ -841,8 +964,9 @@ export default function PPTViewer({
           fontFamily: "'Poppins','Google Sans','Segoe UI',system-ui,sans-serif",
         }}
       >
-        {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
-            what to do with it. In full view it floats over the slide (floatBar). */}
+        {/* ── TOP BAR (as Kalvi): where the file is (✕ at the end of that row), its name,
+            ‹ Prev n of N Next › with zoom and Full view, what to do with it. In full view it
+            floats over the slide (floatBar). A student's ✕ asks first. */}
         <ViewerBar
           trail={hierarchy}
           title={title}
@@ -850,8 +974,12 @@ export default function PPTViewer({
           float={floatBar}
           away={barAway}
           onHover={onBarHover}
+          onClose={onClose}
+          confirmClose={!teacherMode}
+          fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
+              {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -859,10 +987,6 @@ export default function PPTViewer({
                 <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
                   title={notesOpen ? "Close notes" : "Your notes on this file"} />
               )}
-              <BarButton icon={isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
-                label={isFullscreen ? "Exit full view" : "Full view"}
-                title={isFullscreen ? "Exit full view (Esc)" : "Full view (F)"} onClick={handleFullscreen} iconOnly />
-              <BarClose onClick={onClose} />
             </>
           }
         />
@@ -930,7 +1054,8 @@ export default function PPTViewer({
               />
             )}
             {/* Slide display area — the grey stage, dark and edge to edge in full view */}
-            <div style={{ flex:1, overflow:"auto", display:"flex", alignItems:"center", justifyContent:"center", padding: isFullscreen ? 0 : 6, background: isFullscreen ? "#101114" : "transparent", position:"relative" }}>
+            <div onContextMenu={canAnnotate && !isLibreShow ? openSlideMenu : undefined}
+              style={{ flex:1, overflow:"auto", display:"flex", alignItems:"center", justifyContent:"center", padding: isFullscreen ? 0 : 6, background: isFullscreen ? "#101114" : "transparent", position:"relative" }}>
 
               {/* Auto-converting spinner */}
               {autoConverting && (
@@ -1001,6 +1126,8 @@ export default function PPTViewer({
                         title={title}
                         style={{ width:"100%",height:"100%",border:"none",background:"white" }}
                         allow="fullscreen"
+                        // These pages send COEP: Microsoft's / Google's viewer loads only as a credentialless frame.
+                        {...{ credentialless: "" }}
                         onLoad={() => { setIframeLoading(false); setIframeError(null) }}
                         onError={() => {
                           setIframeLoading(false)
@@ -1017,7 +1144,7 @@ export default function PPTViewer({
               {/* LibreOffice slideshow / Office Online (Course Setup › PPT › Viewer) */}
               {showMode && (
                 <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showInOffice}
-                  onState={s => { setShowState(s); setCurrentSlide(s.slide) }} />
+                  onState={s => { setShowState(s); setCurrentSlide(s.slide) }} overlay={showCover} />
               )}
 
               {/* Slide image */}
@@ -1087,6 +1214,27 @@ export default function PPTViewer({
                 onComplete={(answers) => saveProgress({ attendedPageNumber: activeMcqGroup.slide, answers })}
               />
             )}
+
+            {/* Teacher mode: blinking badges — this slide has MCQs / an exercise.
+                Student: the slide's exercise, to reopen after closing it. */}
+            {teacherMode ? (
+              <CornerBadges
+                top={floatBar && !barAway ? 104 : 14}
+                mcqCount={mcqsHere}
+                exerciseCount={exerciseEnabled && exerciseOn(currentSlide) ? exerciseOn(currentSlide)!.questions.length : null}
+                onMcq={() => setMcqEditSlide(currentSlide)}
+                onExercise={() => setExerciseEditSlide(currentSlide)}
+              />
+            ) : exerciseEnabled && exerciseOn(currentSlide) && !openExercise && !activeMcqGroup && (
+              <CornerBadges
+                top={floatBar && !barAway ? 104 : 14}
+                mcqCount={0}
+                exerciseCount={exerciseOn(currentSlide)!.questions.length}
+                onMcq={() => {}}
+                onExercise={() => { shownExercises.current.add(currentSlide); setOpenExercise(exerciseOn(currentSlide)!) }}
+                exerciseTitle="Open this slide's coding exercise"
+              />
+            )}
           </div>
 
           {/* RIGHT: Notes Panel */}
@@ -1122,6 +1270,69 @@ export default function PPTViewer({
             </>
           )}
         </div>
+
+        {/* Teacher mode: right-click menu and the slide's MCQ editor */}
+        {teacherMode && slideMenu && (
+          <SlideMenu
+            menu={slideMenu}
+            word="Slide"
+            mcqCount={teacherMcqsOn(slideMenu.position).length}
+            exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
+            hasExercise={!!exerciseOn(slideMenu.position)}
+            mcqEnabled={mcqEnabled}
+            exerciseEnabled={exerciseEnabled}
+            onMcq={slide => setMcqEditSlide(slide)}
+            onExercise={slide => setExerciseEditSlide(slide)}
+            onClose={() => setSlideMenu(null)}
+          />
+        )}
+        {teacherMode && mcqEditSlide !== null && (
+          <FileMCQAnnotationForm
+            positionValue={mcqEditSlide}
+            positionLabel={`Slide ${mcqEditSlide}`}
+            positionField="pageNumber"
+            entityType={entityType}
+            entityId={entityId}
+            tabType={tabType}
+            subcategory={subcategory}
+            folderPath={folderPath}
+            fileId={fileId}
+            apiBaseUrl={apiBaseUrl}
+            initialQuestions={teacherMcqsOn(mcqEditSlide)}
+            onQuestionsChanged={updated => {
+              const slide = mcqEditSlide
+              setTeacherMcqs(prev => [...prev.filter(q => getMcqSlide(q) !== slide), ...updated])
+            }}
+            onClose={() => { setMcqEditSlide(null); reloadTeacherMcqs() }}
+          />
+        )}
+        {teacherMode && exerciseEditSlide !== null && (
+          <ManageSlideExercise
+            target={exTarget}
+            position={exerciseEditSlide}
+            word="Slide"
+            existing={exerciseOn(exerciseEditSlide)}
+            configuredLanguages={configuredLanguages}
+            hierarchy={hierarchy}
+            onChanged={reloadExercises}
+            onClose={() => { setExerciseEditSlide(null); reloadExercises() }}
+          />
+        )}
+        {/* Student: the slide's exercise in the student's editor for its module */}
+        {!teacherMode && openExercise && (
+          <SlideExercisePopup
+            exercise={openExercise}
+            word="Slide"
+            apiBaseUrl={apiBaseUrl}
+            courseId={courseId}
+            entityId={entityId}
+            entityType={entityType}
+            subcategory={subcategory}
+            hierarchy={hierarchy}
+            onAttempt={reloadExercises}
+            onClose={() => setOpenExercise(null)}
+          />
+        )}
       </div>
     </>
   )

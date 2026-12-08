@@ -33,7 +33,13 @@ const authHeaders = (): Record<string, string> => {
 export const liveBatches = (course: Loose | null | undefined): Loose[] =>
   ((course?.batchAndParticipants || []) as Loose[]).filter((b) => b?._id && !b?.archivedBySync);
 
-export async function fetchReportPayload(courseId: string): Promise<ReportPayload> {
+/** `tabs`: the pedagogy tabs whose material may differ per batch and so need
+ *  each batch's own view — We Do / You Do for the Course Report; the Daily
+ *  Report adds I Do (its slide quizzes and slide exercises). */
+export async function fetchReportPayload(
+  courseId: string,
+  { tabs = ["We_Do", "You_Do"] }: { tabs?: string[] } = {},
+): Promise<ReportPayload> {
   const read = async (params: Record<string, string>): Promise<Loose | null> => {
     const res = await axios.get(`${API_ORIGIN}/getAll/courses-data/${courseId}`, { params, headers: authHeaders() });
     return res.data?.data ?? null;
@@ -46,7 +52,7 @@ export async function fetchReportPayload(courseId: string): Promise<ReportPayloa
   const cfg = course.batchResources || {};
   const perBatch = batchIds.length > 1
     && cfg.sameForAllBatches === false
-    && ((cfg.batchwiseElements || []) as string[]).some((s) => s === "We_Do" || s === "You_Do");
+    && ((cfg.batchwiseElements || []) as string[]).some((s) => tabs.includes(s));
   if (!perBatch) return { course, views: [{ data: course, batchIds: null }] };
 
   const views = await Promise.all(batchIds.map(async (id) => ({

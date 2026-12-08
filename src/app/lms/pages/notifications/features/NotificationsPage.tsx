@@ -26,6 +26,7 @@ import { toast } from 'react-hot-toast';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { notificationsService, Notification, notificationKeys } from '@/app/lms/pages/notifications/api/notifications';
 import { StudentLayout } from '@/app/lms/component/student/student-layout';
+import { isPreviewingAsStudent } from '@/lib/session';
 import DashboardLayout from '@/app/lms/component/layout';
 import { StaffLayout } from '@/app/lms/component/stafflayout/staff-layout';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -698,6 +699,11 @@ export default function NotificationsPage() {
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-strong" />
       </div>
     );
+  }
+
+  // Staff previewing as a student see the student shell, not their own.
+  if (userRole === 'student' || isPreviewingAsStudent()) {
+    return <StudentLayout>{pageContent}</StudentLayout>;
   }
 
   if (userRole === 'admin' || userRole === 'ldhead' || userRole === 'subhead' || userRole === 'programcoordinator') {

@@ -114,7 +114,8 @@ export interface Resource {
 export interface PedagogySubItem { key:string; name:string; description:string; files:PedagogyFile[]; folders?:PedagogyFolder[]; links?:PedagogyLink[] }
 export type LearningElementType = "i-do"|"we-do"|"you-do"
 export interface LearningElement { id:string; title:string; type:LearningElementType; icon:React.ComponentType<any>; color:string; subItems:PedagogySubItem[] }
-export type SelectedItemType = "module"|"submodule"|"topic"|"subtopic"
+// "assessment": a module's sidebar "Assessment" item (not a course node; its id is "asmt-<topic id>").
+export type SelectedItemType = "module"|"submodule"|"topic"|"subtopic"|"assessment"
 export interface SelectedItem { id:string; title:string; type:SelectedItemType; hierarchy:string[]; pedagogy?:Pedagogy }
 export type SortField = "name"|"size"|"date"
 export interface SortConfig { field:SortField; direction:"asc"|"desc" }

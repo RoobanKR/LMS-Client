@@ -203,9 +203,10 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ value, onCha
         <span className="text-xs font-bold" style={{ color: D.textMain }}>{scorePct}%</span>
       </div>
 
-      {/* ── Lockdown ─────────────────────────────────────────────────────── */}
+      {/* ── Basic security: tab switching, copy & paste, fullscreen, browser
+             close come first; every other setting follows below. ──────── */}
       <div style={{ marginTop: 20 }}>
-        <SectionHeading>Lockdown</SectionHeading>
+        <SectionHeading>Basic Security</SectionHeading>
         <div>
           <SettingRow
             label="Prevent Tab Switching"
@@ -235,6 +236,15 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ value, onCha
             onChange={(v) => updateField('preventCopyPaste', v)}
             disabled={disabled}
             info="Blocks the copy, cut and paste events for the whole test page — stops answers being pasted in or questions copied out."
+          />
+
+          <SettingRow
+            label="Require Fullscreen Mode"
+            icon={<MonitorSmartphone size={16} />}
+            enabled={value.requireFullscreen}
+            onChange={(v) => updateField('requireFullscreen', v)}
+            disabled={disabled}
+            info="Puts the test into fullscreen and tries to restore it if the student exits. Browsers only allow fullscreen to be re-entered from a user action, so a student who exits may stay out. Pair this with Prevent Tab Switching."
           />
 
           <SettingRow
@@ -361,14 +371,6 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ value, onCha
       <div style={{ marginTop: 20 }}>
         <SectionHeading>Extra Restrictions</SectionHeading>
         <div>
-          <SettingRow
-            label="Require Fullscreen Mode"
-            icon={<MonitorSmartphone size={16} />}
-            enabled={value.requireFullscreen}
-            onChange={(v) => updateField('requireFullscreen', v)}
-            disabled={disabled}
-            info="Puts the test into fullscreen and tries to restore it if the student exits. Browsers only allow fullscreen to be re-entered from a user action, so a student who exits may stay out. Pair this with Prevent Tab Switching."
-          />
           <SettingRow
             label="Prevent Developer Tools"
             icon={<Code2 size={16} />}

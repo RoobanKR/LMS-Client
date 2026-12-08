@@ -11,7 +11,7 @@ import { toast } from "sonner"
 import { notificationsService } from "@/app/lms/pages/notifications/api/notifications"
 import { postLogout } from "@/app/lms/pages/logs/api/activityLog"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { staffRouteForCurrentCourse, studentRouteForCurrentCourse } from "../../pages/courses/coursesdetailedview/components/useAccountMenu"
+import { staffHomeRoute, staffRouteForCurrentCourse, studentRouteForCurrentCourse } from "../../pages/courses/coursesdetailedview/components/useAccountMenu"
 import { notificationKeys } from "@/app/lms/pages/notifications/api/notifications"
 import { getCurrentUser } from "@/apiServices/tokenVerify"
 import { cn } from "@/lib/utils"
@@ -289,14 +289,7 @@ const handleLogout = async () => {
       setOriginalRoleInfo(null)
       setShowUserMenu(false)
       toast.success(`Switched back to ${originalRoleInfo?.renameRole || 'your original role'}`)
-      const backToCourse = staffRouteForCurrentCourse()
-      if (backToCourse) router.push(backToCourse)
-      else {
-        const originalRole = originalRoleInfo?.renameRole?.toLowerCase() || ''
-        if (originalRole.includes('poc')) router.push("/lms/pages/poc/dashboard")
-        else if (originalRole.includes('admin')) router.push("/lms/pages/admin/dashboard")
-        else router.push("/lms/pages/dashboard")
-      }
+      router.push(staffRouteForCurrentCourse() || staffHomeRoute(originalRoleInfo?.renameRole))
       setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
     } catch (error) {
       toast.error("Failed to switch role")

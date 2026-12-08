@@ -100,6 +100,8 @@ export const collectNodes = (course: any): ContentNode[] => {
  * Exercises with no workflow configured (the common case) are always visible.
  */
 const isVisibleExercise = (ex: any) => {
+    // Trainer's card ⋮ "Hide from students".
+    if (ex?.hiddenFromStudents === true || ex?.hiddenFromStudents === 'true') return false;
     const wf = ex?.approvalWorkflow;
     if (!wf || !Array.isArray(wf.steps) || wf.steps.length === 0) return true;
     return wf.overallStatus === 'approved' || wf.studentVisible === true;
@@ -130,14 +132,18 @@ const resourceKind = (f: any): ResourceKind => {
     return 'other';
 };
 
-/** Recursively pull student-visible files out of a pedagogy element. */
+/** Trainer's Hide / Show (fileSettings.showToStudents) — older rows may hold "false". */
+const shownToStudents = (x: any) => String(x?.fileSettings?.showToStudents ?? true) !== 'false';
+
+/** Recursively pull student-visible files out of a pedagogy element.
+ *  A hidden folder hides everything inside it. */
 const collectFiles = (container: any, out: any[]) => {
     if (!container || typeof container !== 'object') return;
     (container.files || []).forEach((f: any) => {
-        if (f?.fileSettings?.showToStudents !== false) out.push(f);
+        if (shownToStudents(f)) out.push(f);
     });
-    (container.folders || []).forEach((folder: any) => collectFiles(folder, out));
-    if (Array.isArray(container.subfolders)) container.subfolders.forEach((sf: any) => collectFiles(sf, out));
+    (container.folders || []).forEach((folder: any) => { if (shownToStudents(folder)) collectFiles(folder, out); });
+    if (Array.isArray(container.subfolders)) container.subfolders.forEach((sf: any) => { if (shownToStudents(sf)) collectFiles(sf, out); });
 };
 
 /* ── answer scanning ─────────────────────────────────────────────────────── */

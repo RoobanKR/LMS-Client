@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   File as FileIcon,
   Folder,
   Layers,
@@ -62,6 +63,7 @@ const typeTones: Record<CourseNode["type"], { icon: string; label: string }> = {
   submodule: { icon: T.textSub,    label: T.textSub },
   topic:     { icon: T.textFaint,  label: T.textFaint },
   subtopic:  { icon: T.textFaint,  label: T.textFaint },
+  assessment: { icon: T.textFaint, label: T.textFaint },
 };
 
 const toneFor = (type: CourseNode["type"]) => typeTones[type] ?? typeTones.topic;
@@ -114,6 +116,7 @@ const NodeIcon = ({
   const props = { size, strokeWidth: 1.8, color: c };
   if (type === "course")    return <BookOpen  {...props} />;
   if (type === "module" || type === "submodule") return <Folder {...props} fill={c} />;
+  if (type === "assessment") return <ClipboardCheck {...props} />;
   return <FileIcon {...props} />;
 };
 
@@ -284,8 +287,16 @@ const TREE = {
 };
 
 /** Lessons ("files") under a node — the right-hand count on folder rows. */
+// A module's "Assessment" item is not a lesson.
 const leafCount = (node: CourseNode): number =>
-  node.children?.length ? node.children.reduce((s, c) => s + leafCount(c), 0) : 1;
+  node.type === "assessment" ? 0
+    : node.children?.length ? node.children.reduce((s, c) => s + leafCount(c), 0) : 1;
+
+/** "01.", "02." number the modules only: an assessment module's row (an
+ *  "assessment" item at the top level) gets no number. */
+const moduleNumber = (items: CourseNode[], i: number): number | undefined =>
+  items[i]?.type === "assessment" ? undefined
+    : items.slice(0, i).filter((n) => n.type !== "assessment").length;
 
 interface TreeNodeProps {
   node: CourseNode;
@@ -309,6 +320,9 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   const top         = depth === 0;
   const folderColor = tint ? T.acc : TREE.folder;
   const lessons     = hasChildren ? leafCount(node) : 0;
+  // An assessment module's row (top level, no dropdown): lined up and styled
+  // like the module rows.
+  const asmtModule  = top && node.type === "assessment";
 
   const select = () => {
     onNodeSelect(node);
@@ -343,6 +357,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
             {isExpanded ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronRight size={14} strokeWidth={2} />}
           </button>
         )}
+        {asmtModule && <span aria-hidden style={{ width: 14, flexShrink: 0 }} />}
 
         {hasChildren ? (
           <Folder
@@ -350,6 +365,8 @@ const TreeNode: React.FC<TreeNodeProps> = ({
             color={folderColor} fill={folderColor}
             style={{ flexShrink: 0 }}
           />
+        ) : node.type === "assessment" ? (
+          <ClipboardCheck size={asmtModule ? 17 : 15} strokeWidth={1.8} color={isSelected ? T.acc : asmtModule ? TREE.folder : TREE.file} style={{ flexShrink: 0 }} />
         ) : (
           <FileIcon size={15} strokeWidth={1.8} color={isSelected ? T.acc : TREE.file} style={{ flexShrink: 0 }} />
         )}
@@ -358,8 +375,8 @@ const TreeNode: React.FC<TreeNodeProps> = ({
           flex: 1, minWidth: 0,
           fontFamily: T.font,
           fontSize: top ? 14 : 13.5,
-          fontWeight: hasChildren || isSelected ? 600 : 500,
-          color: hasChildren || isSelected ? T.text : T.textSub,
+          fontWeight: hasChildren || isSelected || asmtModule ? 600 : 500,
+          color: hasChildren || isSelected || asmtModule ? T.text : T.textSub,
           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
         }}>
           {index !== undefined && (
@@ -764,7 +781,7 @@ export const CourseSidebar: React.FC<Props> = ({
                         key={node.id}
                         node={node}
                         depth={0}
-                        index={i}
+                        index={moduleNumber(g.items, i)}
                         selectedNode={selectedNode}
                         expandedNodes={expandedNodes}
                         onNodeSelect={onNodeSelect}
@@ -779,7 +796,7 @@ export const CourseSidebar: React.FC<Props> = ({
                 key={node.id}
                 node={node}
                 depth={0}
-                index={i}
+                index={moduleNumber(roots, i)}
                 selectedNode={selectedNode}
                 expandedNodes={expandedNodes}
                 onNodeSelect={onNodeSelect}

@@ -1,15 +1,16 @@
 "use client"
 
 import { skillLabel } from '@/lib/skillLabels';
+import { exerciseLanguages } from '@/lib/codeLanguages';
 import { useState, useMemo, useEffect, useRef } from "react"
 import ReactDOM from "react-dom"
 import {
-  Clock, AlertCircle, X, Play, Zap, Trophy, Star,
+  AlertCircle, X, Play, Zap, Trophy, Star,
   CheckSquare, Code2, Layers, HelpCircle, BookOpen,
   Calendar, Hourglass, Lock, CheckCircle, Code,
   Info, Target, Settings, FileText, BarChart2, Shield, Cpu,
   Search, Filter, ChevronDown, ChevronLeft, ChevronRight, LayoutList,
-  MoreVertical, MessageSquare, Send, RotateCcw, ArrowUpDown, ArrowUp, ArrowDown,
+  RotateCcw, ArrowUpDown, ArrowUp, ArrowDown,
   SlidersHorizontal,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
@@ -19,6 +20,13 @@ import TableFooter from "@/app/lms/shared/listing/TableFooter"
 import { FloatingDueDateFilter, FloatingFilterSelect } from "./FloatingFilterSelect"
 import { SectionStartPopup } from "@/app/lms/pages/courses/coursesdetailedview/components/section-based-assessments"
 import SectionBasedTestPage from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/SectionBasedTestPage"
+import ModuleAssessmentsView from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
+import type {
+  AsmtStatus, ModuleAssessmentCardData, StudentAction, StudentButtonKey,
+} from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
+import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
+import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
+import { useTickAtNextStart } from "./useTickAtNextStart"
 
 // ─── Interfaces ────────────────────────────────────────────────────────────────
 
@@ -158,6 +166,19 @@ interface ExercisesProps {
   studentAnswers?: { [section: string]: any }
   /** Called after a section-based assessment is successfully submitted — use to refetch studentAnswers */
   onSectionSubmit?: () => void
+  /**
+   * "cards": a module's Assessments page (the sidebar's "Assessment" item) —
+   * one card per scheduled assessment instead of the table. The cards follow
+   * the table's rules and run Start / Resume / Retest / View Result through
+   * this list's own flows.
+   */
+  layout?: 'table' | 'cards'
+  /** Cards: the Assessment item's slot (its topics stand in for a test saved without any). */
+  cardsGroup?: AssessmentGroup | null
+  /** Server clock minus this PC's clock (ms), so a test opens by the server's time. */
+  clockOffsetMs?: number
+  /** Cards: called right before a test is opened from a card. */
+  onCardStart?: (exercise: Exercise) => void
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -289,19 +310,52 @@ function getMarksPerQuestion(exercise: Exercise): number | null {
   return exercise.questionConfiguration?.mcqQuestionConfiguration?.marksPerQuestion ?? null
 }
 
+// Attempts the test allows: the Attempt limit's count when it is on, ONE when
+// it is off (the default) — the cards' rule (cardFormat.attemptsAllowedOf).
+// A stored count with the limit off no longer counts.
 function getSubmissionAttempts(exercise: Exercise): number {
-  const ex = exercise as any
-  if (isSectionBased(ex)) {
-    const configs = normalizeSectionConfigs(ex)
-    const fromSection = configs[0]?.submissionAttempts
-    return fromSection ?? ex?.questionConfiguration?.submissionAttempts ?? 1
+  return attemptsAllowedOf(exercise)
+}
+
+// The student's answer record for this test, wherever the answers keep it.
+function findAnswerEntry(exercise: Exercise, studentAnswers?: ExercisesProps['studentAnswers']): any {
+  if (!studentAnswers) return null
+  const matchId = (a: any) => a?.exerciseId === exercise._id || a?._id === exercise._id || a?.id === exercise._id
+  const seen = new Set<any>()
+  const walk = (node: any): any => {
+    if (!node || typeof node !== 'object' || seen.has(node)) return null
+    seen.add(node)
+    if (Array.isArray(node)) {
+      const hit = node.find(matchId)
+      if (hit) return hit
+      for (const item of node) { const r = walk(item); if (r) return r }
+      return null
+    }
+    for (const v of Object.values(node)) { const r = walk(v); if (r) return r }
+    return null
   }
-  return (
-    exercise.questionConfiguration?.programmingQuestionConfiguration?.submissionAttempts ??
-    exercise.questionConfiguration?.mcqQuestionConfiguration?.submissionAttempts ??
-    (exercise.questionConfiguration as any)?.othersQuestionConfiguration?.submissionAttempts ??
-    1
-  )
+  return walk(studentAnswers)
+}
+
+// True when this answer record holds a submitted answer (a trainer's Unlock
+// keeps the previous attempt's answers, statuses included).
+function hasSubmittedAnswer(entry: any): boolean {
+  return Array.isArray(entry?.questions) && entry.questions.some((q: any) => {
+    const s = String(q?.status || '').toLowerCase()
+    return s === 'solved' || s === 'submitted' || s === 'evaluated' || s === 'completed'
+  })
+}
+
+// A Mock test's attempts so far: the ones Retest already cleared (the server's
+// `retakesTaken`) plus the current one once it is finished. Retest is offered
+// only while this is below the test's attempts.
+function getMockAttemptsUsed(
+  exercise: Exercise,
+  studentAnswers: ExercisesProps['studentAnswers'] | undefined,
+  testSubmissions: number,
+): number {
+  const retaken = Math.max(0, Number(findAnswerEntry(exercise, studentAnswers)?.retakesTaken) || 0)
+  return retaken + (testSubmissions >= 1 ? 1 : 0)
 }
 
 function getTestSubmissions(
@@ -454,13 +508,27 @@ function getRetestWindow(
   }
 }
 
-// True when a coordinator-granted retest window is currently open.
-function isRetestWindowOpen(win: { start: Date | null; end: Date | null } | null): boolean {
-  if (!win) return false
-  const now = new Date()
+// True when a coordinator-granted retest window is currently open. A grant
+// with no dates opens no window of its own, as the server's Unlock means it
+// ("the assessment's own schedule still applies") — an Approved request saved
+// without dates used to read as "open forever", so "Start Retest" outlived the
+// schedule. A grant with a start but no end closes with the test's own end.
+function isRetestWindowOpen(
+  win: { start: Date | null; end: Date | null } | null,
+  now: Date = new Date(),
+  testEnd: Date | null = null,
+): boolean {
+  if (!win || (!win.start && !win.end)) return false
   if (win.start && now < win.start) return false
-  if (win.end && now > win.end) return false
+  const end = win.end || testEnd
+  if (end && now > end) return false
   return true
+}
+
+// The test's own end (its schedule) — bounds a retest grant with no end date.
+function testEndOf(exercise: Exercise): Date | null {
+  const end = exercise.availabilityPeriod?.endDate
+  return end ? new Date(end) : null
 }
 
 function getExerciseTypeInfo(exercise: Exercise): { label: string; color: string; bg: string; icon: React.ReactNode } {
@@ -542,7 +610,7 @@ function getDifficultyBreakdown(exercise: Exercise): { easy: number; medium: num
   return null
 }
 
-function getExerciseAvailability(exercise: Exercise): {
+function getExerciseAvailability(exercise: Exercise, now: Date = new Date()): {
   status: 'upcoming' | 'available' | 'expired' | 'grace-period' | 'late-attempt'
   message: string
   canStart: boolean
@@ -551,7 +619,6 @@ function getExerciseAvailability(exercise: Exercise): {
   graceTime?: Date | null
   cutOffTime?: Date | null
 } {
-  const now = new Date()
   const startDate = exercise.availabilityPeriod?.startDate ? new Date(exercise.availabilityPeriod.startDate) : null
   const endDate = exercise.availabilityPeriod?.endDate ? new Date(exercise.availabilityPeriod.endDate) : null
   const graceDate = exercise.availabilityPeriod?.gracePeriodAllowed && exercise.availabilityPeriod?.gracePeriodDate
@@ -729,7 +796,7 @@ function StartExercisePopup({
     : null
 
   const duration: number | null = ex.exerciseInformation?.totalDuration ?? null
-  const languages: string[] = ex.programmingSettings?.selectedLanguages ?? []
+  const languages: string[] = exerciseLanguages(ex)
   const selectedModule: string | null = ex.programmingSettings?.selectedModule ?? null
 
   const progCfg = ex.questionConfiguration?.programmingQuestionConfiguration
@@ -1042,263 +1109,6 @@ function ResumeModal({ exercise, onResume, onStartFresh, onClose }: ResumeModalP
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Request Retest Modal
-// ═══════════════════════════════════════════════════════════════════════════════
-interface RequestRetestModalProps {
-  exercise: Exercise
-  onClose: () => void
-  onSubmit: (reason: string) => void
-  submitting?: boolean
-}
-
-function RequestRetestModal({ exercise, onClose, onSubmit, submitting }: RequestRetestModalProps) {
-  const [reason, setReason] = useState('')
-  const [touched, setTouched] = useState(false)
-  const trimmed = reason.trim()
-  const invalid = trimmed.length === 0
-
-  const handleSend = () => {
-    setTouched(true)
-    if (invalid || submitting) return
-    onSubmit(trimmed)
-  }
-
-  return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 99999,
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-        background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)',
-      }}
-      onClick={onClose}
-    >
-      <div
-        style={{
-          width: '100%', maxWidth: 440, borderRadius: 16, background: '#ffffff',
-          boxShadow: '0 20px 50px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.06)',
-          animation: 'popIn .22s cubic-bezier(.34,1.56,.64,1)', overflow: 'hidden',
-        }}
-        onClick={e => e.stopPropagation()}
-      >
-        <div style={{ height: 4, background: 'linear-gradient(90deg,#f97316,#ea580c)' }} />
-        <div style={{ padding: '16px 20px 12px', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <div style={{ width: 34, height: 34, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff7ed', color: '#f97316', flexShrink: 0 }}>
-              <RotateCcw className="w-4 h-4" />
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: '#0f172a' }}>Request Retest</div>
-              <div style={{ fontSize: 11.5, color: '#94a3b8', maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {exercise.exerciseInformation.exerciseName}
-              </div>
-            </div>
-          </div>
-          <button onClick={onClose} style={{ width: 26, height: 26, borderRadius: '50%', border: '1px solid #e2e8f0', background: '#f8fafc', color: '#64748b', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <X className="w-3 h-3" />
-          </button>
-        </div>
-        <div style={{ padding: '16px 20px' }}>
-          <label style={{ fontSize: 12, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 6 }}>
-            Enter reason for requesting retest
-          </label>
-          <textarea
-            value={reason}
-            onChange={e => setReason(e.target.value)}
-            onBlur={() => setTouched(true)}
-            placeholder="e.g. I was on medical leave and missed the assessment window…"
-            rows={4}
-            autoFocus
-            style={{
-              width: '100%', resize: 'vertical', fontSize: 13, lineHeight: 1.5,
-              padding: '10px 12px', borderRadius: 10, color: '#0f172a',
-              border: `1.5px solid ${touched && invalid ? '#fca5a5' : '#e2e8f0'}`,
-              outline: 'none', background: '#fafafa',
-            }}
-          />
-          {touched && invalid && (
-            <div style={{ fontSize: 11, color: '#dc2626', marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
-              <AlertCircle className="w-3 h-3" /> Please enter a reason.
-            </div>
-          )}
-        </div>
-        <div style={{ padding: '0 20px 18px', display: 'flex', gap: 10 }}>
-          <button
-            onClick={onClose}
-            disabled={submitting}
-            style={{ flex: 1, padding: '10px 0', borderRadius: 10, fontSize: 13, fontWeight: 600, color: '#64748b', border: '1px solid #e2e8f0', background: 'white', cursor: submitting ? 'not-allowed' : 'pointer' }}
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSend}
-            disabled={submitting || invalid}
-            style={{
-              flex: 2, padding: '10px 0', borderRadius: 10, fontSize: 13, fontWeight: 700,
-              color: 'white', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
-              background: submitting || invalid ? '#94a3b8' : '#f97316',
-              cursor: submitting || invalid ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {submitting ? (
-              <><span style={{ width: 14, height: 14, border: '2px solid white', borderTopColor: 'transparent', borderRadius: '50%', display: 'inline-block', animation: 'rtspin 0.7s linear infinite' }} /> Sending…</>
-            ) : (
-              <><Send className="w-3.5 h-3.5" /> Send Request</>
-            )}
-          </button>
-        </div>
-        <style>{`@keyframes rtspin{to{transform:rotate(360deg)}}@keyframes popIn{from{opacity:0;transform:scale(.95) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}`}</style>
-      </div>
-    </div>
-  )
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// Per-row 3-dot menu → "Request Retest"
-// ═══════════════════════════════════════════════════════════════════════════════
-function RetestRowMenu({
-  exercise, isPending, onRequest, onGrade, isGradeEnabled, isSubmitted, hideRequest = false,
-}: {
-  exercise: Exercise;
-  isPending: boolean;
-  onRequest: () => void;
-  // Mock tests retake themselves from the row's Retest button, so there is
-  // nothing to request from the coordinator.
-  hideRequest?: boolean;
-  // Grade action — kept inside this menu (below "Request Retest") so the
-  // teacher / student only see one three-dot affordance per row. Grade is
-  // disabled until the student has submitted at least one answer for this
-  // exercise; the tooltip explains why.
-  onGrade?: (exercise: Exercise, e: React.MouseEvent) => void;
-  isGradeEnabled?: boolean;
-  // True when the row's Action column shows a Submitted state (inactive +
-  // completed, all attempts used, or submitted-with-retake). Request Retest
-  // is gated on this — there's nothing to "retest" before the first submit.
-  isSubmitted?: boolean;
-}) {
-  const [open, setOpen] = useState(false)
-  const btnRef = useRef<HTMLButtonElement>(null)
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const update = () => {
-      const el = btnRef.current
-      if (!el) return
-      const r = el.getBoundingClientRect()
-      setPos({ top: r.bottom + 6, right: window.innerWidth - r.right })
-    }
-    update()
-    const close = (e: MouseEvent) => {
-      const t = e.target as Element
-      if (btnRef.current && !btnRef.current.contains(t) && !t.closest?.('.retest-row-menu')) {
-        setOpen(false)
-      }
-    }
-    window.addEventListener('scroll', update, true)
-    window.addEventListener('resize', update)
-    document.addEventListener('mousedown', close)
-    return () => {
-      window.removeEventListener('scroll', update, true)
-      window.removeEventListener('resize', update)
-      document.removeEventListener('mousedown', close)
-    }
-  }, [open])
-
-  return (
-    <>
-      <button
-        ref={btnRef}
-        onClick={(e) => { e.stopPropagation(); setOpen(o => !o) }}
-        title="More actions"
-        style={{
-          padding: 4, borderRadius: 6, border: 'none', lineHeight: 0,
-          color: '#94a3b8', background: open ? '#f1f5f9' : 'transparent', cursor: 'pointer',
-          transition: 'all 0.12s',
-        }}
-        onMouseEnter={e => { e.currentTarget.style.background = '#f1f5f9'; e.currentTarget.style.color = '#475569' }}
-        onMouseLeave={e => { e.currentTarget.style.background = open ? '#f1f5f9' : 'transparent'; e.currentTarget.style.color = '#94a3b8' }}
-      >
-        <MoreVertical size={15} />
-      </button>
-      {open && pos && typeof document !== 'undefined' && ReactDOM.createPortal(
-        <div
-          className="retest-row-menu"
-          style={{
-            position: 'fixed', top: pos.top, right: pos.right, zIndex: 100000,
-            background: '#fff', border: '1px solid #e2e8f0', borderRadius: 10,
-            boxShadow: '0 10px 30px rgba(0,0,0,0.12)', padding: 4, minWidth: 172,
-          }}
-        >
-          {!hideRequest && (() => {
-            // Request Retest is only meaningful AFTER a submission exists.
-            // Disable it while the Action column still shows the Start button
-            // (i.e. nothing submitted yet) so students can't request a retest
-            // for something they haven't taken.
-            const retestDisabled = isPending || !isSubmitted;
-            const retestTitle = isPending
-              ? 'A retest request is already pending'
-              : !isSubmitted
-                ? 'Available after you submit the test'
-                : 'Request a retest for this assessment';
-            const retestLabel = isPending
-              ? 'Request Pending'
-              : !isSubmitted
-                ? 'Request Retest'
-                : 'Request Retest';
-            return (
-              <button
-                disabled={retestDisabled}
-                title={retestTitle}
-                onClick={() => { if (retestDisabled) return; setOpen(false); onRequest() }}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-                  padding: '8px 10px', fontSize: 12, fontWeight: 600, borderRadius: 8,
-                  border: 'none', textAlign: 'left',
-                  color: retestDisabled ? '#cbd5e1' : '#334155',
-                  background: 'transparent', cursor: retestDisabled ? 'not-allowed' : 'pointer',
-                }}
-                onMouseEnter={e => { if (!retestDisabled) e.currentTarget.style.background = '#f8fafc' }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
-              >
-                {isPending ? <Clock size={13} /> : <RotateCcw size={13} />}
-                {retestLabel}
-              </button>
-            );
-          })()}
-          {onGrade && (
-            <>
-              {!hideRequest && <div style={{ height: 1, margin: '4px 6px', background: '#eef2f7' }} />}
-              <button
-                disabled={!isGradeEnabled}
-                title={isGradeEnabled ? 'Open grading' : 'Available after at least one answer is submitted'}
-                onClick={(e) => {
-                  if (!isGradeEnabled) return;
-                  setOpen(false);
-                  onGrade(exercise, e);
-                }}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-                  padding: '8px 10px', fontSize: 12, fontWeight: 600, borderRadius: 8,
-                  border: 'none', textAlign: 'left',
-                  color: isGradeEnabled ? '#7c3aed' : '#cbd5e1',
-                  background: 'transparent', cursor: isGradeEnabled ? 'pointer' : 'not-allowed',
-                }}
-                onMouseEnter={e => { if (isGradeEnabled) e.currentTarget.style.background = '#faf5ff' }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
-              >
-                <Trophy size={13} />
-                Grade
-              </button>
-            </>
-          )}
-        </div>,
-        document.body
-      )}
-    </>
-  )
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
 // Main Exercises Component
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -1308,6 +1118,7 @@ export default function Assessments({
   hierarchy = [], selectedItem = null, currentHierarchy = [],
   studentAnswers,
   onSectionSubmit,
+  layout = 'table', cardsGroup = null, clockOffsetMs = 0, onCardStart,
 }: ExercisesProps) {
   const router = useRouter()
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null)
@@ -1339,20 +1150,19 @@ export default function Assessments({
     setCurrentPage(1)
   }
 
-  // ── Retest request state ──────────────────────────────────────────────────
-  const [retestModalExercise, setRetestModalExercise] = useState<Exercise | null>(null)
-  const [submittingRetest, setSubmittingRetest] = useState(false)
+  // ── Retest state ────────────────────────────────────────────────────────────
+  // Students no longer request retests: a submitted test shows Submitted /
+  // View Result. A trainer's Unlock (with or without dates) still reopens it.
   // Mock / Practice assessments never lock: "Retest" asks once, clears the
   // student's own previous attempt, then opens the test fresh.
   const [mockRetestExercise, setMockRetestExercise] = useState<Exercise | null>(null)
   const [restartingMock, setRestartingMock] = useState(false)
-  const [pendingRetestIds, setPendingRetestIds] = useState<Set<string>>(new Set())
   // Approved retest windows (exerciseId → window), fetched live so the "Start
   // Retest" label appears WITHOUT a manual refresh after the coordinator unlocks.
   const [approvedRetestWindows, setApprovedRetestWindows] = useState<Map<string, { start: Date | null; end: Date | null }>>(new Map())
 
-  // Load this student's retest requests so we can show "Pending" AND detect a
-  // freshly-approved retest window without a manual refresh (poll + on focus).
+  // Load this student's approved retest grants, so a freshly-approved window is
+  // detected without a manual refresh (poll + on focus).
   useEffect(() => {
     let cancelled = false
     const loadMyRequests = async () => {
@@ -1361,12 +1171,9 @@ export default function Assessments({
         const res = await retestApi.getMyRequests(String(courseId))
         const list: any[] = res?.data || []
         if (cancelled) return
-        const pending = new Set<string>(
-          list.filter(r => r.status === 'Pending').map(r => String(r.exerciseId))
-        )
-        setPendingRetestIds(pending)
         const approved = new Map<string, { start: Date | null; end: Date | null }>()
-        list.filter(r => r.status === 'Approved').forEach(r => {
+        // A grant without dates opens no window of its own (isRetestWindowOpen).
+        list.filter(r => r.status === 'Approved' && (r.retestStart || r.retestEnd)).forEach(r => {
           approved.set(String(r.exerciseId), {
             start: r.retestStart ? new Date(r.retestStart) : null,
             end: r.retestEnd ? new Date(r.retestEnd) : null,
@@ -1374,7 +1181,7 @@ export default function Assessments({
         })
         setApprovedRetestWindows(approved)
       } catch (err) {
-        // Non-fatal — the request menu still works, just without pre-marked pending state
+        // Non-fatal — windows stored on the student's answers still apply
         console.warn('Failed to load retest requests:', err)
       }
     }
@@ -1387,6 +1194,19 @@ export default function Assessments({
     return () => { cancelled = true; window.removeEventListener('focus', onFocus); clearInterval(pollId) }
   }, [courseId])
 
+  // Cards: re-check every 30 s, so Start opens (and Missed shows) on time
+  // without a reload.
+  const [, setClockTick] = useState(0)
+  useEffect(() => {
+    if (layout !== 'cards') return
+    const id = setInterval(() => setClockTick(t => t + 1), 30000)
+    return () => clearInterval(id)
+  }, [layout])
+  // "Now" by the server's clock when the page knows the offset (else this PC's).
+  const serverNow = () => new Date(Date.now() + clockOffsetMs)
+  // Re-render the moment the next test opens, so its Start unlocks on time.
+  const clockTick = useTickAtNextStart(exercises, clockOffsetMs)
+
   // Effective retest window = from studentAnswers (may be stale) OR the live
   // approved-requests map (refreshed on focus/poll), so a freshly-approved
   // retest is detected without a manual page refresh.
@@ -1398,9 +1218,9 @@ export default function Assessments({
   // Per-student effective availability: a coordinator-granted retest window
   // re-opens the Start button for this student even after the assessment ended.
   const computeAvailability = (exercise: Exercise) => {
-    const base = getExerciseAvailability(exercise)
+    const base = getExerciseAvailability(exercise, serverNow())
     const win = effectiveRetestWindow(exercise)
-    if (win && isRetestWindowOpen(win)) {
+    if (win && isRetestWindowOpen(win, serverNow(), testEndOf(exercise))) {
       return {
         ...base,
         status: 'available' as const,
@@ -1409,35 +1229,6 @@ export default function Assessments({
       }
     }
     return base
-  }
-
-  const submitRetestRequest = async (exercise: Exercise, reason: string) => {
-    setSubmittingRetest(true)
-    try {
-      await retestApi.createRequest({
-        courseId: String(courseId ?? ''),
-        exerciseId: exercise._id,
-        exerciseName: exercise.exerciseInformation.exerciseName,
-        subcategory: subcategory || '',
-        nodeType: nodeType || '',
-        message: reason,
-      })
-      setPendingRetestIds(prev => new Set(prev).add(exercise._id))
-      setRetestModalExercise(null)
-      showToast('Retest request sent successfully', 'success')
-    } catch (err: any) {
-      const status = err?.response?.status
-      const msg = err?.response?.data?.message || err?.message || 'Failed to send retest request'
-      if (status === 409) {
-        setPendingRetestIds(prev => new Set(prev).add(exercise._id))
-        setRetestModalExercise(null)
-        showToast('You already have a pending request for this assessment', 'warning')
-      } else {
-        showToast(typeof msg === 'string' ? msg : 'Failed to send retest request', 'error')
-      }
-    } finally {
-      setSubmittingRetest(false)
-    }
   }
 
   const showToast = (message: string, type: 'error' | 'warning' | 'success' = 'error') => {
@@ -1471,7 +1262,7 @@ export default function Assessments({
     }
     return { all: scoped.length, submitted, active, pending, missed }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exercises, searchQuery, studentAnswers, method, subcategory, approvedRetestWindows])
+  }, [exercises, searchQuery, studentAnswers, method, subcategory, approvedRetestWindows, clockOffsetMs, clockTick])
 
   type ChipKey = 'all' | 'active' | 'submitted' | 'pending' | 'missed'
   const activeChip: ChipKey =
@@ -1489,6 +1280,10 @@ export default function Assessments({
     else if (k === 'missed') setFilterStatus(['missed'])
   }
   const hasActiveFilters = !!searchQuery || filterStatus.length > 0 || filterLevel !== 'all' || filterDue !== 'any'
+  // Search + filters only help when there is a list to narrow: with a single
+  // assessment the bar is noise. Kept while a filter is still set, so it can
+  // always be cleared.
+  const showFinders = (exercises ?? []).filter(ex => !!ex._id && !!ex.exerciseInformation).length > 1 || hasActiveFilters
   const clearAllFilters = () => {
     setSearchQuery('')
     setFilterStatus([])
@@ -1573,7 +1368,7 @@ export default function Assessments({
           case 'start': return ex.availabilityPeriod?.startDate ? new Date(ex.availabilityPeriod.startDate).getTime() : 0
           case 'end': return ex.availabilityPeriod?.endDate ? new Date(ex.availabilityPeriod.endDate).getTime() : 0
           case 'level': return levelRank[(ex.exerciseInformation.exerciseLevel || '').toLowerCase()] ?? 1
-          case 'status': return getExerciseAvailability(ex).canStart ? 1 : 0
+          case 'status': return getExerciseAvailability(ex, serverNow()).canStart ? 1 : 0
           default: return 0
         }
       }
@@ -1585,7 +1380,7 @@ export default function Assessments({
         return sortDir === 'asc' ? cmp : -cmp
       })
     },
-    [exercises, searchQuery, filterLevel, filterStatus, filterDue, dueFrom, dueTo, studentAnswers, method, subcategory, sortColumn, sortDir, approvedRetestWindows]
+    [exercises, searchQuery, filterLevel, filterStatus, filterDue, dueFrom, dueTo, studentAnswers, method, subcategory, sortColumn, sortDir, approvedRetestWindows, clockOffsetMs, clockTick]
   )
 
   // Reset to page 1 when filters change
@@ -1702,7 +1497,11 @@ export default function Assessments({
       const submissionAttempts = getSubmissionAttempts(exercise)
       const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
       const mock = isMockAssessment(exercise, subcategory)
-      if (mock && testSubmissions >= 1) { setMockRetestExercise(exercise); return }
+      if (mock && testSubmissions >= 1) {
+        // Retest only while attempts remain (1 when the Attempt limit is off).
+        if (getMockAttemptsUsed(exercise, studentAnswers, testSubmissions) < submissionAttempts) setMockRetestExercise(exercise)
+        return
+      }
       if (!mock && testSubmissions >= submissionAttempts) return
       const isYouDo = (method || '').toLowerCase().replace(/[-_\s]/g, '').includes('youdo')
       if (isYouDo) { openInstructionsTab(exercise); return }
@@ -1720,9 +1519,13 @@ export default function Assessments({
     const submissionAttempts = getSubmissionAttempts(exercise)
     const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
     const isCompleted = testSubmissions >= 1
-    // A Mock test never runs out: a finished one is retaken (fresh) instead.
+    // A finished Mock test is retaken fresh (Retest) while attempts remain —
+    // the Attempt limit's count, or one attempt when the limit is off.
     const mock = isMockAssessment(exercise, subcategory)
-    if (mock && isCompleted) { setMockRetestExercise(exercise); return }
+    if (mock && isCompleted) {
+      if (getMockAttemptsUsed(exercise, studentAnswers, testSubmissions) < submissionAttempts) setMockRetestExercise(exercise)
+      return
+    }
     const limitReached = !mock && testSubmissions >= submissionAttempts
     const isRetake = isCompleted && !limitReached
 
@@ -1822,7 +1625,8 @@ export default function Assessments({
   }
 
   // ── Empty state (no assessments at all, before any filter) ──────────────────
-  if (!exercises || exercises.filter(ex => !!ex._id && !!ex.exerciseInformation).length === 0) {
+  // (Cards show their own.)
+  if (layout !== 'cards' && (!exercises || exercises.filter(ex => !!ex._id && !!ex.exerciseInformation).length === 0)) {
     return (
       <div className="h-full flex flex-col items-center justify-center p-8 text-center">
         <div className="mb-4 p-5 rounded-2xl" style={{ background: 'rgba(249,115,22,0.05)', border: '1.5px dashed rgba(249,115,22,0.2)' }}>
@@ -1834,6 +1638,79 @@ export default function Assessments({
         </p>
       </div>
     )
+  }
+
+  // ── Cards ───────────────────────────────────────────────────────────────────
+  // One card per test, with the table rows' rules for what the student can do.
+  // A module's Assessments page shows every scheduled test (an unscheduled one
+  // cannot be attended yet), soonest first; a topic's list shows its filtered
+  // page under its own toolbar.
+  const toCardRow = (exercise: (typeof exercises)[number]) => {
+    const exAny = exercise as any
+    const isSec = isSectionBased(exAny)
+    const now = serverNow()
+    const lifecycle = getExerciseAvailability(exercise, now)   // the test's own window
+    const availability = computeAvailability(exercise)         // + this student's retest window
+    const retestOpen = isRetestWindowOpen(effectiveRetestWindow(exercise), now, testEndOf(exercise))
+    const submissionAttempts = getSubmissionAttempts(exercise)
+    const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
+    const isCompleted = testSubmissions >= 1
+    const mock = isMockAssessment(exercise, subcategory)
+    // A Mock test has run out once its attempts are used (1 with the limit off).
+    const limitReached = mock
+      ? isCompleted && getMockAttemptsUsed(exercise, studentAnswers, testSubmissions) >= submissionAttempts
+      : testSubmissions >= submissionAttempts
+    const canRetake = isCompleted && !limitReached && availability.canStart
+    const startable = availability.canStart && !limitReached
+    // A trainer's Unlock reset a submitted attempt (answers kept, unlockedAt stamped).
+    const entry = findAnswerEntry(exercise, studentAnswers)
+    const unlocked = !!entry?.retestWindow?.unlockedAt
+    const againLabel = mock && isCompleted ? (limitReached ? undefined : 'Retest') : canRetake ? (isSec ? 'Retake' : 'Re Submit') : (retestOpen || unlocked ? 'Start Retest' : undefined)
+    // Unlocked but not retaken, and the retake can't start any more (schedule
+    // or retest window over): the earlier submission stands — Submitted /
+    // View Result, never Missed or Start Retest.
+    const submittedEarlier = !isCompleted && !startable && unlocked && hasSubmittedAnswer(entry)
+
+    // A topic's list also holds tests with no schedule yet: not missed, just not open.
+    const scheduled = !!(exercise.availabilityPeriod?.startDate || exercise.availabilityPeriod?.endDate)
+
+    let student: StudentAction
+    if (isCompleted || submittedEarlier) student = { kind: 'result', again: isCompleted && startable ? againLabel : undefined }
+    else if (startable) student = getExerciseAttemptData(exercise._id).inProgress ? { kind: 'resume' } : { kind: 'start', label: againLabel }
+    else if (!scheduled) student = { kind: 'locked', hint: 'Not scheduled yet' }
+    else if (availability.status === 'expired') student = { kind: 'missed', hint: availability.message }
+    else student = { kind: 'locked', hint: availability.message }
+
+    const status: AsmtStatus = !scheduled || lifecycle.status === 'upcoming' ? 'upcoming' : lifecycle.status === 'expired' ? 'completed' : 'in_progress'
+    const saved = cardTopics(exercise, cardsGroup)
+    const card: ModuleAssessmentCardData = {
+      id: exercise._id,
+      name: exercise.exerciseInformation.exerciseName,
+      // A topic's list: a test saved without topics covers that topic.
+      topics: saved.length || layout === 'cards' || !topic ? saved : [{ id: String(selectedItem?.id || selectedItem?._id || topic), title: topic }],
+      dateLabel: scheduleDateLabel(exercise),
+      timeLabel: scheduleTimeLabel(exercise),
+      questions: isSec ? getTotalSectionQuestions(exAny) : (getConfiguredQuestionCount(exercise) || getTotalQuestions(exercise)),
+      durationLabel: durationLabel(exercise),
+      status,
+      student,
+      facts: cardFacts(exercise),
+    }
+    return { exercise, card }
+  }
+  const cardRows = layout === 'cards'
+    ? (exercises || [])
+      .filter(ex => !!ex._id && !!ex.exerciseInformation && !!ex.availabilityPeriod?.startDate)
+      .sort((a, b) => new Date(a.availabilityPeriod.startDate as string).getTime() - new Date(b.availabilityPeriod.startDate as string).getTime())
+      .map(toCardRow)
+    : pagedExercises.map(toCardRow)
+  const cardEvent = { stopPropagation() { /* no row to stop */ } } as unknown as React.MouseEvent
+  const onCardAction = (item: ModuleAssessmentCardData, which: StudentButtonKey) => {
+    const row = cardRows.find(r => r.exercise._id === item.id)
+    if (!row) return
+    if (which === 'main' && row.card.student?.kind === 'result') { handleGradeClick(row.exercise, cardEvent); return }
+    onCardStart?.(row.exercise)
+    handleStartClick(row.exercise, cardEvent)
   }
 
   // ── Table ────────────────────────────────────────────────────────────────────
@@ -1952,6 +1829,11 @@ export default function Assessments({
             </div>
             <p style={{ padding: '6px 20px 0', margin: 0, fontSize: 13, color: '#475569', lineHeight: 1.6 }}>
               You start a fresh attempt with all the test&apos;s rules. Your previous answers and score for this mock test are replaced by the new attempt.
+              {(() => {
+                const allowed = getSubmissionAttempts(mockRetestExercise)
+                const used = getMockAttemptsUsed(mockRetestExercise, studentAnswers, getTestSubmissions(mockRetestExercise, studentAnswers, method, subcategory))
+                return <> This will be attempt <b style={{ color: '#0f172a' }}>{used + 1} of {allowed}</b>.</>
+              })()}
             </p>
             <div style={{ display: 'flex', gap: 10, padding: '16px 20px 18px' }}>
               <button
@@ -1976,21 +1858,17 @@ export default function Assessments({
         document.body
       )}
 
-      {/* Request Retest modal portal */}
-      {retestModalExercise && typeof document !== 'undefined' && ReactDOM.createPortal(
-        <RequestRetestModal
-          exercise={retestModalExercise}
-          onClose={() => setRetestModalExercise(null)}
-          onSubmit={(reason) => submitRetestRequest(retestModalExercise, reason)}
-          submitting={submittingRetest}
-        />,
-        document.body
-      )}
-
-      {/* Assessment List — flat panel matching the We_Do assignments +
+      {layout === 'cards' ? (
+        <ModuleAssessmentsView
+          role="student"
+          items={cardRows.map(r => r.card)}
+          onStudentAction={onCardAction}
+        />
+      ) : (
+      /* Assessment List — flat panel matching the We_Do assignments +
           student exercises list. No card chrome, horizontal gutter
           provides the breathing space. Header/toolbar: search anchored
-          left, Filter on the right. */}
+          left, Filter on the right. */
       <div
         className="flex flex-col h-full bg-surface"
         style={{
@@ -2006,6 +1884,7 @@ export default function Assessments({
         {/* ── Toolbar — matches the We_Do assignments layout: search
              (flex-1), then Status · Level · Due date as floating-label
              selects. No separate Filter popover. ── */}
+        {showFinders && (
         <div className="flex-none flex flex-wrap items-center gap-x-2.5 gap-y-3 pt-3 pb-2 min-w-0">
           {/* Search — grows via flex-1 to fill available width. */}
           <div className="relative flex-1 min-w-[200px] sm:min-w-[240px]">
@@ -2077,6 +1956,7 @@ export default function Assessments({
             </button>
           )}
         </div>
+        )}
 
         {/* ── Table area ── */}
         <div ref={tableAreaRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-auto bg-white roster-scroll">
@@ -2100,245 +1980,14 @@ export default function Assessments({
               )}
             </div>
           ) : (
-            <table className="w-full min-w-[620px] md:min-w-[960px] xl:min-w-0 border-collapse text-sm table-fixed">
-              <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
-                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #eef0f4' }}>
-                  {([
-                    { label: '#', cls: 'w-9 pl-4 pr-2', key: null },
-                    { label: 'ID', cls: 'hidden md:table-cell w-[72px] px-3', key: null },
-                    // Assessment Name is the only flexible column (no fixed
-                    // width); the +50px we added to Action below comes out of
-                    // here automatically thanks to `table-fixed`.
-                    { label: 'Assessment Name', cls: 'px-3', key: 'name' as const },
-                    { label: 'Available From', cls: 'hidden md:table-cell w-[150px] pl-0 pr-2', key: 'start' as const },
-                    { label: 'Due Date', cls: 'w-[150px] pl-0 pr-2', key: 'end' as const },
-                    { label: 'Level', cls: 'hidden md:table-cell w-[110px] pl-0 pr-2', key: 'level' as const },
-                    // Left-aligned and widened to 110px: at 85px the
-                    // status pill overflowed its cell and ran into the
-                    // neighbouring Level chip.
-                    { label: 'Status', cls: 'w-[110px] pl-0 pr-2', key: 'status' as const },
-                    // Widened to 200px so the full-size (h-9 / 128px) Start
-                    // button — matching the We_Do assignment list — plus the
-                    // kebab fit on one line without wrapping.
-                    { label: 'Action', cls: 'w-[168px] lg:w-[200px] pl-2 pr-4 text-right', key: null },
-                  ] as const).map(h => {
-                    const isSorted = h.key && sortColumn === h.key
-                    return (
-                      <th key={h.label}
-                        // Title Case (not ALL CAPS) + 12px to match the
-                        // shared DataTable header rhythm and the We_Do
-                        // assignment list. Row height bumped from h-8
-                        // → h-10 so column labels read at the same
-                        // weight as their neighbouring cells.
-                        className={`h-10 text-left select-none ${h.cls}`}
-                        style={{ fontSize: 12, fontWeight: 600, color: isSorted ? '#f97316' : '#475569' }}>
-                        {h.key ? (
-                          <button
-                            type="button"
-                            onClick={() => handleSort(h.key as 'name' | 'start' | 'end' | 'level' | 'status')}
-                            className="inline-flex items-center gap-1"
-                            title={`Sort by ${h.label}`}
-                            style={{ background: 'none', border: 'none', padding: 0, margin: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit' }}>
-                            {h.label}
-                            {isSorted
-                              ? (sortDir === 'asc'
-                                  ? <ArrowUp size={11} style={{ color: '#f97316' }} />
-                                  : <ArrowDown size={11} style={{ color: '#f97316' }} />)
-                              : <ArrowUpDown size={11} style={{ color: '#94a3b8' }} />}
-                          </button>
-                        ) : (
-                          <span className="inline-flex items-center gap-1">{h.label}</span>
-                        )}
-                      </th>
-                    )
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {pagedExercises.map((exercise, idx) => {
-                  const exAny = exercise as any
-                  const isSec = isSectionBased(exAny)
-                  const availability = computeAvailability(exercise)
-                  const isGraded = exercise.isGraded !== false
-                  const typeInfo = isSec ? getSectionTypeInfo(exAny) : getExerciseTypeInfo(exercise)
-                  const diff = getDifficultyStyle(exercise.exerciseInformation.exerciseLevel)
-
-                  // Coordinator-granted retest window re-opens Start for this student only
-                  const retestOpen = isRetestWindowOpen(effectiveRetestWindow(exercise))
-                  const submissionAttempts = getSubmissionAttempts(exercise)
-                  const testSubmissions = getTestSubmissions(exercise, studentAnswers, method, subcategory)
-                  const isCompleted = testSubmissions >= 1
-                  // Mock / Practice: never locked — Retest once submitted.
-                  const mock = isMockAssessment(exercise, subcategory)
-                  const limitReached = !mock && testSubmissions >= submissionAttempts
-                  // canRetake: submitted but still has attempts left and window is open (applies to all types incl. section-based)
-                  const canRetake = isCompleted && !limitReached && availability.canStart
-                  const rowNum = startIdx + idx + 1
-                  const isHovered = hoveredRow === exercise._id
-
-                  // Drop the border on the LAST row of the current page so
-                  // it doesn't stack right next to the pagination bar and
-                  // read as a doubled divider.
-                  const isLastRow = idx === pagedExercises.length - 1
-                  // Startable rows keep the plain white surface. The pale-
-                  // orange fill + persistent orange rail used to paint every
-                  // row that had a Start button, so "highlighted" signalled
-                  // nothing — the Status chip and the orange Start button
-                  // already carry that. Only hover tints now.
-                  const railShadow = isHovered ? 'inset 3px 0 0 #F97316' : 'none'
-                  return (
-                    <tr key={exercise._id}
-                      style={{
-                        borderBottom: isLastRow ? 'none' : '1px solid #f0f0f5',
-                        background: isHovered
-                          ? 'linear-gradient(90deg, rgba(249,115,22,0.05) 0%, rgba(249,115,22,0.02) 100%)'
-                          : '#ffffff',
-                        transition: 'background 0.15s ease, box-shadow 0.15s ease',
-                        boxShadow: railShadow,
-                      }}
-                      onMouseEnter={() => setHoveredRow(exercise._id)}
-                      onMouseLeave={() => setHoveredRow(null)}>
-
-                      {/* # */}
-                      <td className="pl-4 pr-2 h-11 align-middle">
-                        <span className="text-[12px] tabular-nums text-faint">{rowNum}</span>
-                      </td>
-
-                      {/* ID */}
-                      <td className="hidden md:table-cell px-3 h-11 align-middle text-[12px] text-subtle">
-                        <span className="font-mono truncate block">{exercise.exerciseInformation.exerciseId}</span>
-                      </td>
-
-                      {/* Name — the primary label in the row, so it takes the
-                          medium weight + heading colour + slight size bump the
-                          We_Do Assignment Name uses. Description subtitle
-                          dropped so the row height stays uniform. */}
-                      <td className="px-3 h-11 align-middle text-[13.5px] min-w-0">
-                        <span className="block truncate font-medium text-heading" title={exercise.exerciseInformation.exerciseName}>
-                          {exercise.exerciseInformation.exerciseName}
-                        </span>
-                      </td>
-
-                      {/* Start Date */}
-                      <td className="hidden md:table-cell pl-0 pr-2 h-11 align-middle text-[12px] text-body">
-                        <span className="flex items-center gap-1 whitespace-nowrap">
-                          <Calendar size={11} className="text-faint flex-shrink-0" />
-                          {exercise.availabilityPeriod?.startDate
-                            ? `${new Date(exercise.availabilityPeriod.startDate).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${new Date(exercise.availabilityPeriod.startDate).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`
-                            : '—'}
-                        </span>
-                      </td>
-
-                      {/* End Date */}
-                      <td className="pl-0 pr-2 h-11 align-middle text-[12px] text-body">
-                        <span className="flex items-center gap-1 whitespace-nowrap">
-                          <Clock size={11} className="text-faint flex-shrink-0" />
-                          {exercise.availabilityPeriod?.endDate
-                            ? `${new Date(exercise.availabilityPeriod.endDate).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${new Date(exercise.availabilityPeriod.endDate).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`
-                            : '—'}
-                        </span>
-                      </td>
-
-                      {/* Level — outlined pill matching the We_Do
-                          Assignment list. Neutral slate so a column
-                          full of identical "Intermediate" chips doesn't
-                          shout over the Status column. */}
-                      <td className="hidden md:table-cell pl-0 pr-2 h-11 align-middle text-[12px] text-body whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap text-2xs font-medium px-2 py-0.5 rounded-full border"
-                          style={{ background: '#FFFFFF', color: '#475569', borderColor: '#E2E8F0' }}>
-                          {diff.label}
-                        </span>
-                      </td>
-
-                      {/* Status — icon + label carry the signal so state is
-                          never colour-only:
-                            • Upcoming        → Clock          (slate)
-                            • Active          → Zap            (green)
-                            • Submitted       → CheckCircle    (green)
-                            • Missed          → AlertCircle    (red)
-                            • Closed          → Lock           (gray)
-                          An open assessment stays Active until the student
-                          SUBMITS — opening or starting it doesn't change the
-                          badge. That is also how the Active / Submitted
-                          chips above count it, so the two always agree. */}
-                      <td className="pl-0 pr-2 h-11 align-middle whitespace-nowrap">
-                        {(() => {
-                          type Kind = 'upcoming' | 'active' | 'submitted' | 'missed' | 'closed'
-                          let kind: Kind
-                          if (isCompleted) kind = 'submitted'
-                          else if (availability.status === 'upcoming') kind = 'upcoming'
-                          else if (availability.status === 'expired') kind = 'missed'
-                          else if (availability.canStart) kind = 'active'
-                          else kind = 'closed'
-
-                          const META: Record<Kind, { label: string; Icon: any; bg: string; fg: string }> = {
-                            upcoming:      { label: 'Upcoming',    Icon: Clock,        bg: '#EEF2F7', fg: '#475569' },
-                            active:        { label: 'Active',      Icon: Zap,          bg: '#ECFDF3', fg: '#15803D' },
-                            submitted:     { label: 'Submitted',   Icon: CheckCircle,  bg: '#ECFDF3', fg: '#15803D' },
-                            missed:        { label: 'Missed',      Icon: AlertCircle,  bg: '#FEF2F2', fg: '#B91C1C' },
-                            closed:        { label: 'Closed',      Icon: Lock,         bg: '#F1F5F9', fg: '#64748B' },
-                          }
-                          const m = META[kind]
-                          return (
-                            <span
-                              className="inline-flex items-center gap-1.5 text-2xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap cursor-help"
-                              title={
-                                !exercise.availabilityPeriod?.startDate && !exercise.availabilityPeriod?.endDate
-                                  ? 'No schedule saved yet — open Settings → Schedule and click Save.'
-                                  : availability.message || m.label
-                              }
-                              style={{ background: m.bg, color: m.fg }}
-                            >
-                              <m.Icon size={11} strokeWidth={2.5} style={{ flexShrink: 0 }} />
-                              {m.label}
-                            </span>
-                          )
-                        })()}
-                      </td>
-
-                      {/* Action — primary write action (Start / Re Submit /
-                          Retake / Start Retest) + the three-dot menu.
-                          Centred horizontally so both the button and the
-                          kebab land in the same visual slot every row
-                          and align with the right-aligned "Action" header. The
-                          kebab is the ONLY element common to all row states, so
-                          right-aligning both keeps its x-position pinned even
-                          when the Start button appears or vanishes. */}
-                      <td className="pl-2 pr-4 h-11 align-middle">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {availability.canStart && !limitReached && (
-                            <button
-                              type="button"
-                              onClick={e => handleStartClick(exercise, e)}
-                              // Same footprint (h-9 / 128px / 13px semibold) and
-                              // the same brand orange as the We_Do assignment
-                              // list's Start button. The four per-type tints
-                              // (amber / violet / peach / teal) each read as a
-                              // slightly different orange for what is one and
-                              // the same action, so they collapse into the one
-                              // outlined-orange treatment.
-                              className="inline-flex items-center justify-center h-9 w-[104px] lg:w-[128px] text-[13px] font-semibold rounded-control transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-                              style={{ background: '#FFFFFF', color: '#F97316', border: '1px solid #F97316', cursor: 'pointer' }}
-                            >
-                              {mock && isCompleted ? 'Retest' : canRetake ? (isSec ? 'Retake' : 'Re Submit') : (retestOpen ? 'Start Retest' : 'Start')}
-                            </button>
-                          )}
-                          <RetestRowMenu
-                            exercise={exercise}
-                            isPending={pendingRetestIds.has(exercise._id)}
-                            onRequest={() => setRetestModalExercise(exercise)}
-                            onGrade={handleGradeClick}
-                            isGradeEnabled={hasExerciseBeenAttempted(exercise, studentAnswers, method, subcategory)}
-                            isSubmitted={isCompleted || limitReached || canRetake}
-                            hideRequest={mock}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            <div className="py-3">
+              <ModuleAssessmentsView
+                role="student"
+                hideHeader
+                items={cardRows.map(r => r.card)}
+                onStudentAction={onCardAction}
+              />
+            </div>
           )}
         </div>
 
@@ -2361,6 +2010,7 @@ export default function Assessments({
           </div>
         )}
       </div>
+      )}
 
     </>
   )

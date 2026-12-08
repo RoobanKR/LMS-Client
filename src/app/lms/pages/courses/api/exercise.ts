@@ -1481,6 +1481,31 @@ notificationSettings: {
     }
   },
 
+  // Assessment card ⋮ Hide from students / Show to students (You Do).
+  // Students stop getting a hidden assessment; nothing else on it changes.
+  setYouDoExerciseVisibility: async (
+    entityType: EntityType,
+    entityId: string,
+    exerciseId: string,
+    subcategory: string,
+    show: boolean
+  ): Promise<any> => {
+    const token = localStorage.getItem("smartcliff_token");
+    if (!token) throw new Error('No authentication token found. Please log in again.');
+    const entityPath = getEntityPath(entityType);
+    try {
+      const response = await axios.put(
+        `${BASE_URL}/you-do/exercise/visibility/${entityPath}/${entityId}/${exerciseId}`,
+        { subcategory, show },
+        { headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }, timeout: 20000 }
+      );
+      return response.data;
+    } catch (error: any) {
+      const msg = error?.response?.data?.message?.[0]?.value || error?.message || 'Request failed';
+      throw new Error(msg);
+    }
+  },
+
   // 5. DELETE EXERCISE (Updated)
   deleteExercise: async (
     entityType: EntityType,

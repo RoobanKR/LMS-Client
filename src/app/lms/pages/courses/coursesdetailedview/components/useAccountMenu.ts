@@ -16,7 +16,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { clearAllStorage, getToken } from "@/lib/session";
+import { clearAllStorage, getToken, isPocSession, POC_HOME } from "@/lib/session";
+import { routeForPermissionKey } from "@/app/lms/shared/navRoutes";
 import { logoutUser } from "@/apiServices/tokenVerify";
 import { postLogout } from "@/app/lms/pages/logs/api/activityLog";
 import { useCurrentUserQuery } from "@/queries/auth";
@@ -69,6 +70,26 @@ export function staffRouteForCurrentCourse(): string | null {
   return id
     ? `/lms/pages/courses/uploadcourseresources?${new URLSearchParams({ courseId: id }).toString()}`
     : null;
+}
+
+/**
+ * Where "Back to <role>" lands when no course is in context: the same page
+ * sign-in opens for this account (its first permission). The old guess by
+ * role name sent every admin to /lms/pages/admin/dashboard, which does not
+ * exist.
+ */
+export function staffHomeRoute(originalRenameRole?: string): string {
+  try {
+    if (isPocSession()) return POC_HOME;
+    const first = localStorage.getItem("smartcliff_firstPermissionKey");
+    if (first) return routeForPermissionKey(first);
+  } catch {
+    /* fall through to the role guess */
+  }
+  const role = (originalRenameRole || "").toLowerCase();
+  if (role.includes("poc")) return POC_HOME;
+  if (role.includes("admin")) return "/lms/pages/admindashboard";
+  return "/lms/pages/dashboard";
 }
 
 /**
@@ -296,10 +317,7 @@ export function useAccountMenu(options: UseAccountMenuOptions = {}) {
       } else if (returnTo) {
         router.push(returnTo);
       } else {
-        const role = originalRoleInfo?.renameRole?.toLowerCase() || "";
-        if (role.includes("poc")) router.push("/lms/pages/poc/dashboard");
-        else if (role.includes("admin")) router.push("/lms/pages/admin/dashboard");
-        else router.push("/lms/pages/dashboard");
+        router.push(staffHomeRoute(originalRoleInfo?.renameRole));
       }
       setTimeout(() => window.dispatchEvent(new Event("storage")), 100);
     } catch {

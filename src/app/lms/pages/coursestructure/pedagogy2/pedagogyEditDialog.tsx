@@ -264,6 +264,37 @@ export function renderMainEditDialog(deps: PedagogyDialogsDeps) {
                                                     placeholder="Brief description ..."
                                                 />
                                             </div>
+                                            {/* Assessment module: a common assessment with no topics. */}
+                                            {dialogType === 'module' && (() => {
+                                                const moduleId = editMode?.type === 'module' ? editMode.data?._id : null;
+                                                // Only a module with no topics can be one (its topics would leave the sidebar).
+                                                const hasChildren = !!moduleId && (
+                                                    (sortedTopics || []).some((t: any) => t.moduleId === moduleId) ||
+                                                    (sortedSubModules || []).some((sm: any) => sm.moduleId === moduleId));
+                                                const checked = moduleFormData.isAssessment === true;
+                                                const locked = hasChildren && !checked;
+                                                return (
+                                                    <div className={`p-3 rounded-lg border transition-all ${checked ? 'bg-[#FFF3EA] border-[#FDBA74] shadow-sm' : 'bg-slate-50 border-slate-200'} ${locked ? 'opacity-60' : ''}`}>
+                                                        <div className="flex items-center space-x-3">
+                                                            <Checkbox
+                                                                id="module-is-assessment"
+                                                                checked={checked}
+                                                                disabled={locked}
+                                                                onCheckedChange={(v) => handleModuleFormChange({ target: { name: 'isAssessment', value: v === true } } as any)}
+                                                                className="data-[state=checked]:bg-[#F97316] data-[state=checked]:border-[#F97316]"
+                                                            />
+                                                            <Label htmlFor="module-is-assessment" className={`text-sm font-medium text-slate-800 ${locked ? '' : 'cursor-pointer'}`}>
+                                                                Assessment
+                                                            </Label>
+                                                        </div>
+                                                        <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
+                                                            {locked
+                                                                ? 'Only a module with no topics can be an assessment module.'
+                                                                : 'Common assessment module, no topics. In the course it is one item with no dropdown: trainers create assessments there, students see them.'}
+                                                        </p>
+                                                    </div>
+                                                );
+                                            })()}
                                             {(() => {
                                                 const skillSet = getCourseSkillSet();
                                                 const hasAny = skillSet.coreProgram.length > 0 || skillSet.frontend.length > 0 || skillSet.database.length > 0;

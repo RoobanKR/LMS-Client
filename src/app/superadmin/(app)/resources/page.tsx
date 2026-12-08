@@ -30,6 +30,7 @@ type IDoMeta = { key: IDoTypeKey; label: string; description: string; icon: Luci
 const IDO_TYPES: IDoMeta[] = [
   { key: 'ppt', label: 'PPT', description: 'Upload presentation slides', icon: Presentation, iconClass: 'bg-red-500/10 text-red-500', accent: 'border-b-red-400/60', hasAI: true, hasMaxSize: true },
   { key: 'pdf', label: 'PDF', description: 'Upload PDF documents', icon: FileText, iconClass: 'bg-rose-500/10 text-rose-500', accent: 'border-b-rose-400/60', hasAI: true, hasMaxSize: true },
+  { key: 'word', label: 'Word', description: 'Upload Word documents', icon: FileText, iconClass: 'bg-blue-500/10 text-blue-600', accent: 'border-b-blue-400/60', hasAI: true, hasMaxSize: true },
   { key: 'videos', label: 'Videos', description: 'Upload video files', icon: Video, iconClass: 'bg-violet-500/10 text-violet-500', accent: 'border-b-violet-400/60', hasAI: true, hasMaxSize: true },
   { key: 'image', label: 'Image', description: 'Upload image files', icon: ImageIcon, iconClass: 'bg-emerald-500/10 text-emerald-500', accent: 'border-b-emerald-400/60', hasAI: true, hasMaxSize: true },
   { key: 'zip', label: 'ZIP / RAR', description: 'Upload compressed files', icon: FileArchive, iconClass: 'bg-orange-500/10 text-orange-500', accent: 'border-b-orange-400/60', hasAI: false, hasMaxSize: true },
@@ -48,6 +49,7 @@ const DEFAULT_PEDAGOGY: ResourcePedagogy = {
     types: {
       ppt: { enabled: true, maxSizeMB: 20, aiAssistant: true, aiSummary: true, notes: false },
       pdf: { enabled: true, maxSizeMB: 25, aiAssistant: true, aiSummary: true, notes: false },
+      word: { enabled: true, maxSizeMB: 25, aiAssistant: true, aiSummary: true, notes: false },
       videos: { enabled: false, maxSizeMB: 500, aiAssistant: false, aiSummary: false, notes: false },
       image: { enabled: false, maxSizeMB: 10, aiAssistant: false, aiSummary: false, notes: false },
       zip: { enabled: false, maxSizeMB: 100, aiAssistant: false, aiSummary: false, notes: false },
@@ -64,7 +66,10 @@ const DEFAULT_PEDAGOGY: ResourcePedagogy = {
 const mergePedagogy = (s?: Partial<ResourcePedagogy>): ResourcePedagogy => {
   const types = {} as Record<IDoTypeKey, ResourceTypeConfig>;
   (Object.keys(DEFAULT_PEDAGOGY.iDo.types) as IDoTypeKey[]).forEach((k) => {
-    types[k] = { ...DEFAULT_PEDAGOGY.iDo.types[k], ...(s?.iDo?.types?.[k] || {}) };
+    // Word came later: a config saved before it has no `word`, which Course
+    // Setup reads as "same as PDF" — so show it that way here too.
+    const saved = s?.iDo?.types?.[k] || (k === 'word' ? s?.iDo?.types?.pdf : undefined);
+    types[k] = { ...DEFAULT_PEDAGOGY.iDo.types[k], ...(saved || {}) };
   });
   return {
     iDo: { types },

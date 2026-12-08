@@ -39,7 +39,7 @@ export const toastConfig = {
 // and what a saved size of 0 (never set; mapping defaults store 0) falls back
 // to. The Super Admin's size for the type shows beside it as the base; a
 // course can set more or less, up to the server's upload limit.
-export const DEFAULT_MAX_SIZE_MB = { video: 50, ppt: 20, pdf: 20, image: 20, zip: 40 } as const;
+export const DEFAULT_MAX_SIZE_MB = { video: 50, ppt: 20, pdf: 20, word: 20, image: 20, zip: 40 } as const;
 
 export type FileResourceKey = keyof typeof DEFAULT_MAX_SIZE_MB;
 
@@ -47,6 +47,7 @@ export const defaultFileResources = () => ({
     video: { enabled: false, maxSize: DEFAULT_MAX_SIZE_MB.video, allowedFormats: [] },
     ppt: { enabled: false, maxSize: DEFAULT_MAX_SIZE_MB.ppt, allowedFormats: [] },
     pdf: { enabled: false, maxSize: DEFAULT_MAX_SIZE_MB.pdf, allowedFormats: [] },
+    word: { enabled: false, maxSize: DEFAULT_MAX_SIZE_MB.word, allowedFormats: [] },
     image: { enabled: false, maxSize: DEFAULT_MAX_SIZE_MB.image, allowedFormats: [] },
     zip: { enabled: false, maxSize: DEFAULT_MAX_SIZE_MB.zip, allowedFormats: [] },
 });

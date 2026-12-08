@@ -137,6 +137,7 @@ export interface ResourceConfigType {
     video?: FileResource;
     ppt?: FileResource;
     pdf?: FileResource;
+    word?: FileResource;
     image?: FileResource;
     zip?: FileResource;
     url?: SimpleResource;

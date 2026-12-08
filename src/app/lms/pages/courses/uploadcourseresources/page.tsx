@@ -44,25 +44,34 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getActiveBatchId, reconcileBatch, setActiveBatchId, withBatchUrl } from "@/app/lms/pages/courses/api/resourceBatch";
 import { BatchScopeBar } from "./components/ResourceBatchStrip";
 import {
-  courseDataApi, entityApi, updateFileSettingsInComponent,
+  courseDataApi, entityApi, updateFileSettingsInComponent, setResourceVisibility,
 } from "@/app/lms/pages/courses/api/coursesData";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import ContentSkeleton from "@/components/ContentSkeleton";
 import axios from "axios";
 import { getUploadErrorMessage } from "./components/uploadError";
 import { showErrorToast, showSuccessToast } from "@/components/ui/toastUtils";
-import { studentRouteForCurrentCourse } from "../coursesdetailedview/components/useAccountMenu";
-import PDFViewer from "../components/pdfView";
+import { staffHomeRoute, studentRouteForCurrentCourse } from "../coursesdetailedview/components/useAccountMenu";
+// The trainer sees the student's PDF viewer in teacher mode (Teacher Mode
+// badge, right-click a page for MCQ / Live MCQ / Exercise).
+import PDFViewer from "../coursesdetailedview/components/pdf-viewer";
 import VideoViewer from "../components/videosViewer";
 import ZipViewer from "../components/zipViewer";
-import PPTViewer from "../components/pptView";
+// The trainer sees the student's viewer in teacher mode (Teacher Mode badge,
+// right-click a slide for MCQ / Exercise) — the same Prev / Next and stage.
+import PPTViewer from "../coursesdetailedview/components/ppt-viewer";
 import { updateURL } from "@/apiServices/urlParams";
 import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout";
 import { usesTrainerShellRole } from "@/lib/dashboardRoutes";
 
 import { CourseSidebar } from "./components/Coursesidebar";
-import { transformToCourseNodes } from "./components/courseTree";
-import { CourseContent } from "./components/Coursecontent";
+import { transformToCourseNodes, withAssessmentNodes, findSidebarNode } from "./components/courseTree";
+// Module "Assessment" items: where they go (Course Structure's merged You Do
+// assessment hours) and the page they open — the module's own You Do ›
+// Assessment list, laid out as cards.
+import { useAssessmentGroups, isAssessmentModule } from "@/apiServices/moduleAssessments";
+import Assessment, { type ModuleAssessmentSlot } from "./components/youdo/Assessment";
+import { CourseContent, VisibilityConfirmModal, type VisibilityRequest } from "./components/Coursecontent";
 // Warm-prefetch plumbing: the exact query keys + fetchers the We Do / You Do
 // section components read on mount, so a first node visit can load their
 // lists IN PARALLEL with the node content, behind ONE ring loader.
@@ -803,6 +812,11 @@ export default function DynamicLMSCoordinator() {
     refetchOnReconnect: false,
   });
   const resourceBatchCtx = batchCtxResponse?.data ?? null;
+  // A module's assessments live under You Do — per batch only when this
+  // course keeps You Do separate for each batch.
+  const youDoIsBatchWise =
+    !!resourceBatchCtx && resourceBatchCtx.mode !== "no-batches" && resourceBatchCtx.mode !== "shared"
+    && (resourceBatchCtx.batchwiseElements || []).includes("You_Do");
   const [activeBatchId, setActiveBatchIdState] = useState<string>("");
 
   // Reconcile the remembered selection against what the server says exists —
@@ -906,8 +920,36 @@ export default function DynamicLMSCoordinator() {
   const delLS = (key: string) => localStorage.removeItem(key);
   // ── Core state ────────────────────────────────────────────────────────────────
   const [courseData, setCourseData] = useState<CourseNode[]>([]);
+  // The sidebar's tree also carries each module's "Assessment" items.
+  const { data: assessmentGroups } = useAssessmentGroups(courseId);
+  const sidebarCourseData = useMemo(
+    () => withAssessmentNodes(courseData, assessmentGroups),
+    [courseData, assessmentGroups],
+  );
+  // A node to reopen by id (URL / remembered): an assessment module (Course
+  // Structure's "Assessment" box) and an "Assessment" item's id open the
+  // sidebar's Assessment item; every other node is the course tree's own.
+  const nodeToOpen = (id: string): CourseNode | null => {
+    const find = (nodes: CourseNode[]): CourseNode | null => {
+      for (const n of nodes) {
+        if (n.id === id) return n;
+        const found = find(n.children || []);
+        if (found) return found;
+      }
+      return null;
+    };
+    const raw = find(courseData);
+    if (raw && !(raw.type === "module" && isAssessmentModule(raw.originalData))) return raw;
+    return findSidebarNode(sidebarCourseData, id);
+  };
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const [selectedNode, setSelectedNode] = useState<CourseNode | null>(null);
+  // The open Assessment item's slot (its group and its module's other slots).
+  const moduleSlot = useMemo<ModuleAssessmentSlot | undefined>(() =>
+    selectedNode?.type === "assessment" && selectedNode.originalData?.group
+      ? { group: selectedNode.originalData.group, moduleGroups: selectedNode.originalData.moduleGroups || [selectedNode.originalData.group] }
+      : undefined,
+  [selectedNode]);
   const [activeTab, setActiveTab] = useState<"I_Do" | "We_Do" | "You_Do" | null>(() => getLS("lms_selected_tab") as any || null);
   const [activeSubcategory, setActiveSubcategory] = useState(() =>
     getLS("lms_selected_tab") === "You_Do"
@@ -947,6 +989,9 @@ export default function DynamicLMSCoordinator() {
   const [urlFileName, setUrlFileName] = useState("");
   const [urlFileType, setUrlFileType] = useState("url/link");
   const [documentSettings, setDocumentSettings] = useState<Record<string, { studentShow: boolean; downloadAllow: boolean }>>({});
+  // Menu "Hide from students" / "Show to students" waiting for its Yes / No
+  const [visibilityTarget, setVisibilityTarget] = useState<VisibilityRequest | null>(null);
+  const [isSavingVisibility, setIsSavingVisibility] = useState(false);
   const [folderTags, setFolderTags] = useState<Tag[]>([]);
   const [tagColor, setTagColor] = useState("");
   const [currentTag, setCurrentTag] = useState("");
@@ -1122,6 +1167,7 @@ export default function DynamicLMSCoordinator() {
   const [showWordViewer, setShowWordViewer] = useState(false);
   const [currentWordUrl, setCurrentWordUrl] = useState("");
   const [currentWordName, setCurrentWordName] = useState("");
+  const [currentWordFileId, setCurrentWordFileId] = useState("");
   const [showTxtViewer, setShowTxtViewer] = useState(false);
   const [currentTxtUrl, setCurrentTxtUrl] = useState("");
   const [currentTxtName, setCurrentTxtName] = useState("");
@@ -1157,6 +1203,7 @@ export default function DynamicLMSCoordinator() {
       { configKey: "video", key: "video", label: "Video", icon: <Video size={22} />, color: "#3b82f6", tooltip: "Upload video files", accept: "video/*,.mp4,.avi,.mov,.mkv" },
       { configKey: "ppt", key: "ppt", label: "PPT", icon: <FileText size={22} />, color: "#f97316", tooltip: "Upload PowerPoint files", accept: ".ppt,.pptx" },
       { configKey: "pdf", key: "pdf", label: "PDF", icon: <FileText size={22} />, color: "#ef4444", tooltip: "Upload PDF documents", accept: ".pdf" },
+      { configKey: "word", key: "word", label: "Word", icon: <FileText size={22} />, color: "#2B579A", tooltip: "Upload Word documents", accept: ".doc,.docx,.odt,.rtf" },
       { configKey: "image", key: "image", label: "Image", icon: <ImageIcon size={22} />, color: "#10b981", tooltip: "Upload image files", accept: "image/*,.png,.jpg,.jpeg,.gif,.webp,.svg" },
       { configKey: "zip", key: "zip", label: "ZIP File", icon: <FileArchive size={22} />, color: "#a855f7", tooltip: "Upload ZIP archives", accept: ".zip,.rar,.7z,.tar,.gz" },
       { configKey: "url", key: "url", label: "URL", icon: <Link2 size={22} />, color: "#10b981", tooltip: "Add external URLs", accept: "url" },
@@ -1435,7 +1482,7 @@ export default function DynamicLMSCoordinator() {
                     tagColor: t.tagColor || t.color || "#FB923C"
                   })) || [],
                   fileSettings: file.fileSettings ? {
-                    showToStudents: file.fileSettings.showToStudents ?? true,
+                    showToStudents: String(file.fileSettings.showToStudents ?? true) !== "false",
                     allowDownload: file.fileSettings.allowDownload ?? true
                   } : undefined,
                   availableResolutions: resNames,
@@ -1466,6 +1513,8 @@ export default function DynamicLMSCoordinator() {
                 subfolders: subfolders,
                 folderPath: folderPath.join("/"),
                 tags: folder.tags || [],
+                // Hide / Show to students (folder menu's first item)
+                fileSettings: { showToStudents: String(folder.fileSettings?.showToStudents ?? true) !== "false" },
                 uploadedAt: normalizeDate(folder.uploadedAt),
                 createdAt: normalizeDate(folder.createdAt),
                 updatedAt: normalizeDate(folder.updatedAt),
@@ -1514,7 +1563,7 @@ export default function DynamicLMSCoordinator() {
                 tagColor: t.tagColor || "#FB923C"
               })) || [],
               fileSettings: file.fileSettings ? {
-                showToStudents: file.fileSettings.showToStudents ?? true,
+                showToStudents: String(file.fileSettings.showToStudents ?? true) !== "false",
                 allowDownload: file.fileSettings.allowDownload ?? true
               } : undefined,
               availableResolutions: resolvedResolutions,
@@ -1561,6 +1610,8 @@ export default function DynamicLMSCoordinator() {
             _combinedCode: page.combinedCode || "",
             _pageCount: page.pageCount || 1,
             _blocks: page.blocks || [],
+            // Hide / Show to students (page menu's first item)
+            fileSettings: page.fileSettings,
           }));
 
           items.push(...pagesAsFiles);
@@ -1774,10 +1825,11 @@ const refreshContentData = useCallback(async (node: CourseNode, backendData?: an
     const base: BreadcrumbItem[] = [{ label: "Dashboard", type: "dashboard", id: "dashboard", path: "/lms/pages/dashboard" }, { label: parentSection.label, type: "courses", id: "courses", path: parentSection.href }];
     if (!node || !courseData.length) return base;
     const findPath = (nodes: CourseNode[], id: string, path: CourseNode[] = []): CourseNode[] | null => { for (const n of nodes) { if (n.id === id) return [...path, n]; const found = findPath(n.children || [], id, [...path, n]); if (found) return found; } return null; };
-    const nodePath = findPath(courseData, node.id);
+    // An Assessment item is only in the sidebar's tree.
+    const nodePath = findPath(courseData, node.id) || (node.type === "assessment" ? findPath(sidebarCourseData, node.id) : null);
     if (!nodePath) return [...base, { label: courseStructureResponse?.data?.courseName || "Course", type: "course", id: courseId || "" }];
     return [...base, { label: courseStructureResponse?.data?.courseName || "Course", type: "course", id: nodePath.find((n) => n.type === "course")?.id || courseId || "" }, ...nodePath.filter((n) => n.type !== "course").map((n) => ({ label: n.name, type: n.type, id: n.id }))];
-  }, [courseData, courseStructureResponse, courseId, parentSection.href, parentSection.label]);
+  }, [courseData, sidebarCourseData, courseStructureResponse, courseId, parentSection.href, parentSection.label]);
 
 
 
@@ -1855,6 +1907,26 @@ const refreshContentData = useCallback(async (node: CourseNode, backendData?: an
     // Prevent duplicate selections
     if (selectedNode?.id === node.id) return;
 
+    // A module's Assessment item has no node content to load: its page reads
+    // the module's assessments itself.
+    if (node.type === "assessment") {
+      setIsNodeSelected(true);
+      setSelectedNodePersistent(node);
+      const asmtPath = findPathToNode(sidebarCourseData, node.id);
+      if (asmtPath?.length) {
+        setExpandedNodes((prev) => {
+          const n = new Set(prev);
+          asmtPath.forEach((id) => n.add(id));
+          setLS("lms_expanded_nodes", JSON.stringify([...n]));
+          return n;
+        });
+      }
+      updateNavState({ currentFolderPath: [], currentFolderId: null });
+      setBreadcrumbs(generateBreadcrumbs(node));
+      setIsContentLoading(false);
+      return;
+    }
+
     // Check if we have cached data for this node
     const hasCachedData = cachedContentData[node.id] !== undefined;
 
@@ -1914,7 +1986,7 @@ const refreshContentData = useCallback(async (node: CourseNode, backendData?: an
     if (node.type === "topic" || node.type === "subtopic") {
       updateURL({ nodeId: node.id, activeTab, activeSubcategory });
     }
-  }, [courseData, selectedNode, activeTab, activeSubcategory, subcategories, findPathToNode, generateBreadcrumbs, cachedContentData, loadNodePedagogy]);
+  }, [courseData, sidebarCourseData, selectedNode, activeTab, activeSubcategory, subcategories, findPathToNode, generateBreadcrumbs, cachedContentData, loadNodePedagogy]);
 
 
   const getParentNodeName = useCallback((node: CourseNode, targetType: string): string => {
@@ -2647,10 +2719,16 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       setFolderBuilderProgress(prev => ({ ...prev, [progressKey]: 100 }));
     };
 
+    // Every item that could not be saved. The builder used to toast once per
+    // failure and then still say "… created!", so a trainer whose video timed
+    // out believed it was saved, found nothing, and uploaded it again.
+    const failed: string[] = [];
+    const note = (what: string, err: unknown) => failed.push(`${what} (${getUploadErrorMessage(err)})`);
     try {
       // 1️⃣  Upload root-level files (no folder needed)
       if (fbRootFiles.length > 0) {
-        await uploadFileBatch(fbRootFiles, navState.currentFolderPath, "__root__");
+        try { await uploadFileBatch(fbRootFiles, navState.currentFolderPath, "__root__"); }
+        catch (err) { note(`${fbRootFiles.length} file${fbRootFiles.length > 1 ? 's' : ''} at this level`, err); }
       }
 
       // 2️⃣  Flatten tree → create each folder then upload its files
@@ -2682,8 +2760,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           } else {
             setFolderBuilderProgress(prev => ({ ...prev, [`flat-${i}`]: 100 }));
           }
-        } catch {
-          showErrorToast(`Failed to create/upload "${folderName}"`);
+        } catch (err) {
+          note(`"${folderName}"`, err);
         }
       }
 
@@ -2725,7 +2803,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           // closure scope — but here we want THIS key's group, not whatever
           // uploadGroupId currently is. For now, only tag with groupId when
           // basePath is empty (files dropped at group root).
-          await uploadFileBatch(additions.files, serverBase, progKey);
+          try { await uploadFileBatch(additions.files, serverBase, progKey); }
+          catch (err) { note(`${additions.files.length} file${additions.files.length > 1 ? 's' : ''} in "${serverBase[serverBase.length - 1] || 'this folder'}"`, err); }
         }
 
         // (b) folder tree at this path
@@ -2753,8 +2832,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
             } else {
               setFolderBuilderProgress(prev => ({ ...prev, [progKey]: 100 }));
             }
-          } catch {
-            showErrorToast(`Failed to create/upload "${folderName}"`);
+          } catch (err) {
+            note(`"${folderName}"`, err);
           }
         }
       }
@@ -2762,7 +2841,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       await fetchAndRefresh(selectedNode);
       const { folders, files } = fbCountAll();
       closeFolderBuilder(false);
-      showSuccessToast(`${folders} folder${folders !== 1 ? 's' : ''} · ${files} file${files !== 1 ? 's' : ''} created!`);
+      if (failed.length) showErrorToast(`Not saved: ${failed.join('; ')}. Everything else was created.`);
+      else showSuccessToast(`${folders} folder${folders !== 1 ? 's' : ''} · ${files} file${files !== 1 ? 's' : ''} created!`);
     } finally {
       setFolderBuilderUploading(false);
     }
@@ -2847,6 +2927,31 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       showErrorToast("Failed to delete file");
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  // "Yes" on the Hide / Show question: save fileSettings.showToStudents for the
+  // file, page or folder (the server finds it by id anywhere in this
+  // subcategory), then reload the list so its "Hidden" tag follows.
+  const confirmVisibility = async () => {
+    if (!selectedNode || !visibilityTarget) return;
+    const { id, kind, hide } = visibilityTarget;
+    setIsSavingVisibility(true);
+    try {
+      await setResourceVisibility(selectedNode.type as any, selectedNode.id, {
+        tabType: toBackendTab(activeTab),
+        subcategory: activeSubcategory,
+        itemId: id,
+        show: !hide,
+      });
+      await fetchAndRefresh(selectedNode);
+      setVisibilityTarget(null);
+      const what = kind === "folder" ? "Folder" : kind === "page" ? "Page" : "File";
+      showSuccessToast(hide ? `${what} hidden from students` : `${what} shown to students`);
+    } catch {
+      showErrorToast(hide ? "Could not hide it from students" : "Could not show it to students");
+    } finally {
+      setIsSavingVisibility(false);
     }
   };
 
@@ -3623,6 +3728,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     if (type.includes("wordprocessingml") || type.includes("msword") || type.includes("opendocument.text") || wordExts.some((e) => name.endsWith(e))) {
       setCurrentWordUrl(fileUrl);
       setCurrentWordName(file.name);
+      setCurrentWordFileId(file.id);
       setShowWordViewer(true);
       return;
     }
@@ -3794,11 +3900,13 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     const firstModule = courseData[0]?.children?.[0];
     if (!firstModule) return;
 
-    const deepestNode = getDeepestFirstLeaf(firstModule);
+    // An assessment module opens as its Assessment item (it has no topics).
+    const firstItem = nodeToOpen(firstModule.id);
+    const deepestNode = firstItem?.type === "assessment" ? firstItem : getDeepestFirstLeaf(firstModule);
     hasAutoSelected.current = true;
 
     // Expand path so the sidebar shows the selected item
-    const path = findPathToNode(courseData, deepestNode.id);
+    const path = findPathToNode(deepestNode.type === "assessment" ? sidebarCourseData : courseData, deepestNode.id);
     if (path?.length) {
       setExpandedNodes(prev => {
         const n = new Set(prev);
@@ -3816,11 +3924,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
 
     // Select the node — also flip isNodeSelected so the welcome screen hides
     setIsNodeSelected(true);
-    setIsContentLoading(true);
+    // An Assessment item loads its own list (no node content to wait for).
+    setIsContentLoading(deepestNode.type !== "assessment");
     setSelectedNodePersistent(deepestNode);
     setBreadcrumbs(generateBreadcrumbs(deepestNode));
     updateNavState({ currentFolderPath: [], currentFolderId: null });
-  }, [courseData, selectedNode, subcategories, findPathToNode, generateBreadcrumbs]);
+  }, [courseData, sidebarCourseData, selectedNode, subcategories, findPathToNode, generateBreadcrumbs]);
 
   // A section with no configured activities is no longer rendered as a tab (see
   // TabBar in Coursecontent), but `activeTab` can still arrive pointing at one:
@@ -3888,7 +3997,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   }, [activeTab, activeSubcategory, activeBatchId, courseId, queryClient]);
 
   useEffect(() => {
-    if (selectedNode && !isRestoringFromAnalytics && !contentData[selectedNode.id]) {
+    if (selectedNode && selectedNode.type !== "assessment" && !isRestoringFromAnalytics && !contentData[selectedNode.id]) {
       const warmId = selectedNode.id;
       setNodeWarmupId(warmId);
       Promise.allSettled([
@@ -3931,10 +4040,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         }
         return null;
       };
-      const target = findNode(courseData);
+      const target = nodeToOpen(urlNodeId) || findNode(courseData);
       if (target) {
         setSelectedNodePersistent(target);
-        const path = findPathToNode(courseData, urlNodeId);
+        const path = target.type === "assessment" ? findPathToNode(sidebarCourseData, target.id) : findPathToNode(courseData, urlNodeId);
         if (path) {
           setExpandedNodes((prev) => {
             const n = new Set(prev);
@@ -3978,10 +4087,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           return null;
         };
 
-        const found = findNode(courseData);
+        const found = nodeToOpen(storedId) || findNode(courseData);
         if (found) {
           setSelectedNodePersistent(found);
-          const path = findPathToNode(courseData, storedId);
+          const path = found.type === "assessment" ? findPathToNode(sidebarCourseData, found.id) : findPathToNode(courseData, storedId);
           if (path) {
             setExpandedNodes((prev) => {
               const n = new Set(prev);
@@ -4123,10 +4232,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       setOriginalRoleInfo(null)
       setShowUserMenu(false)
       toast.success(`Switched back to ${originalRoleInfo?.renameRole || 'your original role'}`)
-      const role = originalRoleInfo?.renameRole?.toLowerCase() || ''
-      if (role.includes('poc')) router.push("/lms/pages/poc/dashboard")
-      else if (role.includes('admin')) router.push("/lms/pages/admin/dashboard")
-      else router.push("/lms/pages/dashboard")
+      router.push(staffHomeRoute(originalRoleInfo?.renameRole))
       setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
     } catch { toast.error("Failed to switch role") }
   }
@@ -4345,7 +4451,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                 : undefined}
             >
             <CourseSidebar
-              courseData={courseData}
+              courseData={sidebarCourseData}
               selectedNode={selectedNode}
               expandedNodes={expandedNodes}
               sidebarWidth={sidebarWidth}
@@ -4393,14 +4499,19 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                 breadcrumbs={breadcrumbs}
                 right={
                   <div className="flex items-center" style={{ gap: 10 }}>
+                    {/* A module's Assessment page has no I/We/You Do tabs, so
+                        no I Do banner — only the batch picker, and only when
+                        its assessments (You Do) are kept per batch. */}
+                    {(selectedNode?.type !== "assessment" || youDoIsBatchWise) && (
                     <BatchScopeBar
                       ctx={resourceBatchCtx}
-                      activeTab={activeTab}
+                      activeTab={selectedNode?.type === "assessment" ? "You_Do" : activeTab}
                       activeBatchId={activeBatchId}
                       onSelectBatch={handleSelectBatch}
                       canSwitchBatch={parentSection.canSwitchBatch}
                       courseId={courseId || ""}
                     />
+                    )}
                     <NotificationBell />
                   </div>
                 }
@@ -4426,7 +4537,28 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                     the same guarantee for batch switches, which reset the
                     content caches outside the warmup path. A node already in
                     `contentData` skips both — revisits paint instantly. */}
-                {(!courseData.length || !selectedNode || nodeWarmupId === selectedNode.id || (isContentLoading && !contentData[selectedNode.id])) ? (
+                {selectedNode?.type === "assessment" && moduleSlot ? (
+                  // A module's Assessment item: its assessments (the module's
+                  // own You Do › Assessment records that belong to this slot).
+                  <Assessment
+                    key={`${selectedNode.id}-${activeBatchId || "shared"}`}
+                    nodeId={moduleSlot.group.moduleId}
+                    nodeName={selectedNode.originalData?.moduleName || ""}
+                    subcategory="assesment"
+                    subcategoryLabel={subcategories.You_Do.find(s => s.key === "assesment")?.label || "Assessment"}
+                    courseId={courseId || undefined}
+                    nodeType="module"
+                    configuredLanguages={configuredLanguages}
+                    batchId={activeBatchId}
+                    hierarchyData={{
+                      courseName: courseStructureResponse?.data?.courseName || "",
+                      moduleName: selectedNode.originalData?.moduleName || "",
+                      submoduleName: "", topicName: "", subtopicName: "",
+                      nodeType: "module", level: 1,
+                    }}
+                    moduleSlot={moduleSlot}
+                  />
+                ) : (!courseData.length || !selectedNode || nodeWarmupId === selectedNode.id || (isContentLoading && !contentData[selectedNode.id])) ? (
                   <div className="flex items-center justify-center h-full w-full" style={{ background: T.bg }}>
                     <ContentSkeleton />
                   </div>
@@ -4646,6 +4778,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                     onDeleteFolder={(folder) => { setDeleteTarget({ type: "folder", item: folder, name: folder.name }); setShowDeleteConfirm(true); }}
                     onDeleteFile={(id, name) => { setDeleteTarget({ type: "file", item: { id }, name }); setShowDeleteConfirm(true); }}
                     onUpdateFile={initiateFileUpdate}
+                    onSetVisibility={setVisibilityTarget}
                     getParentNodeName={getParentNodeName}
                     getFolderItemCount={getFolderItemCount}
                     getFolderTotalSize={getFolderTotalSize}
@@ -5457,7 +5590,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         // user can see what's already there and navigate into it.
         const { folders: exFolders, files: exFiles, pages: exPages, groups: exGroups } = fbGetExistingAtCurrentLevel();
         const { folders: totalFolders, files: totalFiles } = fbCountAll();
-        const extColorMap: Record<string, string> = { pdf: '#ef4444', ppt: '#f97316', pptx: '#f97316', doc: '#3b82f6', docx: '#3b82f6', xls: '#10b981', xlsx: '#10b981', mp4: '#06b6d4', mov: '#06b6d4', zip: '#a855f7', rar: '#a855f7', png: '#ec4899', jpg: '#ec4899', jpeg: '#ec4899' };
+        const extColorMap: Record<string, string> = { pdf: '#ef4444', ppt: '#f97316', pptx: '#f97316', doc: '#3b82f6', docx: '#3b82f6', xls: '#10b981', xlsx: '#10b981', mp4: '#06b6d4', mov: '#06b6d4', avi: '#06b6d4', mkv: '#06b6d4', webm: '#06b6d4', zip: '#a855f7', rar: '#a855f7', png: '#ec4899', jpg: '#ec4899', jpeg: '#ec4899' };
         const fmtSz = (sz: number) => sz < 1024 ? `${sz} B` : sz < 1048576 ? `${(sz / 1024).toFixed(1)} KB` : `${(sz / 1048576).toFixed(1)} MB`;
         // Windows-Explorer-style date, e.g. "7/25/2025 10:50 AM". Tolerates raw
         // strings, epoch numbers, and Mongo extended-JSON ({ $date }).
@@ -5720,7 +5853,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                           <div key={vff.id} style={{ borderBottom: fi < lvFiles.length - 1 ? `1px solid ${T.border}` : 'none', background: T.bg }}>
                             <div className="flex items-center gap-2.5 px-3 py-2">
                               <div className="flex-shrink-0 w-7 h-7 rounded-md flex items-center justify-center" style={{ background: `${extColor}14`, border: `1px solid ${extColor}28`, color: extColor }}>
-                                <FileIcon size={13} />
+                                {['mp4', 'mov', 'avi', 'mkv', 'webm'].includes(ext) ? <Video size={13} /> : <FileIcon size={13} />}
                               </div>
                               <div className="flex-1 min-w-0">
                                 {vff.isEditingName ? (
@@ -5906,7 +6039,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                     onMouseLeave={e => { if (fbHasWork() && !folderBuilderUploading) (e.currentTarget as HTMLElement).style.background = T.orange; }}>
                     {folderBuilderUploading
                       ? <><div className="w-3 h-3 rounded-full animate-spin border-2 border-white/30 border-t-white" /> Creating…</>
-                      : <><Upload size={13} /> Create ({totalFolders}f · {totalFiles}fi)</>
+                      : <><Upload size={13} /> Create</>
                     }
                   </button>
                 </div>
@@ -6073,64 +6206,81 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           </div>
         </div>
       )}
+      {/* ── Hide / Show to students: Yes / No ─────────────────────────────── */}
+      <VisibilityConfirmModal
+        target={visibilityTarget}
+        saving={isSavingVisibility}
+        onNo={() => setVisibilityTarget(null)}
+        onYes={confirmVisibility}
+      />
       {/* ── Viewers ──────────────────────────────────────────────────────────────── */}
       {showZipViewer && <ZipViewer fileUrl={currentZipUrl} fileName={currentZipName} onClose={() => setShowZipViewer(false)} />}
 
 {showPDFViewer && (
-  <PDFViewer 
-    fileUrl={currentPDFUrl} 
-    fileName={currentPDFName} 
-    fileId={currentPDFFileId} 
-    entityType={selectedNode?.type} 
-    institution={selectedNode?.originalData?.institution || ""} 
-    courses={selectedNode?.originalData?.courses || ""} 
-    entityId={selectedNode?.id} 
-    tabType={activeTab || ""} 
-    subcategory={activeSubcategory || ""} 
-    folderPath={getCurrentNavState().currentFolderPath} 
-    apiBaseUrl={API_BASE_URL} 
-    onClose={() => { 
-      setShowPDFViewer(false); 
-      setCurrentPDFUrl(""); 
-      setCurrentPDFName(""); 
-      setCurrentPDFFileId(""); 
-    }} 
-    isTeacher={true} 
-    initialMcqs={[]} 
-    sampleLiveLink="https://example.com/live-mcq-sample"
-    breadcrumbs={breadcrumbs}  // ← Add this
-    onNavigateToCourse={() => {
-      // Optional: handle course navigation when clicking course breadcrumb
-      if (courseId) {
-        router.push(`${parentSection.href}?courseId=${courseId}`);
-      }
+  <PDFViewer
+    teacherMode
+    fileUrl={currentPDFUrl}
+    fileName={currentPDFName}
+    fileId={currentPDFFileId}
+    entityType={selectedNode?.type}
+    institution={selectedNode?.originalData?.institution || ""}
+    courses={selectedNode?.originalData?.courses || ""}
+    entityId={selectedNode?.id}
+    tabType={activeTab || ""}
+    subcategory={activeSubcategory || ""}
+    folderPath={getCurrentNavState().currentFolderPath}
+    apiBaseUrl={API_BASE_URL}
+    courseId={courseId || ""}
+    hierarchy={breadcrumbs.map(b => b.label)}
+    // Course Setup › Resource Type › PDF › MCQ (on unless turned off) / Exercise
+    mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.mcq !== false}
+    exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.exercise === true}
+    configuredLanguages={configuredLanguages}
+    onDownload={() => {
+      const a = document.createElement("a");
+      a.href = typeof currentPDFUrl === "string" ? currentPDFUrl : "";
+      a.download = currentPDFName || "document.pdf";
+      a.click();
+    }}
+    onClose={() => {
+      setShowPDFViewer(false);
+      setCurrentPDFUrl("");
+      setCurrentPDFName("");
+      setCurrentPDFFileId("");
     }}
   />
 )}
    {showPPTViewer && (
-  <PPTViewer 
-    isOpen={showPPTViewer} 
-    onClose={() => { 
-      setShowPPTViewer(false); 
-      setCurrentPPTUrl(""); 
-      setCurrentPPTName(""); 
-      setCurrentPPTFileId(""); 
-    }} 
-    pptUrl={currentPPTUrl} 
-    title={currentPPTName} 
-    totalSlides={20}  // You might want to calculate actual slides
-    fileId={currentPPTFileId} 
-    entityType={selectedNode?.type || ""} 
-    entityId={selectedNode?.id || ""} 
-    tabType={toBackendTab(activeTab)} 
-    subcategory={activeSubcategory} 
-    folderPath={getCurrentNavState().currentFolderPath} 
-    apiBaseUrl={API_BASE_URL} 
-    isTeacher={true}
-    breadcrumbs={breadcrumbs}  // ← ADD THIS
-    currentCourseName={courseStructureResponse?.data?.courseName || "Course"}  // ← ADD THIS
-    currentCourseId={courseId || ""}  // ← ADD THIS
+  <PPTViewer
+    teacherMode
+    onClose={() => {
+      setShowPPTViewer(false);
+      setCurrentPPTUrl("");
+      setCurrentPPTName("");
+      setCurrentPPTFileId("");
+    }}
+    pptUrl={currentPPTUrl}
+    title={currentPPTName}
+    hierarchy={breadcrumbs.map(b => b.label)}
+    fileId={currentPPTFileId}
+    entityType={selectedNode?.type || ""}
+    entityId={selectedNode?.id || ""}
+    tabType={toBackendTab(activeTab)}
+    subcategory={activeSubcategory}
+    folderPath={getCurrentNavState().currentFolderPath}
+    apiBaseUrl={API_BASE_URL}
+    courseId={courseId || ""}
     viewerMode={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.viewer}
+    // Course Setup › Resource Type › PPT › MCQ (on unless turned off) / Exercise
+    mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.mcq !== false}
+    exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.exercise === true}
+    configuredLanguages={configuredLanguages}
+    onDownload={() => {
+      const a = document.createElement("a");
+      a.href = currentPPTUrl;
+      a.download = currentPPTName || "presentation.pptx";
+      a.click();
+    }}
   />
 )}
       {/* Word Viewer */}
@@ -6138,15 +6288,27 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   <WordViewer
     fileUrl={currentWordUrl}
     fileName={currentWordName}
+    fileId={currentWordFileId}
+    entityType={selectedNode?.type || ""}
+    entityId={selectedNode?.id || ""}
+    tabType={toBackendTab(activeTab)}
+    subcategory={activeSubcategory}
+    folderPath={getCurrentNavState().currentFolderPath}
+    apiBaseUrl={API_BASE_URL}
+    courseId={courseId || ""}
+    // Course Setup › Resource Type › Word › MCQ (on unless turned off) / Exercise
+    mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.mcq !== false}
+    exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.exercise === true}
+    configuredLanguages={configuredLanguages}
     onClose={() => {
       setShowWordViewer(false);
       setCurrentWordUrl("");
       setCurrentWordName("");
+      setCurrentWordFileId("");
     }}
     isTeacher={true}
     breadcrumbs={breadcrumbs}
     currentCourseName={courseStructureResponse?.data?.courseName || "Course"}
-    
   />
 )}
 
@@ -6240,6 +6402,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           }}
           apiBaseUrl={API_BASE_URL}
           isTeacher={true}
+          courseId={courseId || ""}
+          hierarchy={breadcrumbs.map(b => b.label)}
+          // Course Setup › Resource Type › Video › MCQ (on unless turned off) / Exercise
+          mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.mcq !== false}
+          exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.exercise === true}
+          configuredLanguages={configuredLanguages}
         />
       )}
     </>

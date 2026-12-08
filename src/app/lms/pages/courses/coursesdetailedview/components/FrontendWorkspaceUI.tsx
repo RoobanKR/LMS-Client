@@ -21,7 +21,7 @@ import { createPortal } from 'react-dom';
 import DOMPurify from 'dompurify';
 import {
   ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Circle, CircleDot, FileText, Info,
-  ListOrdered, Loader2, MoreHorizontal, Play, Send, X,
+  ListOrdered, Loader2, MoreHorizontal, Play, Save, Send, X,
 } from 'lucide-react';
 
 export const FONT = "var(--font-poppins), 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
@@ -87,15 +87,17 @@ const CSS = `
 
 /* Top bar: exercise on the left, question navigation centred, Run / Submit on the right. */
 .fw-top { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; column-gap: 16px; row-gap: 8px;
-  min-height: 58px; padding: 7px 16px; background: #fff; border-bottom: 1px solid ${UI.border}; flex-shrink: 0; position: relative; z-index: 20; }
+  min-height: 52px; padding: 8px 16px; background: #fff; border-bottom: 1px solid ${UI.border}; flex-shrink: 0; position: relative; z-index: 20; }
 .fw-top-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .fw-titles { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.fw-trail { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 16px; color: ${UI.muted}; }
-.fw-trail > span { overflow: hidden; text-overflow: ellipsis; min-width: 2ch; max-width: 34%; flex-shrink: 1; }
+/* Where the exercise sits: one small row under the top bar. */
+.fw-trail { display: flex; align-items: center; gap: 4px; min-width: 0; height: 26px; padding: 0 16px; overflow: hidden; white-space: nowrap;
+  font-size: 11.5px; line-height: 16px; color: ${UI.muted}; background: ${UI.soft}; border-bottom: 1px solid ${UI.border}; flex-shrink: 0; }
+.fw-trail > span { overflow: hidden; text-overflow: ellipsis; min-width: 2ch; flex-shrink: 1; }
 .fw-trail > span:last-child { color: ${UI.text}; font-weight: 500; }
 .fw-trail > svg { flex-shrink: 0; color: ${UI.faint}; }
 .fw-title-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.fw-title { margin: 0; min-width: 0; font-size: 14.5px; line-height: 21px; font-weight: 600; color: ${UI.navy}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fw-title { margin: 0; min-width: 0; font-size: 15.5px; line-height: 22px; font-weight: 600; color: ${UI.navy}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fw-top-mid { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .fw-count { min-width: 50px; text-align: center; font-size: 13px; font-weight: 600; color: ${UI.navy}; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fw-top-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; min-width: 0; }
@@ -118,6 +120,7 @@ const CSS = `
 .fw-finish:hover:not(:disabled) { background: #15803d; }
 .fw-ghost { background: #fff; color: ${UI.navy}; border-color: ${UI.border}; }
 .fw-ghost:hover:not(:disabled) { background: ${UI.soft}; border-color: #D9D6CE; }
+.fw-ghost.is-saved { color: ${UI.green}; background: #F0FDF4; border-color: #BBF7D0; }
 .fw-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 6px; flex-shrink: 0;
   border: 1px solid ${UI.border}; background: #fff; color: ${UI.text}; cursor: pointer;
   transition: background-color .12s ease, border-color .12s ease, color .12s ease; }
@@ -304,6 +307,14 @@ type TopBarProps = {
   submitting?: boolean;
   submitDisabled?: boolean;
   submitTitle?: string;
+  /** This question's submitted code is unchanged: Submit reads "Submitted". */
+  submitted?: boolean;
+  /** Save keeps the code on this computer (nothing is submitted); `saved`
+   *  while the code is unchanged since the last Save. */
+  onSave?: () => void;
+  saved?: boolean;
+  /** Mock Preview: an X at the far right closes it. */
+  onClose?: () => void;
   // Timer / proctoring / messages (You Do) — sits before Run.
   extra?: React.ReactNode;
 };
@@ -311,22 +322,13 @@ type TopBarProps = {
 export function WorkspaceTopBar(p: TopBarProps) {
   const trail = p.trail.filter(Boolean);
   return (
+    <>
     <header className="fw-top">
       <div className="fw-top-left">
         <button type="button" className="fw-icon fw-tip fw-tip-start" data-tip="Back" aria-label="Back" onClick={p.onBack}>
           <ArrowLeft size={17} />
         </button>
         <div className="fw-titles">
-          {trail.length > 0 && (
-            <nav className="fw-trail" aria-label="Breadcrumb">
-              {trail.map((t, i) => (
-                <React.Fragment key={`${i}-${t}`}>
-                  {i > 0 && <ChevronRight size={12} aria-hidden="true" />}
-                  <span title={t}>{t}</span>
-                </React.Fragment>
-              ))}
-            </nav>
-          )}
           <div className="fw-title-row">
             <h1 className="fw-title" title={p.title}>{p.title}</h1>
             <button type="button" className="fw-icon-sm fw-tip" data-tip="Exercise info" aria-label="Exercise info" onClick={p.onInfo}>
@@ -373,14 +375,41 @@ export function WorkspaceTopBar(p: TopBarProps) {
         <button type="button" className="fw-btn fw-run" onClick={p.onRun} title="Run your code and refresh the preview">
           <Play size={14} fill="currentColor" /> Run
         </button>
+        {p.onSave && (
+          <button
+            type="button"
+            className={`fw-btn fw-ghost${p.saved ? ' is-saved' : ''}`}
+            onClick={p.onSave}
+            title={p.saved ? 'Saved on this computer. Your code is here when you come back.' : 'Save your code. Nothing is submitted; it is here when you come back.'}
+          >
+            {p.saved ? <CheckCircle2 size={14} /> : <Save size={14} />}
+            {p.saved ? 'Saved' : 'Save'}
+          </button>
+        )}
         {p.onSubmit && (
           <button type="button" className="fw-btn fw-submit" onClick={p.onSubmit} disabled={p.submitting || p.submitDisabled} title={p.submitTitle || 'Submit this question'}>
-            {p.submitting ? <Loader2 size={15} className="animate-spin" /> : <Send size={14} />}
-            {p.submitting ? 'Submitting…' : 'Submit'}
+            {p.submitting ? <Loader2 size={15} className="animate-spin" /> : p.submitted ? <CheckCircle2 size={14} /> : <Send size={14} />}
+            {p.submitting ? 'Submitting…' : p.submitted ? 'Submitted' : 'Submit'}
+          </button>
+        )}
+        {p.onClose && (
+          <button type="button" className="fw-icon fw-tip fw-tip-end" data-tip="Close preview" aria-label="Close preview" onClick={p.onClose}>
+            <X size={17} />
           </button>
         )}
       </div>
     </header>
+    {trail.length > 0 && (
+      <nav className="fw-trail" aria-label="Breadcrumb" title={trail.join(' › ')}>
+        {trail.map((t, i) => (
+          <React.Fragment key={`${i}-${t}`}>
+            {i > 0 && <ChevronRight size={11} aria-hidden="true" />}
+            <span>{t}</span>
+          </React.Fragment>
+        ))}
+      </nav>
+    )}
+    </>
   );
 }
 

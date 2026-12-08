@@ -1,5 +1,6 @@
 "use client"
 import { skillList } from '@/lib/skillLabels';
+import { exerciseLanguages } from '@/lib/codeLanguages';
 import { getToken } from "@/lib/session";
 import { useAttemptSession } from "./useAttemptSession";
 import { hostOf } from "@/lib/frameEmbed";
@@ -446,7 +447,7 @@ const convertExerciseToProblems = (exercise: Exercise): ProblemData[] => {
                 // questions without the field — is a stdin/stdout program, so start
                 // from a read-input / print-output skeleton, not a `return` stub.
                 if (question.executionType !== 'function') {
-                    const lang = String(question.solutions?.language || question.allowedLanguages?.[0] || exercise.programmingSettings?.selectedLanguages?.[0] || 'python').toLowerCase();
+                    const lang = String(question.solutions?.language || question.allowedLanguages?.[0] || exerciseLanguages(exercise)[0] || 'python').toLowerCase();
                     // (Keep the literal "input(" out of this comment — isFunctionStyle
                     // treats any `input(` as stdin I/O and would skip the function harness.)
                     return lang.includes('python')
@@ -1518,9 +1519,10 @@ export default function CodeEditor({
                 allowedLanguages = question.allowedLanguages.map(lang => lang.toLowerCase());
             }
 
-            // 2. If not, use the exercise's programming settings
-            if (allowedLanguages.length === 0 && exercise.programmingSettings?.selectedLanguages) {
-                allowedLanguages = exercise.programmingSettings.selectedLanguages.map(lang => lang.toLowerCase());
+            // 2. If not, use the exercise's languages (programmingSettings, or
+            //    exerciseInformation for tests saved by the You Do assessment form)
+            if (allowedLanguages.length === 0 && exerciseLanguages(exercise).length > 0) {
+                allowedLanguages = exerciseLanguages(exercise).map((lang: string) => lang.toLowerCase());
             }
 
             // 3. If still empty, default to the question's solution language
@@ -5332,8 +5334,8 @@ else:
                                         return tm != null ? <InfoRow label="Total Marks" value={`${tm}`} theme={theme} /> : null;
                                     })()}
                                     <InfoRow label="Questions" value={`${exercise.questions?.length ?? 0}`} theme={theme} />
-                                    {exercise.programmingSettings?.selectedLanguages?.length > 0 && (
-                                        <InfoRow label="Languages" value={skillList(exercise.programmingSettings.selectedLanguages)} theme={theme} />
+                                    {exerciseLanguages(exercise).length > 0 && (
+                                        <InfoRow label="Languages" value={skillList(exerciseLanguages(exercise))} theme={theme} />
                                     )}
                                     {exercise.availabilityPeriod?.startDate && (
                                         <InfoRow label="From" value={new Date(exercise.availabilityPeriod.startDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} theme={theme} />
@@ -5623,10 +5625,10 @@ else:
                                     <span style={{ fontSize: 11, fontWeight: 700, color: '#1a1a2e', fontFamily: FONT, textTransform: 'capitalize' }}>{exercise.exerciseType}</span>
                                 </div>
                             )}
-                            {exercise.programmingSettings?.selectedLanguages?.length > 0 && (
+                            {exerciseLanguages(exercise).length > 0 && (
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 16px', borderBottom: '1px solid #f0f0f7' }}>
                                     <span style={{ fontSize: 12, fontWeight: 600, color: '#3a3a52', fontFamily: FONT }}>Languages</span>
-                                    <span style={{ fontSize: 11, fontWeight: 700, color: '#1a1a2e', fontFamily: FONT }}>{skillList(exercise.programmingSettings.selectedLanguages)}</span>
+                                    <span style={{ fontSize: 11, fontWeight: 700, color: '#1a1a2e', fontFamily: FONT }}>{skillList(exerciseLanguages(exercise))}</span>
                                 </div>
                             )}
                             {exercise.evaluationSettings && (

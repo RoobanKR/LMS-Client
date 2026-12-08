@@ -28,7 +28,7 @@ import { toast } from 'react-toastify';
 // The endpoint enforces auth + per-user rate limits and uses the same runtime
 // pins as the server codeJudge.
 import { runOnPiston, type RunResult } from '@/lib/pistonClient';
-import { normalizeLanguage, type SupportedLanguage } from '@/lib/codeLanguages';
+import { normalizeLanguage, exerciseLanguages, type SupportedLanguage } from '@/lib/codeLanguages';
 
 // ─── Extracted 2026-08-30 into `./programming/` — see also
 // `programming/types.ts`, `programming/styles.ts`, `programming/constants.ts`,
@@ -80,6 +80,15 @@ import {
   buildFunctionRunSource, buildFullProgramRunSource,
 } from './programming/utils/pistonHelpers';
 import { QuestionApprovalBanner, RequestApproveButton, deriveApprovalContext } from "@/app/lms/pages/courses/components/questionforms/QuestionApprovalBanner";
+
+/** The test's languages for this form: the exercise's own (programmingSettings,
+ *  or exerciseInformation for tests saved by the You Do assessment form, where
+ *  programmingSettings stays empty), else the list the caller passed. */
+const formLanguagesOf = (exerciseData: any): string[] => {
+  const own = exerciseLanguages(exerciseData?.fullExerciseData);
+  if (own.length > 0) return own;
+  return Array.isArray(exerciseData?.selectedLanguages) ? exerciseData.selectedLanguages : [];
+};
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // MAIN COMPONENT
@@ -553,7 +562,7 @@ const getQuotaForDiff = useCallback((d: Diff): number => {
   // it in sync with each loaded question.
   const [hintsOpen, setHintsOpen] = useState<boolean>(true);
   const [codeSetupLanguage, setCodeSetupLanguage] = useState<string>(() => {
-    const langs: string[] = (exerciseData as any)?.fullExerciseData?.programmingSettings?.selectedLanguages || [];
+    const langs: string[] = formLanguagesOf(exerciseData);
     return langs[0] || 'Python';
   });
 
@@ -3834,7 +3843,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                   if (errs.solutionCode && v.trim()) setErrs(p => { const n = { ...p }; delete n.solutionCode; return n; });
                 }}
                 disabled={isFormDisabled}
-                languages={(exerciseData as any)?.fullExerciseData?.programmingSettings?.selectedLanguages}
+                languages={formLanguagesOf(exerciseData).length > 0 ? formLanguagesOf(exerciseData) : (exerciseData as any)?.fullExerciseData?.programmingSettings?.selectedLanguages}
                 language={codeSetupLanguage}
                 onLanguageChange={setCodeSetupLanguage}
                 solutionError={touched.has('solutionCode') ? errs.solutionCode : undefined}
@@ -4880,7 +4889,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
             return allSaved;
           })()}
           selectedLanguages={
-            exerciseData.fullExerciseData?.programmingSettings?.selectedLanguages || ['Python']
+            formLanguagesOf(exerciseData).length > 0 ? formLanguagesOf(exerciseData) : ['Python']
           }
           exerciseIsGraded={exerciseIsGraded}
           onClose={() => setShowMockModal(false)}

@@ -48,7 +48,7 @@ import {
 import ProblemNavigator from "./ProblemNavigator"
 import {
   LANGUAGE_CONFIG, STARTER_CODE,
-  normalizeLanguage, detectLanguageFromFilename,
+  normalizeLanguage, detectLanguageFromFilename, exerciseLanguages, starterFitsLanguage,
   type SupportedLanguage,
 } from "@/lib/codeLanguages"
 import {
@@ -128,9 +128,10 @@ const SERVER_TRACE_LANG: Partial<Record<SupportedLanguage, string>> = {
 }
 
 // ─── Props ──────────────────────────────────────────────────────────────────
-/** You Do Mock tests only — passed by YouDo/MockMultiFileTest, which owns the
- *  attempt, the proctoring and the clock. Absent everywhere else, so I Do /
- *  We Do / preview behave exactly as before. */
+/** You Do programming tests (Mock and Final) — passed by YouDo/MockMultiFileTest,
+ *  which owns the attempt, the proctoring and the clock. The Visualize button
+ *  is off while it is set. Absent everywhere else, so I Do / We Do / preview
+ *  behave exactly as before. */
 export interface MultiFileExamHooks {
   /** Shown in the header between the question paginator and the actions
    *  (the attempt's timer, the trainer-message bell). */
@@ -143,11 +144,32 @@ export interface MultiFileExamHooks {
   /** Live Dashboard hooks. */
   onQuestionChange?: (fromQuestionId: string | null, toQuestionId: string | null) => void
   onAnswerSaved?: (questionId: string) => void
+  /** A reopened attempt: the question the student was on when it closed —
+   *  the editor opens there instead of at question 1. */
+  initialQuestionId?: string | null
+}
+
+/** Slide exercises (a PPT slide / PDF page): the editor runs in `preview`
+ *  mode (nothing goes to the exercise answers), but Run tests / Submit are
+ *  judged by the slide exercise's own endpoint — hidden test cases stay on
+ *  the server — and a submit is stored there as an attempt. */
+export interface SlidePracticeHooks {
+  judge: (req: {
+    questionId: string
+    language: string
+    files: { path: string; content: string; isEntryPoint?: boolean }[]
+    version?: string | null
+    queue_token: string
+    submit: boolean
+  }) => Promise<any>
+  /** After a stored submit: how it went and which attempt it was. */
+  onSubmitted?: (r: { questionId: string; passed: number; total: number; attemptNo?: number }) => void
 }
 
 interface MultiFileCodeEditorProps {
   /** Use the real editor with disposable work and grading, never student persistence. */
   preview?: boolean
+  practice?: SlidePracticeHooks
   exercise?: any
   theme?: "light" | "dark"
   courseId?: string
@@ -159,6 +181,8 @@ interface MultiFileCodeEditorProps {
   onBack?: () => void
   onCloseExercise?: () => void
   onNavigateToBreadcrumb?: (level: "course" | "hierarchy" | "category") => void
+  /** Trainer's Mock Preview: an X at the top toolbar's far right closes it. */
+  onClosePreview?: () => void
   courseName?: string
   hierarchy?: string[]
   exam?: MultiFileExamHooks
@@ -181,10 +205,43 @@ const formatExerciseTime = (seconds: number | null): string => {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
 }
 
+// A question's picture (e.g. a class diagram), shown the way the trainer set
+// it: alignment and size are the question form's. Click opens it full size.
+const escAttr = (s: string) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+const questionImageHtml = (url: string, alignment?: string, sizePercent?: number): string => {
+  const justify = alignment === "right" ? "flex-end" : alignment === "center" ? "center" : "flex-start"
+  const pct = Math.min(100, Math.max(10, Number(sizePercent) || 100))
+  return `<div style="display:flex;justify-content:${justify};margin:10px 0"><img src="${escAttr(url)}" alt="Question image" title="Click to enlarge" style="max-width:${pct}%;height:auto;margin:0;border-radius:8px;border:1px solid #e4e4ed;cursor:zoom-in" /></div>`
+}
+// The question form's content blocks: text (HTML), code and image.
+const questionBlocksHtml = (blocks: any[]): string =>
+  blocks.map((b: any) => {
+    if (!b) return ""
+    if (b.type === "text") return String(b.value ?? "")
+    if (b.type === "code") {
+      const code = String(b.value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      return `<pre style="background:${escAttr(b.bgColor || "#f5f5f5")};border-radius:8px;padding:10px 14px;font-size:12.5px;overflow-x:auto;line-height:1.6;margin:6px 0"><code>${code}</code></pre>`
+    }
+    if (b.type === "image" && b.url) return questionImageHtml(b.url, b.alignment, b.sizePercent)
+    return ""
+  }).join("")
+
+// The problem statement as HTML. A question's description is a plain string,
+// a { text, imageUrl } object (the picture goes under the text) or the
+// question form's blocks — the picture used to be dropped here, so students
+// never saw a question's diagram.
 const getQuestionHtml = (q: any): string => {
   if (!q) return ""
-  if (typeof q.description === "string") return q.description
-  if (q.description?.text) return q.description.text
+  const d = q.description
+  if (typeof d === "string") return d
+  if (Array.isArray(d)) return questionBlocksHtml(d)
+  if (d && typeof d === "object") {
+    if (Array.isArray(d.text) && d.text.length) return questionBlocksHtml(d.text)
+    if (Array.isArray(d.contentBlocks) && d.contentBlocks.length) return questionBlocksHtml(d.contentBlocks)
+    let html = typeof d.text === "string" ? d.text : ""
+    if (typeof d.imageUrl === "string" && d.imageUrl) html += questionImageHtml(d.imageUrl, d.imageAlignment, d.imageSizePercent)
+    return html
+  }
   return ""
 }
 
@@ -276,6 +333,7 @@ const seedFiles = (lang: SupportedLanguage): FileNode[] => {
 // ═══════════════════════════════════════════════════════════════════════════════
 export default function MultiFileCodeEditor({
   preview = false,
+  practice,
   exercise,
   theme = "light",
   courseId,
@@ -287,6 +345,7 @@ export default function MultiFileCodeEditor({
   onBack,
   onCloseExercise,
   onNavigateToBreadcrumb,
+  onClosePreview,
   courseName,
   hierarchy = [],
   exam,
@@ -312,6 +371,14 @@ export default function MultiFileCodeEditor({
   const [sideView, setSideView] = useState<"explorer" | "search" | null>(null)
   const [isFull, setIsFull] = useState(false)
   const [showQDrawer, setShowQDrawer] = useState(false)
+  // A question picture opened full size (click it in the description).
+  const [zoomImg, setZoomImg] = useState<string | null>(null)
+  useEffect(() => {
+    if (!zoomImg) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setZoomImg(null) }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [zoomImg])
 
   // ─── Run / terminal state ───────────────────────────────────────────────────
   const [termLines, setTermLines] = useState<TermLine[]>([])
@@ -441,8 +508,9 @@ export default function MultiFileCodeEditor({
   // sys.settrace (lib/pythonTracer.ts); Java, C, C++, JavaScript, TypeScript
   // and Go are instrumented and traced on the compiler service. The button
   // follows the selected language, which is always clamped to the languages
-  // the trainer configured, so every configured language gets it.
-  const canVisualize = selectedLanguage === "python" || !!SERVER_TRACE_LANG[selectedLanguage]
+  // the trainer configured, so every configured language gets it. Not in a
+  // You Do test (exam mode): there it would step through the answer.
+  const canVisualize = !examMode && (selectedLanguage === "python" || !!SERVER_TRACE_LANG[selectedLanguage])
 
   const [fullExercise, setFullExercise] = useState<any>(exercise || null)
 
@@ -543,7 +611,8 @@ export default function MultiFileCodeEditor({
 
   // ─── Available languages from exercise ──────────────────────────────────────
   const availableLanguages = useMemo<SupportedLanguage[]>(() => {
-    const raw = exData?.programmingSettings?.selectedLanguages ?? exercise?.programmingSettings?.selectedLanguages ?? []
+    // programmingSettings, or exerciseInformation for tests saved by the You Do assessment form.
+    const raw = [exData, exercise].map(exerciseLanguages).find((l) => l.length > 0) ?? []
     const normalized = (raw as string[]).map(normalizeLanguage).filter((l): l is SupportedLanguage => !!l)
     // Keep the trainer's order (dedupe only) so the default (first) language matches the instructions page.
     const unique = normalized.filter((l, i) => normalized.indexOf(l) === i)
@@ -782,10 +851,15 @@ export default function MultiFileCodeEditor({
 
     // seedFiles() creates one empty entry file; if the question shipped a
     // Starter Code, drop it into that file's content so the student opens
-    // to the author's scaffold instead of a blank editor.
+    // to the author's scaffold instead of a blank editor — only when it is
+    // written in that language (the question's Code Setup language, else
+    // told from the code): a test moved from Python to Java opens a blank
+    // Main.java, not the Python starter inside it.
+    const starterDeclared: string | undefined =
+      typeof cq.starterCode === "string" && cq.codeSetupLanguage ? String(cq.codeSetupLanguage) : undefined
     const seedWithAuthorStarter = (lang: SupportedLanguage): FileNode[] => {
       const seed = seedFiles(lang)
-      if (authoredStarter && seed[0]) seed[0].content = authoredStarter
+      if (authoredStarter && seed[0] && starterFitsLanguage(authoredStarter, lang, starterDeclared)) seed[0].content = authoredStarter
       return seed
     }
 
@@ -1987,7 +2061,16 @@ export default function MultiFileCodeEditor({
           })()
           let response: Response
           try {
-            response = await fetch(`${API}/api/run/judge`, {
+            response = practice
+              ? await practice.judge({
+                  questionId: String(questionId),
+                  language: selectedLanguage,
+                  files: submitFiles.map((file) => ({ path: file.path, content: file.content, isEntryPoint: file.isEntryPoint })),
+                  version: exerciseLanguageVersion(exData, selectedLanguage),
+                  queue_token: queueToken,
+                  submit: !dryRun,
+                })
+              : await fetch(`${API}/api/run/judge`, {
               method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ language: selectedLanguage,
                 files: submitFiles.map((file) => ({ path: file.path, content: file.content, isEntryPoint: file.isEntryPoint })),
@@ -2005,6 +2088,9 @@ export default function MultiFileCodeEditor({
           const judged = await response.json()
           if (!response.ok) throw new Error(judged.error || 'Preview evaluation failed')
           previewData = { score: judged.score, status: judged.status, evaluationBreakdown: previewEvaluation(judged) }
+          if (practice && !dryRun) practice.onSubmitted?.({
+            questionId: String(questionId), passed: judged.passed || 0, total: judged.total || 0, attemptNo: judged.attempt?.attemptNo,
+          })
         }
         res = { data: { success: true, data: previewData } }
       } else res = await axios.post(`${API}/courses/answers/submit-multiple-files`, payload, {
@@ -2013,13 +2099,20 @@ export default function MultiFileCodeEditor({
     } catch (netErr: any) {
       // Network / 5xx / auth failure. The answer was NOT evaluated — the
       // Test Result panel says so and offers Try again; no false "wrong".
+      // The server's message is often [{ key, value }]: always hand the panel
+      // text, or React throws and the whole test page goes blank.
+      const rawMsg = netErr?.response?.data?.message
+      const serverMsg = Array.isArray(rawMsg)
+        ? rawMsg.map((m: any) => (m && typeof m === "object" ? m.value ?? m.message ?? "" : String(m ?? ""))).filter(Boolean).join(" ")
+        : rawMsg && typeof rawMsg === "object" ? String(rawMsg.value ?? rawMsg.message ?? "")
+        : rawMsg ? String(rawMsg) : ""
       showResult({
         status: 'submission-failed',
         cases: [],
         message: 'Submission failed',
-        errorDetail: netErr?.response?.data?.message || netErr?.message || 'Network error — your answer was not evaluated.',
+        errorDetail: serverMsg || netErr?.message || 'Network error — your answer was not evaluated.',
       })
-      return { ok: false, message: netErr?.message || "network error" }
+      return { ok: false, message: serverMsg || netErr?.message || "network error" }
     }
 
     // Build the TestResult state from the server-authored breakdown. The
@@ -2237,7 +2330,8 @@ export default function MultiFileCodeEditor({
         } catch { /* localStorage may be unavailable in some embed contexts */ }
 
         const exName = exercise?.exerciseInformation?.exerciseName || "Exercise"
-        toast.success(preview ? 'Mock preview completed. No student submission saved.'
+        toast.success(practice ? 'Submitted — your attempt is saved. You can retake it any time.'
+          : preview ? 'Mock preview completed. No student submission saved.'
           : opts?.auto && opts?.reason ? `"${exName}" submitted — ${opts.reason}.`
           : opts?.auto ? `Time's up! "${exName}" submitted successfully.`
           : `"${exName}" submitted successfully`)
@@ -2250,14 +2344,16 @@ export default function MultiFileCodeEditor({
       } else {
         log("error", `Submission failed: ${result.message}`)
         toast.error(`Submission failed: ${result.message || "unknown error"}`)
-        if (opts?.auto) toast.error("Auto-submit failed. Please submit manually.")
+        // Exam mode: the test page ends the attempt itself — no "submit manually".
+        if (opts?.auto && !examMode) toast.error("Auto-submit failed. Please submit manually.")
         isSubmitGuardRef.current = false
         return false
       }
     } catch (e: any) {
       log("error", `Submission error: ${e?.message || e}`)
       toast.error(`Submission error: ${e?.message || e}`)
-      if (opts?.auto) toast.error("Auto-submit failed. Please submit manually.")
+      // Exam mode: the test page ends the attempt itself — no "submit manually".
+      if (opts?.auto && !examMode) toast.error("Auto-submit failed. Please submit manually.")
       isSubmitGuardRef.current = false
       return false
     } finally {
@@ -2287,6 +2383,16 @@ export default function MultiFileCodeEditor({
   useEffect(() => {
     exam?.registerFinalSubmit?.((reason: string) => finalSubmitRef.current(reason))
   }, [exam?.registerFinalSubmit])
+
+  // Exam mode, a reopened attempt: open the question the student was on.
+  const resumedAtRef = useRef(false)
+  useEffect(() => {
+    const want = exam?.initialQuestionId
+    if (resumedAtRef.current || !want || questions.length === 0) return
+    resumedAtRef.current = true
+    const idx = questions.findIndex((q: any) => String(q?._id) === String(want))
+    if (idx > 0) setCurrentQuestionIndex(idx)
+  }, [exam?.initialQuestionId, questions])
 
   // Exam mode: tell the Live Dashboard which question the student is on.
   const shownQuestionIdRef = useRef<string | null>(null)
@@ -2408,7 +2514,15 @@ export default function MultiFileCodeEditor({
       </div>
 
       {/* Problem statement */}
-      <div className="prose prose-sm max-w-none" style={{ color: UI.text, fontSize: 14, lineHeight: 1.6 }} dangerouslySetInnerHTML={{ __html: getQuestionHtml(currentQuestion) || exercise?.exerciseInformation?.description || "<p>Solve the problem using the editor on the right.</p>" }} />
+      <div
+        className="prose prose-sm max-w-none [&_img]:max-w-full [&_img]:h-auto [&_img]:cursor-zoom-in"
+        style={{ color: UI.text, fontSize: 14, lineHeight: 1.6 }}
+        onClick={(e) => {
+          const t = e.target as HTMLElement
+          if (t && t.tagName === "IMG" && (t as HTMLImageElement).src) setZoomImg((t as HTMLImageElement).src)
+        }}
+        dangerouslySetInnerHTML={{ __html: getQuestionHtml(currentQuestion) || exercise?.exerciseInformation?.description || "<p>Solve the problem using the editor on the right.</p>" }}
+      />
 
       {/* Sample Input & Output — the author's info-only sample */}
       {(sampleIn || sampleOut) && (
@@ -2646,6 +2760,11 @@ export default function MultiFileCodeEditor({
     background: active ? UI.mint : UI.panel, color: active ? UI.tealDark : UI.text,
     cursor: "pointer", flexShrink: 0,
   })
+  const closePreviewBtn = onClosePreview ? (
+    <button type="button" onClick={onClosePreview} title="Close preview" aria-label="Close preview" style={toolIconBtn(false)}>
+      <X size={16} />
+    </button>
+  ) : null
   const softBtn: React.CSSProperties = {
     display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, height: 32,
     borderRadius: 6, border: `1px solid ${UI.border}`, background: UI.soft, color: UI.text,
@@ -2654,6 +2773,26 @@ export default function MultiFileCodeEditor({
 
   return (
     <div ref={containerRef} className="flex flex-col h-full w-full" style={{ background: UI.page, color: "#111827", fontFamily: FONT, userSelect: resizing.current ? "none" : "auto" }}>
+      {/* A question picture at full size — click anywhere or Esc closes it. */}
+      {zoomImg && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Question image"
+          onClick={() => setZoomImg(null)}
+          style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "rgba(15,23,42,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, cursor: "zoom-out" }}
+        >
+          <img src={zoomImg} alt="Question image" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", background: "#fff", borderRadius: 8, boxShadow: "0 10px 40px rgba(0,0,0,0.4)" }} />
+          <button
+            type="button"
+            aria-label="Close image"
+            onClick={() => setZoomImg(null)}
+            style={{ position: "absolute", top: 14, right: 18, width: 36, height: 36, borderRadius: 18, border: "none", background: "rgba(255,255,255,0.92)", color: "#111827", fontSize: 22, lineHeight: "36px", cursor: "pointer" }}
+          >
+            ×
+          </button>
+        </div>
+      )}
       {/* TOP TOOLBAR — left: the assignment's name; centre: Notes / Score /
           Info and the time left (in exam mode the page's timer / bell);
           right: the actions on the code (Run Code, Run tests, Visualize,
@@ -2728,7 +2867,9 @@ export default function MultiFileCodeEditor({
 
           {/* Right: the actions on the code (kept as a cell for a link
               question too, so the centre group stays centred). */}
-          {isLinkQ ? <div aria-hidden="true" className="max-lg:hidden" /> : (
+          {isLinkQ ? (closePreviewBtn
+            ? <div className="flex items-center gap-2 flex-shrink-0 lg:justify-self-end lg:justify-end">{closePreviewBtn}</div>
+            : <div aria-hidden="true" className="max-lg:hidden" />) : (
             <div className="flex items-center gap-2 flex-wrap flex-shrink-0 max-lg:flex-shrink lg:justify-self-end lg:justify-end">
               {workspaceActions}
               {visualizeAction}
@@ -2745,6 +2886,7 @@ export default function MultiFileCodeEditor({
               >
                 {availableLanguages.map((lang) => <option key={lang} value={lang}>{LANGUAGE_CONFIG[lang].label}</option>)}
               </select>
+              {closePreviewBtn}
 
             </div>
           )}

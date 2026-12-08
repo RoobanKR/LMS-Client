@@ -4811,7 +4811,8 @@ export function usePedagogyManagement(
                 description: data.description || '',
                 level: data.level || 'Easy',
                 duration: data.duration || 0,
-                index: data.index || 0
+                index: data.index || 0,
+                isAssessment: data.isAssessment === true
             });
 
             // CRITICAL: Set test configuration with a new object reference

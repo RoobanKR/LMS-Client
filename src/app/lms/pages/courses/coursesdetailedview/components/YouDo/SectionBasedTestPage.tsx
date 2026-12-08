@@ -495,16 +495,24 @@ export default function SectionBasedTestPage({
     }
   }
 
+  // ── Reopened attempt: same section, with the time that was left ──────────
+  // The clock runs only while the test is open (useAttemptSession). Set once
+  // the attempt is known: the section to open and the seconds of it already
+  // used (see the resume effect below).
+  const [sectionResume, setSectionResume] = useState<{ index: number; used: number } | null>(null)
+
   // ── Mode A: per-section countdown ─────────────────────────────────────────
-  // Reset & start a fresh countdown whenever the active section changes.
+  // Reset & start a fresh countdown whenever the active section changes — a
+  // reopened section from the time it had left.
   useEffect(() => {
     if (!hasSectionDurations) return
-    const secs = (currentSection?.totalDuration ?? 0) * 60
+    let secs = (currentSection?.totalDuration ?? 0) * 60
     if (secs <= 0) return
+    if (sectionResume && sectionResume.index === activeSectionIndex) secs = Math.max(1, secs - sectionResume.used)
     setSectionTimeLeft(secs)
     const iv = setInterval(() => setSectionTimeLeft(p => Math.max(0, p - 1)), 1000)
     return () => clearInterval(iv)
-  }, [activeSectionIndex, hasSectionDurations]) // eslint-disable-line
+  }, [activeSectionIndex, hasSectionDurations, sectionResume]) // eslint-disable-line
 
   // When section timer reaches 0 → auto-advance to next section or auto-submit last.
   // Fire ONLY on a positive→0 transition so the initial 0 state never triggers it.
@@ -547,6 +555,71 @@ export default function SectionBasedTestPage({
     if (securityConfig.autoSubmitOnTimeout === false) return
     handleFinalSubmit()
   }, [totalTimeLeft, hasSectionDurations]) // eslint-disable-line
+
+  // ── Reopened attempt ──────────────────────────────────────────────────────
+  // The section on screen and the attempt time at which it was entered are
+  // kept on this device per attempt. Reopened: that section opens (earlier
+  // ones count as done), a whole-test timer goes on from duration − time
+  // used, a section timer from its duration − the time used since it was
+  // entered. Without the record (another device), the section durations are
+  // laid end to end over the time used.
+  const sectionMarkKey = attemptSession.attempt?.id ? `yd_section_${attemptSession.attempt.id}` : ""
+  const openedAtRef = useRef(0)
+  const resumeAppliedRef = useRef(false)
+  const markIndexRef = useRef<number | null>(null)    // the section the stored record is for
+  const resumeTargetRef = useRef<number | null>(null) // reopened section, until it is on screen
+  const readSectionMark = (): { index: number; enteredAt: number } | null => {
+    if (!sectionMarkKey) return null
+    try {
+      const m = JSON.parse(localStorage.getItem(sectionMarkKey) || "null")
+      return m && Number.isFinite(m.index) && Number.isFinite(m.enteredAt) ? m : null
+    } catch { return null }
+  }
+  useEffect(() => {
+    if (resumeAppliedRef.current || attemptSession.loading || !attemptSession.attempt || sections.length === 0) return
+    resumeAppliedRef.current = true
+    openedAtRef.current = Date.now()
+    const used = attemptSession.elapsedAtOpenSeconds
+    if (used <= 0) return // a first start
+    const mark = readSectionMark()
+    let index = mark && mark.index >= 0 && mark.index < sections.length ? mark.index : -1
+    let usedInSection = mark && index >= 0 ? Math.max(0, used - mark.enteredAt) : 0
+    if (index < 0) {
+      index = 0
+      let rest = used
+      if (hasSectionDurations) {
+        while (index < sections.length - 1 && rest >= (sections[index].totalDuration || 0) * 60) {
+          rest -= (sections[index].totalDuration || 0) * 60
+          index++
+        }
+      }
+      usedInSection = rest
+    }
+    if (!hasSectionDurations) {
+      const total = (exercise.exerciseInformation?.totalDuration ?? 0) * 60
+      if (total > 0) setTotalTimeLeft(Math.max(1, total - used))
+    }
+    resumeTargetRef.current = index
+    markIndexRef.current = index
+    if (sectionMarkKey) {
+      try { localStorage.setItem(sectionMarkKey, JSON.stringify({ index, enteredAt: Math.max(0, used - usedInSection) })) } catch { /* ignore */ }
+    }
+    if (index > 0) setCompletedSections(new Set(sections.slice(0, index).map(s => s.key)))
+    if (index !== activeSectionIndex) setActiveSectionIndex(index)
+    if (hasSectionDurations) setSectionResume({ index, used: usedInSection })
+  }, [attemptSession.loading, attemptSession.attempt, sections.length]) // eslint-disable-line
+  // Remember the section on screen and when (in attempt time) it was entered.
+  useEffect(() => {
+    if (!sectionMarkKey || !resumeAppliedRef.current) return
+    if (resumeTargetRef.current !== null) {
+      if (activeSectionIndex !== resumeTargetRef.current) return // the reopened section is on its way
+      resumeTargetRef.current = null
+    }
+    if (markIndexRef.current === activeSectionIndex) return // keeps its entry time
+    markIndexRef.current = activeSectionIndex
+    const enteredAt = attemptSession.elapsedAtOpenSeconds + Math.max(0, Math.floor((Date.now() - openedAtRef.current) / 1000))
+    try { localStorage.setItem(sectionMarkKey, JSON.stringify({ index: activeSectionIndex, enteredAt })) } catch { /* ignore */ }
+  }, [sectionMarkKey, activeSectionIndex, attemptSession.loading]) // eslint-disable-line
 
   // ── Helpers for rendering ─────────────────────────────────────────────────
   const selectedLanguages: string[] =

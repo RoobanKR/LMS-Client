@@ -33,6 +33,7 @@ import {
   type ResolvedState,
   type FilterChip,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/assignmentState"
+import { useTickAtNextStart } from "./useTickAtNextStart"
 
 // Shared Poppins-first font stack for this roster-style list.
 const LIST_FONT = "'Poppins','Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
@@ -175,6 +176,8 @@ interface ExercisesProps {
   studentAnswers?: { [section: string]: any }
   isHeaderHidden?: boolean
   onShowHeader?: () => void
+  /** Server clock minus this computer's clock (ms): Start opens by the server's time. */
+  clockOffsetMs?: number
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -444,7 +447,7 @@ function getDifficultyBreakdown(exercise: Exercise): { easy: number; medium: num
   return null
 }
 
-function getExerciseAvailability(exercise: Exercise): {
+function getExerciseAvailability(exercise: Exercise, now: Date = new Date()): {
   status: 'upcoming' | 'available' | 'expired' | 'grace-period' | 'late-attempt'
   message: string
   canStart: boolean
@@ -453,7 +456,6 @@ function getExerciseAvailability(exercise: Exercise): {
   graceTime?: Date | null
   cutOffTime?: Date | null
 } {
-  const now = new Date()
   const startDate = exercise.availabilityPeriod?.startDate ? new Date(exercise.availabilityPeriod.startDate) : null
   const endDate = exercise.availabilityPeriod?.endDate ? new Date(exercise.availabilityPeriod.endDate) : null
   const graceDate = exercise.availabilityPeriod?.gracePeriodAllowed && exercise.availabilityPeriod?.gracePeriodDate
@@ -1232,7 +1234,7 @@ export default function Exercises({
   category, subcategory, courseId, courseName = '', exercises, onExerciseSelect,
   method, topic = '', module = '', nodeType = '',
   hierarchy = [], selectedItem = null, currentHierarchy = [],
-  studentAnswers, isHeaderHidden = false, onShowHeader,
+  studentAnswers, isHeaderHidden = false, onShowHeader, clockOffsetMs = 0,
 }: ExercisesProps) {
   // This list serves We Do assignments and You Do > Practice (same thing, other name).
   const listNoun = isPracticeActivity(method, subcategory) ? 'practice' : 'assignment'
@@ -1271,6 +1273,13 @@ export default function Exercises({
     else { setSortColumn(col); setSortDir('asc') }
     setCurrentPage(1)
   }
+
+  // "Now" by the server's clock when the page knows it (else this computer's),
+  // so Start unlocks at the start time even on a wrong computer clock;
+  // `clockTick` re-renders the list the moment the next item opens.
+  const clockTick = useTickAtNextStart(exercises, clockOffsetMs)
+  const clockNow = () => Date.now() + clockOffsetMs
+  const stateOf = (ex: Exercise) => resolveAssignmentState(ex, studentAnswers, method, subcategory, { now: clockNow() })
 
 const showToast = (message: string, type: 'error' | 'warning' = 'error') => {
   setToast({ message, type })
@@ -1323,7 +1332,7 @@ const filteredExercises = useMemo(
     // matches the "Active" chip filter (§"Search and filters").
     if (filterStatus.length > 0) {
       result = result.filter(ex => {
-        const kind = resolveAssignmentState(ex, studentAnswers, method, subcategory).kind
+        const kind = stateOf(ex).kind
         // Legacy multi-select values map onto the new chip vocabulary.
         return filterStatus.some((f) => {
           if (f === 'active')         return matchesChip(kind, 'active')
@@ -1349,7 +1358,7 @@ const filteredExercises = useMemo(
         case 'start': return ex.availabilityPeriod?.startDate ? new Date(ex.availabilityPeriod.startDate).getTime() : 0
         case 'end': return ex.availabilityPeriod?.endDate ? new Date(ex.availabilityPeriod.endDate).getTime() : 0
         case 'level': return levelRank[(ex.exerciseInformation.exerciseLevel || '').toLowerCase()] ?? 1
-        case 'status': return getExerciseAvailability(ex).canStart ? 1 : 0
+        case 'status': return getExerciseAvailability(ex, new Date(clockNow())).canStart ? 1 : 0
         default: return 0
       }
     }
@@ -1361,7 +1370,7 @@ const filteredExercises = useMemo(
       return sortDir === 'asc' ? cmp : -cmp
     })
   },
-  [exercises, searchQuery, filterLevel, filterStatus, filterDue, dueFrom, dueTo, studentAnswers, method, subcategory, sortColumn, sortDir]
+  [exercises, searchQuery, filterLevel, filterStatus, filterDue, dueFrom, dueTo, studentAnswers, method, subcategory, sortColumn, sortDir, clockOffsetMs, clockTick]
 )
 
 // Dynamically compute rows per page from the actual table-body area height.
@@ -1407,14 +1416,14 @@ const statusCounts = useMemo(() => {
   })
   const counts = { all: scoped.length, active: 0, submitted: 0, pending: 0, missed: 0 }
   scoped.forEach((ex) => {
-    const kind = resolveAssignmentState(ex, studentAnswers, method, subcategory).kind
+    const kind = stateOf(ex).kind
     if (matchesChip(kind, 'active'))    counts.active++
     if (matchesChip(kind, 'submitted')) counts.submitted++
     if (matchesChip(kind, 'pending'))   counts.pending++
     if (matchesChip(kind, 'missed'))    counts.missed++
   })
   return counts
-}, [exercises, searchQuery, studentAnswers, method, subcategory])
+}, [exercises, searchQuery, studentAnswers, method, subcategory, clockOffsetMs, clockTick])
 
 // Which chip is currently pressed. Derived from filterStatus so the
 // dropdown Filter panel and the chip row stay in sync — a chip click
@@ -1482,7 +1491,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
   // pre-start page) still routes to resume.
   // `canResume` also covers a draft past the due date inside a still-open
   // late window (status Missed, action Continue).
-  const hasServerAttempt = resolveAssignmentState(exercise, studentAnswers, method, subcategory).attempt.canResume
+  const hasServerAttempt = stateOf(exercise).attempt.canResume
   const hasLocalDraft = getExerciseAttemptData(exercise._id).inProgress
   const hasResumableAttempt = hasServerAttempt || hasLocalDraft
 
@@ -1558,7 +1567,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       // device), swap to the resume dialog rather than silently
       // overwriting their draft.
       const serverInProgress =
-        resolveAssignmentState(popupExercise.exercise, studentAnswers, method, subcategory).attempt.canResume
+        stateOf(popupExercise.exercise).attempt.canResume
       const localInProgress = getExerciseAttemptData(popupExercise.exercise._id).inProgress
       if (serverInProgress || localInProgress) {
         setResumeModalExercise(popupExercise.exercise)
@@ -1694,8 +1703,8 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       // All formatting lives in ./assignmentState.formatDeadline so the
       // rule set is unit-tested and never diverges by component.
       render: (ex) => {
-        const state = resolveAssignmentState(ex, studentAnswers, method, subcategory)
-        const dl = formatDeadline(state)
+        const state = stateOf(ex)
+        const dl = formatDeadline(state, { now: clockNow() })
         const isUrgent = dl.variant === 'today' || dl.variant === 'tomorrow'
         const isTerminal = dl.variant === 'closed'
         const IconCmp = Clock
@@ -1749,7 +1758,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       // Wider so "In Progress" fits without wrapping.
       className: 'w-[12%] px-3 text-left align-middle text-[13px] text-body whitespace-nowrap',
       render: (ex) => {
-        const s = resolveAssignmentState(ex, studentAnswers, method, subcategory)
+        const s = stateOf(ex)
         // Chip tone comes STRAIGHT from the resolver so the priority
         // decisions (graded > submitted > missed > in-progress > due-soon >
         // active > upcoming) never have to be reconstructed at the render
@@ -1768,7 +1777,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       // row's action lands in the same visual slot.
       className: 'w-[13%] px-2 lg:pl-6 lg:pr-6 text-center align-middle text-[13px] text-body whitespace-nowrap',
       render: (ex) => {
-        const s = resolveAssignmentState(ex, studentAnswers, method, subcategory)
+        const s = stateOf(ex)
 
         // Shared button classes so Start / Continue / View Submission /
         // View Feedback all render at identical dimensions (h-9, 128 px).
@@ -1945,7 +1954,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
           exercise={popupExercise.exercise}
           onConfirm={handleConfirmStart}
           onClose={() => setPopupExercise(null)}
-          availability={getExerciseAvailability(popupExercise.exercise)}
+          availability={getExerciseAvailability(popupExercise.exercise, new Date(clockNow()))}
           hasAttempted={hasExerciseBeenAttempted(popupExercise.exercise, studentAnswers, method, subcategory)}
           limitReached={
             getTestSubmissions(popupExercise.exercise, studentAnswers, method, subcategory) >=
@@ -2108,7 +2117,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
             // reflow the row width). The Status chip carries all other
             // meaning.
             rowClassName={(ex) => {
-              const s = resolveAssignmentState(ex, studentAnswers, method, subcategory)
+              const s = stateOf(ex)
               return s.isUrgent
                 ? 'border-l-[3px] border-l-[#F97316] bg-[#FFF4EC]/70 hover:bg-[#FFF4EC]'
                 : 'border-l-[3px] border-l-transparent'

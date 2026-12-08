@@ -37,6 +37,22 @@ export const SESSION_KEYS = {
   isDummyStudent: "smartcliff_isDummyStudent",
 } as const;
 
+/**
+ * True while a staff account is previewing as a student ("Switch to Student").
+ * Every shell choice must follow this, not the real role, or the student view
+ * comes up inside the trainer's / admin's frame with their menu items.
+ */
+export const isPreviewingAsStudent = (): boolean => {
+  if (!isBrowser()) return false;
+  try {
+    if (localStorage.getItem(SESSION_KEYS.isDummyStudent) === "true") return true;
+    const raw = localStorage.getItem(SESSION_KEYS.roleSwitch);
+    return raw ? JSON.parse(raw)?.isDummyStudent === true : false;
+  } catch {
+    return false;
+  }
+};
+
 // Keys cleared on full logout / 401-redirect. This list matches, exactly, the
 // historical array in queryClient.clearAuthAndRedirect — do not expand it
 // without confirming the behavior change (some cache keys are intentionally

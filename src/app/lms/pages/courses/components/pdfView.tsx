@@ -2,6 +2,7 @@
 import { getToken } from "@/lib/session";
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
+import { fetchFileMcqs } from "./fileMcqList"
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm"
 import {
   X, Download, ZoomIn, ZoomOut, Maximize, Minimize, FileText,
@@ -1795,6 +1796,17 @@ export default function PDFViewer({
   const pageRefs = useRef<(HTMLDivElement | null)[]>([])
 
   const [savedMcqs, setSavedMcqs] = useState<any[]>(initialMcqs || [])
+  // Saved MCQs come from the server: the trainer's resource list carries none,
+  // so a reopened file showed "+ Add MCQ" on slides that already had questions.
+  // Reloading after each save also swaps temporary ids for the saved _ids that
+  // Edit / Delete need.
+  const folderKey = JSON.stringify(Array.isArray(folderPath) ? folderPath : [])
+  const reloadSavedMcqs = useCallback(async () => {
+    if (isStudent || !isTeacher) return
+    const qs = await fetchFileMcqs({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath: JSON.parse(folderKey), fileId })
+    if (qs) setSavedMcqs(qs)
+  }, [apiBaseUrl, entityType, entityId, tabType, subcategory, folderKey, fileId])
+  useEffect(() => { reloadSavedMcqs() }, [reloadSavedMcqs])
   const [showMcqForm, setShowMcqForm] = useState(false)
   const [mcqPageNumber, setMcqPageNumber] = useState(1)
   const [showAnnotationModal, setShowAnnotationModal] = useState(false)
@@ -1920,6 +1932,7 @@ const handleBreadcrumbClick = (crumb: BreadcrumbItem) => {
 
   const handleMcqSave = (questions: any[]) => {
     setSavedMcqs(prev => [...prev, ...questions.map(q => ({ ...q, savedAt: new Date() }))])
+    reloadSavedMcqs()
     if (mcqMode !== "link") setShowMcqForm(false)
   }
 
@@ -2396,7 +2409,7 @@ const handleBreadcrumbClick = (crumb: BreadcrumbItem) => {
                       <span style={{ fontSize: 9, padding: "1px 5px", borderRadius: 3, fontWeight: 700, backgroundColor: isLink ? "rgba(245,158,11,0.2)" : "rgba(124,58,237,0.2)", color: isLink ? "#f59e0b" : "#a78bfa" }}>{isLink ? "live link" : "default"}</span>
                       {page === currentPage && <span style={{ marginLeft: "auto", fontSize: 9, backgroundColor: "#7c3aed", color: "white", padding: "1px 5px", borderRadius: 3 }}>current</span>}
                     </div>
-                    <p style={{ fontSize: 12, color: "#e5e7eb", fontWeight: 500, margin: "0 0 4px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mcq.questionTitle?.replace(/<[^>]*>/g, "").trim() || "Untitled"}</p>
+                    <p style={{ fontSize: 12, color: "#e5e7eb", fontWeight: 500, margin: "0 0 4px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{String(mcq.questionTitle || mcq.mcqQuestion?.questionTitle || "").replace(/<[^>]*>/g, "").trim() || "Untitled"}</p>
                     {isLink && mcq.link && (
                       <p style={{ fontSize: 9, color: "#f59e0b", margin: "2px 0 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>🔗 {mcq.link}</p>
                     )}
@@ -2493,5 +2506,90 @@ const handleBreadcrumbClick = (crumb: BreadcrumbItem) => {
         @keyframes livePulse { 0%, 100% { opacity: 1; transform: scale(1) } 50% { opacity: 0.5; transform: scale(1.4) } }
       `}</style>
     </div>
+  )
+}
+
+// ─── LIVE MCQ LAYER (trainer, on the student PDF viewer in teacher mode) ──────
+// "Live MCQ" from the page's right-click menu: the link-mode question form,
+// the shareable link / QR popup, and the live class stats over a socket —
+// the same pieces this viewer used, for the viewer the trainer now gets.
+export function LiveMcqLayer({
+  openPage, onFormClosed, fileName, institution = "", courses = "", entityId = "",
+  tabType = "", subcategory = "", apiBaseUrl = `${API_ORIGIN}`,
+}: {
+  openPage: number | null
+  onFormClosed: () => void
+  fileName: string
+  institution?: string
+  courses?: string
+  entityId?: string
+  tabType?: string
+  subcategory?: string
+  apiBaseUrl?: string
+}) {
+  const [activeLinks, setActiveLinks] = useState<ActiveLink[]>([])
+  const [generatedLinkData, setGeneratedLinkData] = useState<{ link: string; pageNumber: number; questionCount: number } | null>(null)
+  const [showStatsModal, setShowStatsModal] = useState(false)
+  const liveQuestionIds = activeLinks.map(l => l.liveQuestionId).filter(Boolean)
+  const { students, connected, fetchSnapshot } = useLiveStats(liveQuestionIds, apiBaseUrl, liveQuestionIds.length > 0)
+  useEffect(() => {
+    liveQuestionIds.forEach(id => fetchSnapshot(id))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveQuestionIds.join(","), fetchSnapshot])
+
+  return (
+    <>
+      {activeLinks.length > 0 && !showStatsModal && (
+        // The corner button places itself 56 px down / 16 px in from its box:
+        // a zero-size box at the screen's right edge, under the viewer's bar.
+        <div style={{ position: "fixed", top: 70, right: 0, width: 0, height: 0, zIndex: 50 }}>
+          <ActiveLinksCorner activeLinks={activeLinks} students={students} onClick={() => setShowStatsModal(true)} />
+        </div>
+      )}
+      {activeLinks.length > 0 && (
+        <FloatingStatsButton students={students} connected={connected} activeLinks={activeLinks} onClick={() => setShowStatsModal(true)} />
+      )}
+      {openPage !== null && (
+        <MCQQuestionForm
+          initialPageNumber={openPage}
+          onClose={onFormClosed}
+          onSave={() => {}}
+          onLinkGenerated={(link: string, questionCount: number, liveQuestionId: string) => {
+            setActiveLinks(prev => [...prev, {
+              link, liveQuestionId, pageNumber: openPage, questionCount,
+              createdAt: new Date(), label: `Page ${openPage} · ${questionCount}Q`,
+            }])
+            setGeneratedLinkData({ link, pageNumber: openPage, questionCount })
+            onFormClosed()
+          }}
+          institution={institution}
+          courses={courses}
+          structureType={entityId}
+          tabType={tabType}
+          subcategory={subcategory}
+          fileName={fileName}
+          apiBaseUrl={apiBaseUrl}
+          mcqMode="link"
+        />
+      )}
+      {generatedLinkData && (
+        <GeneratedLinkPopup
+          link={generatedLinkData.link}
+          pageNumber={generatedLinkData.pageNumber}
+          questionCount={generatedLinkData.questionCount}
+          fileName={fileName}
+          onClose={() => setGeneratedLinkData(null)}
+        />
+      )}
+      {showStatsModal && (
+        <LiveStatsModal students={students} connected={connected} activeLinks={activeLinks} onClose={() => setShowStatsModal(false)} />
+      )}
+      <style>{`
+        @keyframes pdfSpin { to { transform: rotate(360deg) } }
+        @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: translateY(0) } }
+        @keyframes slideDown { from { opacity: 0; transform: translateY(-8px) } to { opacity: 1; transform: translateY(0) } }
+        @keyframes livePulse { 0%, 100% { opacity: 1; transform: scale(1) } 50% { opacity: 0.5; transform: scale(1.4) } }
+      `}</style>
+    </>
   )
 }

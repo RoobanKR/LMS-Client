@@ -53,6 +53,8 @@ import AddQuestionForm from "../../components/questionforms/AddQuestionForm";
 import QuestionBankSelector from "../../components/questionforms/mcq/QuestionBankSelector";
 import { API_ORIGIN } from '@/lib/apiBase'
 import StudentMultiFilePreview from './StudentMultiFilePreview';
+import StudentDbPreview from './StudentDbPreview';
+import StudentFrontendPreview from './StudentFrontendPreview';
 
 // ─── Design tokens (parity with QuestionsView) ────────────────────────────────
 const JKT: React.CSSProperties = {
@@ -4150,8 +4152,24 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* Mock Preview Modal */}
-        {showMockPreview && exercise?.questionConfiguration?.programmingQuestionConfiguration?.compilerFileMode === 'multiple' &&
+        {/* Mock Preview: the student's own screen where one exists — the DB
+            compiler for Database exercises, the multi-file editor for
+            multi-file Core Programming — else the generic preview modal. */}
+        {showMockPreview && exercise?.programmingSettings?.selectedModule === 'Database' && exercise?.exerciseType !== 'Combined' ? (
+          <StudentDbPreview
+            exercise={exercise} courseId={courseId} nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}
+            category={activeTab} subcategory={subcategory}
+            trail={[hierarchyData?.courseName, hierarchyData?.moduleName, hierarchyData?.submoduleName, hierarchyData?.topicName, hierarchyData?.subtopicName].filter((name): name is string => !!name)}
+            onClose={() => setShowMockPreview(false)}
+          />
+        ) : showMockPreview && exercise?.programmingSettings?.selectedModule === 'Frontend' && exercise?.exerciseType !== 'Combined' ? (
+          <StudentFrontendPreview
+            exercise={exercise} courseId={courseId} nodeId={nodeId} nodeType={nodeType}
+            category={activeTab} subcategory={subcategory}
+            hierarchy={[hierarchyData?.moduleName, hierarchyData?.submoduleName, hierarchyData?.topicName, hierarchyData?.subtopicName].filter((name): name is string => !!name)}
+            onClose={() => setShowMockPreview(false)}
+          />
+        ) : showMockPreview && exercise?.questionConfiguration?.programmingQuestionConfiguration?.compilerFileMode === 'multiple' &&
           (!exercise?.programmingSettings?.selectedModule || exercise.programmingSettings.selectedModule === 'Core Programming') ? (
           <StudentMultiFilePreview
             exercise={exercise} courseId={courseId} nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}

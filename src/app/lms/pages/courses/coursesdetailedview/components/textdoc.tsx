@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react"
 import { Download, X, FileText, ChevronRight, BookOpen } from "lucide-react"
 import NotesPanel from "./notes-panel"
+import { CloseConfirm } from "./ViewerBar"
 
 // ─── KEYFRAME STYLES ─────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -89,6 +90,8 @@ export default function TxtViewer({
   const [pendingNavCrumb, setPendingNavCrumb] = useState<{ crumb: string; index: number } | null>(null)
   const [notesOpen, setNotesOpen] = useState(false)
   const [shouldLoadSavedNote, setShouldLoadSavedNote] = useState(false)
+  // ✕ asks "Close this file?" first (this viewer is the student's), so a stray click doesn't close it
+  const [askClose, setAskClose] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
   const showNotesButton = notesEnabled
@@ -231,13 +234,9 @@ export default function TxtViewer({
             </button>
           )}
 
-          {/* Red X close button */}
+          {/* Red X close button — asks first */}
           <button
-            onClick={() => {
-              setNotesOpen(false)
-              onNotesStateChange?.(false)
-              onClose()
-            }} style={{
+            onClick={() => setAskClose(true)} style={{
               display: "flex", alignItems: "center", justifyContent: "center",
               width: 32, height: 32, borderRadius: 9, border: "none", cursor: "pointer",
               background: "#FEF2F2", color: "#DC2626", flexShrink: 0, transition: "all 0.15s",
@@ -371,6 +370,20 @@ export default function TxtViewer({
             </div>
           )}
         </div>
+
+        {/* ── "Close this file?" ──────────────────────────────────────────── */}
+        {askClose && (
+          <CloseConfirm
+            name={currentItemTitle || fileName}
+            onNo={() => setAskClose(false)}
+            onYes={() => {
+              setAskClose(false)
+              setNotesOpen(false)
+              onNotesStateChange?.(false)
+              onClose()
+            }}
+          />
+        )}
 
         {/* ── Navigation Confirmation Dialog ──────────────────────────────── */}
         {showNavConfirm && (

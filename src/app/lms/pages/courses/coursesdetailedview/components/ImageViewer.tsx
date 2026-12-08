@@ -1,7 +1,8 @@
 // imageViewer.tsx
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Download, X, ZoomIn, ZoomOut, RotateCw, Maximize2, Minimize2, ChevronLeft, ChevronRight, BookOpen, FileImage } from "lucide-react";
 import NotesPanel from "./notes-panel";
+import { CloseConfirm } from "./ViewerBar";
 
 // ─── KEYFRAME STYLES ─────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -88,6 +89,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   title,
   fileId,
   onClose,
+  isTeacher = false,
   allImages = [],
   currentImageIndex = 0,
   onImageChange,
@@ -116,13 +118,20 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
 
   const showNotesButton = notesEnabled;
 
+  // A student's ✕ (or Esc) asks "Close this file?" first, so a stray click doesn't close it
+  const [askClose, setAskClose] = useState(false);
+  const requestClose = useCallback(() => {
+    if (isTeacher) onClose();
+    else setAskClose(true);
+  }, [isTeacher, onClose]);
+
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) onClose();
+      if (e.key === "Escape" && isOpen) requestClose();
     };
     document.addEventListener("keydown", handleEsc);
     return () => document.removeEventListener("keydown", handleEsc);
-  }, [isOpen, onClose]);
+  }, [isOpen, requestClose]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -296,6 +305,11 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               <ZoomIn size={14} />
             </button>
 
+            {/* Fullscreen — beside zoom, away from ✕ (it sat next to Close, so a click could close the image) */}
+            <button onClick={toggleFullscreen} className="iv-toolbar-btn icon-only" title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}>
+              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
+
             {/* Rotate */}
             <button onClick={handleRotate} className="iv-toolbar-btn icon-only" title="Rotate">
               <RotateCw size={14} />
@@ -316,11 +330,6 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               </button>
             )}
 
-            {/* Fullscreen */}
-            <button onClick={toggleFullscreen} className="iv-toolbar-btn icon-only" title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}>
-              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            </button>
-
             <div style={{ width: 1, height: 22, background: "rgba(0,0,0,0.1)" }} />
 
             {/* Notes Button */}
@@ -333,9 +342,9 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               </button>
             )}
 
-            {/* Close Button */}
+            {/* Close Button — last in the crumbs' row */}
             <button
-              onClick={onClose}
+              onClick={requestClose}
               className="iv-toolbar-btn danger icon-only"
               title="Close"
             >
@@ -525,6 +534,16 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               {currentImageIndex + 1} / {allImages.length}
             </div>
           </>
+        )}
+
+        {/* ── "Close this file?" (students) ───────────────────────────────── */}
+        {askClose && (
+          <CloseConfirm
+            name={displayTitle}
+            where={hasMultipleImages ? `image ${currentImageIndex + 1} of ${allImages.length}` : undefined}
+            onNo={() => setAskClose(false)}
+            onYes={() => { setAskClose(false); onClose(); }}
+          />
         )}
 
         {/* ── Navigation Confirmation Dialog ──────────────────────────────── */}

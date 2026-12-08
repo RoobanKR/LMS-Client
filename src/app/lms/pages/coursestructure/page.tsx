@@ -202,7 +202,7 @@ export default function CourseStructurePage() {
     // the hierarchy and setup stages do, and it is what gates their Program
     // Calendar / Course Structure actions. This is NOT a list and must not be
     // paginated — it is a lookup keyed by course.
-    const { data: coursesRes, isLoading: coursesLoading } = useQuery({
+    const { data: coursesRes, isLoading: coursesLoading, isError: coursesFailed, refetch: refetchCourses, isFetching: coursesFetching } = useQuery({
         queryKey: ['courseStructures', 'summary'],
         queryFn: fetchCourseStructuresSummary,
         staleTime: 30_000,
@@ -298,7 +298,15 @@ export default function CourseStructurePage() {
             }))
             .filter((m) => m.courses.length > 0)
     }, [enrolledOnly, openClientId, allClientMappings, courseStatusFor, enrolledIds])
-    const hierarchyLoading = clientMappingsLoading || (enrolledOnly === true && (enrolledLoading || coursesLoading)) || enrolledOnly === null
+    // Every row's status (and its Set up course / Course Actions button) comes
+    // from the course list, so the tree waits for it — for everyone, not only
+    // trainers. Shown early, a course that IS set up read "Not set up" and
+    // offered Set up course until the list landed (seconds on a slow database),
+    // and a save from there would have made a second record for it.
+    const hierarchyLoading = clientMappingsLoading || coursesLoading || (enrolledOnly === true && enrolledLoading) || enrolledOnly === null
+    // The list failed and there is nothing cached to fall back on: no status
+    // is known, so the tree is not shown at all (see the hierarchy stage).
+    const coursesUnknown = coursesFailed && !coursesRes
 
     // Codes saved this session, before the invalidated query has refetched.
     // Without them, setting up two courses back to back generates the same code
@@ -460,7 +468,38 @@ export default function CourseStructurePage() {
                             />
                         )}
 
-                        {stage.name === 'hierarchy' && (
+                        {stage.name === 'hierarchy' && coursesUnknown && (
+                            <div className="px-3 sm:px-4 pt-3 pb-3">
+                                <div role="alert" className="rounded-xl border border-hairline bg-surface px-5 py-6 text-center">
+                                    <p className="text-sm font-semibold text-heading">Couldn&apos;t check which courses are already set up</p>
+                                    <p className="mt-1 text-xs text-subtle">
+                                        The course list did not load, so each course&apos;s status is unknown. Nothing was changed.
+                                    </p>
+                                    <div className="mt-4 flex items-center justify-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => { refetchCourses() }}
+                                            disabled={coursesFetching}
+                                            className="inline-flex items-center h-8 px-3 rounded-chip bg-brand-strong text-white text-xs font-semibold hover:bg-brand-800 transition-colors disabled:opacity-60"
+                                        >
+                                            {coursesFetching ? 'Trying again…' : 'Try again'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setStage({ name: 'list' })
+                                                router.replace('/lms/pages/coursestructure')
+                                            }}
+                                            className="inline-flex items-center h-8 px-3 rounded-chip border border-hairline bg-surface text-xs font-semibold text-heading hover:bg-ink-50 transition-colors"
+                                        >
+                                            Back to clients
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {stage.name === 'hierarchy' && !coursesUnknown && (
                             <HierarchyPicker
                                 mappings={openClientMappings}
                                 isLoading={hierarchyLoading}

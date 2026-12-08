@@ -76,7 +76,7 @@ import { runOnPiston } from '@/lib/pistonClient';
 import {
   runInteractivePython, isInteractiveTerminalSupported, type InteractiveHandle,
 } from '@/app/lms/pages/courses/reviewSubmission/components/rerun/pyodideRunner';
-import { LANGUAGE_CONFIG, detectLanguageFromFilename, type SupportedLanguage } from '@/lib/codeLanguages';
+import { LANGUAGE_CONFIG, detectLanguageFromFilename, exerciseLanguages as configuredLanguagesOf, type SupportedLanguage } from '@/lib/codeLanguages';
 // Same AI grader the student-side editors call so the review console's
 // AI-based Run Code path lands on the identical breakdown shape.
 import { evaluateWithAi } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/aiEvaluator';
@@ -991,6 +991,8 @@ const OthersReviewPanel = ({
             className="w-full rounded-lg border border-slate-200"
             style={{ height: 520 }}
             title={file.name}
+            // These pages send COEP: Microsoft's viewer loads only as a credentialless frame.
+            {...{ credentialless: "" }}
           />
         )}
         {isText && (
@@ -3286,7 +3288,7 @@ builtins.input = _async_input
   }, [submittedFiles]);
 
   const exerciseLanguages = useMemo(() => {
-    const configured = (selectedExercise?.programmingSettings?.selectedLanguages || []) as string[];
+    const configured = configuredLanguagesOf(selectedExercise) as string[];
     return Array.from(
       new Set(
         [...configured, submissionQuestion?.language]

@@ -9,7 +9,7 @@ import {
   Loader2, LayoutDashboard, BookMarked, GraduationCap, ChevronLeft as ChevronLeftIcon,
   X, Sparkles, Hash, Layers, Eye, CheckCircle, Clock, Search, Filter, LayoutGrid, List, ChevronDown,
   ArrowUpDown, ArrowUp, ArrowDown, Calendar, Type, FileDigit, FolderOpen, Users, Zap,
-  GripVertical, Bookmark, ArrowRight, User, Info, Network, Link2, Pencil,
+  GripVertical, Bookmark, ArrowRight, User, Info, Network, Link2, Pencil, ClipboardCheck,
 } from "lucide-react"
 import VideoPlayer from "../components/video-player"
 import PDFViewer from "../components/pdf-viewer"
@@ -28,6 +28,8 @@ import ImageViewer from "../components/ImageViewer"
 import WordViewer from "../components/word-viewer"
 import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
+import ModuleAssessmentsStudent, { readAssessmentReturn } from "../components/ModuleAssessmentsStudent"
+import { useAssessmentGroups, useServerClockOffset, withAssessmentModuleGroups, isAssessmentModule, assessmentModuleKey } from "@/apiServices/moduleAssessments"
 import { useTheme as useNextTheme } from "next-themes"
 import DBQueryEditor from "@/app/lms/pages/courses/coursesdetailedview/components/db-queryEditor"
 import { toast, ToastContainer } from 'react-toastify'
@@ -67,7 +69,8 @@ import {
   getFileType, getFileUrl, getFileUrlString, formatSubItemName, normalizeKey,
   hasChildItems, hasPedagogyData, shouldShowDownload, downloadFile, openPageInNewTab,
   groupResources,
-  fmtSize, parseSize, parseDate, stampActiveTabOnPlaygrounds, detectUrlType
+  fmtSize, parseSize, parseDate, stampActiveTabOnPlaygrounds, detectUrlType,
+  isShownToStudents
 } from "../components/types/utils"
 
 
@@ -76,6 +79,7 @@ import StudentTestYourSkillsMCQQuestion from "@/app/lms/pages/courses/coursesdet
 import { Loading } from "@/components/loading-ui/loading"
 import { useCourseDetailQuery } from "@/queries/courses"
 import { useQueryClient } from "@tanstack/react-query"
+import { withoutHiddenExercises } from "@/lib/hiddenFromStudents"
 import { queryKeys } from "@/lib/queryKeys"
 import { groupByPhase } from "@/lib/phaseGroups"
 
@@ -203,6 +207,10 @@ export default function LMSPage() {
   const courseId = params?.id as string
   const queryClient = useQueryClient()
   const courseDetailQuery = useCourseDetailQuery(courseId)
+  // Module "Assessment" items in the sidebar (Course Structure's merged You Do
+  // assessment hours), and the server's clock for their Start buttons.
+  const assessmentGroupsQuery = useAssessmentGroups(courseId)
+  const clockOffsetMs = useServerClockOffset(courseId)
 
   // ── Direct-URL gate ──────────────────────────────────────────────────────
   // The course list disables the card for a suspended or dropped student, but
@@ -232,6 +240,12 @@ export default function LMSPage() {
   const load = (k: string) => { if (typeof window !== 'undefined') return localStorage.getItem(k); return null }
 
   const [courseData, setCourseData] = useState<CourseData | null>(null)
+  // The sidebar's Assessment items; an assessment module (Course Structure's
+  // "Assessment" box) has its own even while the list loads.
+  const assessmentGroups = useMemo(
+    () => withAssessmentModuleGroups(assessmentGroupsQuery.data, courseData?.modules as any[] | undefined),
+    [assessmentGroupsQuery.data, courseData?.modules],
+  )
   const [error, setError] = useState<string | null>(null)
   const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null)
   const [selectedMethod, setSelectedMethod] = useState<string>(() => load('lms_student_selected_method') || "")
@@ -477,6 +491,14 @@ useEffect(() => {
   // (`resourcesType.iDo.notes.enabled`). The per-file-type Notes switches only
   // govern the Notes button inside their own viewers.
   const courseNotesEnabled = courseData?.resourcesType?.iDo?.notes?.enabled === true;
+
+  // Course Setup › PPT / PDF / Video / Word › MCQ (quizzes on a slide, page or
+  // moment of a video; on unless turned off) and Exercise (coding questions
+  // there; off unless turned on).
+  const slideToolsFor = (type: "ppt" | "pdf" | "video" | "word") => {
+    const cfg = courseData?.resourcesType?.iDo?.[type] as { mcq?: boolean; exercise?: boolean } | undefined;
+    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true };
+  };
 
   // The open file's Download button (inside every viewer): only when its Allow
   // Download is on (Edit Resource › Visibility) — the same rule as the list.
@@ -942,7 +964,9 @@ const subcategories = useMemo(() => {
           ...(raw.batchAndParticipants || []).map((b: any) => b?.phase),
         ], raw.hiddenPhases)
       : null
-    const info = visiblePhases ? { ...raw, modules: visiblePhases.flatMap((g) => g.items) } : raw
+    // Assessments a trainer hid from students (card ⋮ Hide) — the server
+    // already drops them for students; this covers "Switch to Student".
+    const info = withoutHiddenExercises(visiblePhases ? { ...raw, modules: visiblePhases.flatMap((g) => g.items) } : raw)
     setCourseData(info)
     const hasRestore = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('restoreNodeId')
     if (!hasRestore && !load('lms_student_selected_node_id')) {
@@ -1184,6 +1208,39 @@ const subcategories = useMemo(() => {
       if (!sm) sm = localStorage.getItem('lms_student_selected_method')
       if (!sa) sa = localStorage.getItem('lms_student_selected_activity')
     }
+    // A module "Assessment" item ("asmt-<topic id>") is no course node: reopen
+    // it at its topic's place. A test started from one comes back with the
+    // module as restoreNodeId (the test is stored there) — back to the item.
+    const asmtId = nid && fromUrl && sm === 'you-do' ? (readAssessmentReturn(nid) || nid) : nid
+    // An assessment module opens as its Assessment item, by its own id too (a
+    // test stored on it comes back with the module as restoreNodeId).
+    const asmtModule = asmtId
+      ? (courseData.modules as any[]).find((m: any) => isAssessmentModule(m) && (asmtId === m._id || asmtId === assessmentModuleKey(m._id)))
+      : null
+    if (asmtModule) {
+      handleItemSelect(assessmentModuleKey(asmtModule._id), asmtModule.title, 'assessment', [asmtModule._id])
+      if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
+      setIsLoading(false)
+      return
+    }
+    if (asmtId && asmtId.startsWith('asmt-')) {
+      const topicId = asmtId.slice('asmt-'.length)
+      let parents: string[] | null = null
+      for (const m of courseData.modules as any[]) {
+        if (m.topics?.some((t: any) => t._id === topicId)) { parents = [m._id]; break }
+        const sub = (m.subModules || []).find((sm2: any) => sm2.topics?.some((t: any) => t._id === topicId))
+        if (sub) { parents = [m._id, sub._id]; break }
+      }
+      if (parents) {
+        const [moduleId, subModuleId] = parents
+        handleItemSelect(asmtId, 'Assessment', 'assessment', parents)
+        setExpandedModules(p => new Set(p).add(moduleId))
+        if (subModuleId) setExpandedSubModules(p => new Set(p).add(subModuleId))
+        if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
+        setIsLoading(false)
+        return
+      }
+    }
     if (nid) {
       const restore = (id: string, title: string, type: SelectedItemType, hier: string[], ped?: any) => {
         isRestoringRef.current = true
@@ -1281,12 +1338,14 @@ const subcategories = useMemo(() => {
     return ""
   }
 
+  // A folder the trainer hid ("Hide from students") leaves the list with
+  // everything inside it; hidden items inside a shown folder are not counted.
   return ad.folders
-    .filter((folder: any) => !folder.parentId)  // only root-level folders
+    .filter((folder: any) => !folder.parentId && isShownToStudents(folder))  // only root-level folders
     .map((folder: any) => {
-      const directFiles = folder.files?.length || 0
-      const directSubfolders = folder.subfolders?.length || 0
-      const directPages = folder.pages?.length || 0
+      const directFiles = (folder.files || []).filter(isShownToStudents).length
+      const directSubfolders = (folder.subfolders || []).filter(isShownToStudents).length
+      const directPages = (folder.pages || []).filter(isShownToStudents).length
       const totalItems = directFiles + directSubfolders + directPages
 
       return {
@@ -1317,7 +1376,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
     // parent group accordion when the user drills past Level 1, matching the
     // teacher-side rule in FileUploadModal.tsx (`isTopLevelGroupMember = relPath.length === 1`).
     if (folder.subfolders?.length) {
-      folder.subfolders.forEach((sf: any) => {
+      folder.subfolders.filter(isShownToStudents).forEach((sf: any) => {
         const sfId = sf._id || `sf-${Math.random().toString(36).substr(2, 5)}`
         const sfContents = extractAllFilesFromFolders([sf])
 
@@ -1327,7 +1386,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
           type: 'folder' as ResourceType,
           isFolder: true,
           folderContents: sfContents,
-          fileSize: `${(sf.files?.length || 0) + (sf.subfolders?.length || 0) + (sf.pages?.length || 0)} items`,
+          fileSize: `${(sf.files || []).filter(isShownToStudents).length + (sf.subfolders || []).filter(isShownToStudents).length + (sf.pages || []).filter(isShownToStudents).length} items`,
           uploadedAt: (typeof sf.uploadedAt === 'object' && sf.uploadedAt?.$date) ? sf.uploadedAt.$date : (sf.uploadedAt || sf.updatedAt || sf.createdAt || ""),
           tags: sf.tags || [],
           // Only the subfolder's OWN parentGroupId/groupId — never inherited from the wrapping folder.
@@ -1343,7 +1402,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
     // NOT directly in the group. The teacher-side upload flow only stamps
     // parentGroupId on files when they sit at group root (path.length === 0),
     // so inheriting from folder.groupId here would re-introduce the leak.
-    folder.files?.forEach((file: any) => {
+    folder.files?.filter(isShownToStudents).forEach((file: any) => {
       const ft = getFileType(file.fileUrl, file.fileType, file.fileName)
       const r: Resource = {
         id: file._id || `f-${Math.random().toString(36).substr(2, 5)}`,
@@ -1372,7 +1431,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
 
     // Process pages stored inside this folder (pages[])
     folder.pages?.forEach((page: any) => {
-      if (!page?.combinedCode) return
+      if (!page?.combinedCode || !isShownToStudents(page)) return
       const rawId = page._id
       const pid = (typeof rawId === 'object' && rawId?.$oid) ? rawId.$oid : rawId ? String(rawId) : `p-${Math.random().toString(36).substr(2, 5)}`
       const r: Resource = {
@@ -1418,7 +1477,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
     if (!ad) return []
     const dfs: Resource[] = (ad.files || [])
       .filter((f: any) => !f.folderId &&  // files inside folders surface via getFolders(), not at root
-        (!f.fileSettings || f.fileSettings.showToStudents !== false) &&
+        isShownToStudents(f) &&
         (type === "reference" ? f.isReference === true : getFileType(f.fileUrl, f.fileType, f.fileName) === type && !f.isReference)).map((f: any) => {
           const ft = getFileType(f.fileUrl, f.fileType, f.fileName)
           const r: Resource = {
@@ -1460,7 +1519,7 @@ const extractAllFilesFromFolders = (folders: any[]): Resource[] => {
     if (!fk) return []
     const ad = (cat as any)[fk]
     if (!ad || typeof ad !== 'object' || Array.isArray(ad)) return []
-    return Array.isArray(ad.pages) ? ad.pages.filter((p: PedagogyPage) => p?._id && p?.title && p?.combinedCode) : []
+    return Array.isArray(ad.pages) ? ad.pages.filter((p: PedagogyPage) => p?._id && p?.title && p?.combinedCode && isShownToStudents(p)) : []
   }
 
 const getExercisesForActivity = (): any[] => {
@@ -1707,7 +1766,7 @@ const getExercisesForActivity = (): any[] => {
     else {
       // Programming / Core exercise
       if (selectedMethod === 'you-do' && !practice) {
-        // You Do → youdo/programming (the YouDo editor: exam session, proctoring)
+        // You Do → youdo/programming (the multi-file editor with the exam layer: session, timer, proctoring)
         nav('programming', 'currentProgrammingExercise', {
           exerciseName: exercise.exerciseInformation?.exerciseName || 'Programming Exercise',
           nodeId: selectedItem?.id || '',
@@ -2309,6 +2368,15 @@ const getExercisesForActivity = (): any[] => {
     </div>
   )
 
+  // An assessment module (Course Structure's "Assessment" box) opens as its
+  // Assessment item (the test cards), never as a module with I Do / We Do /
+  // You Do tabs: the Course Overview rows and Continue Learning go through here.
+  const isAsmtModule = (m: any): boolean =>
+    isAssessmentModule(m) || !!assessmentGroups?.some((g) => g.assessmentModule && g.moduleId === String(m?._id))
+  const openModule = (m: any) => isAsmtModule(m)
+    ? handleItemSelect(assessmentModuleKey(String(m._id)), m.title, 'assessment', [m._id])
+    : handleItemSelect(m._id, m.title, 'module', [m._id], m.pedagogy)
+
   // ── Submodule Details "Back" button — steps up one hierarchy level ────────
   const findNodeMeta = useCallback((id: string): { id: string; title: string; type: SelectedItemType; hierarchy: string[]; pedagogy?: any } | null => {
     if (!courseData?.modules) return null
@@ -2458,6 +2526,7 @@ const getExercisesForActivity = (): any[] => {
               courseId={courseId}
               studentProgress={studentProgress}
               topicProgress={courseData?.topicProgress}
+              assessmentGroups={assessmentGroups}
             />
           )}
         </CourseSidebar>
@@ -2497,6 +2566,7 @@ const getExercisesForActivity = (): any[] => {
                   courseId={courseId}
                   studentProgress={studentProgress}
                   topicProgress={courseData?.topicProgress}
+                  assessmentGroups={assessmentGroups}
                 />
               )}
             </CourseSidebar>
@@ -2587,7 +2657,7 @@ const getExercisesForActivity = (): any[] => {
               onSummaryClick={() => setShowSummary(v => !v)}
               onMenuClick={() => setSidebarOpen(v => !v)}
               onNotesClick={() => setShowNotesPanel(v => !v)}
-              tabs={(
+              tabs={selectedItem?.type === 'assessment' ? undefined : (
                 <MainTabs
                   selectedNode={!!selectedItem}
                   activeTab={activeTab}
@@ -2607,7 +2677,7 @@ const getExercisesForActivity = (): any[] => {
             <div className="flex-1 min-w-0 flex flex-col overflow-clip min-h-0 bg-white">
               {/* Secondary tab rows only — the main pedagogy tabs live in the
                   TopBar's left slot (single header row). */}
-              {!isHeaderCollapsed && (
+              {!isHeaderCollapsed && selectedItem?.type !== 'assessment' && (
                 <TabBar
                   selectedNode={!!selectedItem}
                   activeTab={activeTab}
@@ -2679,7 +2749,7 @@ const getExercisesForActivity = (): any[] => {
                         <button
                           onClick={() => {
                             const first = courseData?.modules?.[0]
-                            if (first) handleItemSelect(first._id, first.title, 'module', [first._id], (first as any).pedagogy)
+                            if (first) openModule(first)
                           }}
                           className="inline-flex items-center gap-1.5 rounded-xl text-white font-semibold cursor-pointer transition-transform hover:-translate-y-0.5"
                           style={{ height: 36, padding: '0 16px', fontSize: 12.5, background: `linear-gradient(135deg, ${DETAIL_UI.orangeDeep}, ${DETAIL_UI.orange})`, boxShadow: '0 6px 14px rgba(244,81,22,0.25)' }}
@@ -2821,7 +2891,11 @@ const getExercisesForActivity = (): any[] => {
                     <div className="flex flex-col gap-3 mb-6">
                       {(courseData?.modules || [])
                         .filter((m: any) => !structureSearch.trim() || (m.title || '').toLowerCase().includes(structureSearch.trim().toLowerCase()))
-                        .map((module: any, idx: number) => {
+                        .map((module: any, idx: number, shown: any[]) => {
+                          // An assessment module: one row with no dropdown and no
+                          // number (the modules keep theirs), like the sidebar.
+                          const asmt = isAsmtModule(module)
+                          const num = shown.slice(0, idx).filter((m: any) => !isAsmtModule(m)).length + 1
                           const c = MODULE_PALETTE[idx % MODULE_PALETTE.length]
                           const info = moduleChildInfo(module)
                           const dur = fmtDuration(hoursMap[module._id] || 0)
@@ -2836,18 +2910,24 @@ const getExercisesForActivity = (): any[] => {
                             <div key={module._id} className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm">
                               <div
                                 className="flex items-center gap-2 sm:gap-4 px-3 sm:px-4 py-3 sm:py-3.5 cursor-pointer hover:bg-gray-50 transition-colors"
-                                onClick={() => handleItemSelect(module._id, module.title, 'module', [module._id], (module as any).pedagogy)}
+                                onClick={() => openModule(module)}
                               >
                                 <GripVertical className="w-4 h-4 text-gray-300 flex-shrink-0 hidden sm:block" />
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); toggleModule(module._id) }}
-                                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center flex-shrink-0"
-                                  style={{ background: '#FFF7ED', color: '#F97316' }}
-                                >
-                                  <ChevronRight className="w-4 h-4" style={{ transform: isOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
-                                </button>
-                                <Folder className="w-5 h-5 sm:w-6 sm:h-6 flex-shrink-0" style={{ color: c.icon, fill: c.icon }} />
-                                <span className="font-bold text-[14.5px] sm:text-[16.5px] text-gray-800 truncate min-w-0">{idx + 1}. {module.title}</span>
+                                {asmt ? (
+                                  <span aria-hidden className="w-8 h-8 sm:w-7 sm:h-7 flex-shrink-0" />
+                                ) : (
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); toggleModule(module._id) }}
+                                    className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center flex-shrink-0"
+                                    style={{ background: '#FFF7ED', color: '#F97316' }}
+                                  >
+                                    <ChevronRight className="w-4 h-4" style={{ transform: isOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
+                                  </button>
+                                )}
+                                {asmt
+                                  ? <ClipboardCheck className="w-5 h-5 sm:w-6 sm:h-6 flex-shrink-0" style={{ color: c.icon }} />
+                                  : <Folder className="w-5 h-5 sm:w-6 sm:h-6 flex-shrink-0" style={{ color: c.icon, fill: c.icon }} />}
+                                <span className="font-bold text-[14.5px] sm:text-[16.5px] text-gray-800 truncate min-w-0">{asmt ? module.title : `${num}. ${module.title}`}</span>
                                 {info.n > 0 && (
                                   <span className="hidden sm:inline text-[12.5px] font-bold px-2.5 py-1 rounded-full flex-shrink-0" style={{ background: '#FFEDD5', color: '#F97316' }}>
                                     {info.n} {info.label}
@@ -2864,12 +2944,20 @@ const getExercisesForActivity = (): any[] => {
                                     <User className="w-4 h-4 text-gray-400" />{level}
                                   </span>
                                 )}
-                                <span className="text-[12.5px] sm:text-[14.5px] font-bold flex-shrink-0 sm:w-32 text-right whitespace-nowrap" style={{ color: pct > 0 ? '#059669' : '#9ca3af' }}>
-                                  {pct}%<span className="hidden sm:inline"> Completed</span>
-                                </span>
-                                <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" style={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
+                                {asmt ? (
+                                  <span className="text-[12.5px] sm:text-[14.5px] font-bold flex-shrink-0 sm:w-32 text-right whitespace-nowrap" style={{ color: '#F97316' }}>
+                                    Assessment
+                                  </span>
+                                ) : (
+                                  <span className="text-[12.5px] sm:text-[14.5px] font-bold flex-shrink-0 sm:w-32 text-right whitespace-nowrap" style={{ color: pct > 0 ? '#059669' : '#9ca3af' }}>
+                                    {pct}%<span className="hidden sm:inline"> Completed</span>
+                                  </span>
+                                )}
+                                {asmt
+                                  ? <span aria-hidden className="w-4 h-4 flex-shrink-0" />
+                                  : <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" style={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />}
                               </div>
-                              {isOpen && children.length > 0 && (
+                              {!asmt && isOpen && children.length > 0 && (
                                 <div className="border-t border-gray-100 bg-gray-50/50 px-2 sm:px-4 py-2">
                                   {children.map((ch: any) => (
                                     <div
@@ -2894,8 +2982,28 @@ const getExercisesForActivity = (): any[] => {
                 </div>
               )}
 
+              {/* ── MODULE ASSESSMENTS — the sidebar's "Assessment" item (no tabs) ── */}
+              {selectedItem?.type === 'assessment' && (
+                <div className="sb-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-6 sm:py-6 animate-[fadeIn_.4s_ease_both]">
+                  <ModuleAssessmentsStudent
+                    key={selectedItem.id}
+                    itemKey={selectedItem.id}
+                    groups={assessmentGroups}
+                    groupsLoading={assessmentGroupsQuery.isLoading}
+                    modules={courseData?.modules as any[]}
+                    courseId={courseId}
+                    courseName={courseData?.courseName || ''}
+                    subcategory={subcategories.You_Do.find(s => ASSESSMENT_SUBCATEGORY_KEYS.has(normalizeKey(s.key)))?.key || 'assesment'}
+                    studentAnswers={getStudentAnswers()}
+                    clockOffsetMs={clockOffsetMs}
+                    onExerciseSelect={handleExerciseSelect}
+                    onSectionSubmit={refreshCourseData}
+                  />
+                </div>
+              )}
+
               {/* ── ITEM SELECTED — Overview tab (premium Submodule Details redesign) ── */}
-              {selectedItem && activeTab === "Overview" && (() => {
+              {selectedItem && selectedItem.type !== 'assessment' && activeTab === "Overview" && (() => {
                 const typeLabel = selectedItem.type.charAt(0).toUpperCase() + selectedItem.type.slice(1)
                 const TypeBadgeIcon = detailTypeIcon(selectedItem.type)
                 const hrs = hoursMap[selectedItem.id] || 0
@@ -3016,7 +3124,7 @@ const getExercisesForActivity = (): any[] => {
               })()}
 
               {/* ── ITEM SELECTED — I Do / We Do / You Do tab content ── */}
-              {selectedItem && activeTab !== "Overview" && (
+              {selectedItem && selectedItem.type !== 'assessment' && activeTab !== "Overview" && (
                 <div className="flex-1 min-w-0 overflow-clip min-h-0 flex flex-col p-2 sm:p-3.5 gap-3">
                   {currentFolder && (() => {
                     // If the root folder of this path belongs to a group, inject a group crumb
@@ -3157,6 +3265,8 @@ const getExercisesForActivity = (): any[] => {
                             selectedItem,
                             currentHierarchy,
                             studentAnswers: getStudentAnswers(),
+                            // Start buttons open by the server's clock.
+                            clockOffsetMs,
                           }
 
                           // We Do → regular exercises only. You Do > Practice uses the
@@ -3392,23 +3502,36 @@ const getExercisesForActivity = (): any[] => {
           isOpen={true}
         />
       )}
-      {activeViewer.type === "word" && activeViewer.resource && (
-        <WordViewer
-          onDownload={viewerDownload}
-          isOpen={true}
-          fileUrl={getFileUrl(activeViewer.resource.fileUrl || '')}
-          fileName={activeViewer.resource.title}
-          onClose={closeAllViewers}
-          aiChatEnabled={courseData?.resourcesType?.iDo?.word?.aiChat ?? true}
-          aiSummaryEnabled={courseData?.resourcesType?.iDo?.word?.aiSummary ?? true}
-          notesEnabled={courseData?.resourcesType?.iDo?.notes?.enabled ?? true}
-          hierarchy={viewerTrail("Word")}
-          currentItemTitle={selectedItem?.title}
-          onNotesClick={() => setShowNotesPanel(true)}
-          onNotesStateChange={v => setShowNotesPanel(v)}
-          showNotesPanel={showNotesPanel}
-        />
-      )}
+      {activeViewer.type === "word" && activeViewer.resource && (() => {
+        const loc = getFileMcqLocator()
+        return (
+          <WordViewer
+            onDownload={viewerDownload}
+            isOpen={true}
+            fileUrl={getFileUrl(activeViewer.resource.fileUrl || '')}
+            fileName={activeViewer.resource.title}
+            onClose={closeAllViewers}
+            aiChatEnabled={courseData?.resourcesType?.iDo?.word?.aiChat ?? true}
+            aiSummaryEnabled={courseData?.resourcesType?.iDo?.word?.aiSummary ?? true}
+            notesEnabled={courseData?.resourcesType?.iDo?.notes?.enabled ?? true}
+            hierarchy={viewerTrail("Word")}
+            currentItemTitle={selectedItem?.title}
+            onNotesClick={() => setShowNotesPanel(true)}
+            onNotesStateChange={v => setShowNotesPanel(v)}
+            showNotesPanel={showNotesPanel}
+            // Page quizzes and exercises (Course Setup › Word › MCQ / Exercise)
+            initialMcqs={activeViewer.resource.mcqQuestions || []}
+            fileId={activeViewer.resource.id}
+            entityType={selectedItem?.type || "subtopic"}
+            entityId={selectedItem?.id || ""}
+            tabType={loc.tabType}
+            subcategory={loc.subcategory}
+            folderPath={loc.folderPath}
+            courseId={courseId}
+            {...slideToolsFor("word")}
+          />
+        )
+      })()}
 
 
       {activeViewer.type === "txt" && activeViewer.resource && (
@@ -3448,7 +3571,9 @@ const getExercisesForActivity = (): any[] => {
           }}
         />
       )}
-      {activeViewer.type === "video" && activeViewer.resource && (
+      {activeViewer.type === "video" && activeViewer.resource && (() => {
+        const loc = getFileMcqLocator()
+        return (
         <VideoPlayer
           onDownload={viewerDownload}
           isOpen={true}
@@ -3465,11 +3590,20 @@ const getExercisesForActivity = (): any[] => {
           availableResolutions={activeViewer.resource.availableResolutions || []}
           fileUrlMap={activeViewer.resource.fileUrlMap || {}}
           {...viewerFeaturesFor("video")}
+          // Quizzes and exercises at moments of the video (Course Setup › Video › MCQ / Exercise)
+          {...slideToolsFor("video")}
+          entityType={selectedItem?.type || "subtopic"}
+          entityId={selectedItem?.id || ""}
+          tabType={loc.tabType}
+          subcategory={loc.subcategory}
+          folderPath={loc.folderPath}
+          courseId={courseId}
           onResolutionChange={(resolution, url) => {
             if (activeViewer.resource) setActiveViewer({ ...activeViewer, resource: { ...activeViewer.resource, fileUrl: url, currentResolution: resolution } })
           }}
         />
-      )}
+        )
+      })()}
       {activeViewer.type === "ppt" && activeViewer.resource && (() => {
         const loc = getFileMcqLocator()
         return (
@@ -3483,6 +3617,7 @@ const getExercisesForActivity = (): any[] => {
             onNotesStateChange={v => setShowNotesPanel(v)}
             showNotesPanel={showNotesPanel}
             {...viewerFeaturesFor("ppt")}
+            {...slideToolsFor("ppt")}
             viewerMode={(courseData?.resourcesType?.iDo?.ppt as { viewer?: PptViewerMode } | undefined)?.viewer}
             hierarchy={viewerTrail("PPT")}
             currentItemTitle={selectedItem?.title}
@@ -3494,7 +3629,6 @@ const getExercisesForActivity = (): any[] => {
             subcategory={loc.subcategory}
             folderPath={loc.folderPath}
             courseId={courseId}
-            apiBaseUrl="https://lmsserver-yeve.onrender.com"
           />
         )
       })()}
@@ -3515,6 +3649,7 @@ const getExercisesForActivity = (): any[] => {
             fileId={activeViewer.resource.id}
             courseId={courseId}
             {...viewerFeaturesFor("pdf")}
+            {...slideToolsFor("pdf")}
             hierarchy={viewerTrail("PDF")}
             currentItemTitle={selectedItem?.title}
             onNotesClick={() => setShowNotesPanel(true)}

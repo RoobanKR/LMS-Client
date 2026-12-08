@@ -39,6 +39,7 @@ const RESOURCE_META: Array<{ key: string; label: string; Icon: LucideIcon }> = [
     { key: 'video', label: 'Video', Icon: Video },
     { key: 'ppt', label: 'PPT', Icon: Presentation },
     { key: 'pdf', label: 'PDF', Icon: FileText },
+    { key: 'word', label: 'Word', Icon: FileText },
     { key: 'url', label: 'URL', Icon: Link2 },
     { key: 'aiChat', label: 'AI Chat', Icon: Bot },
     { key: 'aiSummary', label: 'AI Summary', Icon: Sparkles },

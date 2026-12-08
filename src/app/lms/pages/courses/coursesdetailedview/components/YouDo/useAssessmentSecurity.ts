@@ -147,6 +147,12 @@ interface UseAssessmentSecurityOptions {
    */
   durationMinutes?: number;
   /**
+   * With `durationMinutes`: seconds of the attempt already used — a test
+   * closed and opened again counts down from what was left
+   * (useAttemptSession.elapsedAtOpenSeconds).
+   */
+  secondsUsed?: number;
+  /**
    * Seconds left on a countdown the PAGE owns. When provided the hook runs no
    * timer of its own and never calls onTimeUp — it only fires the warning, so
    * the page stays the single source of auto-submit and the two can't both
@@ -173,6 +179,7 @@ export function useAssessmentSecurity({
   config,
   isActive,
   durationMinutes,
+  secondsUsed,
   externalSecondsLeft,
   onTabSwitchViolation,
   onTimeUp,
@@ -321,7 +328,9 @@ export function useAssessmentSecurity({
     if (externalSecondsLeft !== undefined) return;      // page owns the countdown
     if (!durationMinutes || durationMinutes <= 0) return;
 
-    let secs = durationMinutes * 60;
+    // A reopened attempt goes on with the time it had left (at least a tick,
+    // so a used-up one still ends through onTimeUp).
+    let secs = Math.max(1, durationMinutes * 60 - Math.max(0, Math.floor(Number(secondsUsed) || 0)));
     warnedRef.current = false;
 
     timerRef.current = setInterval(() => {
@@ -350,6 +359,7 @@ export function useAssessmentSecurity({
   }, [
     isActive,
     durationMinutes,
+    secondsUsed,
     externalSecondsLeft === undefined,
     config.autoSubmitOnTimeout,
     config.warnBeforeTimeout,

@@ -3,7 +3,9 @@
 export interface CourseNode {
   id: string
   name: string
-  type: "course" | "module" | "submodule" | "topic" | "subtopic"
+  // "assessment": a module's Assessment item (Course Structure merged You Do
+  // assessment hours over several topics) — see withAssessmentNodes.
+  type: "course" | "module" | "submodule" | "topic" | "subtopic" | "assessment"
   children?: CourseNode[]
   level: number
   originalData?: any
@@ -62,6 +64,8 @@ export interface FolderItem {
   subfolders?: FolderItem[]
   tags?: Tag[]
   folderPath?: string
+  /** Hide / Show to students — a hidden folder hides everything inside it. */
+  fileSettings?: { showToStudents: boolean }
 }
 
 export interface SubcategoryData {

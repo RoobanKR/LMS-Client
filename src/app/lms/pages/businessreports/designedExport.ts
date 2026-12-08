@@ -143,6 +143,9 @@ export const reportColumnCentered = (role: ReportColumnRole) => CENTERED_ROLES.h
 /** What the column carries — used to line up alignment, wrapping and
  *  width the same way in every renderer. Header-label matching so a
  *  header rename doesn't silently drop the width for that column. */
+const DAILY_COUNT_COLUMN = /^(?:(?:i do ex|i do mcq|we do|you do|total) (?:questions|submitted|solved|answered|correct)|no\. of questions|solved %|students|attempted by|solved all)$/
+const DAILY_PAIR_COLUMN = /^(?:i do ex|i do mcq|we do|you do|total) \((?:solved|correct) \/ qs\)$/
+
 export function reportColumnRole(header: string, columnIndex: number): ReportColumnRole {
     if (columnIndex === 0) return 'sno'
     const label = (header || '').toLowerCase()
@@ -158,6 +161,10 @@ export function reportColumnRole(header: string, columnIndex: number): ReportCol
         case 'exercise': case 'module › topic': return 'exercise'
         case 'student': return 'person'
     }
+    // Daily Report's count columns ("We Do Questions", "I Do MCQ Correct",
+    // "Solved %") and its item column — also exact, by pattern.
+    if (DAILY_COUNT_COLUMN.test(label) || DAILY_PAIR_COLUMN.test(label)) return 'marks'
+    if (label === 'item') return 'exercise'
     // Order matters: the more specific labels are tested first so
     // "Client ID" and "Client Status" don't fall into the plain
     // "client" bucket, and "Contact Person" doesn't land in the

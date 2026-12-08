@@ -1441,6 +1441,36 @@ console.log('Project utilities available at window.projectUtils');`,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skipSecurityModal, isAssessmentMode, embedded, hasStarted, hasAgreedToSecurity]);
 
+  // ── Reopened attempt: the time that was left, at the same question ─────────
+  // The clock runs only while the test is open (useAttemptSession), so a test
+  // closed and opened again starts its timer at duration − time already used,
+  // and opens the question the student was on.
+  const resumeTimeAppliedRef = useRef(false);
+  useEffect(() => {
+    if (embedded || resumeTimeAppliedRef.current) return;
+    if (!hasStarted || timeLeft == null || attemptSession.loading || !attemptSession.attempt) return;
+    resumeTimeAppliedRef.current = true;
+    const used = attemptSession.elapsedAtOpenSeconds;
+    if (used > 0 && activeSecurity.timerDuration) {
+      setTimeLeft(Math.max(1, Math.round(activeSecurity.timerDuration * 60) - used));
+    }
+  }, [embedded, hasStarted, timeLeft, attemptSession.loading, attemptSession.attempt, attemptSession.elapsedAtOpenSeconds, activeSecurity.timerDuration]);
+  const resumeQuestionAppliedRef = useRef(false);
+  useEffect(() => {
+    const want = attemptSession.resumeQuestionId;
+    if (embedded || resumeQuestionAppliedRef.current || !want || questions.length === 0) return;
+    resumeQuestionAppliedRef.current = true;
+    const idx = questions.findIndex((q: any) => String(q?._id) === String(want));
+    if (idx > 0) setCurrentQuestionIndex(idx);
+  }, [embedded, attemptSession.resumeQuestionId, questions]);
+  // The attempt keeps the question on screen, for the next reopen.
+  const shownQuestionId = (questions[currentQuestionIndex] as any)?._id;
+  const setAttemptQuestion = attemptSession.setCurrentQuestion;
+  useEffect(() => {
+    if (embedded || !hasStarted || !shownQuestionId) return;
+    setAttemptQuestion(String(shownQuestionId));
+  }, [embedded, hasStarted, shownQuestionId, setAttemptQuestion]);
+
   const cleanupAllMedia = useCallback(() => {
     console.log('🧹 Cleaning up all media streams...');
 

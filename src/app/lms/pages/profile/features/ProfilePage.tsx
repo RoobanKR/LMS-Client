@@ -29,6 +29,7 @@ import { toast } from "sonner"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { StudentLayout } from "@/app/lms/component/student/student-layout"
+import { isPreviewingAsStudent } from "@/lib/session"
 import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout"
 import DashboardLayout from "@/app/lms/component/layout"
 import { useProfileUserStatsQuery } from "@/queries/profileStats"
@@ -357,7 +358,8 @@ export default function ProfilePage() {
     )
   }
 
-  const Layout = userRole === 'admin' ? DashboardLayout : userRole === 'student' ? StudentLayout : StaffLayout
+  // Staff previewing as a student get the student shell, not their own.
+  const Layout = userRole === 'student' || isPreviewingAsStudent() ? StudentLayout : userRole === 'admin' ? DashboardLayout : StaffLayout
 
   const navigateToDashboard = () => {
     router.push(userRole === 'admin' ? "/lms/pages/admindashboard" : userRole === 'student' ? "/lms/pages/studentdashboard" : "/lms/pages/dashboard")

@@ -24,7 +24,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, Search, X } from "lucide-react";
+import { CalendarDays, Eye, Search, X } from "lucide-react";
 import DashboardLayout from "@/app/lms/component/layout";
 import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout";
 import LDLayout from "@/app/lms/component/ldshell/LDLayout";
@@ -63,6 +63,9 @@ interface CourseRow {
 }
 
 const REPORTS_PATH = "/lms/pages/reports/performance";
+// The Daily Report (what a course gave on a day / in a date range, and how
+// much each student did); its Back returns here.
+const DAILY_REPORT_PATH = "/lms/pages/reports/daily";
 
 const readShell = (): Shell => {
     if (isPocSession()) return "admin";
@@ -328,11 +331,20 @@ export default function ReportsPage() {
         // Root flex column — consumes the shell's bounded height so the table
         // area can auto-fit. h-full / min-h-0 / flex-col are all load-bearing.
         <div className="flex flex-col h-full min-h-0 min-w-0 p-4 sm:p-6">
-            <div className="shrink-0 mb-4">
-                <h1 className="text-base sm:text-lg font-semibold text-heading tracking-[-0.01em]">Reports</h1>
-                <p className="mt-0.5 text-xs text-subtle">
-                    Every course and its results. Open a course to see its report by exercise or by student.
-                </p>
+            <div className="shrink-0 mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <h1 className="text-base sm:text-lg font-semibold text-heading tracking-[-0.01em]">Reports</h1>
+                    <p className="mt-0.5 text-xs text-subtle">
+                        Every course and its results. Open a course to see its report by exercise or by student.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    onClick={() => router.push(DAILY_REPORT_PATH)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-control bg-brand-strong px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                >
+                    <CalendarDays className="h-3.5 w-3.5" /> Daily Report
+                </button>
             </div>
 
             <div className="shrink-0 mb-3 flex flex-wrap items-center gap-2">

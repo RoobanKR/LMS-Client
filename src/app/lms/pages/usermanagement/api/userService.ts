@@ -68,6 +68,10 @@ export type UsersPageParams = {
   services?: string[];
   serviceModels?: string[];
   statuses?: string[];
+  /** Service Providing Year and Course (lower-cased course names, as the
+   *  filter's options are built): matched on the user's service mapping. */
+  providingYears?: string[];
+  courses?: string[];
   degree?: string;
   department?: string;
   year?: string;
@@ -112,6 +116,9 @@ const buildUsersPageParams = (p: UsersPageParams, isExport = false) => {
   if (p.services?.length) q.services = p.services.join(",");
   if (p.serviceModels?.length) q.serviceModels = p.serviceModels.join(",");
   if (p.statuses?.length) q.statuses = p.statuses.join(",");
+  if (p.providingYears?.length) q.providingYears = p.providingYears.join(",");
+  // JSON, not a comma list: a course name can contain a comma.
+  if (p.courses?.length) q.courses = JSON.stringify(p.courses);
   if (p.degree && p.degree !== "all") q.degree = p.degree;
   if (p.department && p.department !== "all") q.department = p.department;
   if (p.year && p.year !== "all") q.year = p.year;
@@ -157,7 +164,9 @@ export const fetchUsersForExport = async (
   institutionId: string,
   token: string,
   params: Omit<UsersPageParams, "page" | "limit">,
-  onProgress?: (loaded: number, total: number) => void
+  onProgress?: (loaded: number, total: number) => void,
+  // "Select all" passes a longer timeout than the client's default 10 s.
+  opts?: { timeout?: number }
 ): Promise<any[]> => {
   const CHUNK = 5000;
   const rows: any[] = [];
@@ -170,6 +179,7 @@ export const fetchUsersForExport = async (
     const response = await apiClient.get(`/getAll/userAccess/${institutionId}`, {
       headers: { Authorization: `Bearer ${token}` },
       params: buildUsersPageParams({ ...params, page, limit: CHUNK }, true),
+      ...(opts?.timeout ? { timeout: opts.timeout } : {}),
     });
     const batch: any[] = response.data?.Users || [];
     total = typeof response.data?.total === "number" ? response.data.total : batch.length;
@@ -403,6 +413,46 @@ export const bulkSetUserStatus = async (
     console.error('Error bulk updating user status:', error);
     throw error;
   }
+};
+
+// Send Credentials (User Management bulk bar) — POST /user/bulk-send-credentials.
+// Passwords are stored hashed, so the server gives each user a NEW temporary
+// password, mails it with their login email and makes them set their own at
+// the next sign-in (Server: bulkSendCredentials). It takes at most 25 ids a
+// call and spaces the mails out (~1 s a user), so callers send small chunks.
+export type SendCredentialsRow = {
+  _id: string;
+  email: string;
+  name: string;
+  status: "sent" | "failed" | "skipped";
+  reason?: string;
+};
+export type SendCredentialsResult = {
+  sent: number;
+  failed: number;
+  skipped: number;
+  results: SendCredentialsRow[];
+};
+
+export const SEND_CREDENTIALS_CHUNK = 15;
+
+export const bulkSendCredentials = async (
+  userIds: string[],
+  skipSignedIn: boolean,
+  token: string
+): Promise<SendCredentialsResult> => {
+  if (!token) {
+    throw new Error('Authentication token not found');
+  }
+  const response = await apiClient.post(
+    `/user/bulk-send-credentials`,
+    { userIds, skipSignedIn },
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: 120000,
+    }
+  );
+  return response.data;
 };
 
 // Reassign Users: ADD one service to many users. Additive — every user keeps

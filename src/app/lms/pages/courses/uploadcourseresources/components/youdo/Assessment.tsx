@@ -14,7 +14,7 @@ import {
   List, Code, Layers, Brain, FlaskConical, PenLine, Settings,
   X, AlertTriangle, ChevronLeft, ChevronsLeft, ChevronRight as ChevronRightIcon, ChevronsRight,
   Check, Calendar, Search, RefreshCw, Activity, Users, ClipboardCheck,
-  GraduationCap, ChevronDown,
+  GraduationCap, ChevronDown, CalendarClock, Eye, EyeOff,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useQuery } from "@tanstack/react-query";
@@ -28,6 +28,15 @@ import { useYouDoExercises } from "@/app/lms/pages/courses/hooks/useYouDoExercis
 // Unified with We_Do — see QuestionsTest.tsx for context.
 import AddQuestionForm from "@/app/lms/pages/courses/components/questionforms/AddQuestionForm";
 import QuestionsTest from "./QuestionsTest";
+// Module Assessments (the course sidebar's "Assessment" item) — the same
+// records and actions as this list, laid out as cards.
+import ModuleAssessmentsView, {
+  type AsmtStatus, type CardMenuItem, type ModuleAssessmentCardData,
+} from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView";
+import {
+  cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel,
+} from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat";
+import { groupKeyForExercise, type AssessmentGroup } from "@/apiServices/moduleAssessments";
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
@@ -114,6 +123,9 @@ interface AssessmentRecord {
    * (dashboard hidden), the safer default.
    */
   hasParticipants?: boolean;
+  /** Card ⋮ "Hide from students": students don't get this assessment at all
+   *  (server drops it from their course data and refuses to open it). */
+  hiddenFromStudents: boolean;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -316,6 +328,40 @@ const SetupStatusBadge: React.FC<{ setup: AssessmentSetup }> = ({ setup }) => {
   );
 };
 
+// Approval pill next to an assessment's name — shown to the creator while the
+// approval workflow runs, and kept as a quiet green marker once approved.
+const ApprovalPill: React.FC<{ asm: AssessmentRecord }> = ({ asm }) => {
+  if (!asm.approvalStatus) return null;
+  const isReRequest = asm.approvalStatus === 'in_progress' && asm.resubmissionCount > 0;
+  const meta = asm.approvalStatus === 'approved'
+    ? { label: 'Approved', color: '#059669', bg: 'rgba(5,150,105,0.10)' }
+    : asm.approvalStatus === 'rejected'
+      ? { label: 'Rejected', color: '#dc2626', bg: 'rgba(220,38,38,0.10)' }
+      : isReRequest
+        ? { label: asm.approvalStepRole ? `Re-requested · ${asm.approvalStepRole}` : 'Re-requested', color: '#6d28d9', bg: 'rgba(109,40,217,0.10)' }
+        : { label: asm.approvalStepRole ? `Waiting: ${asm.approvalStepRole}` : 'Waiting Approval', color: '#b45309', bg: 'rgba(245,158,11,0.12)' };
+  return (
+    <span
+      title={
+        asm.approvalStatus === 'in_progress'
+          ? `${isReRequest ? 'Approval re-requested' : 'Pending approval'}${asm.approvalStepRole ? ` from ${asm.approvalStepRole}` : ''} — students cannot see this yet.`
+          : asm.approvalStatus === 'approved'
+            ? 'Approved — visible to students.'
+            : 'Rejected — not visible to students.'
+      }
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 4,
+        padding: '3px 8px', borderRadius: 999,
+        fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap',
+        background: meta.bg, color: meta.color, flexShrink: 0,
+      }}
+    >
+      <Clock size={11} strokeWidth={2.5} />
+      {meta.label}
+    </span>
+  );
+};
+
 // Moved out of the component body so the `assessments` useMemo can reference
 // it from above. The function is pure — it doesn't read any component state
 // or hooks — so this is a no-op behavior change, only a scoping change.
@@ -407,7 +453,86 @@ const transformExerciseToAssessment = (ex: any): AssessmentRecord => {
     // AssessmentRecord interface note above for why this stays permanently
     // true once flipped.
     hasParticipants: !!src.hasParticipants,
+    hiddenFromStudents: src.hiddenFromStudents === true || src.hiddenFromStudents === "true",
   };
+};
+
+// ─── Hidden from students: card pill + Yes / No ──────────────────────────────
+// Same look as Course Resources' Hide / Show (Coursecontent.tsx), which can't
+// be imported here: Coursecontent imports this file.
+const HiddenFromStudentsBadge: React.FC = () => (
+  <span
+    className="flex-shrink-0 inline-flex items-center gap-1"
+    title="Hidden from students"
+    style={{
+      fontSize: 9.5, fontWeight: 800, padding: "2px 7px", borderRadius: 4,
+      textTransform: "uppercase", letterSpacing: "0.07em",
+      background: "rgba(100,116,139,0.12)", color: "#475569",
+      border: "1px solid rgba(100,116,139,0.28)",
+    }}
+  >
+    <EyeOff size={9} />
+    Hidden
+  </span>
+);
+
+const HideFromStudentsConfirm: React.FC<{
+  target: { name: string; hide: boolean } | null;
+  saving: boolean;
+  onNo: () => void;
+  onYes: () => void;
+}> = ({ target, saving, onNo, onYes }) => {
+  if (!target) return null;
+  const { hide, name } = target;
+  return (
+    <div className="fixed inset-0 backdrop-blur-sm flex items-center justify-center z-[1000]"
+      style={{ background: "rgba(0,0,0,0.5)" }}
+      role="dialog" aria-modal="true"
+      aria-label={hide ? "Hide from students" : "Show to students"}>
+      <div className="mx-4 p-6 rounded-2xl"
+        style={{ background: "#ffffff", border: "1.5px solid #eef0f4", width: "100%", maxWidth: "360px", boxShadow: "0 20px 50px rgba(0,0,0,0.15)" }}>
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+            style={{ background: hide ? "rgba(100,116,139,0.12)" : "rgba(5,150,105,0.10)" }}>
+            {hide
+              ? <EyeOff size={20} style={{ color: "#475569" }} />
+              : <Eye size={20} style={{ color: "#059669" }} />}
+          </div>
+          <div>
+            <h3 className="text-[14px] font-bold" style={{ color: "#0F172A" }}>
+              {hide ? "Hide from students?" : "Show to students?"}
+            </h3>
+            <p className="text-[12px] mt-0.5" style={{ color: "#475569" }}>
+              {hide ? "You can show it again any time" : "It will appear in their list again"}
+            </p>
+          </div>
+        </div>
+        <p className="text-[13px] mb-5" style={{ color: "#334155" }}>
+          {hide ? "Students will not see \"" : "Students will see \""}
+          <span style={{ color: "#0F172A", fontWeight: 700 }}>{name}</span>
+          {hide ? "\" in their list, and cannot open it." : "\" in their list."}
+        </p>
+        <div className="flex justify-end gap-3">
+          <button
+            onClick={onNo}
+            disabled={saving}
+            className="px-4 py-2 rounded-xl text-[12px] font-bold transition-all disabled:opacity-60"
+            style={{ background: "#f8fafc", color: "#334155", border: "1.5px solid #eef0f4" }}
+          >
+            No
+          </button>
+          <button
+            onClick={onYes}
+            disabled={saving}
+            className="px-4 py-2 rounded-xl text-[12px] font-bold text-white transition-all flex items-center gap-1.5 disabled:opacity-70 disabled:cursor-not-allowed"
+            style={{ background: hide ? "#475569" : "#059669" }}
+          >
+            {saving ? <><div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />Saving…</> : "Yes"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 // ─── Delete Confirmation Modal ────────────────────────────────────────────────
@@ -930,11 +1055,30 @@ const isAssessmentComplete = (ex: any): boolean => {
   return true;
 };
 
+// ─── Module Assessments ───────────────────────────────────────────────────────
+/**
+ * The list as one module's assessment slot: Course Structure gave You Do
+ * "Assessment" hours to several merged topics (or the whole module), and the
+ * sidebar shows an "Assessment" item after them. The assessments themselves
+ * are this module's own You Do › Assessment records.
+ */
+export interface ModuleAssessmentSlot {
+  /** This slot. */
+  group: AssessmentGroup;
+  /** Every slot of the module — each assessment saved on it shows under one. */
+  moduleGroups: AssessmentGroup[];
+}
+
+// Card status = the record's lifecycle position (see AssessmentRecord.status).
+const SLOT_STATUS: Record<AssessmentRecord["status"], AsmtStatus> = {
+  draft: "draft", scheduled: "upcoming", active: "in_progress", ended: "completed",
+};
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function Assessment({
   nodeId, nodeName, subcategory, subcategoryLabel,
-  courseId, nodeType, hierarchyData, configuredLanguages, batchId,
-}: YouDoProps) {
+  courseId, nodeType, hierarchyData, configuredLanguages, batchId, moduleSlot,
+}: YouDoProps & { moduleSlot?: ModuleAssessmentSlot }) {
   const router = useRouter();
   // Manage Users opens under the section this screen was reached through.
   const sectionHref = useSectionHref();
@@ -976,11 +1120,49 @@ export default function Assessment({
     batchId,
   });
 
-  const rawExercises = useMemo(() => exercisesData?.exercises ?? [], [exercisesData]);
+  const rawExercises = useMemo(() => {
+    const all = exercisesData?.exercises ?? [];
+    // A module slot shows only the module's assessments that belong to it.
+    if (!moduleSlot) return all;
+    return all.filter((ex: any) => groupKeyForExercise(ex, moduleSlot.moduleGroups) === moduleSlot.group.key);
+  }, [exercisesData, moduleSlot]);
   const assessments = useMemo(
     () => rawExercises.map(transformExerciseToAssessment),
     [rawExercises],
   );
+
+  // Module slot: one card per assessment, in schedule order (unscheduled last).
+  const moduleCards = useMemo<ModuleAssessmentCardData[]>(() => {
+    if (!moduleSlot) return [];
+    const startOf = (ex: any) => {
+      const t = new Date(ex?.availabilityPeriod?.startDate || "").getTime();
+      return isNaN(t) ? Infinity : t;
+    };
+    return rawExercises
+      .map((ex: any, i: number) => ({ ex, asm: assessments[i] }))
+      .sort((a: any, b: any) => startOf(a.ex) - startOf(b.ex))
+      .map(({ ex, asm }: { ex: any; asm: AssessmentRecord }) => ({
+        id: String(asm._id || asm.id),
+        name: asm.name,
+        topics: cardTopics(ex, moduleSlot.group),
+        dateLabel: scheduleDateLabel(ex),
+        timeLabel: scheduleTimeLabel(ex),
+        // What the test asks for; before that is configured, what was added.
+        questions: asm.setup.maxQ || (Array.isArray(ex?.questions) ? ex.questions.length : 0) || asm.questions,
+        durationLabel: durationLabel(ex),
+        status: SLOT_STATUS[asm.status] ?? "draft",
+        facts: cardFacts(ex),
+        badges: asm.hiddenFromStudents ? <HiddenFromStudentsBadge /> : undefined,
+      }));
+  }, [moduleSlot, rawExercises, assessments]);
+  // A new slot assessment starts on the slot's topics, timed to its Course
+  // Structure hours.
+  const slotInitialData = useMemo(() => moduleSlot ? {
+    selectedTopics: moduleSlot.group.topics.map(t => ({ id: t.id, title: t.title, level: 1 })),
+    totalDuration: Math.round((moduleSlot.group.hours || 0) * 60) || undefined,
+  } : undefined, [moduleSlot]);
+  // The editor's section to open at (Reschedule → "Schedule").
+  const [focusSection, setFocusSection] = useState<string | undefined>(undefined);
 
   // Preserve the names the JSX further down already uses (`isLoading`,
   // `error`) without changing the rendering branches.
@@ -991,6 +1173,9 @@ export default function Assessment({
     isOpen: false, id: "", name: "", _id: undefined
   });
   const [isDeleting, setIsDeleting] = useState(false);
+  // Card ⋮ Hide from students / Show to students → Yes / No first.
+  const [visibilityTarget, setVisibilityTarget] = useState<{ asm: AssessmentRecord; hide: boolean } | null>(null);
+  const [visibilitySaving, setVisibilitySaving] = useState(false);
   const [showQuestionsTest, setShowQuestionsTest] = useState(false);
   // Grade opens IN PLACE like Manage Questions — same URL, same syllabus
   // rail, only this panel swaps. See the early return below.
@@ -1051,13 +1236,6 @@ export default function Assessment({
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
-
-  // ── CHANGED: toggleDrop stores the button element as anchor ──
-  const toggleDrop = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (openDrop?.id === id) { setOpenDrop(null); return; }
-    setOpenDrop({ id, el: e.currentTarget as HTMLElement });
-  };
 
   // Status menu (the "All Status (20)" control). Closes on outside click and
   // Escape, like the row kebab.
@@ -1183,6 +1361,22 @@ export default function Assessment({
       toast.error(err.message || 'Failed to delete assessment');
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleVisibility = async () => {
+    if (!visibilityTarget) return;
+    const { asm, hide } = visibilityTarget;
+    setVisibilitySaving(true);
+    try {
+      await exerciseApi.setYouDoExerciseVisibility(getEntityType(nodeType), nodeId, asm._id || asm.id, subcategory, !hide);
+      await refetchExercises();
+      toast.success(hide ? 'Hidden from students' : 'Students can see this assessment again');
+      setVisibilityTarget(null);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not change who can see this assessment');
+    } finally {
+      setVisibilitySaving(false);
     }
   };
 
@@ -1403,34 +1597,6 @@ export default function Assessment({
     nodeName, router, sectionHref,
   ]);
 
-  // Grid row layout — tokenised heights (h-8 header, h-11 body) so the
-  // list reads as one system with Client Management / User Management /
-  // Service Mapping. Padding-based row heights were replaced by fixed
-  // heights so the DataTable rhythm is exact.
-  const rowBase: React.CSSProperties = {
-    display: "grid",
-    // Review sits in its own column (was a "Dashboard" kebab entry) — trainers
-    // open it often enough that it shouldn't cost a menu click.
-    // Assessment ID is sized to its CONTENT rather than given a share of the
-    // leftover space: the header reads 83px and a typical exerciseId 79px, so
-    // 96px covers both with air to spare. As a share (it was 0.62fr) it grew
-    // to 200px+ on a wide monitor and sat mostly empty. `minmax(88px,96px)`
-    // lets it give a little back on a cramped workspace without clipping its
-    // header; the long `_id` fallback truncates and is on the title tooltip.
-    // Everything left over now lands in Assessment Name, whose TEXT is capped
-    // at 360px (see the name cell) — so the surplus on a wide screen reads as
-    // whitespace after the name instead of one absurdly long column. The name
-    // also has a 160px floor (it was `minmax(0,1fr)` and collapsed to "Ch…"
-    // in the You Do panel), and the fixed columns are trimmed to what their
-    // content needs. `minWidth: min-content` keeps every row on the summed
-    // track minimums, so a pane narrower than that scrolls sideways (see the
-    // scroll region) instead of clipping Status / Review / Actions.
-    gridTemplateColumns: "minmax(88px,96px) minmax(160px,1fr) 80px 100px 88px 108px 88px 52px",
-    minWidth: "min-content",
-    gap: 8, alignItems: "center", padding: "0 12px",
-    transition: "background-color 0.15s",
-  };
-
   // Manage Questions has priority over the assessment-list loader. Without
   // this order swap, when the user finishes Save & Finish on the create
   // wizard and immediately clicks Manage Questions, a background refetch
@@ -1466,7 +1632,115 @@ export default function Assessment({
     );
   }
 
-  if (isLoading) {
+  // ── Module slot card actions — the list's own handlers. ──
+  const slotAsm = (card: ModuleAssessmentCardData) =>
+    assessments.find(a => String(a._id || a.id) === card.id) || null;
+  const slotRaw = (card: ModuleAssessmentCardData) =>
+    rawExercises.find((e: any) => String(e._id || e.id) === card.id);
+  const openSlotEditor = (asm: AssessmentRecord | null, section?: string) => {
+    setFocusSection(section);
+    setEditingAsm(asm);
+    setShowModal(true);
+  };
+  const manageSlotQuestions = (card: ModuleAssessmentCardData) => {
+    const asm = slotAsm(card);
+    if (!asm) return;
+    const rawEx = slotRaw(card);
+    // Same gate as the list's Manage Questions entry: the question set-up
+    // has to exist before questions can be added to it.
+    const ready = isAssessmentComplete(rawEx)
+      || (asm.questions ?? 0) > 0
+      || (rawEx?.sectionConfigs && Object.keys(rawEx.sectionConfigs).length > 0)
+      || (Array.isArray(rawEx?.questions) && rawEx.questions.length > 0);
+    if (ready) { handleManageQuestion(asm); return; }
+    toast("Set how many questions this assessment has first.");
+    openSlotEditor(asm, rawEx?.isSectionBased ? "Section Details" : "Question Configuration");
+  };
+  const slotMenu = (card: ModuleAssessmentCardData): CardMenuItem[] => {
+    const asm = slotAsm(card);
+    if (!asm) return [];
+    const items: CardMenuItem[] = [
+      asm.hiddenFromStudents
+        ? { key: "visibility", label: "Show to students", icon: <Eye size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: false }) }
+        : { key: "visibility", label: "Hide from students", icon: <EyeOff size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: true }) },
+      { key: "edit", label: "Edit", icon: <Edit2 size={15} />, onSelect: () => openSlotEditor(asm) },
+      { key: "reschedule", label: "Reschedule", icon: <CalendarClock size={15} />, onSelect: () => openSlotEditor(asm, "Schedule") },
+      { key: "details", label: "View Details", icon: <Eye size={15} />, onSelect: () => openAssessmentReport(asm) },
+    ];
+    if (asm.hasParticipants) {
+      items.push({
+        key: "grade", label: "Grade", icon: <GraduationCap size={15} />,
+        onSelect: () => {
+          if (!courseId) { toast.error('Course context is missing — cannot open the grades view for this assessment.'); return; }
+          setGradeAssessment(asm);
+        },
+      });
+    }
+    if (asm.approvalStatus === "rejected") {
+      items.push({ key: "rejection", label: "See rejection", icon: <AlertTriangle size={15} />, onSelect: () => setRejectionViewer(asm) });
+    }
+    if (asm.approvalStatus === "rejected" || asm.hasRejectedQuestions) {
+      items.push({
+        key: "resubmit", label: resubmittingId === (asm._id || asm.id) ? "Requesting…" : "Request Approval",
+        icon: <RefreshCw size={15} />, disabled: !!resubmittingId, onSelect: () => handleResubmit(asm),
+      });
+    }
+    items.push({ key: "delete", label: "Delete", icon: <Trash2 size={15} />, danger: true, onSelect: () => openDeleteModal(asm.id, asm.name, asm._id) });
+    return items;
+  };
+
+  // ── A topic's list: the same cards, page by page, under its toolbar. ──
+  // Manage Users houses the live-dashboard controls too (Reports, Message All,
+  // Live Screens, Check Answer), so it gets the full hierarchy context for
+  // its deep links.
+  const openManageUsers = (asm: AssessmentRecord) => {
+    const q = new URLSearchParams({
+      exerciseId: asm._id || asm.id || '',
+      assessmentId: asm._id || asm.id || '',
+      assessmentName: asm.name || '',
+      nodeId: nodeId || '',
+      nodeType: nodeType || '',
+      subcategory: subcategoryLabel || subcategory || '',
+      courseId: courseId || '',
+      moduleName: hierarchyData?.moduleName || '',
+      submoduleName: hierarchyData?.submoduleName || '',
+      topicName: hierarchyData?.topicName || nodeName || '',
+      subtopicName: hierarchyData?.subtopicName || '',
+      tabType: 'You_Do',
+    }).toString();
+    router.push(`${sectionHref("manageUsers")}?${q}`);
+  };
+  const topicMenu = (card: ModuleAssessmentCardData): CardMenuItem[] => {
+    const asm = slotAsm(card);
+    const items = slotMenu(card);
+    if (!asm) return items;
+    const at = items.findIndex(i => i.key === "details") + 1;
+    items.splice(at, 0, { key: "users", label: "Manage Users", icon: <Users size={15} />, onSelect: () => openManageUsers(asm) });
+    return items;
+  };
+  // A notification's deep link may carry either id.
+  const highlightAsm = highlightExerciseId
+    ? assessments.find(a => a._id === highlightExerciseId || a.id === highlightExerciseId)
+    : undefined;
+  const topicCards: ModuleAssessmentCardData[] = moduleSlot ? [] : currentAssessments.map(asm => {
+    const ex = rawExercises.find((e: any) => (e._id || e.id) === (asm._id || asm.id));
+    const saved = cardTopics(ex);
+    return {
+      id: String(asm._id || asm.id),
+      name: asm.name,
+      // Saved without topics: the topic this list belongs to.
+      topics: saved.length ? saved : (nodeName ? [{ id: String(nodeId), title: nodeName }] : []),
+      dateLabel: scheduleDateLabel(ex),
+      timeLabel: scheduleTimeLabel(ex),
+      questions: asm.setup.maxQ || (Array.isArray(ex?.questions) ? ex.questions.length : 0) || asm.questions,
+      durationLabel: durationLabel(ex),
+      status: SLOT_STATUS[asm.status] ?? "draft",
+      facts: cardFacts(ex),
+      badges: <>{asm.hiddenFromStudents && <HiddenFromStudentsBadge />}<ApprovalPill asm={asm} /><SetupStatusBadge setup={asm.setup} /></>,
+    };
+  });
+
+  if (isLoading && !moduleSlot) {
     return (
       <div className="flex flex-col items-center justify-center py-16" style={{ background: T.bg }}>
         <div className="w-8 h-8 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: T.blue, borderTopColor: 'transparent' }} />
@@ -1479,6 +1753,20 @@ export default function Assessment({
     <div className="flex flex-col h-full overflow-hidden" style={{ fontFamily: "'Poppins','Poppins',-apple-system,sans-serif", background: T.bg }}>
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');`}</style>
 
+      {moduleSlot ? (
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5" style={{ scrollbarWidth: "thin", scrollbarColor: `${T.border} transparent` }}>
+          <ModuleAssessmentsView
+            role="trainer"
+            items={moduleCards}
+            loading={isLoading}
+            error={error}
+            onRetry={() => { refetchExercises(); }}
+            onAdd={() => openSlotEditor(null)}
+            onManageQuestions={manageSlotQuestions}
+            menuFor={slotMenu}
+          />
+        </div>
+      ) : (<>
       {/* ── Header bar ── */}
       <div className="flex-shrink-0" style={{ background: T.bg }}>
 
@@ -1521,6 +1809,10 @@ export default function Assessment({
             ml-auto, primary action separated by a slim vertical divider.
             Same shape We_Do assignments and every other admin list use. */}
         <div className="px-3 sm:px-4 md:px-6 pt-3 pb-2 flex items-center gap-2 flex-wrap min-w-0">
+          {/* Search + filters only when there is a list to narrow: with one
+              assessment they are noise. Kept while one is still set, so it
+              can always be cleared. Refresh / Create stay either way. */}
+          {(assessments.length > 1 || !!searchQuery || !!filterTestType || !!filterStatus) && (<>
           {/* Search */}
           <div className="relative flex-1 min-w-[220px] max-w-md">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
@@ -1562,6 +1854,7 @@ export default function Assessment({
             onChange={setFilterStatus}
             options={STATUS_FILTER_OPTIONS}
           />
+          </>)}
 
           {/* Secondary cluster — pushed right */}
           <div className="ml-auto flex items-center gap-1.5 flex-wrap">
@@ -1641,22 +1934,10 @@ export default function Assessment({
           </div>
         )} */}
 
-        {/* ── Table — DataTable rhythm on tokens (h-8 canvas header +
-            hairline dividers). Card chrome dropped to match CM's flat
-            panel; horizontal gutter comes from the surrounding wrapper. */}
-        <div className="px-3 sm:px-4 md:px-6">
-
-          {/* Header row — h-8 bg-canvas, uppercase text-subtle labels */}
-          <div style={rowBase} className="h-8 border-b border-hairline bg-canvas">
-            {["Assessment ID", "Assessment Name", "Test Type", "Created", "Level", "Status", "Review", "Actions"].map(h => (
-              <div
-                key={h}
-                className={`text-[10px] font-semibold uppercase tracking-wider text-subtle truncate ${h === "Review" ? "text-center" : h === "Actions" ? "text-right" : ""}`}
-              >
-                {h}
-              </div>
-            ))}
-          </div>
+        {/* ── Cards — the module Assessment page's cards (details table
+            included), one page at a time; the toolbar above stands in for
+            the page header. ── */}
+        <div className="px-3 sm:px-4 md:px-6 py-3">
 
           {filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center" style={{ animation: "asmFadeIn 0.3s ease-out both" }}>
@@ -1681,294 +1962,14 @@ export default function Assessment({
               </button>
             </div>
           ) : (
-            <>
-              {currentAssessments.map((asm, idx) => {
-                const tm = TEST_TYPE_META[asm.testType] ?? TEST_TYPE_META.mock;
-                const rawEx = rawExercises.find((e: any) => (e._id || e.id) === (asm._id || asm.id));
-                const complete = isAssessmentComplete(rawEx);
-                const isLast = idx === currentAssessments.length - 1;
-
-                const isHighlighted = highlightExerciseId && (asm._id === highlightExerciseId || asm.id === highlightExerciseId);
-                return (
-                  <div
-                    key={asm._id || asm.id || `row-${idx}`}
-                    // h-11 hairline-bounded row on tokens — same rhythm as
-                    // Client Management. Highlight state still uses the
-                    // brand-wash tint the search-jump animation expects.
-                    className={`${isLast ? '' : 'border-b border-hairline'} ${isHighlighted ? 'bg-brand-wash' : 'bg-surface hover:bg-row-hover'} cursor-pointer transition-colors duration-150`}
-                    style={{ ...rowBase, height: 44, animation: isHighlighted ? 'asmRowFlash 2.2s ease-out 1' : undefined }}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Open the report for ${asm.name}`}
-                    // Clicking anywhere on the row opens this assessment's
-                    // detailed report — every filtered row must be openable, per
-                    // the spec's flow (Select Status → Filtered List → Click one
-                    // → Detailed Report). The report page handles rosters with no
-                    // active session (lists every enrolled student as Not Started),
-                    // so the row does NOT gate on `hasParticipants`; the standalone
-                    // Review button keeps its own gate because a report-with-no-
-                    // participants isn't really a "review", it's an empty state.
-                    onClick={(e) => {
-                      // A click that landed on one of the row's own controls
-                      // (Review, the kebab, a link, the checkbox) belongs to
-                      // that control — one gesture must not also navigate.
-                      if ((e.target as HTMLElement).closest('button, a, input, select, [role="menu"]')) return;
-                      openAssessmentReport(asm);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.target !== e.currentTarget) return;
-                      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAssessmentReport(asm); }
-                    }}
-                  >
-                    {/* Assessment ID */}
-                    <div className="min-w-0">
-                      <span className="text-[11px] font-mono truncate block" style={{ color: '#64748b' }} title={asm.id}>{asm.id}</span>
-                    </div>
-
-                    {/* Name + approval status pill (visible to the creator
-                        until the workflow finishes; hidden once studentVisible=true
-                        wins over on the server and overallStatus === 'approved'
-                        keeps the pill in place as a subtle green marker). */}
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="text-[12px] font-semibold truncate" style={{ color: T.textMain, maxWidth: 360 }} title={asm.name}>{asm.name}</span>
-                      {asm.approvalStatus && (() => {
-                        const isReRequest = asm.approvalStatus === 'in_progress' && asm.resubmissionCount > 0;
-                        const meta = asm.approvalStatus === 'approved'
-                          ? { label: 'Approved', color: '#059669', bg: 'rgba(5,150,105,0.10)' }
-                          : asm.approvalStatus === 'rejected'
-                            ? { label: 'Rejected', color: '#dc2626', bg: 'rgba(220,38,38,0.10)' }
-                            : isReRequest
-                              ? { label: asm.approvalStepRole ? `Re-requested · ${asm.approvalStepRole}` : 'Re-requested', color: '#6d28d9', bg: 'rgba(109,40,217,0.10)' }
-                              : { label: asm.approvalStepRole ? `Waiting: ${asm.approvalStepRole}` : 'Waiting Approval', color: '#b45309', bg: 'rgba(245,158,11,0.12)' };
-                        return (
-                          <span
-                            title={
-                              asm.approvalStatus === 'in_progress'
-                                ? `${isReRequest ? 'Approval re-requested' : 'Pending approval'}${asm.approvalStepRole ? ` from ${asm.approvalStepRole}` : ''} — students cannot see this yet.`
-                                : asm.approvalStatus === 'approved'
-                                  ? 'Approved — visible to students.'
-                                  : 'Rejected — not visible to students.'
-                            }
-                            style={{
-                              display: 'inline-flex', alignItems: 'center', gap: 4,
-                              padding: '2px 7px', borderRadius: 999,
-                              fontSize: 9, fontWeight: 700, whiteSpace: 'nowrap',
-                              background: meta.bg, color: meta.color,
-                              flexShrink: 0,
-                            }}
-                          >
-                            <Clock size={9} strokeWidth={2.5} />
-                            {meta.label}
-                          </span>
-                        );
-                      })()}
-                    </div>
-
-                    {/* Test Type — plain text */}
-                    <div>
-                      <span className="text-[11px] font-medium" style={{ color: T.textSub }}>{tm.label}</span>
-                    </div>
-
-                    {/* Created */}
-                    <div className="flex items-center gap-1.5" style={{ fontSize: 11, fontWeight: 500, color: '#475569' }}>
-                      <Calendar size={11} style={{ color: '#bcbccc', flexShrink: 0 }} />
-                      <span>{asm.createdAt ? new Date(asm.createdAt).toLocaleDateString('en-GB') : '—'}</span>
-                    </div>
-
-                    {/* Level — plain text */}
-                    <div>
-                      <span className="text-[11px] font-medium capitalize" style={{ color: T.textSub }}>
-                        {asm.level}
-                      </span>
-                    </div>
-
-                    {/* Status — authoring completeness, the We Do rule:
-                        Complete once every setting is saved AND every
-                        configured question is added; saving only the
-                        details leaves it Incomplete. The toolbar's status
-                        filter selects on the same `setup.isComplete`. */}
-                    <div className="flex items-center min-w-0">
-                      <SetupStatusBadge setup={asm.setup} />
-                    </div>
-
-                    {/* Review — promoted out of the kebab into its own column.
-                        Opens the Live Dashboard (monitoring + reports + per-student
-                        Check Answers), which is where reviewing a You_Do assessment
-                        actually happens. Same `hasParticipants` gate the menu entry
-                        used: the server flips it true the moment any student has an
-                        ExamSession row and never unsets it, so there is nothing to
-                        open before then — those rows show a dash in the same centred
-                        slot, keeping the column aligned in both states. */}
-                    <div
-                      className="flex items-center justify-center"
-                      // No report to review yet: a click anywhere in this cell stays here.
-                      onClick={asm.hasParticipants ? undefined : (e) => e.stopPropagation()}
-                    >
-                      {asm.hasParticipants ? (
-                        <button
-                          type="button"
-                          onClick={() => openAssessmentReport(asm)}
-                          title="Open this assessment's detailed report"
-                          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold"
-                          style={{
-                            color: '#3b82f6', background: 'rgba(59,130,246,0.08)',
-                            border: '1px solid rgba(59,130,246,0.22)', cursor: 'pointer',
-                            transition: 'background-color 0.12s',
-                          }}
-                          onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(59,130,246,0.16)'; }}
-                          onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(59,130,246,0.08)'; }}
-                        >
-                          <ClipboardCheck size={12} strokeWidth={2.5} />
-                          Review
-                        </button>
-                      ) : (
-                        // Nothing to review yet — the dash is not a link, so
-                        // clicking it must not open the report through the row.
-                        <span
-                          className="text-[11px]"
-                          style={{ color: T.textHint, cursor: 'default', padding: '4px 10px' }}
-                          title="No student has taken this test yet"
-                          onClick={(e) => e.stopPropagation()}
-                        >—</span>
-                      )}
-                    </div>
-
-                    {/* ── CHANGED: Actions — portal-based dropdown ── */}
-                    <div className="flex items-center justify-end asm-dd">
-                      <button
-                        type="button"
-                        onClick={e => toggleDrop(asm.id, e)}
-                        className="p-1.5 rounded-lg"
-                        style={{ color: T.textHint, transition: "all 0.12s" }}
-                        onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = T.pageBg; (e.currentTarget as HTMLElement).style.color = T.textMain; }}
-                        onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = "transparent"; (e.currentTarget as HTMLElement).style.color = T.textHint; }}
-                      >
-                        <MoreVertical size={13} />
-                      </button>
-
-                      {openDrop?.id === asm.id && (
-                        <PortalDropMenu anchorEl={openDrop.el} onClose={() => setOpenDrop(null)}>
-                          {/* Every ordinary menu row inherits the default
-                              neutral text tone (T.textSub) so Grade, Manage
-                              Questions, Manage Users, Edit and Request Approval
-                              all read as one consistent menu. Only Delete keeps
-                              a semantic red — destructive action stays visually
-                              distinct. */}
-                          {/* The Dashboard entry is gone from this menu — it
-                              lives on the row as the "Review" column button.
-                              Grade stays here and still rides the same
-                              `hasParticipants` gate the pair always shared: the
-                              server flips it true the moment ANY student has an
-                              ExamSession row and never unsets it, so the entry
-                              appears exactly when it becomes useful. */}
-                          {asm.hasParticipants && (
-                            <DropItem
-                              icon={<GraduationCap size={14} color="#059669" />} label="Grade" divider
-                              onClick={() => {
-                                setOpenDrop(null);
-                                if (!courseId) {
-                                  toast.error('Course context is missing — cannot open the grades view for this assessment.');
-                                  return;
-                                }
-                                // Opens IN PLACE — no navigation. The syllabus
-                                // rail and the I/We/You Do tabs stay exactly as
-                                // they are and only this panel swaps, the same
-                                // way Manage Questions behaves.
-                                setGradeAssessment(asm);
-                              }}
-                            />
-                          )}
-                          {/* "Review Submission" entry removed: the review-submission
-                              page is being repurposed for per-student grading
-                              triggered from the Live Dashboard's StudentRow
-                              "Check Answers" menu item, so the courses-page
-                              dropdown shouldn't lead to the (now bypassed)
-                              participants-list view. */}
-                          {/* Manage Questions — shown whenever the assessment
-                              has already been through the question-setup
-                              step of the wizard (has questions saved, or is
-                              section-based with sections defined). The
-                              earlier `{complete && ...}` gate over-hid the
-                              row: `isAssessmentComplete(rawEx)` requires
-                              schedule + marks + question counts to all
-                              agree, and returned false on some rows the
-                              user considered "done" (e.g. approvalScope =
-                              settings_and_questions with the question set
-                              still empty). Fall back to the raw-exercise
-                              lookup because `asm` is the slim view record
-                              and its `questions` field is a number, not the
-                              full array. */}
-                          {(
-                            complete
-                              || (asm.questions ?? 0) > 0
-                              || (rawEx?.sectionConfigs && Object.keys(rawEx.sectionConfigs).length > 0)
-                              || (Array.isArray(rawEx?.questions) && rawEx.questions.length > 0)
-                          ) && (
-                            <DropItem
-                              icon={<Settings size={14} color="#F27757" />} label="Manage Questions" divider
-                              onClick={() => handleManageQuestion(asm)}
-                            />
-                          )}
-                          <DropItem
-                            icon={<Users size={14} color="#0891b2" />} label="Manage Users" divider
-                            onClick={() => {
-                              setOpenDrop(null);
-                              // Manage Users now houses the live-dashboard controls
-                              // too (Reports, Message All, Live Screens, per-row
-                              // Check Answer / Send Message), so it needs the full
-                              // hierarchy context — not just courseId/moduleName —
-                              // to build the deep links into reviewSubmission /
-                              // liveScreens / liveDashboard (Reports view).
-                              const q = new URLSearchParams({
-                                exerciseId: asm._id || asm.id || '',
-                                assessmentId: asm._id || asm.id || '',
-                                assessmentName: asm.name || '',
-                                nodeId: nodeId || '',
-                                nodeType: nodeType || '',
-                                subcategory: subcategoryLabel || subcategory || '',
-                                courseId: courseId || '',
-                                moduleName: hierarchyData?.moduleName || '',
-                                submoduleName: hierarchyData?.submoduleName || '',
-                                topicName: hierarchyData?.topicName || nodeName || '',
-                                subtopicName: hierarchyData?.subtopicName || '',
-                                tabType: 'You_Do',
-                              }).toString();
-                              router.push(`${sectionHref("manageUsers")}?${q}`);
-                            }}
-                          />
-                          <DropItem
-                            icon={<Edit2 size={14} color="#fb923c" />} label="Edit" divider
-                            onClick={() => handleEdit(asm)}
-                          />
-                          {asm.approvalStatus === "rejected" && (
-                            <DropItem
-                              icon={<AlertTriangle size={14} color="#dc2626" />}
-                              label="See rejection" divider
-                              color="#dc2626"
-                              onClick={() => { setOpenDrop(null); setRejectionViewer(asm); }}
-                            />
-                          )}
-                          {(asm.approvalStatus === "rejected" || asm.hasRejectedQuestions) && (
-                            <DropItem
-                              icon={<RefreshCw size={14} color="#4f46e5" className={resubmittingId === (asm._id || asm.id) ? "animate-spin" : ""} />}
-                              label={resubmittingId === (asm._id || asm.id) ? "Requesting…" : "Request Approval"}
-                              divider
-                              onClick={() => { if (!resubmittingId) handleResubmit(asm); }}
-                            />
-                          )}
-                          <DropItem
-                            icon={<Trash2 size={14} color="#ef4444" />} label="Delete"
-                            color="#ef4444" divider
-                            onClick={() => openDeleteModal(asm.id, asm.name, asm._id)}
-                          />
-                        </PortalDropMenu>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-
-            </>
+            <ModuleAssessmentsView
+              role="trainer"
+              hideHeader
+              items={topicCards}
+              highlightId={highlightAsm ? String(highlightAsm._id || highlightAsm.id) : null}
+              onManageQuestions={manageSlotQuestions}
+              menuFor={topicMenu}
+            />
           )}
         </div>
         </div>{/* /scroll region */}
@@ -1992,19 +1993,24 @@ export default function Assessment({
         )}
       </div>
 
+      </>)}
+
       {/* ── Modals ── */}
       {showModal && (
         <CreateAssessmentModal
           // Refetch on close too: per-step "Save" persists via updateYouDoExercise
           // but doesn't call onSave (only "Save & Finish" does). Without this, the
           // React Query cache stays stale and a Save-then-Close shows the old data.
-          onClose={async () => { setShowModal(false); setEditingAsm(null); await refetchExercises(); }}
+          onClose={async () => { setShowModal(false); setEditingAsm(null); setFocusSection(undefined); await refetchExercises(); }}
           onSave={handleSave}
           nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}
           subcategory={subcategory} courseId={courseId} hierarchyData={hierarchyData}
           configuredLanguages={configuredLanguages}
           isEditing={!!editingAsm}
           defaultTestType={activeTestTab}
+          // Module slot: a new assessment starts on the slot's topics and hours.
+          initialData={slotInitialData}
+          focusSection={focusSection}
           exercise_Id={editingAsm?._id || editingAsm?.id}
           exerciseData={
             editingAsm
@@ -2021,6 +2027,13 @@ export default function Assessment({
         onConfirm={handleDelete}
         assessmentName={deleteModal.name}
         isDeleting={isDeleting}
+      />
+
+      <HideFromStudentsConfirm
+        target={visibilityTarget ? { name: visibilityTarget.asm.name, hide: visibilityTarget.hide } : null}
+        saving={visibilitySaving}
+        onNo={() => setVisibilityTarget(null)}
+        onYes={handleVisibility}
       />
 
       {/* Overlay while Manage Test / Add Question fetches the full exercise.

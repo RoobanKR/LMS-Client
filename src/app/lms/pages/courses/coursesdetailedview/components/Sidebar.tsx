@@ -8,11 +8,13 @@ import {
   Layers,
   Crown, ArrowRight, ChevronsUpDown, ChevronsDownUp,
   AlertTriangle, PanelLeftClose, File as FileIcon, Folder, CheckCircle2,
+  ClipboardCheck,
 } from "lucide-react"
 import { FONT_PRIMARY, FONT_INTER_IMPORT } from "./types/constants"
 import { CourseData, SelectedItem, SelectedItemType, TopicProgressMap, TopicStatus } from "./types/types"
 import { fetchAllPedagogyViews } from "../../../../../../apiServices/pedagogyAndModuleAdd/pedagogy"
 import { groupByPhase } from "@/lib/phaseGroups"
+import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 
 /* ─── Design Tokens ──────────────────────────────────────────────────────── */
 const C = {
@@ -205,21 +207,11 @@ const TreeChild: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 )
 
-const Counter: React.FC<{ done: number; total: number }> = ({ done, total }) => (
-  <span style={{
-    fontFamily: C.font, fontSize: 11.5, fontWeight: 400, flexShrink: 0,
-    color: done > 0 && done === total ? "#16a34a" : C.textMuted,
-    fontVariantNumeric: "tabular-nums",
-  }}>
-    {done}/{total}
-  </span>
-)
-
+// Folder rows carry no "done/total" counter (user, 2026-12-05: remove the "0/5").
 const TreeModuleRow: React.FC<{
   label: string; index?: number
   isOpen: boolean; isActive?: boolean; onPath?: boolean; depth?: number; onToggle: () => void
-  progress?: { done: number; total: number }
-}> = ({ label, index, isOpen, isActive, onPath, depth = 0, onToggle, progress }) => {
+}> = ({ label, index, isOpen, isActive, onPath, depth = 0, onToggle }) => {
   const [hover, setHover] = useState(false)
   const top = depth === 0
   const tint = isActive || onPath
@@ -261,7 +253,41 @@ const TreeModuleRow: React.FC<{
         )}
         {label}
       </span>
-      {progress && progress.total > 0 && <Counter {...progress} />}
+    </div>
+  )
+}
+
+/** An assessment module (Course Structure's "Assessment" box): one row with no
+ *  dropdown and no number, lined up with the module rows; it opens the
+ *  module's assessments. */
+const TreeAssessmentModuleRow: React.FC<{
+  label: string; isActive: boolean; onClick: () => void
+}> = ({ label, isActive, onClick }) => {
+  const [hover, setHover] = useState(false)
+  return (
+    <div
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      title={label}
+      style={{
+        display: "flex", alignItems: "center", gap: 8,
+        padding: "7px 10px 7px 6px",
+        borderRadius: 8, margin: "1px 8px 1px 0",
+        cursor: "pointer", userSelect: "none",
+        background: isActive ? TREE.selBg : hover ? TREE.rowHover : "transparent",
+        transition: "background 0.12s",
+      }}
+    >
+      <span aria-hidden style={{ width: 14, flexShrink: 0 }} />
+      <ClipboardCheck size={17} strokeWidth={1.8} color={isActive ? C.accent : TREE.folder} style={{ flexShrink: 0 }} />
+      <span style={{
+        fontFamily: C.font, flex: 1, minWidth: 0,
+        fontSize: 14, fontWeight: 600, color: C.text,
+        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+      }}>
+        {label}
+      </span>
     </div>
   )
 }
@@ -305,11 +331,12 @@ const PhaseRow: React.FC<{
   )
 }
 
-/* ─── Leaf row (topic / subtopic — a "file") ──────────────────────────────── */
+/* ─── Leaf row (topic / subtopic — a "file"; or a module "Assessment" item) ── */
 const LeafRow: React.FC<{
   title: string; isSelected: boolean; isCurrentTopic?: boolean; onClick: () => void
   done?: boolean
-}> = ({ title, isSelected, isCurrentTopic, onClick, done }) => {
+  assessment?: boolean
+}> = ({ title, isSelected, isCurrentTopic, onClick, done, assessment }) => {
   const [hover, setHover] = useState(false)
   return (
     <div
@@ -325,7 +352,9 @@ const LeafRow: React.FC<{
         transition: "background 0.12s",
       }}
     >
-      {done
+      {assessment
+        ? <ClipboardCheck size={15} strokeWidth={1.8} color={isSelected ? C.accent : TREE.file} style={{ flexShrink: 0 }} />
+        : done
         ? <CheckCircle2 size={15} strokeWidth={2} color="#16a34a" style={{ flexShrink: 0 }} />
         : <FileIcon size={15} strokeWidth={1.8} color={isSelected ? C.accent : TREE.file} style={{ flexShrink: 0 }} />}
       <span style={{
@@ -550,6 +579,8 @@ interface SidebarProps {
   topicProgress?: TopicProgressMap | null
   /** @deprecated legacy prop kept only to avoid breaking older call sites. */
   studentProgress?: { visitedNodes: string[]; openedResources: string[] } | null
+  /** Module "Assessment" items (Course Structure's merged You Do assessment hours). */
+  assessmentGroups?: AssessmentGroup[]
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -557,7 +588,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   expandedModules, expandedSubModules, expandedTopics,
   sidebarSearch, onItemSelect,
   onToggleModule, onToggleSubModule, onToggleTopic,
-  courseId, currentTopicId, topicProgress,
+  courseId, currentTopicId, topicProgress, assessmentGroups,
 }) => {
   const [pedagogyViews, setPedagogyViews] = useState<PedagogyView[]>([])
   // Phase dropdowns the student opened / closed by hand; others follow the
@@ -608,7 +639,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     : node.subTopics?.length ? { list: node.subTopics, childType: "subtopic" }
     : null
   const isDone = (id: string) => topicProgress?.[id]?.status === "completed"
-  // done/total over the leaves ("files") under a branch — the "0/10" counter.
+  // done/total over the leaves ("files") under a branch; the total gives the
+  // course's "N lessons".
   const leafProgress = (node: any): { done: number; total: number } => {
     const k = childrenOf(node)
     if (!k) return { done: isDone(node._id) ? 1 : 0, total: 1 }
@@ -617,8 +649,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return { done: a.done + p.done, total: a.total + p.total }
     }, { done: 0, total: 0 })
   }
-  const totalLessons = filtered.reduce((s: number, m: any) => s + leafProgress(m).total, 0)
+  // An assessment module's own slot (Course Structure's "Assessment" box).
+  const ownSlot = (m: any) => (assessmentGroups || []).find(g => g.assessmentModule && g.moduleId === String(m?._id))
+  // An assessment module is no lesson.
+  const totalLessons = filtered.reduce((s: number, m: any) => s + (ownSlot(m) ? 0 : leafProgress(m).total), 0)
+  // "01.", "02." number the modules only: an assessment module gets none.
+  const moduleNumber = (items: any[], i: number): number | undefined =>
+    ownSlot(items[i]) ? undefined : items.slice(0, i).filter((m: any) => !ownSlot(m)).length
   const courseName = courseData.courseName || "Course"
+
+  // Module "Assessment" items: right after the last topic a merged cell
+  // covers, or at the end of the module when it covers the whole module.
+  const asmtAfter = new Map<string, AssessmentGroup[]>()
+  const asmtAtEnd = new Map<string, AssessmentGroup[]>()
+  for (const g of assessmentGroups || []) {
+    if (g.assessmentModule) continue // the module's own row (below)
+    const [map, at] = g.wholeModule ? [asmtAtEnd, g.moduleId] : [asmtAfter, g.anchorTopicId]
+    map.set(at, [...(map.get(at) || []), g])
+  }
+  // `hierarchy`: the item's parents (module, sub-module) — it is no course node.
+  const assessmentRow = (g: AssessmentGroup, hierarchy: string[]) => (
+    <TreeChild key={g.key}>
+      <LeafRow
+        title="Assessment"
+        assessment
+        isSelected={selectedItem?.id === g.key}
+        onClick={() => sel(g.key, "Assessment", "assessment", hierarchy)}
+      />
+    </TreeChild>
+  )
 
   // Recursive tree renderer — folder when the node has children, file-leaf otherwise.
   const renderNode = (
@@ -630,6 +689,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ): React.ReactNode => {
     const isSel = selectedItem?.id === node._id
     const kids = childrenOf(node)
+
+    const slot = type === "module" ? ownSlot(node) : undefined
+    if (slot) {
+      return (
+        <div key={node._id} style={{ marginBottom: depth === 0 ? 2 : 0 }}>
+          <TreeAssessmentModuleRow
+            label={node.title}
+            isActive={selectedItem?.id === slot.key}
+            onClick={() => sel(slot.key, node.title, "assessment", [node._id])}
+          />
+        </div>
+      )
+    }
 
     if (!kids) {
       return (
@@ -663,7 +735,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           isActive={isSel}
           onPath={!isSel && !!selectedItem?.hierarchy?.includes(node._id)}
           depth={depth}
-          progress={topicProgress ? leafProgress(node) : undefined}
           onToggle={() => {
             sel(node._id, node.title, type, hierarchy, node.pedagogy)
             toggle(node._id)
@@ -673,10 +744,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Guide line sits under the chevron's centre; each child gets a tick. */}
           <div style={{ marginLeft: 13, borderLeft: `1px solid ${TREE.line}`, paddingBottom: 2 }}>
             {kids.list.map((child: any) => (
-              <TreeChild key={child._id}>
-                {renderNode(child, kids.childType, [...hierarchy, child._id], depth + 1)}
-              </TreeChild>
+              <React.Fragment key={child._id}>
+                <TreeChild>
+                  {renderNode(child, kids.childType, [...hierarchy, child._id], depth + 1)}
+                </TreeChild>
+                {(asmtAfter.get(child._id) || []).map(g => assessmentRow(g, hierarchy))}
+              </React.Fragment>
             ))}
+            {type === "module" && (asmtAtEnd.get(node._id) || []).map(g => assessmentRow(g, hierarchy))}
           </div>
         </AnimCollapse>
       </div>
@@ -729,13 +804,13 @@ ${FONT_INTER_IMPORT}          .sbd-scroll::-webkit-scrollbar{width:3px}
                   />
                   <AnimCollapse open={open}>
                     <div style={{ paddingTop: 2 }}>
-                      {g.items.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, i))}
+                      {g.items.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, moduleNumber(g.items, i)))}
                     </div>
                   </AnimCollapse>
                 </div>
               )
             })
-          : filtered.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, i))}
+          : filtered.map((m: any, i: number) => renderNode(m, "module", [m._id], 0, moduleNumber(filtered, i)))}
       </div>
       <div style={{ height: 8 }} />
     </div>

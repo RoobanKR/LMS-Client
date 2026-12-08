@@ -6,7 +6,7 @@ import { T, FONT_PRIMARY } from "./types/constants"
 import { userPermission } from "@/apiServices/tokenVerify"
 import { postLogout } from "@/apiServices/activityLog"
 import { RoleSwitchState } from "./types/types"
-import { staffRouteForCurrentCourse, studentRouteForCurrentCourse } from "@/app/lms/pages/courses/coursesdetailedview/components/useAccountMenu"
+import { staffHomeRoute, staffRouteForCurrentCourse, studentRouteForCurrentCourse } from "@/app/lms/pages/courses/coursesdetailedview/components/useAccountMenu"
 import { useQueryClient } from "@tanstack/react-query"
 import { clearAllStorage } from "@/lib/session"
 
@@ -161,14 +161,7 @@ export const TopBar: React.FC<TopBarProps> = ({ items, onAIClick, onSummaryClick
       setUserOpen(false)
       // Return to the staff side of the SAME course rather than a dashboard the
       // role may not even have permission for.
-      const backToCourse = staffRouteForCurrentCourse()
-      if (backToCourse) router.push(backToCourse)
-      else {
-        const r = originalRoleInfo?.renameRole?.toLowerCase() || ''
-        if (r.includes('poc')) router.push('/lms/pages/poc/dashboard')
-        else if (r.includes('admin')) router.push('/lms/pages/admin/dashboard')
-        else router.push('/lms/pages/dashboard')
-      }
+      router.push(staffRouteForCurrentCourse() || staffHomeRoute(originalRoleInfo?.renameRole))
       setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
     } catch { }
   }

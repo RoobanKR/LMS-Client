@@ -310,7 +310,7 @@ export default function CourseSetupPanel({
             errors.checkboxOptions = 'Please select at least one course hierarchy option'
         }
         const hasResources = (['iDo', 'weDo', 'youDo'] as const).some((section) =>
-            (['video', 'ppt', 'pdf', 'image', 'zip', 'url', 'aiChat', 'aiSummary', 'notes', 'ai', 'autoQuestionGenerate'] as const).some(
+            (['video', 'ppt', 'pdf', 'word', 'image', 'zip', 'url', 'aiChat', 'aiSummary', 'notes', 'ai', 'autoQuestionGenerate'] as const).some(
                 (type) => (formData.resourcesType[section] as Record<string, { enabled?: boolean }>)?.[type]?.enabled
             )
         )

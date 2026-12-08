@@ -33,7 +33,8 @@ interface ModuleCreateData {
     index?: number;
     createdBy?: string;
         testConfiguration?: any; // Add this
-
+    /** "Assessment" box: an assessment module (no topics). */
+    isAssessment?: boolean;
 }
 
 interface ModuleUpdateData {
@@ -44,6 +45,7 @@ interface ModuleUpdateData {
     index?: number;
     updatedBy?: string;
     courses?: any;
+    isAssessment?: boolean;
 }
 
 // Basic fetch functions
