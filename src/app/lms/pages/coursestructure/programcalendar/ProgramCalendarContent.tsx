@@ -99,11 +99,11 @@ type SchedItem = GenRow
 // Study added 45 h, read "Assessment 3 hrs" over a 1 h assessment and ran the
 // batch three weeks past its end.
 //
-// The server's attendance window (controllers/courses/attendance.js,
-// calendarYouDoHours) still counts merged You Do of any name. It estimates the
-// end from total hours, without the next-working-day jump after each
-// assessment, so dropping those hours there alone would close marking before
-// the calendar ends. Change the two together.
+// The server's attendance window (controllers/courses/attendance.js and the
+// missing-attendance cron) runs this page's schedule, copied in
+// Server/utils/programCalendarSchedule.js, so marking closes on the day the
+// calendar ends. A change to the schedule here (rows, merges, the queue,
+// generateCalendar) must be made there too.
 const ASSESSMENT_ACTIVITY = /asses|test|exam|quiz|mock/i
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -1050,8 +1050,7 @@ function ProgramCalendarScreen(
             ;(activityTypes.youDo as string[]).filter(activity => ASSESSMENT_ACTIVITY.test(activity)).forEach(activity => {
                 const mi = isCellMerged(ridx, 'youDo', activity, pedagogyViews as any[], tableRows)
                 if (mi.isMerged) {
-                    // A 0 h assessment schedules nothing, so it must not force
-                    // the next-working-day jump that follows an assessment.
+                    // A 0 h assessment schedules nothing.
                     if (mi.isStart && mi.value > 0) {
                         const key = `youDo-${activity}-${mi.rowSpan}-${mi.value}-${ridx}`
                         if (!mergedSeen.has(key)) {
@@ -1081,9 +1080,10 @@ function ProgramCalendarScreen(
                     items.push({ module:'', subModule:'', topic:'', subTopic:'', activity:'assessmentGap', type:'assessmentGap', hours:0, gapDays })
                 }
                 items.push(...pendingYouDoByEndRow[ridx])
-                // After assessment: always advance to next working day so post-assessment
-                // content never shares the assessment day's remaining session slots
-                items.push({ module:'', subModule:'', topic:'', subTopic:'', activity:'assessmentGap', type:'assessmentGap', hours:0, gapDays: 1 })
+                // The next content follows in the same day's remaining sessions:
+                // an assessment takes its own hours, not the whole day. (Until
+                // 2026-12-09 every assessment was followed by a jump to the next
+                // working day, so a 1 h assessment left the rest of its day idle.)
             }
         })
         return items
