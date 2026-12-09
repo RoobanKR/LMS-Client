@@ -5,9 +5,10 @@ import { http } from "@/lib/http";
 
 // ── The POC console's data layer ────────────────────────────────────────────
 //
-// Every endpoint below is ALREADY scoped server-side to the courses this POC is
-// enrolled in (see server/utils/pocScope.js). Nothing here re-filters, and
-// nothing here falls back to a wider query when the result is empty.
+// Every endpoint below is ALREADY scoped server-side to this POC's institution —
+// all its courses, clients and services (see server/utils/pocScope.js; until
+// 2026-12-09 only the courses the POC was enrolled in). Nothing here re-filters,
+// and nothing here falls back to a wider query when the result is empty.
 //
 // That last part is the whole point. The trainer dashboard's scope hook returns
 // `courseIds: null` when a trainer has no batch assignment, and downstream code

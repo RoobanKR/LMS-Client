@@ -88,14 +88,22 @@ type GenRow = ContentItem & {
 }
 type SchedItem = GenRow
 
-// A You Do hour is an ASSESSMENT (its own horizontal bar, scheduled after the
-// rows it covers) when the cell is merged over several rows or its activity is
-// named like one: Assessment / Assesment, Test Your Skills, Exam, Quiz, Mock.
-// Only those You Do hours are on the calendar. Any other You Do on a single
-// row (e.g. "Practice") is the student's own time outside the sessions: not
-// scheduled, not in Total Hours, dates or reports (a topic of I Do 3 + We Do 3
-// + Practice 2 is 6 hours here). The attendance window on the server uses the
-// same rule (controllers/courses/attendance.js).
+// A You Do hour is on the calendar only when its activity is named like an
+// assessment: Assessment / Assesment, Test Your Skills, Exam, Quiz, Mock. It
+// gets its own horizontal bar, scheduled after the rows it covers (all of a
+// merged cell's rows). Any other You Do (e.g. "Practice" / Self Study), on one
+// row or merged over several, is the student's own time outside the sessions:
+// not scheduled, not in Total Hours, dates or reports (a topic of I Do 3 +
+// We Do 3 + Practice 2 is 6 hours here). Until 2026-12-09 a MERGED Practice
+// cell was still scheduled inside the Assessment bar: Janatics' merged Self
+// Study added 45 h, read "Assessment 3 hrs" over a 1 h assessment and ran the
+// batch three weeks past its end.
+//
+// The server's attendance window (controllers/courses/attendance.js,
+// calendarYouDoHours) still counts merged You Do of any name. It estimates the
+// end from total hours, without the next-working-day jump after each
+// assessment, so dropping those hours there alone would close marking before
+// the calendar ends. Change the two together.
 const ASSESSMENT_ACTIVITY = /asses|test|exam|quiz|mock/i
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -986,7 +994,9 @@ function ProgramCalendarScreen(
     // AFTER the whole group's rows (grouped by module so it sits between modules).
     // Returns the combined hours + scheduled start/end dates for that block.
     const getYouDoCell = (ridx: number): { skip: boolean; total: number; rowSpan: number; start?: Date; end?: Date; dayHours: { date: Date; hours: number; startMins: number; endMins: number }[] } => {
-        const acts = activityTypes.youDo as string[]
+        // Only assessments make a bar, merged or not (see ASSESSMENT_ACTIVITY):
+        // a merged Practice cell neither adds hours nor shapes the group.
+        const acts = (activityTypes.youDo as string[]).filter(activity => ASSESSMENT_ACTIVITY.test(activity))
         if (!acts.length) return { skip: false, total: 0, rowSpan: 1, dayHours: [] }
 
         // Vertical group = the ACTUAL pedagogy merge selection for You Do
@@ -1004,14 +1014,13 @@ function ProgramCalendarScreen(
         if (anyMerge && !isStart) return { skip: true, total: 0, rowSpan: 1, dayHours: [] }   // continuation row of a merge
         if (!span || span < 1) span = 1
 
-        // sum the group's Assessment hours. A single-row You Do that is not an
-        // assessment (e.g. Practice) is its topic's own time, not part of a bar.
+        // sum the group's Assessment hours (acts holds assessments only).
         let total = 0
         for (let r = ridx; r < ridx + span && r < tableRows.length; r++) {
             acts.forEach(activity => {
                 const mi = isCellMerged(r, 'youDo', activity, pedagogyViews as any[], tableRows)
                 if (mi.isMerged) { if (mi.isStart) total += mi.value }
-                else if (ASSESSMENT_ACTIVITY.test(activity)) total += getSingleHour(tableRows[r], 'youDo', activity)
+                else total += getSingleHour(tableRows[r], 'youDo', activity)
             })
         }
         // date range across the group's rows — uses the YOU DO-only schedule so it
@@ -1036,7 +1045,9 @@ function ProgramCalendarScreen(
 
         const pendingYouDoByEndRow: Record<number, ContentItem[]> = {}
         tableRows.forEach((row, ridx) => {
-            ;(activityTypes.youDo as string[]).forEach(activity => {
+            // Only assessments are scheduled, merged or not. Any other You Do
+            // (e.g. Practice) is not on the calendar (see ASSESSMENT_ACTIVITY).
+            ;(activityTypes.youDo as string[]).filter(activity => ASSESSMENT_ACTIVITY.test(activity)).forEach(activity => {
                 const mi = isCellMerged(ridx, 'youDo', activity, pedagogyViews as any[], tableRows)
                 if (mi.isMerged) {
                     // A 0 h assessment schedules nothing, so it must not force
@@ -1049,8 +1060,7 @@ function ProgramCalendarScreen(
                             ;(pendingYouDoByEndRow[endRow] ||= []).push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type:'youDo', hours: mi.value })
                         }
                     }
-                } else if (ASSESSMENT_ACTIVITY.test(activity)) {
-                    // Any other single-row You Do (e.g. Practice) is not scheduled.
+                } else {
                     const v = getSingleHour(row, 'youDo', activity)
                     if (v > 0) (pendingYouDoByEndRow[ridx] ||= []).push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type:'youDo', hours: v })
                 }
@@ -1363,14 +1373,14 @@ function ProgramCalendarScreen(
             ;(['iDo', 'weDo', 'youDo'] as const).forEach(type => {
                 ;(activityTypes[type] as string[]).forEach(activity => {
                     // pedagogyViews is already any[] from its query select, so no cast.
+                    // A You Do that isn't an assessment (e.g. Practice), on one
+                    // row or merged over several, is not on the calendar.
+                    if (type === 'youDo' && !ASSESSMENT_ACTIVITY.test(activity)) return
                     const mi = isCellMerged(ridx, type, activity, pedagogyViews, tableRows)
                     if (mi.isMerged) {
                         activities.push({ type, activity, hours: mi.value, rowSpan: mi.rowSpan, continuation: !mi.isStart })
                         return
                     }
-                    // A single-row You Do that isn't an assessment (e.g. Practice)
-                    // is not on the calendar.
-                    if (type === 'youDo' && !ASSESSMENT_ACTIVITY.test(activity)) return
                     const hours = getSingleHour(row, type, activity)
                     if (hours > 0) activities.push({ type, activity, hours, rowSpan: 1, continuation: false })
                 })

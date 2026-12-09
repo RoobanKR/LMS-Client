@@ -4,7 +4,8 @@
  * Daily Report — what a course gave its students on a day (or in a date range)
  * and how much each student did:
  *   I Do Exercises (slide exercises) · I Do MCQs (slide quizzes) · We Do · You Do,
- * each with its own Questions / Submitted / Solved columns, then the totals.
+ * each with the questions a student completed out of those of the items they
+ * attended ("15 / 20") and that as a %, then the totals.
  *
  * Course → Phase → Batch → Date or Date range → Generate Report. Nothing shows ("No
  * record") until the report is generated. Preview & Print goes through the
@@ -29,11 +30,11 @@ import { usePrintSetup } from "@/app/lms/pages/courses/courseReport/usePrintSetu
 import { round1 } from "@/app/lms/pages/courses/courseReport/reportData";
 import {
   batchNamesIn, buildReport, fetchBatchOptions, formatDay, loadDailyModel, percentOf, phasesOf, rangeOf, rangeText,
-  SECTION_BY_KEY, SECTIONS, sharedQuestionCounts, ymdOf,
-  type BatchScope, type DailyModel, type DailySection, type DayRange, type Tally,
+  SECTION_BY_KEY, SECTIONS, ymdOf,
+  type BatchScope, type DailyModel, type DailySection, type DayRange, type StudentTally, type Tally,
 } from "./dailyData";
 import {
-  DAILY_LAYOUTS, ITEM_DEFAULTS, ITEM_FIELDS, itemBlocks, STUDENT_DEFAULTS, studentBlocks, studentFields,
+  DAILY_LAYOUTS, ITEM_DEFAULTS, ITEM_FIELDS, itemBlocks, STUDENT_DEFAULTS, STUDENT_FIELDS, studentBlocks,
   type DailyLayout,
 } from "./dailyPrint";
 
@@ -197,9 +198,6 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
     () => (!report || !printLayout ? [] : printLayout === "items" ? itemBlocks(report) : studentBlocks(report)),
     [report, printLayout],
   );
-  const printStudentFields = useMemo(() => (report ? studentFields(report) : []), [report]);
-  // Each column's question count for the students table's header row (null: differs by batch).
-  const shared = useMemo(() => sharedQuestionCounts(report?.students || []), [report]);
   const fileBase = applied && model
     ? `${fileSafe(model.courseName)}-daily-report-${ymdOf(new Date(applied.range.from))}${
       applied.range.to - applied.range.from > 86_400_000 + 3_600_000 ? `-to-${ymdOf(new Date(applied.range.to - 1))}` : ""}`
@@ -207,7 +205,8 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
 
   const total = report?.total;
   const studentCount = report?.students.length || 0;
-  const fullySolved = (report?.students || []).filter((l) => l.total.questions > 0 && l.total.solved >= l.total.questions).length;
+  // Every question of everything set for them in these days, not only what they attended.
+  const fullySolved = (report?.students || []).filter((l) => l.total.offered > 0 && l.total.solved >= l.total.offered).length;
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-y-auto p-4 sm:p-6">
@@ -470,13 +469,17 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
                       ))}
                       <th colSpan={2} className={`${TH0} border-l border-hairline text-center text-heading`}>Total</th>
                     </tr>
-                    {/* First row under each section: its question count, every item in
-                        the range added up (two exercises of 10 = 20). Below it, each
-                        student's completed count, and that as a % of the count. */}
+                    {/* No question count up here: each student's own is in their cell —
+                        the questions of the items they attended (two exercises of 10 = 20). */}
                     <tr className="border-t border-hairline">
                       {[...SECTIONS.map((s) => s.key), "total" as const].map((k) => (
                         <React.Fragment key={k}>
-                          <th className={`${TH0} border-l border-hairline text-right`}><QuestionsHead n={shared[k]} /></th>
+                          <th
+                            className={`${TH0} border-l border-hairline text-right`}
+                            title="Questions submitted / questions of the exercises and quizzes the student attended"
+                          >
+                            Completed
+                          </th>
                           <th className={`${TH0} text-right`}>% Completed</th>
                         </React.Fragment>
                       ))}
@@ -491,8 +494,8 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
                           <span className="block truncate text-2xs text-subtle">{l.student.regNo || l.student.email || "—"}</span>
                         </td>
                         <td className={`${TD} max-w-[160px]`}><span className="block truncate" title={l.student.batch}>{l.student.batch || "—"}</span></td>
-                        {SECTIONS.map((s) => <DoneCells key={s.key} t={l.by[s.key]} shared={shared[s.key]} />)}
-                        <DoneCells t={l.total} shared={shared.total} strong />
+                        {SECTIONS.map((s) => <DoneCells key={s.key} t={l.by[s.key]} label={s.label} />)}
+                        <DoneCells t={l.total} label="All sections" strong />
                       </tr>
                     ))}
                     {!studentRows.length && (
@@ -560,7 +563,7 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
             )}
             <p className="border-t border-hairline px-4 py-2.5 text-2xs leading-relaxed text-faint">
               {tab === "students"
-                ? "Completed = questions the student submitted (slide quiz: answered), up to now; % = completed out of the column’s questions, which add up every item in the range (two exercises of 10 = 20). "
+                ? "Completed = questions the student submitted (slide quiz: answered), up to now, out of the questions of the exercises and quizzes they attended — submitted at least one question in, Submit Exercise not needed (two exercises of 10 attended = 20); % = completed out of those. — = attended none. "
                 : "Submitted = questions the student answered; Solved = every test case passed (slide quiz: the latest answer is correct), up to now. "}
               We Do / You Do exercises with a schedule fall on their start day; exercises without one, slide exercises and slide quizzes fall on the days students answered them.
             </p>
@@ -576,7 +579,7 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
         letterhead={letterhead}
         initialFormat={initialFormat}
         meta={printMeta}
-        fields={printLayout === "items" ? ITEM_FIELDS : printStudentFields}
+        fields={printLayout === "items" ? ITEM_FIELDS : STUDENT_FIELDS}
         defaultEnabled={printLayout === "items" ? ITEM_DEFAULTS : STUDENT_DEFAULTS}
         filenameBase={`${fileBase}-${printLayout === "items" ? "items" : "students"}`}
         keepBlocksTogether={printLayout === "items"}
@@ -624,31 +627,26 @@ function Tile({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
-/** A column's question count, heading the students' completed counts. */
-function QuestionsHead({ n }: { n: number | null }) {
-  if (n == null) return <span title="Batch-only items: each student's own count is in their cell">Varies by batch</span>;
-  return (
-    <span className="inline-flex items-baseline gap-1">
-      <span className="text-sm font-bold tabular-nums text-heading">{n}</span>
-      <span>{n === 1 ? "question" : "questions"}</span>
-    </span>
-  );
-}
-
-/** Two cells: questions completed (submitted / answered) and that as a % of the
- *  column's question count, tinted by how much. With no shared count (batch-only
- *  items) the first cell carries the student's own: "8 / 10". */
-function DoneCells({ t, shared, strong }: { t: Tally; shared: number | null; strong?: boolean }) {
+/** Two cells: questions completed (submitted / answered) out of the questions
+ *  of the items the student attended ("15 / 20"), and that as a %, tinted by
+ *  how much. "—" = attended none; hovering tells how many items they took up. */
+function DoneCells({ t, label, strong }: { t: StudentTally; label: string; strong?: boolean }) {
   const p = percentOf(t.submitted, t.questions);
   const tone = p == null || t.submitted === 0
     ? "text-faint"
     : t.submitted >= t.questions ? "text-success-700" : "text-warn-700";
+  const items = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
+  const note = !t.items
+    ? `${label}: nothing in these days`
+    : !t.attended
+      ? `${label}: did not attend ${t.items === 1 ? "the 1 item" : `any of the ${t.items} items`} in these days`
+      : `${label}: attended ${t.attended} of ${items(t.items)} in these days — ${t.submitted} of their ${t.questions} questions completed`;
   return (
     <>
-      <td className={`${NUM} border-l border-hairline ${t.submitted ? "text-heading" : "text-faint"} ${strong ? "font-semibold" : ""}`}>
-        {t.questions === 0 ? "—" : shared == null ? `${t.submitted} / ${t.questions}` : t.submitted}
+      <td title={note} className={`${NUM} border-l border-hairline ${t.submitted ? "text-heading" : "text-faint"} ${strong ? "font-semibold" : ""}`}>
+        {t.questions === 0 ? "—" : `${t.submitted} / ${t.questions}`}
       </td>
-      <td className={`${NUM} font-semibold ${tone}`}>{p == null ? "—" : `${round1(p)}%`}</td>
+      <td title={note} className={`${NUM} font-semibold ${tone}`}>{p == null ? "—" : `${round1(p)}%`}</td>
     </>
   );
 }

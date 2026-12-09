@@ -19,7 +19,7 @@ import {
     QUESTION_BANK_SECTION,
     EXTERNAL_SECTION,
 } from "../navRoutes";
-import { isPocRoleValue } from "@/lib/session";
+import { isPocRoleValue, POC_HIDDEN_KEYS } from "@/lib/session";
 
 // Define types for permissions
 export interface UserPermission {
@@ -538,8 +538,7 @@ export const buildNavForStoredUser = (userData: UserData | null): SidebarItem[] 
     // The route gate allows it via POC_COMPANION_ROUTES in providers.tsx.
     if (!isPoc) return items;
 
-    const HIDDEN_FOR_POC = new Set(["attendancemanagement", "grades", "grade"]);
-    const kept = items.filter(i => !HIDDEN_FOR_POC.has(canonicalPermissionKey(i.permissionKey)));
+    const kept = items.filter(i => !POC_HIDDEN_KEYS.has(canonicalPermissionKey(i.permissionKey)));
     if (!kept.some(i => i.href === "/lms/pages/reports/performance")) {
         kept.push({
             title: "Report",

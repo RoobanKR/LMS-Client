@@ -1,5 +1,5 @@
 'use client'
-import { getToken, isPocSession, isPreviewingAsStudent, POC_HOME } from "@/lib/session";
+import { getToken, isPocRoute, isPocSession, isPreviewingAsStudent, pocHomeRoute } from "@/lib/session";
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
@@ -34,7 +34,7 @@ interface Permission {
 // dashboard, so a hardcoded link there would bounce it straight back into the
 // Access Restricted screen it just came from.
 const homeRouteForSession = (): string => {
-  if (isPocSession()) return POC_HOME
+  if (isPocSession()) return pocHomeRoute()
   const role = (localStorage.getItem('smartcliff_originalRole') || '').toLowerCase()
   return role.includes('student') ? '/lms/pages/studentdashboard' : '/lms/pages/admindashboard'
 }
@@ -258,8 +258,9 @@ const hasPermissionForRoute = (pathname: string): { hasAccess: boolean; required
   // server/scripts/migratePocPermissions.js to clear them.
   //
   // The POC works on the REAL admin pages; the server scopes every read there
-  // to its enrolled courses and refuses every write outside that scope
-  // (server/utils/pocScope.js), which is what makes a per-module grant safe.
+  // to its own institution (all its courses, clients and services — since
+  // 2026-12-09; before that only its enrolled courses) and refuses every write
+  // outside that scope (server/utils/pocScope.js).
   if (isPocSession()) {
     const keys = getActivePermissionKeys().map(canonicalPermissionKey)
     const allowed = keys.some((key) =>
@@ -635,13 +636,25 @@ function AuthWrapper({ children }: { children: ReactNode }) {
             ? keys.includes('studentdashboard')
             : keys.includes('admindashboard')
           if (!grantedThis) {
-            router.push(POC_HOME)
+            router.push(pocHomeRoute())
             return
           }
         }
 
         // Check permission for current route
         const { hasAccess, requiredPermission: reqPermission } = hasPermissionForRoute(pathname)
+
+        // A POC sent into its console (a bookmark, a ?redirect=, sign-in on an
+        // older build) without holding the POC Dashboard module goes to its
+        // first module instead of Access Restricted. When that page is not
+        // open to it either, Access Restricted below is the truth.
+        if (!hasAccess && isPocSession() && isPocRoute(pathname)) {
+          const home = pocHomeRoute()
+          if (home !== pathname && hasPermissionForRoute(home).hasAccess) {
+            router.replace(home)
+            return
+          }
+        }
 
         if (!hasAccess) {
           console.warn(`Permission denied for route: ${pathname}`)

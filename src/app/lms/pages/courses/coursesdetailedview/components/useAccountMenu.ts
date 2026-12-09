@@ -16,7 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { clearAllStorage, getToken, isPocSession, POC_HOME } from "@/lib/session";
+import { clearAllStorage, getToken, isPocSession, pocHomeRoute } from "@/lib/session";
 import { routeForPermissionKey } from "@/app/lms/shared/navRoutes";
 import { logoutUser } from "@/apiServices/tokenVerify";
 import { postLogout } from "@/app/lms/pages/logs/api/activityLog";
@@ -80,14 +80,14 @@ export function staffRouteForCurrentCourse(): string | null {
  */
 export function staffHomeRoute(originalRenameRole?: string): string {
   try {
-    if (isPocSession()) return POC_HOME;
+    if (isPocSession()) return pocHomeRoute();
     const first = localStorage.getItem("smartcliff_firstPermissionKey");
     if (first) return routeForPermissionKey(first);
   } catch {
     /* fall through to the role guess */
   }
   const role = (originalRenameRole || "").toLowerCase();
-  if (role.includes("poc")) return POC_HOME;
+  if (role.includes("poc")) return pocHomeRoute();
   if (role.includes("admin")) return "/lms/pages/admindashboard";
   return "/lms/pages/dashboard";
 }

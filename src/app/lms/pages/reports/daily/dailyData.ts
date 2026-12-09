@@ -16,6 +16,10 @@
 //     The Program Calendar's day plan is drawn in the browser and stored
 //     nowhere, so it cannot date them.
 // What counts as done: everything the student has stored on it, up to now.
+// A student's own figures (the Students table, the Student-wise sheet) count
+// only the items that student attended — submitted at least one question in,
+// Submit Exercise or not: two exercises of 10 attended = 20 questions,
+// whatever else ran in the range.
 //
 // The We Do / You Do counts come from `getStudentQuestionsBreakdown`, the
 // function behind the Course Report's question table, so "submitted" and
@@ -587,6 +591,26 @@ const add = (t: Tally, q: number, p: Progress | undefined) => {
   t.solved += Math.min(q, p?.solved ?? 0);
 };
 
+/** A student's figures in a section. `questions` holds only the items they
+ *  attended (submitted at least one question in, Submit Exercise or not), so
+ *  `submitted` of `questions` is how much of what they took up they did. */
+export interface StudentTally extends Tally {
+  /** Items in the range set for them, and how many of those they attended. */
+  items: number;
+  attended: number;
+  /** Every question of the items set for them, attended or not. */
+  offered: number;
+}
+
+const zeroStudent = (): StudentTally => ({ ...zero(), items: 0, attended: 0, offered: 0 });
+const addAttended = (t: StudentTally, q: number, p: Progress | undefined) => {
+  t.items += 1;
+  t.offered += q;
+  if (!p?.submitted) return;
+  t.attended += 1;
+  add(t, q, p);
+};
+
 export interface ItemLine {
   item: DailyItem;
   /** The scheduled start, or the first answer in the range. */
@@ -601,8 +625,8 @@ export interface ItemLine {
 
 export interface StudentLine {
   student: ReportStudent;
-  by: Record<DailySection, Tally>;
-  total: Tally;
+  by: Record<DailySection, StudentTally>;
+  total: StudentTally;
 }
 
 export interface SectionFigures { items: number; questions: number; slots: Tally }
@@ -663,13 +687,13 @@ export function buildReport(model: DailyModel, range: DayRange, scope: BatchScop
     || a.item.order - b.item.order);
 
   const lines: StudentLine[] = students.map((student) => {
-    const by = { idoEx: zero(), idoMcq: zero(), weDo: zero(), youDo: zero() } as Record<DailySection, Tally>;
-    const total = zero();
+    const by = { idoEx: zeroStudent(), idoMcq: zeroStudent(), weDo: zeroStudent(), youDo: zeroStudent() } as Record<DailySection, StudentTally>;
+    const total = zeroStudent();
     for (const l of items) {
       if (!setFor(l.item, student)) continue;
       const p = l.item.progress.get(student.id);
-      add(by[l.item.section], l.item.questions, p);
-      add(total, l.item.questions, p);
+      addAttended(by[l.item.section], l.item.questions, p);
+      addAttended(total, l.item.questions, p);
     }
     if (!picked) return { student, by, total };
     // The Batch column shows the batches the pick took in.
@@ -698,23 +722,6 @@ export function buildReport(model: DailyModel, range: DayRange, scope: BatchScop
     SECTIONS.map((s) => [s.key, figures((l) => l.item.section === s.key)]),
   ) as Record<DailySection, SectionFigures>;
   return { items, students: lines, sections, total: figures(() => true) };
-}
-
-export type TotalKey = DailySection | "total";
-
-/** Each column's question count — every item in the range added up (two
- *  exercises of 10 = 20) — when it is the same for every student listed: the
- *  usual case (one batch, or items set for every batch). null when batch-only
- *  items make it differ; each student's own count then goes in their cell. */
-export function sharedQuestionCounts(lines: StudentLine[]): Record<TotalKey, number | null> {
-  const keys: TotalKey[] = [...SECTIONS.map((s) => s.key), "total"];
-  const out = {} as Record<TotalKey, number | null>;
-  for (const k of keys) {
-    const count = (l: StudentLine) => (k === "total" ? l.total : l.by[k]).questions;
-    const first = lines.length ? count(lines[0]) : 0;
-    out[k] = lines.every((l) => count(l) === first) ? first : null;
-  }
-  return out;
 }
 
 // ─── Dates ──────────────────────────────────────────────────────────────────

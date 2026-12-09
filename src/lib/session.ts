@@ -12,6 +12,8 @@
 //   - `clearSession` removes the full auth key set (matches the historical list
 //     in queryClient.clearAuthAndRedirect) — used on logout / 401-redirect.
 
+import { canonicalPermissionKey, routeForPermissionKey } from "@/app/lms/shared/navRoutes";
+
 const isBrowser = (): boolean => typeof window !== "undefined";
 
 // Every known session key, named. Add new keys here rather than inline strings.
@@ -193,3 +195,38 @@ export const POC_HOME = "/lms/pages/poc/dashboard";
 /** Does this path belong to the POC console? */
 export const isPocRoute = (href: string): boolean =>
   href.split("?")[0].startsWith("/lms/pages/poc");
+
+/** Modules the POC rail leaves out even when the account holds them. */
+export const POC_HIDDEN_KEYS: ReadonlySet<string> = new Set(["attendancemanagement", "grades", "grade"]);
+
+/**
+ * Where a POC lands — after sign-in, from "home" links, and when it opens a POC
+ * console page it was never granted: the POC Dashboard when the account holds
+ * that module, otherwise its first module in permission order (the page sign-in
+ * opens for every other role too, and the first row of its rail). Every POC
+ * used to be sent to the POC Dashboard, so a POC without that grant (the live
+ * POC account, 2026-12-09) opened onto Access Restricted, and that screen's
+ * home button led straight back to it.
+ *
+ * Reads the same stored permissions as the rail and the route gate. Lives here
+ * rather than in app/lms/shared/ui/navItems.ts so sign-in and the root
+ * providers do not pull that file's whole icon set into their bundles.
+ */
+export const pocHomeRoute = (): string => {
+  if (!isBrowser()) return POC_HOME;
+  let permissions: { permissionKey?: string; isActive?: boolean; order?: number }[] = [];
+  try {
+    const raw = localStorage.getItem(SESSION_KEYS.userData);
+    permissions = (raw && JSON.parse(raw)?.permissions) || [];
+  } catch {
+    /* unreadable stored user: fall back to POC_HOME */
+  }
+  const active = permissions
+    .filter((p) => p?.isActive && p.permissionKey)
+    .map((p) => ({ key: canonicalPermissionKey(p.permissionKey), order: Number(p.order) || 0 }));
+  if (active.some((p) => p.key === "pocdashboard")) return POC_HOME;
+  const first = active
+    .filter((p) => !POC_HIDDEN_KEYS.has(p.key))
+    .sort((a, b) => a.order - b.order)[0];
+  return first ? routeForPermissionKey(first.key) : POC_HOME;
+};

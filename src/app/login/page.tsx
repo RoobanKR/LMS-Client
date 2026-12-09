@@ -5,7 +5,7 @@ import { Eye, EyeOff, GraduationCap } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast, ToastContainer } from "react-toastify";
 import { showErrorToast } from "@/components/ui/toastUtils";
-import { isPocSession, isPocRoleValue, isPocRoute, POC_HOME } from "@/lib/session";
+import { isPocSession, isPocRoleValue, isPocRoute, pocHomeRoute, POC_HOME } from "@/lib/session";
 // Same route map the sidebar links from, so the post-login landing page can
 // never point at a folder that does not exist (POC Dashboard, Feedback).
 import { routeForPermissionKey } from "@/app/lms/shared/navRoutes";
@@ -154,10 +154,12 @@ const SmartCliffLogin = () => {
     if (existingToken && existingInstitution && existingBasedOn) {
       const redirectTo = getRedirectParam();
       // A POC may only follow a ?redirect= that points into its own console;
-      // anything else would land on a route the gate refuses.
+      // anything else would land on a route the gate refuses. Its home is the
+      // POC Dashboard only when it holds that module, else its rail's top page.
       if (isPocSession()) {
         toast.info("Welcome back!");
-        window.location.href = redirectTo && isPocRoute(redirectTo) ? redirectTo : POC_HOME;
+        const home = pocHomeRoute();
+        window.location.href = redirectTo && isPocRoute(redirectTo) && home === POC_HOME ? redirectTo : home;
         return;
       }
       if (redirectTo) { toast.info("Welcome back!"); window.location.href = redirectTo; return; }
@@ -286,7 +288,11 @@ const SmartCliffLogin = () => {
         // `admindashboard` — a route the POC gate now denies, so honouring the
         // key would drop them straight onto Access Restricted.
         if (isPocRoleValue(userRoleValue) || isPocRoleValue(originalRoleValue)) {
-          window.location.href = redirectTo && isPocRoute(redirectTo) ? redirectTo : POC_HOME;
+          // POC Dashboard only when the account holds it; otherwise the top
+          // page of its own rail (a POC without the grant used to land on
+          // Access Restricted).
+          const home = pocHomeRoute();
+          window.location.href = redirectTo && isPocRoute(redirectTo) && home === POC_HOME ? redirectTo : home;
           return;
         }
         if (redirectTo) { window.location.href = redirectTo; return; }
