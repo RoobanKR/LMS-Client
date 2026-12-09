@@ -40,6 +40,14 @@ export type ProgramCalendarPayload = {
     startDate: string;       // "YYYY-MM-DD"
     sessions: DaySlotPayload[];
     deviations?: { id?: string; date: string; reason: string; appliesTo?: string[] }[];
+    /**
+     * Hours of one calendar block postponed in the PLANNED calendar: they run
+     * first on the next working day and the rows after the block take their
+     * time. blockKey = "t:<first rowId>" (a teaching block) or
+     * "a:<first rowId>" (an Assessment bar). Sent with every save; a save
+     * that leaves the field out keeps the stored list.
+     */
+    postponements?: { id?: string; blockKey: string; hours: number; mode?: 'full' | 'half' | 'custom' }[];
     status?: 'draft' | 'published';
     /**
      * The phase this calendar is for, by name. A placement course runs its

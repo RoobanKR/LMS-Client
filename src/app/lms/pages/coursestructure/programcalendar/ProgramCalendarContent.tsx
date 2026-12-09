@@ -66,7 +66,21 @@ type TableRowItem = {
     rowIndex: number; rowId: string
 }
 type MergeInfo = { isMerged: true; isStart: boolean; rowSpan: number; value: number; type: 'iDo'|'weDo'|'youDo' } | { isMerged: false }
-type ContentItem = { module: string; subModule: string; topic: string; subTopic: string; activity: string; type: 'iDo'|'weDo'|'youDo'|'youDoTopic'|'assessmentGap'; hours: number; gapDays?: number }
+type ContentItem = {
+    module: string; subModule: string; topic: string; subTopic: string; activity: string; type: 'iDo'|'weDo'|'youDo'|'youDoTopic'|'assessmentGap'; hours: number; gapDays?: number
+    // The calendar block the item belongs to: the rows one Total Hours /
+    // Start / End cell spans ("t:<first rowId>") or one Assessment bar
+    // ("a:<first rowId>"). A postponement names its block by this key.
+    blockKey?: string
+    // Postponed hours: held back where they would have run and done first
+    // thing on the next working day (see generateCalendar).
+    deferred?: boolean
+}
+// Hours of one block taken out of their planned day, in the PLANNED calendar
+// itself. Not a deviation: the day still runs, the next rows take the time.
+// The block keeps its place in the table; only its dates move.
+type PostponeMode = 'full' | 'half' | 'custom'
+type Postponement = { id: string; blockKey: string; hours: number; mode: PostponeMode }
 
 type DaySlot = {
     id: string; kind: 'session' | 'break'; name: string
@@ -138,6 +152,7 @@ function minsToDisplay(m: number) {
     return `${hh}:${mn.toString().padStart(2,'0')} ${ap}`
 }
 function addDays(d: Date, n: number) { const r = new Date(d); r.setDate(r.getDate() + n); return r }
+function fmtHours(h: number) { return String(Math.round(h * 100) / 100) }
 function isoDate(d: Date) { const y = d.getFullYear(), m = String(d.getMonth()+1).padStart(2,'0'), dd = String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${dd}` }
 function fmtDate(d: Date) { return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) }
 function fmtDateShort(d: Date) { return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) }
@@ -312,6 +327,59 @@ function buildCourseHours(pvs: any[], rows: TableRowItem[]) {
     return h
 }
 
+// ─── Postponed hours ──────────────────────────────────────────────────────────
+
+// The block each row belongs to, for the given merged-cell activities: a
+// block starts on a row unless the row continues a merge. With the I Do and
+// We Do activities these are the rows one Total Hours / Start / End cell
+// spans (scheduleGroupAt in the component); with the assessment You Do
+// activities, the rows one Assessment bar covers (getYouDoCell).
+function blockStarts(rows: TableRowItem[], pvs: any[], acts: Array<['iDo'|'weDo'|'youDo', string]>): number[] {
+    const starts: number[] = []
+    let cur = 0
+    rows.forEach((_, ridx) => {
+        let anyMerged = false, isStart = true
+        acts.forEach(([type, activity]) => {
+            const mi = isCellMerged(ridx, type, activity, pvs, rows)
+            if (mi.isMerged) { anyMerged = true; if (!mi.isStart) isStart = false }
+        })
+        if (!(anyMerged && !isStart)) cur = ridx
+        starts.push(cur)
+    })
+    return starts
+}
+
+// Marks each block's postponed hours deferred, taken off the END of the
+// block's queue items (an item is split when only part of it goes).
+// generateCalendar holds a deferred item back where it would have run, lets
+// the next items take that time, and runs it first on the next working day.
+// Hours beyond the block's own are ignored.
+function applyPostponements(items: ContentItem[], postponements: Postponement[]): ContentItem[] {
+    const left: Record<string, number> = {}
+    postponements.forEach(p => {
+        const mins = Math.round((Number(p.hours) || 0) * 60)
+        if (p.blockKey && mins > 0) left[p.blockKey] = (left[p.blockKey] || 0) + mins
+    })
+    if (!Object.keys(left).length) return items
+    const deferMins = new Array<number>(items.length).fill(0)
+    for (let i = items.length - 1; i >= 0; i--) {
+        const k = items[i].blockKey
+        if (!k || !left[k] || items[i].type === 'assessmentGap') continue
+        const d = Math.min(Math.round(items[i].hours * 60), left[k])
+        deferMins[i] = d
+        left[k] -= d
+    }
+    const out: ContentItem[] = []
+    items.forEach((it, i) => {
+        const d = deferMins[i]
+        if (!d) { out.push(it); return }
+        const mins = Math.round(it.hours * 60)
+        if (d < mins) out.push({ ...it, hours: (mins - d) / 60 })
+        out.push({ ...it, hours: d / 60, deferred: true })
+    })
+    return out
+}
+
 // ─── Hierarchy row-span helper ────────────────────────────────────────────────
 
 function computeHierarchySpans(rows: TableRowItem[]) {
@@ -353,16 +421,19 @@ function generateCalendar(daySlots: DaySlot[], contentItems: ContentItem[], conf
     // mutable queue (minutes remaining)
     const queue = contentItems.map(i => ({ ...i, remMins: Math.round(i.hours * 60) }))
     let qi = 0
+    // Postponed (deferred) items reached on a day wait here: the items after
+    // them take their time, and they run first on the next working day.
+    let carry: typeof queue = []
     const rows: GenRow[] = []
     let cur = new Date(config.startDate + 'T00:00:00')
     let guard = 0
 
-    while (qi < queue.length && guard < 2000) {
+    while ((qi < queue.length || carry.length > 0) && guard < 2000) {
         guard++
         // Assessment gap item: next content starts (gapDays) calendar days after
         // assessment end. cur is already 1 day past assessment end, so advance
         // (gapDays - 1) more calendar days, then land on the next working day.
-        if (queue[qi].type === 'assessmentGap') {
+        if (qi < queue.length && queue[qi].type === 'assessmentGap') {
             const gapDays = queue[qi].gapDays || 1
             for (let i = 0; i < gapDays - 1; i++) cur = addDays(cur, 1)
             while (!isWorking(cur) && guard < 2000) { guard++; cur = addDays(cur, 1) }
@@ -370,6 +441,8 @@ function generateCalendar(daySlots: DaySlot[], contentItems: ContentItem[], conf
             continue
         }
         if (!isWorking(cur)) { cur = addDays(cur, 1); continue }
+        // A new working day: hours postponed from an earlier day go first.
+        if (carry.length) { queue.splice(qi, 0, ...carry.map(c => ({ ...c, deferred: false }))); carry = [] }
         const holidayDuration = holidayMap.get(isoDate(cur))
 
         for (const slot of sessionSlots) {
@@ -384,6 +457,7 @@ function generateCalendar(daySlots: DaySlot[], contentItems: ContentItem[], conf
                 const item = queue[qi]
                 // Stop filling this slot if the next item is a gap — let the outer loop handle it
                 if (item.type === 'assessmentGap') break
+                if (item.deferred) { carry.push(item); qi++; continue }
                 const avail = slotEnd - clock
                 const use = Math.min(item.remMins, avail)
                 if (use <= 0) { qi++; continue }
@@ -622,6 +696,17 @@ function ProgramCalendarScreen(
     // deviation applies. Switching the selection re-derives actualGenerated.
     const [selectedActualBatch, setSelectedActualBatch] = useState<string>('all')
     const [deviations, setDeviations] = useState<Deviation[]>([])
+    // Postponed hours of the Planned calendar (Postponed column). Course-wide,
+    // like the plan itself; the Actual view shows them with its deviations.
+    const [postponements, setPostponements] = useState<Postponement[]>([])
+    const [postponeModal, setPostponeModal] = useState<{ blockKey: string; label: string; blockHours: number; planned: string; editId: string | null } | null>(null)
+    const [postponeMode, setPostponeMode] = useState<PostponeMode>('full')
+    const [postponeHours, setPostponeHours] = useState('')
+    const openPostponeModal = (blockKey: string, blockHours: number, label: string, planned: string, existing: Postponement | null) => {
+        setPostponeMode(existing?.mode || 'full')
+        setPostponeHours(existing?.mode === 'custom' ? String(existing.hours) : '')
+        setPostponeModal({ blockKey, label, blockHours, planned, editId: existing?.id || null })
+    }
     // Keep selectedActualBatch valid: in Planned mode it rests at 'all';
     // in Actual and Comparison modes a course WITH batches must always point
     // at a real batch (first one by default, and again if the picked batch is
@@ -932,6 +1017,15 @@ function ProgramCalendarScreen(
         // effect above is their single source of truth and would overwrite any
         // restored copy anyway.
         if (d?.deviations?.length) setDeviations(d.deviations.map((dv: any) => ({ ...dv, id: dv.id || dv.deviationId || uid() })))
+        if (d?.postponements?.length) setPostponements(
+            (d.postponements as any[])
+                .map(p => ({
+                    id: p.id || p.postponementId || uid(),
+                    blockKey: String(p.blockKey || ''),
+                    hours: Number(p.hours) || 0,
+                    mode: (['full', 'half', 'custom'].includes(p.mode) ? p.mode : 'custom') as PostponeMode,
+                }))
+                .filter(p => p.blockKey && p.hours > 0))
         setDataLoaded(true)
         setSessionDirty(false)
         setHolidayDirty(false)
@@ -1042,12 +1136,21 @@ function ProgramCalendarScreen(
     const buildContentItems = (gapDays: number): ContentItem[] => {
         const items: ContentItem[] = []
         const mergedSeen = new Set<string>()
+        // Each item names its calendar block, so a postponement can find it.
+        const asmtActs = (activityTypes.youDo as string[]).filter(activity => ASSESSMENT_ACTIVITY.test(activity))
+        const teachStart = blockStarts(tableRows, pedagogyViews as any[], [
+            ...(activityTypes.iDo as string[]).map(a => ['iDo', a] as ['iDo', string]),
+            ...(activityTypes.weDo as string[]).map(a => ['weDo', a] as ['weDo', string]),
+        ])
+        const asmtStart = blockStarts(tableRows, pedagogyViews as any[], asmtActs.map(a => ['youDo', a] as ['youDo', string]))
+        const teachKey = (ridx: number) => `t:${tableRows[teachStart[ridx]].rowId}`
+        const asmtKey = (ridx: number) => `a:${tableRows[asmtStart[ridx]].rowId}`
 
         const pendingYouDoByEndRow: Record<number, ContentItem[]> = {}
         tableRows.forEach((row, ridx) => {
             // Only assessments are scheduled, merged or not. Any other You Do
             // (e.g. Practice) is not on the calendar (see ASSESSMENT_ACTIVITY).
-            ;(activityTypes.youDo as string[]).filter(activity => ASSESSMENT_ACTIVITY.test(activity)).forEach(activity => {
+            asmtActs.forEach(activity => {
                 const mi = isCellMerged(ridx, 'youDo', activity, pedagogyViews as any[], tableRows)
                 if (mi.isMerged) {
                     // A 0 h assessment schedules nothing.
@@ -1056,12 +1159,12 @@ function ProgramCalendarScreen(
                         if (!mergedSeen.has(key)) {
                             mergedSeen.add(key)
                             const endRow = ridx + mi.rowSpan - 1
-                            ;(pendingYouDoByEndRow[endRow] ||= []).push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type:'youDo', hours: mi.value })
+                            ;(pendingYouDoByEndRow[endRow] ||= []).push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type:'youDo', hours: mi.value, blockKey: asmtKey(ridx) })
                         }
                     }
                 } else {
                     const v = getSingleHour(row, 'youDo', activity)
-                    if (v > 0) (pendingYouDoByEndRow[ridx] ||= []).push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type:'youDo', hours: v })
+                    if (v > 0) (pendingYouDoByEndRow[ridx] ||= []).push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type:'youDo', hours: v, blockKey: asmtKey(ridx) })
                 }
             })
         })
@@ -1070,8 +1173,8 @@ function ProgramCalendarScreen(
             ;(['iDo','weDo'] as const).forEach(type => {
                 ;(activityTypes[type] as string[]).forEach(activity => {
                     const mi = isCellMerged(ridx, type, activity, pedagogyViews as any[], tableRows)
-                    if (mi.isMerged) { if (mi.isStart) { const key=`${type}-${activity}-${mi.rowSpan}-${mi.value}-${ridx}`; if (!mergedSeen.has(key)) { mergedSeen.add(key); items.push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type, hours:mi.value }) } } }
-                    else { const v=getSingleHour(row,type,activity); if (v>0) items.push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type, hours:v }) }
+                    if (mi.isMerged) { if (mi.isStart) { const key=`${type}-${activity}-${mi.rowSpan}-${mi.value}-${ridx}`; if (!mergedSeen.has(key)) { mergedSeen.add(key); items.push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type, hours:mi.value, blockKey: teachKey(ridx) }) } } }
+                    else { const v=getSingleHour(row,type,activity); if (v>0) items.push({ module:row.moduleName, subModule:row.subModuleName, topic:row.topicName, subTopic:row.subtopicName, activity, type, hours:v, blockKey: teachKey(ridx) }) }
                 })
             })
             if (pendingYouDoByEndRow[ridx]) {
@@ -1094,6 +1197,10 @@ function ProgramCalendarScreen(
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [tableRows, pedagogyViews, activityTypes, courseHours, globalAsmtGapDays]
     )
+
+    // The queue the calendar is built from: the content with its postponed
+    // hours marked (same hours, so totals still read contentItems).
+    const plannedItems = useMemo(() => applyPostponements(contentItems, postponements), [contentItems, postponements])
 
     const totalContentHours = useMemo(() => contentItems.reduce((a,i)=>a+i.hours,0), [contentItems])
     const teachingContentHours = useMemo(() => contentItems.filter(i=>i.type!=='youDo').reduce((a,i)=>a+i.hours,0), [contentItems])
@@ -1227,6 +1334,47 @@ function ProgramCalendarScreen(
     const fmtDayHours = (entries: { date: Date; hours: number; startMins: number; endMins: number }[]) =>
         entries.map(e => `${fmtDateShort(e.date)} (${minsToDisplay(e.startMins)}-${minsToDisplay(e.endMins)})`).join(', ')
 
+    // ── Postponed column ──
+    // A block's name in the Postpone modal: its topic (or sub topic / module),
+    // first to last when the block spans several rows.
+    const blockLabelOf = (ridx: number, span: number): string => {
+        const nameOf = (r?: TableRowItem) => !r ? '' : r.subtopicName && r.subtopicName !== '-' ? r.subtopicName : r.topicName && r.topicName !== '-' ? r.topicName : r.moduleName
+        const first = nameOf(tableRows[ridx]), last = nameOf(tableRows[Math.min(ridx + span - 1, tableRows.length - 1)])
+        return span > 1 && last && last !== first ? `${first} – ${last}` : first
+    }
+    const plannedRangeText = (d: { start?: Date; end?: Date }) =>
+        !d.start ? '' : d.end && isoDate(d.end) !== isoDate(d.start) ? `${fmtDateShort(d.start)} – ${fmtDateShort(d.end)}` : fmtDateShort(d.start)
+    // One block's Postponed cell: a chip per postponement (click to change or
+    // remove), where the block was planned, and + while hours are left.
+    const renderPostponeCell = (blockKey: string, blockHours: number, label: string, planned: string) => {
+        if (!(blockHours > 0)) return <span className="text-ink-200">—</span>
+        const entries = postponements.filter(p => p.blockKey === blockKey)
+        const used = entries.reduce((a, p) => a + p.hours, 0)
+        const remaining = Math.round((blockHours - used) * 100) / 100
+        return (
+            <div className="flex flex-col items-center gap-1">
+                {entries.map(p => (
+                    <button key={p.id} type="button"
+                        title={`${p.mode === 'full' ? 'Full' : p.mode === 'half' ? 'Half' : 'Custom'} — click to change or remove`}
+                        onClick={() => openPostponeModal(blockKey, blockHours, label, planned, p)}
+                        className="inline-flex items-center rounded-full border border-warn-500/40 bg-warn-50 px-2 py-0.5 text-[10px] font-bold text-warn-700 hover:brightness-95 whitespace-nowrap">
+                        {fmtHours(p.hours)} h postponed
+                    </button>
+                ))}
+                {entries.length > 0 && planned && (
+                    <span className="text-[9px] font-medium text-ink-400 whitespace-nowrap">Planned {planned}</span>
+                )}
+                {remaining > 0 && (
+                    <button type="button" title={`Postpone hours of ${label}`}
+                        onClick={() => openPostponeModal(blockKey, blockHours, label, planned, null)}
+                        className="h-6 w-6 rounded-full bg-ink-100 hover:bg-warn-50 border border-ink-200 hover:border-warn-500/40 text-ink-400 hover:text-warn-700 text-base font-light flex items-center justify-center transition-all leading-none">
+                        +
+                    </button>
+                )}
+            </div>
+        )
+    }
+
     // ── Timetable / session derived ──
     const sortedSlots = useMemo(() => [...daySlots].sort((a,b)=>parseTimeMins(a.startTime)-parseTimeMins(b.startTime)), [daySlots])
     const teachingMins = useMemo(() => daySlots.filter(s=>s.kind==='session').reduce((a,s)=>a+durationMins(s.startTime,s.endTime),0), [daySlots])
@@ -1293,6 +1441,7 @@ function ProgramCalendarScreen(
         startDate,
         sessions: daySlots,
         deviations,
+        postponements,
         // Each phase keeps its own calendar. adoptLegacy lets the FIRST phase
         // claim a calendar saved before phases existed, so it is carried
         // forward rather than left orphaned beside a new one.
@@ -1323,8 +1472,21 @@ function ProgramCalendarScreen(
         if (!courseId) return
         saveCalendar(savePayload(), { onSuccess: () => { setSessionDirty(false); setDataLoaded(true); queryClient.invalidateQueries({ queryKey: ['programCalendar', courseId, currentPhase] }); showSaveToast('Session details saved successfully!') } })
         if (startDate && dailyHours > 0 && contentItems.length > 0) {
-            setGenerated(generateCalendar(daySlots, contentItems, { startDate, workingDays }, holidays))
+            setGenerated(generateCalendar(daySlots, plannedItems, { startDate, workingDays }, holidays))
         }
+    }
+
+    // Postponed column: save the new list straight away, like deviations.
+    function savePostponements(next: Postponement[], message: string) {
+        setPostponements(next)
+        if (!courseId) return
+        saveCalendar({ ...savePayload(), postponements: next }, {
+            onSuccess: () => {
+                setDataLoaded(true)
+                queryClient.invalidateQueries({ queryKey: ['programCalendar', courseId, currentPhase] })
+                showSaveToast(message)
+            },
+        })
     }
 
     // handleSaveHolidays removed with the Holiday Management tab — holidays are no
@@ -1333,10 +1495,10 @@ function ProgramCalendarScreen(
     // Auto-generate program calendar whenever start date, sessions, or content changes
     useEffect(() => {
         if (startDate && dailyHours > 0 && contentItems.length > 0) {
-            setGenerated(generateCalendar(daySlots, contentItems, { startDate, workingDays }, holidays))
+            setGenerated(generateCalendar(daySlots, plannedItems, { startDate, workingDays }, holidays))
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [startDate, daySlots, contentItems, holidays])
+    }, [startDate, daySlots, plannedItems, holidays])
 
 
     // ── Actual calendar: same as planned but cancelled dates treated as extra holidays ──
@@ -1354,8 +1516,8 @@ function ProgramCalendarScreen(
             .map(dv => ({
                 id: dv.id, name: dv.reason || 'Cancelled', date: dv.date, duration: 'full' as const,
             }))
-        return generateCalendar(daySlots, contentItems, { startDate, workingDays }, [...holidays, ...cancelledAsHolidays])
-    }, [startDate, daySlots, contentItems, holidays, deviations, dailyHours, workingDays, selectedActualBatch])
+        return generateCalendar(daySlots, plannedItems, { startDate, workingDays }, [...holidays, ...cancelledAsHolidays])
+    }, [startDate, daySlots, plannedItems, contentItems, holidays, deviations, dailyHours, workingDays, selectedActualBatch])
 
     const reportBatchId = realBatches.some(batch => batch._id === reportBatch) ? reportBatch : realBatches[0]?._id || 'all'
 
@@ -1402,7 +1564,7 @@ function ProgramCalendarScreen(
         return {
             planned: generated || [],
             actual: reportOpen && startDate && dailyHours > 0 && contentItems.length
-                ? generateCalendar(daySlots, contentItems, { startDate, workingDays }, [
+                ? generateCalendar(daySlots, plannedItems, { startDate, workingDays }, [
                     ...holidays,
                     ...scopedDeviations.map(deviation => ({ id: deviation.id, name: deviation.reason, date: deviation.date, duration: 'full' as const })),
                 ]) : [],
@@ -1419,7 +1581,7 @@ function ProgramCalendarScreen(
             batchName: realBatches.find(batch => batch._id === reportBatchId)?.batchName,
             structure: reportStructure,
         }
-    }, [reportOpen, reportBatchId, realBatches, generated, deviations, reportMapping, course, startDate, dailyHours, contentItems, daySlots, workingDays, holidays, reportStructure])
+    }, [reportOpen, reportBatchId, realBatches, generated, deviations, reportMapping, course, startDate, dailyHours, contentItems, plannedItems, daySlots, workingDays, holidays, reportStructure])
 
     // Rows the Reports tab prints — one entry per table row (module / topic
     // pair), with total hours summed across every activity on that row and
@@ -1548,10 +1710,22 @@ function ProgramCalendarScreen(
             const cancelled: Holiday[] = deviations
                 .filter(dv => !dv.appliesTo?.length || dv.appliesTo.includes(b._id))
                 .map(dv => ({ id: dv.id, name: dv.reason || 'Cancelled', date: dv.date, duration: 'full' as const }))
-            const rows = generateCalendar(daySlots, contentItems, { startDate, workingDays }, [...holidays, ...cancelled])
+            const rows = generateCalendar(daySlots, plannedItems, { startDate, workingDays }, [...holidays, ...cancelled])
             return { name: b.batchName, end: rows.length ? rows[rows.length - 1].date : null }
         })
-    }, [deviations, realBatches, startDate, daySlots, contentItems, holidays, dailyHours, workingDays])
+    }, [deviations, realBatches, startDate, daySlots, plannedItems, contentItems, holidays, dailyHours, workingDays])
+
+    // The schedule before any postponement: a postponed block's Postponed
+    // cell shows where it was planned ("Planned 08 Dec").
+    const hasPostponements = postponements.length > 0
+    const baseGenerated = useMemo(() =>
+        hasPostponements && startDate && dailyHours > 0 && contentItems.length
+            ? generateCalendar(daySlots, contentItems, { startDate, workingDays }, holidays) : null,
+        [hasPostponements, startDate, daySlots, contentItems, holidays, dailyHours, workingDays])
+    const { dateMap: baseRowDateMap } = useMemo(
+        () => buildDateMaps(['iDo', 'weDo', 'youDoTopic'], baseGenerated ?? []), [baseGenerated, tableRows])
+    const { dateMap: baseYouDoDateMap } = useMemo(
+        () => buildDateMaps(['youDo'], baseGenerated ?? []), [baseGenerated, tableRows])
 
     // Actual calendar date maps (same logic as planned, uses actualGenerated).
     const { dateMap: actualRowDateMap, dayMap: actualDayHoursMap } = useMemo(
@@ -1825,6 +1999,7 @@ function ProgramCalendarScreen(
                 setDaySlots([])
                 setHolidays([])
                 setDeviations([])
+                setPostponements([])
                 setSessionDirty(false)
                 setHolidayDirty(false)
                 setDataLoaded(false)
@@ -2286,6 +2461,9 @@ function ProgramCalendarScreen(
                                                     mark drift from the plan). */}
                                                 <th rowSpan={2} style={{background:'var(--calendar-start-header)',color:'white'}} className="border border-success-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap">Start Date</th>
                                                 <th rowSpan={2} style={{background:'var(--calendar-end-header)',color:'white'}} className="border border-brand-900 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap">End Date</th>
+                                                {/* Postponed hours belong to the plan itself (Actual
+                                                    shows their dates, with its own Deviation column). */}
+                                                {!isActual && <th rowSpan={2} style={{background:'#C2410C',color:'white'}} className="border border-warn-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap min-w-[104px]">Postponed</th>}
                                                 {isActual && <th rowSpan={2} style={{background:'var(--calendar-deviation-header)',color:'white'}} className="border border-danger-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap min-w-[120px]">Deviation</th>}
                                             </tr>
                                             {/* Row 2: activity sub-headers (only for expanded groups) */}
@@ -2300,15 +2478,15 @@ function ProgramCalendarScreen(
                                                 const hierCols = [hasModule,hasSubModule,hasTopic,hasSubTopic].filter(Boolean).length
                                                 const iDoCols  = (!hideIDo  && activityTypes.iDo.length>0)  ? (collapseIDo?1:activityTypes.iDo.length)  : 0
                                                 const weDoCols = (!hideWeDo && activityTypes.weDo.length>0) ? (collapseWeDo?1:activityTypes.weDo.length) : 0
-                                                // Planned: +3 = Total Hours, Start, End. Actual: +4 = those
-                                                // three plus Deviation.
-                                                const fullCols = hierCols + iDoCols + weDoCols + (isActual ? 4 : 3)
+                                                // +4 = Total Hours, Start, End, plus Postponed (Planned)
+                                                // or Deviation (Actual).
+                                                const fullCols = hierCols + iDoCols + weDoCols + 4
 
                                                 // assessment banner keyed by its group's last row index.
                                                 // hideYouDo hides every banner across the whole table —
                                                 // an empty map means the render below emits nothing
                                                 // where an Assessment row would have gone.
-                                                const asmtByLastRow: Record<number, {total:number;start?:Date;end?:Date;dayHours:{date:Date;hours:number;startMins:number;endMins:number}[]}> = {}
+                                                const asmtByLastRow: Record<number, {total:number;start?:Date;end?:Date;dayHours:{date:Date;hours:number;startMins:number;endMins:number}[];startRow:number;span:number}> = {}
                                                 if (!hideYouDo) tableRows.forEach((_, i) => {
                                                     const yd = getYouDoCell(i)
                                                     if (!yd.skip && yd.total>0) {
@@ -2323,7 +2501,7 @@ function ProgramCalendarScreen(
                                                             start = s; end = e
                                                             dayHours = getGroupDayHours(useYouDoDayHoursMap, i, yd.rowSpan)
                                                         }
-                                                        asmtByLastRow[i + yd.rowSpan - 1] = { total: yd.total, start, end, dayHours }
+                                                        asmtByLastRow[i + yd.rowSpan - 1] = { total: yd.total, start, end, dayHours, startRow: i, span: yd.rowSpan }
                                                     }
                                                 })
 
@@ -2450,6 +2628,18 @@ function ProgramCalendarScreen(
                                                                     )}
                                                                 </td>
                                                             )}
+                                                            {/* Postponed cell — planned calendar only */}
+                                                            {!isActual && !(grp.anyMerged && !grp.isStart) && (() => {
+                                                                const span = grp.anyMerged ? grp.span : 1
+                                                                const blockKey = `t:${row.rowId}`
+                                                                const base = hasPostponements ? getGroupDates(baseRowDateMap, ridx, span) : dates
+                                                                return (
+                                                                    <td rowSpan={dateRowSpan} className="border border-ink-900 px-2 py-1.5 text-center align-middle"
+                                                                        style={postponements.some(p => p.blockKey === blockKey) ? {background:'#FFF7ED'} : {}}>
+                                                                        {renderPostponeCell(blockKey, getGroupTotalHours(ridx, span), blockLabelOf(ridx, span), plannedRangeText(base))}
+                                                                    </td>
+                                                                )
+                                                            })()}
                                                             {/* Deviation cell — actual calendar only */}
                                                             {isActual && !(grp.anyMerged && !grp.isStart) && (() => {
                                                                 const pStart = plannedDates.start ? isoDate(plannedDates.start) : null
@@ -2501,7 +2691,7 @@ function ProgramCalendarScreen(
                                                             <tr className={styles.assessmentRow} style={{background:'#ECFDF5'}}>
                                                                 {hasModule    && !groupContinuesAfter(mSpan, ridx)  && <td style={{background:'#FFEDD5'}} className="border-x border-ink-900"/>}
                                                                 {hasSubModule && !groupContinuesAfter(smSpan, ridx) && <td style={{background:'#F0F9FF'}} className="border-x border-ink-900"/>}
-                                                                <td colSpan={fullCols - hierColsBeforeTopic} className="border-y-2 border-success-500 px-4 py-1.5">
+                                                                <td colSpan={fullCols - hierColsBeforeTopic - (isActual ? 0 : 1)} className="border-y-2 border-success-500 px-4 py-1.5">
                                                                     <div className="flex items-center justify-center gap-3 flex-wrap">
                                                                         <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-success-700"><Target className="h-3.5 w-3.5"/>Assessment</span>
                                                                         <span className="text-[13px] font-extrabold text-success-700">{asmt.total}<span className="text-[10px] font-medium text-success-500 ml-0.5">hrs</span></span>
@@ -2523,6 +2713,24 @@ function ProgramCalendarScreen(
                                                                         </div>
                                                                     )}
                                                                 </td>
+                                                                {/* The Assessment bar's own Postponed cell (planned only) */}
+                                                                {!isActual && (() => {
+                                                                    const blockKey = `a:${tableRows[asmt.startRow].rowId}`
+                                                                    let base: { start?: Date; end?: Date } = { start: asmt.start, end: asmt.end }
+                                                                    if (hasPostponements) {
+                                                                        base = {}
+                                                                        for (let r = asmt.startRow; r < asmt.startRow + asmt.span && r < tableRows.length; r++) {
+                                                                            const d = baseYouDoDateMap[tableRows[r].rowId]
+                                                                            if (d) { if (!base.start || d.start < base.start) base.start = new Date(d.start); if (!base.end || d.end > base.end) base.end = new Date(d.end) }
+                                                                        }
+                                                                    }
+                                                                    return (
+                                                                        <td className="border-y-2 border-l border-success-500 px-2 py-1.5 text-center align-middle"
+                                                                            style={postponements.some(p => p.blockKey === blockKey) ? {background:'#FFF7ED'} : {}}>
+                                                                            {renderPostponeCell(blockKey, asmt.total, `Assessment · ${blockLabelOf(asmt.startRow, asmt.span)}`, plannedRangeText(base))}
+                                                                        </td>
+                                                                    )
+                                                                })()}
                                                             </tr>
                                                         </Fragment>
                                                     )
@@ -2548,7 +2756,7 @@ function ProgramCalendarScreen(
                                                         </td>
                                                     ))
                                                 })}
-                                                <td colSpan={isActual ? 4 : 3} className="border border-ink-900 bg-warn-50 px-2 py-1.5 text-center font-extrabold text-warn-700">
+                                                <td colSpan={4} className="border border-ink-900 bg-warn-50 px-2 py-1.5 text-center font-extrabold text-warn-700">
                                                     <span className="text-[13px]">{totalContentHours}h</span>
                                                     {totalContentHours !== teachingContentHours && (
                                                         <div className="text-[9px] font-medium text-warn-700 mt-0.5 leading-tight">
@@ -3849,6 +4057,107 @@ function ProgramCalendarScreen(
                                     }}
                                         className="w-full h-8 text-[11px] font-semibold text-ink-400 hover:text-danger-700 transition-colors">
                                         Remove existing cancellation
+                                    </button>
+                                )}
+                            </div>
+                        </motion.div>
+                    </motion.div>
+                )
+            })()}
+            </AnimatePresence>
+
+            {/* ── Postpone hours Modal (Planned Calendar) ── */}
+            <AnimatePresence>
+            {postponeModal && (() => {
+                const pm = postponeModal
+                const round2 = (h: number) => Math.round(h * 100) / 100
+                const usedByOthers = postponements.filter(p => p.blockKey === pm.blockKey && p.id !== pm.editId).reduce((a, p) => a + p.hours, 0)
+                // Full = what this block still has; Half = half of it, to the
+                // half hour; Custom = up to one day's session hours.
+                const available = Math.max(0, round2(pm.blockHours - usedByOthers))
+                const halfHours = Math.min(available, Math.max(0.5, Math.round(available) / 2))
+                const customMax = dailyHours > 0 ? Math.min(available, round2(dailyHours)) : available
+                const customVal = Number(postponeHours)
+                const customOk = postponeHours.trim() !== '' && Number.isFinite(customVal) && customVal >= 0.5
+                    && customVal <= customMax + 1e-9 && Math.abs(customVal * 2 - Math.round(customVal * 2)) < 1e-9
+                const hours = postponeMode === 'full' ? available : postponeMode === 'half' ? halfHours : customVal
+                const canSave = available > 0 && (postponeMode !== 'custom' || customOk)
+                const options: { m: PostponeMode; title: string; sub: string }[] = [
+                    { m: 'full', title: 'Full', sub: `all ${fmtHours(available)} h` },
+                    { m: 'half', title: 'Half', sub: `${fmtHours(halfHours)} h` },
+                    { m: 'custom', title: 'Custom', sub: `choose the hours, up to ${fmtHours(customMax)} h` },
+                ]
+                return (
+                    <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
+                        onClick={()=>setPostponeModal(null)}
+                        className="fixed inset-0 z-popover bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+                        <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}} transition={{type:'spring',stiffness:400,damping:30}}
+                            onClick={e=>e.stopPropagation()}
+                            className="w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl">
+                            <div className="px-5 py-4 text-white flex items-start justify-between" style={{background:'#C2410C'}}>
+                                <div className="min-w-0">
+                                    <p className="text-[11px] font-semibold uppercase tracking-widest opacity-75">Planned Calendar</p>
+                                    <p className="text-[16px] font-bold mt-0.5">{pm.editId ? 'Change postponement' : 'Postpone hours'}</p>
+                                    <p className="text-[12px] opacity-90 mt-0.5 truncate" title={pm.label}>{pm.label}</p>
+                                    <p className="text-[11px] opacity-80 mt-0.5">{fmtHours(pm.blockHours)} h{pm.planned ? ` · planned ${pm.planned}` : ''}</p>
+                                </div>
+                                <button onClick={()=>setPostponeModal(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"><X className="h-4 w-4"/></button>
+                            </div>
+                            <div className="p-5 space-y-3">
+                                <div className="space-y-2">
+                                    {options.map(o => (
+                                        <button key={o.m} type="button" onClick={() => setPostponeMode(o.m)}
+                                            className={`w-full text-left rounded-lg border px-3 py-2 transition-colors ${postponeMode === o.m ? 'border-warn-500 bg-warn-50' : 'border-ink-200 hover:bg-ink-50'}`}>
+                                            <span className="flex items-center gap-2">
+                                                <span className={`h-3.5 w-3.5 shrink-0 rounded-full border-2 ${postponeMode === o.m ? 'border-warn-500 bg-warn-500' : 'border-ink-300'}`}/>
+                                                <span className="text-[13px] font-bold text-ink-700">{o.title}</span>
+                                                <span className="text-[11px] text-ink-400">{o.sub}</span>
+                                            </span>
+                                        </button>
+                                    ))}
+                                    {postponeMode === 'custom' && (
+                                        <div className="flex items-center gap-2 pl-6 flex-wrap">
+                                            <input type="number" min={0.5} max={customMax} step={0.5} value={postponeHours} autoFocus
+                                                onChange={e=>setPostponeHours(e.target.value)}
+                                                className="w-24 h-8 text-[13px] border border-ink-200 rounded-lg px-2 focus:outline-none focus:ring-1 focus:ring-warn-500"/>
+                                            <span className="text-[12px] text-ink-500">hours</span>
+                                            {postponeHours.trim() !== '' && !customOk && (
+                                                <span className="text-[11px] text-danger-500">0.5 to {fmtHours(customMax)}, in steps of 0.5</span>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                                <div className="rounded-lg bg-warn-50 border border-warn-500/30 px-3 py-2.5 text-[12px] text-warn-700">
+                                    The postponed hours move to the first session of the next working day, and the rows after this one take their time. Rows keep their order; only the dates change. This changes the Planned Calendar itself; it is not a deviation.
+                                </div>
+                                <div className="flex gap-2">
+                                    <button onClick={()=>setPostponeModal(null)}
+                                        className="flex-1 h-9 rounded-lg border border-ink-200 text-sm font-medium text-ink-600 hover:bg-ink-50 transition-all">
+                                        Cancel
+                                    </button>
+                                    <button disabled={!canSave}
+                                        onClick={()=>{
+                                            if (!canSave) return
+                                            const entry: Postponement = { id: pm.editId || uid(), blockKey: pm.blockKey, hours: round2(hours), mode: postponeMode }
+                                            const next = pm.editId
+                                                ? postponements.map(p => p.id === pm.editId ? entry : p)
+                                                : [...postponements, entry]
+                                            setPostponeModal(null)
+                                            savePostponements(next, 'Postponement saved.')
+                                        }}
+                                        className="flex-1 h-9 rounded-lg text-white text-sm font-semibold transition-all active:scale-95 hover:brightness-95 disabled:opacity-40"
+                                        style={{background:'#C2410C'}}>
+                                        {canSave ? `Postpone ${fmtHours(hours)} h` : 'Postpone'}
+                                    </button>
+                                </div>
+                                {pm.editId && (
+                                    <button onClick={()=>{
+                                        const next = postponements.filter(p => p.id !== pm.editId)
+                                        setPostponeModal(null)
+                                        savePostponements(next, 'Postponement removed.')
+                                    }}
+                                        className="w-full h-8 text-[11px] font-semibold text-ink-400 hover:text-danger-700 transition-colors">
+                                        Remove this postponement
                                     </button>
                                 )}
                             </div>
