@@ -4,8 +4,10 @@
  * Daily Report — /lms/pages/reports/daily
  *
  * Opened from the Reports page (/lms/pages/reports/performance) by its
- * "Daily Report" button; Back returns there. The report itself is
- * DailyReport.tsx.
+ * "Daily Report" button; Back returns there. Also opened from a course's
+ * Course Report (Course Actions ▸ Reports) with `?courseId=…&returnTo=…`:
+ * that course starts selected and Back returns to the Course Report. The
+ * report itself is DailyReport.tsx.
  *
  * Scope and shell as on the Reports page: admin / L&D see every course of the
  * institution, a trainer the courses it is enrolled in. L&D Head / Subhead →
@@ -43,12 +45,30 @@ const readShell = (): Shell => {
   return "staff";
 };
 
+// Only an in-app path is honoured as a Back target — never another origin.
+const safeReturnTo = (raw: string | null) =>
+  raw && raw.startsWith("/") && !raw.startsWith("//") ? raw : "";
+
 export default function DailyReportPage() {
   const [shell, setShell] = useState<Shell | null>(null);
-  useEffect(() => { setShell(readShell()); }, []);
+  const [from, setFrom] = useState<{ courseId: string; returnTo: string }>({ courseId: "", returnTo: "" });
+  // Read in the same mount effect as the shell (not useSearchParams), so the
+  // page needs no Suspense boundary and renders nothing until both are known.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    setFrom({ courseId: q.get("courseId") || "", returnTo: safeReturnTo(q.get("returnTo")) });
+    setShell(readShell());
+  }, []);
   if (shell === null) return null;
 
-  const content = <DailyReport staff={shell === "staff"} backHref={REPORTS_PATH} />;
+  const content = (
+    <DailyReport
+      staff={shell === "staff"}
+      backHref={from.returnTo || REPORTS_PATH}
+      backLabel={from.returnTo ? "Back to Course Report" : "Back to Reports"}
+      initialCourseId={from.courseId}
+    />
+  );
   if (shell === "ld") return <LDLayout active="reports-list">{content}</LDLayout>;
   if (shell === "staff") return <StaffLayout noBuiltInPadding hideCornerBell>{content}</StaffLayout>;
   return <DashboardLayout>{content}</DashboardLayout>;

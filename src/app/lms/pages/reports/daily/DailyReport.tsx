@@ -61,7 +61,14 @@ const SECTION_TONE: Record<DailySection, string> = {
   youDo: "bg-brand-wash text-brand-strong ring-brand-500/20",
 };
 
-export default function DailyReport({ staff, backHref }: { staff: boolean; backHref: string }) {
+export default function DailyReport({ staff, backHref, backLabel = "Back to Reports", initialCourseId = "" }: {
+  staff: boolean;
+  backHref: string;
+  backLabel?: string;
+  /** Opened from a course's Course Report: start on that course. Still a
+   *  free choice — the dropdown can move to any other course. */
+  initialCourseId?: string;
+}) {
   const router = useRouter();
 
   // ── Courses (the same list the Reports page shows) ──
@@ -83,7 +90,7 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
 
   // ── Filters (draft until Generate) ──
   const today = ymdOf(new Date());
-  const [courseId, setCourseId] = useState("");
+  const [courseId, setCourseId] = useState(initialCourseId);
   // Phase and Batch pick on their own: Phase II + All batches = that phase's
   // batches; All phases + Batch I = every phase's Batch I.
   const [phase, setPhase] = useState("");
@@ -218,7 +225,7 @@ export default function DailyReport({ staff, backHref }: { staff: boolean; backH
             onClick={() => router.push(backHref)}
             className="mb-2 inline-flex h-8 items-center gap-1.5 rounded-control border border-hairline-strong bg-surface px-2.5 text-xs font-semibold text-body transition-colors hover:border-brand hover:text-brand-strong"
           >
-            <ArrowLeft size={14} /> Back to Reports
+            <ArrowLeft size={14} /> {backLabel}
           </button>
           <h1 className="text-base font-semibold tracking-[-0.01em] text-heading sm:text-lg">Daily Report</h1>
           <p className="mt-0.5 text-xs text-subtle">

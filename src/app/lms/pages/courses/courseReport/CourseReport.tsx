@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowLeft, BookOpen, CheckCircle2, ChevronRight, CircleDashed, ClipboardList, Clock, Eye, FileText, Info, Loader2, RotateCcw,
+  ArrowLeft, BookOpen, CalendarDays, CheckCircle2, ChevronRight, CircleDashed, ClipboardList, Clock, Eye, FileText, Info, Loader2, RotateCcw,
   Search, SearchX, TrendingUp, UsersRound, X,
 } from "lucide-react";
 import { MappingMultiFilter } from "@/app/lms/pages/servicemapping/components/MappingReportFilters";
@@ -133,6 +133,11 @@ const matches = (q: string, ...fields: (string | undefined)[]) =>
   !q || fields.some((f) => (f || "").toLowerCase().includes(q));
 
 const fileSafe = (s: string) => s.replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "");
+
+// The Daily Report is otherwise reached only from the Reports page, which not
+// every user who can open a course's Report has. Linked from here with the
+// course already chosen, and a returnTo so its Back comes straight back.
+const DAILY_REPORT_PATH = "/lms/pages/reports/daily";
 
 export default function CourseReport() {
   const router = useRouter();
@@ -521,6 +526,14 @@ export default function CourseReport() {
     setTab(next);
     setDrawer(null);
   };
+  const openDailyReport = () => {
+    // This page mirrors its view into the URL, so returning to it reopens the
+    // same view — with its own returnTo intact, so Back still reaches Course
+    // Actions from there.
+    const here = `${window.location.pathname}${window.location.search}`;
+    const q = new URLSearchParams({ courseId, returnTo: here });
+    router.push(`${DAILY_REPORT_PATH}?${q.toString()}`);
+  };
 
   // ── Render ──
   if (!courseId) {
@@ -557,24 +570,35 @@ export default function CourseReport() {
             </p>
           </div>
         </div>
-        <div className="inline-flex overflow-hidden rounded-control border border-hairline-strong bg-surface" role="tablist">
-          {([
-            { key: "exercise" as const, label: "By Exercise", icon: <ClipboardList size={13} /> },
-            { key: "student" as const, label: "By Student", icon: <UsersRound size={13} /> },
-          ]).map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.key}
-              onClick={() => switchTab(t.key)}
-              className={`inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium transition-colors ${
-                tab === t.key ? "bg-brand-strong text-white" : "text-body hover:bg-row-hover"
-              }`}
-            >
-              {t.icon} {t.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex overflow-hidden rounded-control border border-hairline-strong bg-surface" role="tablist">
+            {([
+              { key: "exercise" as const, label: "By Exercise", icon: <ClipboardList size={13} /> },
+              { key: "student" as const, label: "By Student", icon: <UsersRound size={13} /> },
+            ]).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.key}
+                onClick={() => switchTab(t.key)}
+                className={`inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium transition-colors ${
+                  tab === t.key ? "bg-brand-strong text-white" : "text-body hover:bg-row-hover"
+                }`}
+              >
+                {t.icon} {t.label}
+              </button>
+            ))}
+          </div>
+          {/* A separate page, not a third view of this one — so a plain
+              button beside the tabs, not a tab. */}
+          <button
+            type="button"
+            onClick={openDailyReport}
+            className="inline-flex h-9 items-center gap-1.5 rounded-control border border-hairline-strong bg-surface px-3.5 text-xs font-medium text-body transition-colors hover:border-brand hover:text-brand-strong"
+          >
+            <CalendarDays size={13} /> Daily Report
+          </button>
         </div>
       </div>
 
