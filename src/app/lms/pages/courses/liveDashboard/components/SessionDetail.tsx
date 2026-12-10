@@ -202,7 +202,7 @@ export default function SessionDetail() {
   const [rerunRun, setRerunRun] = useState<RerunTarget | undefined>(undefined);
 
   const {
-    students, assessmentName: apiAssessmentName, startDate,
+    students, assessmentName: apiAssessmentName, startDate, endDate,
     isLoading: liveLoading, error: liveError, batchScoped,
   } = useLiveDashboard({ assessmentId, courseId, nodeId, nodeType, tabType });
 
@@ -342,6 +342,7 @@ export default function SessionDetail() {
     [exercise, subcategory],
   );
   const headerStartDate = startDate || meta.startDate;
+  const headerEndDate = endDate || meta.endDate;
 
   const aggregate = useMemo(
     () => aggregateExercise({ courseData, courseId, exerciseId: assessmentId }),
@@ -586,6 +587,7 @@ export default function SessionDetail() {
           title={assessmentName || "Session"}
           chips={meta.chips}
           startDate={headerStartDate}
+          endDate={headerEndDate}
           imageUrl={courseData?.courseImage || undefined}
           counts={{
             total,

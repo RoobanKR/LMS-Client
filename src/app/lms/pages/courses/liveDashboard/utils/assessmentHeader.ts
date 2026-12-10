@@ -588,6 +588,33 @@ export const deriveAssessmentState = (args: {
   return null;
 };
 
+// ─── Schedule status (the header's top-right date card) ─────────────────────
+
+export type ScheduleStatus = "upcoming" | "in_progress" | "completed";
+
+/**
+ * Where the availability window stands right now — by the clock alone, the
+ * same rule as the assessment card in Upload Resources (Assessment.tsx):
+ * before the start → Upcoming, from the start until the end → In Progress
+ * (no end set: stays In Progress), after the end → Completed. No usable
+ * start → null, and the card shows no status.
+ *
+ * Learner activity deliberately does not count (unlike deriveAssessmentState):
+ * students left at "Started" when the window closed must not make an ended
+ * test read as still running.
+ */
+export const deriveScheduleStatus = (
+  startDate?: string | null,
+  endDate?: string | null,
+  now: number = Date.now(),
+): ScheduleStatus | null => {
+  const start = startDate ? new Date(startDate).getTime() : NaN;
+  if (!Number.isFinite(start)) return null;
+  if (now < start) return "upcoming";
+  const end = endDate ? new Date(endDate).getTime() : NaN;
+  return Number.isFinite(end) && now > end ? "completed" : "in_progress";
+};
+
 // ─── Header metrics ─────────────────────────────────────────────────────────
 
 export interface HeaderMetrics {
