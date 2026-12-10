@@ -82,10 +82,15 @@ const COMPLETION_STYLES: Record<string, { label: string; bg: string; text: strin
   "not-started": { label: "Not Started", bg: "bg-slate-100", text: "text-slate-600", dot: "bg-slate-400" },
 };
 
-function TestStatusPill({ status }: { status: string }) {
+function TestStatusPill({ status, closedByWindow }: { status: string; closedByWindow?: boolean }) {
   const s = COMPLETION_STYLES[status] || COMPLETION_STYLES["not-started"];
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${s.bg} ${s.text}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${s.bg} ${s.text}`}
+      // Same "Completed" as a real submit, but the trainer can still tell
+      // the two apart on hover.
+      title={closedByWindow ? "Not submitted — closed when the assessment window ended" : undefined}
+    >
       {status === "submitted"
         ? <CircleCheck size={12} strokeWidth={2.4} aria-hidden="true" />
         : <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} aria-hidden="true" />}
@@ -591,7 +596,7 @@ export default function StudentsResultTable({
                       </td>
                     )}
                     <td className="w-[130px] px-3 py-1.5">
-                      <TestStatusPill status={status} />
+                      <TestStatusPill status={status} closedByWindow={s.closedByWindow} />
                     </td>
                     {graded && (<>
                     <td className="w-[108px] px-3 py-1.5 text-right">

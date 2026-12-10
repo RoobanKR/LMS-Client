@@ -22,14 +22,16 @@ import MessageStudentModal from "./MessageStudentModal";
 import LearnerDetailModal from "./LearnerDetailModal";
 import ReportGenerateModal from "./ReportGenerateModal";
 import { useLiveDashboard } from "../hooks/useLiveDashboard";
+import { useHasPassed } from "../hooks/useHasPassed";
 import {
-  findExercise, deriveAssessmentMeta, deriveAssessmentDetails,
+  findExercise, deriveAssessmentMeta, deriveAssessmentDetails, windowCloseTime,
 } from "../utils/assessmentHeader";
 import { computeStudentMarks } from "../utils/computeStudentMarks";
 import type { StudentProgress } from "../types/liveDashboard.types";
 import { aggregateExercise } from "../utils/questionAggregate";
-import { deriveTestStatus } from "../utils/deriveTestStatus";
+import { closeUnfinishedAttempts, deriveTestStatus } from "../utils/deriveTestStatus";
 import { findExerciseLocation } from "../utils/exerciseLocation";
+import { isAssignmentStyle } from "@/lib/activityKind";
 import { RerunDialog } from "@/app/lms/pages/courses/reviewSubmission/components/rerun/RerunDialog";
 import { RerunConfirmDialog } from "@/app/lms/pages/courses/reviewSubmission/components/rerun/RerunConfirmDialog";
 
@@ -244,7 +246,33 @@ export default function SessionDetail() {
     };
   }, [courseDataFull, batchScoped, visibleIdsKey]);
 
-  const studentsWithMarks: StudentProgress[] = useMemo(() => {
+  const exercise = useMemo(() => findExercise(courseData, assessmentId), [courseData, assessmentId]);
+  // Rerun needs the pedagogy CATEGORY + the subcategory MAP KEY, not the
+  // human label the URL carries (`subcategory` here is "Assesment", the map
+  // key is "assesment"). Reading it off the course-data payload is what the
+  // reviewSubmission list used to do via `_category` / `_subcategory`, so the
+  // two callers send the server identical parameters.
+  const rerunLocation = useMemo(
+    () => findExerciseLocation(courseData, assessmentId),
+    [courseData, assessmentId],
+  );
+
+  // When this assessment's window shuts for good (end, or cut-off when late
+  // submission is on). We Do / Practice assignments keep taking work after
+  // their dates, so they are never closed here — null.
+  const assignmentStyle = isAssignmentStyle(
+    rerunLocation?.category || tabType,
+    rerunLocation?.subcategory || subcategory,
+  );
+  const closesAt = useMemo(
+    () => (assignmentStyle
+      ? null
+      : windowCloseTime(endDate || (exercise as any)?.availabilityPeriod?.endDate, (exercise as any)?.availabilityPeriod)),
+    [assignmentStyle, endDate, exercise],
+  );
+  const windowClosed = useHasPassed(closesAt);
+
+  const studentsMarked: StudentProgress[] = useMemo(() => {
     if (!courseData || !assessmentId) return students;
     const participants = (courseData.batchAndParticipants || []).flatMap((b: any) => b?.users || []);
     return students.map((s) => {
@@ -265,6 +293,14 @@ export default function SessionDetail() {
       };
     });
   }, [students, courseData, courseId, assessmentId]);
+
+  // After the window closes, a started-but-unsubmitted attempt reads as
+  // Completed; never-started stays Not Started. Every view below — table,
+  // header counts, status filter, Generate Report, Export — reads this list.
+  const studentsWithMarks: StudentProgress[] = useMemo(
+    () => (windowClosed ? closeUnfinishedAttempts(studentsMarked) : studentsMarked),
+    [windowClosed, studentsMarked],
+  );
 
 
   // Each learner's batch(es), read off the course roster (already narrowed to
@@ -317,21 +353,11 @@ export default function SessionDetail() {
     return { notStarted, inProgress, completed };
   }, [visibleStudents]);
 
-  const exercise = useMemo(() => findExercise(courseData, assessmentId), [courseData, assessmentId]);
   // A non-graded assignment / assessment has no marks to show — the table,
   // Detailed View and report leave out Marks, Percentage and Scale. Unknown
   // (exercise not resolved yet, or older records without the flag) = graded.
   const graded = (exercise as any)?.isGraded !== false;
 
-  // Rerun needs the pedagogy CATEGORY + the subcategory MAP KEY, not the
-  // human label the URL carries (`subcategory` here is "Assesment", the map
-  // key is "assesment"). Reading it off the course-data payload is what the
-  // reviewSubmission list used to do via `_category` / `_subcategory`, so the
-  // two callers send the server identical parameters.
-  const rerunLocation = useMemo(
-    () => findExerciseLocation(courseData, assessmentId),
-    [courseData, assessmentId],
-  );
   const canRerun = !!(rerunLocation && courseId && assessmentId && nodeId);
   const meta = useMemo(() => deriveAssessmentMeta(exercise, subcategory), [exercise, subcategory]);
   // Rich details behind the (i) icon. Same input source as `meta` above, but

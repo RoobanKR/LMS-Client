@@ -588,6 +588,24 @@ export const deriveAssessmentState = (args: {
   return null;
 };
 
+// ─── When the window shuts for good ─────────────────────────────────────────
+
+/**
+ * The moment no more work can come in: the end time, or the cut-off when late
+ * submission is on (answers between the two are accepted and flagged late —
+ * answer.js isLateSubmissionForExercise). Null when there is no usable end.
+ */
+export const windowCloseTime = (
+  endDate: string | null | undefined,
+  availabilityPeriod?: Loose | null,
+): number | null => {
+  const end = endDate ? new Date(endDate).getTime() : NaN;
+  if (!Number.isFinite(end)) return null;
+  const ap: Loose = availabilityPeriod || {};
+  const cut = ap.cutOffEnabled && ap.cutOffDate ? new Date(ap.cutOffDate).getTime() : NaN;
+  return Number.isFinite(cut) && cut > end ? cut : end;
+};
+
 // ─── Schedule status (the header's top-right date card) ─────────────────────
 
 export type ScheduleStatus = "upcoming" | "in_progress" | "completed";

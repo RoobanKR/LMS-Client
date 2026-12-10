@@ -26,6 +26,10 @@ export interface StudentProgress {
    *  expiry or an admin/proctor action. Present only after the student has
    *  actually started the assessment. */
   attemptStatus?: 'active' | 'submitted' | 'terminated';
+  /** Set by the page (closeUnfinishedAttempts), never the server: the attempt
+   *  was started but not submitted, and the assessment's window has closed,
+   *  so it is shown as Completed. */
+  closedByWindow?: boolean;
   /** Why a `terminated`/`submitted` attempt ended. Null while active. */
   terminationReason?: 'submit' | 'timer' | 'security' | null;
   /** Resume permission-gate state (see attemptController.js). Drives the
