@@ -51,6 +51,8 @@ export interface UnlockPayload {
   retestStart?: string | null;
   retestEnd?: string | null;
   requestId?: string;
+  /** The node the test sits on — lets the server file a first record under the test's own key. */
+  nodeId?: string;
 }
 
 /** Server utils/attemptState.js — where the student stands on this test. */

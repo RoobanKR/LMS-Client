@@ -586,6 +586,7 @@ function ManageUsersInner() {
         retestStart: startISO || undefined,
         retestEnd: endISO || undefined,
         requestId: unlockTarget.requestId,
+        nodeId: nodeId || undefined,
       });
       toast.success(`Assessment unlocked for ${unlockTarget.name}`);
       setUnlockTarget(null);
