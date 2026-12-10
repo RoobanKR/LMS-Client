@@ -2,6 +2,7 @@ interface JudgeCase {
   index: number; hidden?: boolean; passed: boolean;
   input?: string; expectedOutput?: string; actualOutput?: string;
   verdict?: string; errorMessage?: string;
+  printed?: string; // Function-based question: the code's own prints
 }
 export interface PreviewJudgeResult {
   score: number; status: string; passed: number; total: number;
@@ -27,6 +28,7 @@ export function previewEvaluation(result: PreviewJudgeResult) {
         return { ...item, hidden: !!item.hidden, unlocked: revealed,
           input: revealed ? item.input || '' : '',
           expectedOutput: revealed ? item.expectedOutput || '' : '',
+          ...(item.printed ? { stdout: item.printed } : {}),
         };
       }),
     },

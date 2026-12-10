@@ -50,7 +50,7 @@ import {
   execSignatureFor, jType, cppType, cType,
   execGeneratedStarter, jDefault, cppDefault, cDefault,
   execDriverPreview, execBuildFunctionRunPayload,
-  coerceTcInput, tcInputsToPayload,
+  coerceTcInput, tcInputsToPayload, fnTestInput, fnValuesFromInput,
 } from './programming/utils/execHelpers';
 import { mkLocalId, mkTC } from './programming/utils/factories';
 import { dbQuestionToFlow } from './programming/utils/dbAdapter';
@@ -964,8 +964,13 @@ const getQuotaForDiff = useCallback((d: Diff): number => {
           isHidden: tc.isHidden || false,
           isSample: tc.isSample ?? i === 0,
           description: tc.explanation || `Test Case ${i + 1}`,
+          // Function-based: the per-parameter fields come back from the saved
+          // input (one value per line) when the question was stored without them.
           functionInputs: (tc.functionInputs && typeof tc.functionInputs === 'object')
-            ? { ...tc.functionInputs } : undefined,
+            ? { ...tc.functionInputs }
+            : ((q as any).executionType === 'function' && Array.isArray((q as any).functionContract?.params) && (q as any).functionContract.params.length)
+              ? fnValuesFromInput(tc.input || '', (q as any).functionContract.params)
+              : undefined,
         }))
         : [mkTC(0)]
     );
@@ -1065,7 +1070,7 @@ const getQuotaForDiff = useCallback((d: Diff): number => {
       difficulty: isGeneral ? 'medium' : currentDiff,
       score: finalScore,
       testCases: tcs.map((tc, i) => ({
-        input: tc.input,
+        input: executionType === 'function' ? fnTestInput(tc, functionContract.params) : tc.input,
         expectedOutput: tc.expectedOutput,
         isSample: tc.isSample,
         isHidden: tc.isHidden,
@@ -1155,7 +1160,7 @@ const getQuotaForDiff = useCallback((d: Diff): number => {
       constraints: constraints.filter(c => c.trim()),
       hints: allHints,
       testCases: tcs.map((tc, i) => ({
-        input: tc.input,
+        input: executionType === 'function' ? fnTestInput(tc, functionContract.params) : tc.input,
         expectedOutput: tc.expectedOutput,
         isSample: tc.isSample,
         isHidden: tc.isHidden,
@@ -1821,7 +1826,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
     const newQ: FlowQuestion = {
       __localId: mkLocalId(), _id: undefined, title: getTitleText(titleBlocks) || '', description: descBlocks,
       difficulty: isGeneral ? 'medium' : currentDiff, score: isGeneral ? generalMPQ : isScoreEditable(currentDiff) ? score : getFixedScore(currentDiff),
-      testCases: tcs.map((tc, i) => ({ input: tc.input, expectedOutput: tc.expectedOutput, isSample: tc.isSample, isHidden: tc.isHidden, points: 1, explanation: tc.description || `Test Case ${i + 1}`, sequence: i })),
+      testCases: tcs.map((tc, i) => ({ input: executionType === 'function' ? fnTestInput(tc, functionContract.params) : tc.input, expectedOutput: tc.expectedOutput, isSample: tc.isSample, isHidden: tc.isHidden, points: 1, explanation: tc.description || `Test Case ${i + 1}`, sequence: i, ...(tc.functionInputs ? { functionInputs: tc.functionInputs } : {}) })),
       constraints: constraints.filter(c => c.trim()),
       hints: hint.trim() ? [{ hintText: hint.trim(), pointsDeduction: 0, isPublic: true, sequence: 0 }, ...extraHints.map((h, i) => ({ ...h, sequence: i + 1 }))] : extraHints.map((h, i) => ({ ...h, sequence: i })),
       timeLimit, memoryLimit: memLimit, questionType: 'programming', isSaved: false, isDirty: false, isPreExisting: false,
@@ -2035,7 +2040,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
       constraints: (q.constraints || []).filter((c: string) => (c || '').trim()),
       hints: q.hints || [],
       testCases: (q.testCases || []).map((tc: any, i: number) => ({
-        input: tc.input ?? '',
+        input: q.executionType === 'function' ? fnTestInput(tc, fc.params || []) : (tc.input ?? ''),
         expectedOutput: tc.expectedOutput ?? '',
         isSample: tc.isSample ?? i === 0,
         isHidden: !!tc.isHidden,
@@ -4023,7 +4028,9 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                             <input
                               className="lms-input mono"
                               value={tc.expectedOutput}
-                              placeholder="expected return value (JSON-encoded)"
+                              placeholder={String(codeSetupLanguage || '').toLowerCase() === 'java'
+                                ? 'expected return, e.g. [0,1]  ·  5  ·  true  ·  abc'
+                                : 'expected return value (JSON-encoded)'}
                               disabled={isFormDisabled}
                               onChange={e => updTC(tc.id, 'expectedOutput', e.target.value)}
                               style={{ fontSize: 12 }}
@@ -4865,7 +4872,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                 difficulty: isGeneral ? 'medium' : currentDiff,
                 score: isGeneral ? generalMPQ : isScoreEditable(currentDiff) ? score : getFixedScore(currentDiff),
                 testCases: tcs.map((tc, i) => ({
-                  input: tc.input,
+                  input: executionType === 'function' ? fnTestInput(tc, functionContract.params) : tc.input,
                   expectedOutput: tc.expectedOutput,
                   isSample: tc.isSample,
                   isHidden: tc.isHidden,
@@ -4873,6 +4880,17 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                   explanation: tc.description || `Test Case ${i + 1}`,
                   sequence: i,
                 })),
+                // Same starter / execution setup the saved question would have,
+                // so a Function-based question previews with class Solution.
+                ...(() => {
+                  const p: any = mkPayload();
+                  return {
+                    starterCode: p.starterCode,
+                    codeSetupLanguage: p.codeSetupLanguage,
+                    executionType: p.executionType,
+                    functionContract: p.functionContract,
+                  };
+                })(),
                 constraints: constraints.filter(c => c.trim()),
                 hints: hint.trim()
                   ? [{ hintText: hint.trim(), pointsDeduction: 0, isPublic: true, sequence: 0 }]

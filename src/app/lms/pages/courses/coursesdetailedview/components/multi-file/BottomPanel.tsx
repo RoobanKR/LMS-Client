@@ -51,6 +51,9 @@ export interface TestResultCase {
   input: string
   expectedOutput: string
   actualOutput: string
+  /** Function-based question: what the student's own code printed (the
+   *  returned value is actualOutput). */
+  stdout?: string
   errorMessage?: string
   runtimeMs?: number | null
 }
@@ -650,6 +653,7 @@ export function TestResultView({
               {showTrainerFields && <Row label="Expected output" value={active.expectedOutput} />}
               {state.ai ? <Row label="AI verdict" value={active.comment || 'No feedback provided'} tone={active.passed ? 'ok' : 'bad'} /> : <Row label="Actual output" value={active.actualOutput} tone={active.passed ? 'ok' : 'bad'} />}
             </div>
+            {!state.ai && active.stdout && <Row label="Printed by your code" value={active.stdout} />}
             {active.errorMessage && (
               <Row label="Error" value={active.errorMessage} tone="bad" />
             )}
@@ -904,6 +908,7 @@ function TestResultsBody({
                                 {state.ai
                                   ? <Row label="AI verdict" value={c.comment || 'No feedback provided'} tone={c.passed ? 'ok' : 'bad'} />
                                   : <Row label="Your output" value={c.actualOutput} tone={c.passed ? 'ok' : 'bad'} />}
+                                {!state.ai && c.stdout && <Row label="Printed by your code" value={c.stdout} />}
                                 {c.errorMessage && <Row label="Error" value={c.errorMessage} tone="bad" />}
                                 {!state.ai && typeof c.runtimeMs === 'number' && (
                                   <div style={{ fontSize: 12, color: '#667085' }}>Time: {c.runtimeMs} ms</div>

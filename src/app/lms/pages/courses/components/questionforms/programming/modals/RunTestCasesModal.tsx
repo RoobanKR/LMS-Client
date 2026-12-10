@@ -10,8 +10,8 @@ import {
   X, Play, Loader2, Check, AlertCircle, AlertTriangle, ChevronRight, ChevronDown,
 } from 'lucide-react';
 import type { TC, FunctionContract } from '../types';
-import { runOnPiston, type RunResult } from '@/lib/pistonClient';
-import { tcInputsToPayload, coerceTcInput } from '../utils/execHelpers';
+import { runOnPiston, judgeOnServer, type RunResult } from '@/lib/pistonClient';
+import { tcInputsToPayload, coerceTcInput, fnTestInput } from '../utils/execHelpers';
 import {
   resolveSupportedLang, classifyRun, runOne, compareFunctionReturn,
   buildFunctionRunSource, buildFullProgramRunSource,
@@ -76,6 +76,43 @@ export const RunTestCasesModal: React.FC<{
     }
     setRunning(true);
     setResults([]);
+    // Function-based Java: the server judge adds the hidden driver (class
+    // Solution, one argument per input line) — the same run students get.
+    if (isFn && resolveSupportedLang(language) === 'java') {
+      try {
+        const judged = await judgeOnServer({
+          language: 'java',
+          files: [{ path: 'Main.java', content: solutionCode, isEntryPoint: true }],
+          testCases: testCases.map(tc => ({ input: fnTestInput(tc, functionContract.params), expectedOutput: tc.expectedOutput || '' })),
+          functionName: functionContract.functionName || null,
+          executionType: 'function',
+          functionContract,
+        });
+        const outcomeOf = (v?: string): RunOutcomeRow['outcome'] =>
+          v === 'AC' ? 'pass' : v === 'CE' ? 'compileErr' : v === 'RE' ? 'runtimeErr' : v === 'TLE' ? 'timeout' : 'fail';
+        setResults(testCases.map((tc, i) => {
+          const c = judged.perCase.find(p => p.index === i);
+          if (!c) return { tc, result: null, error: 'Not judged.' };
+          if (c.verdict === 'JE') return { tc, result: null, error: c.actualOutput || 'Judge error' };
+          const outcome = outcomeOf(c.verdict);
+          const failed = outcome === 'compileErr' || outcome === 'runtimeErr' || outcome === 'timeout';
+          return {
+            tc,
+            result: {
+              outcome,
+              actual: failed ? '' : (c.actualOutput || ''),
+              raw: '',
+              stderr: failed ? (c.actualOutput || '') : '',
+              exit: null, signal: null, runtimeMs: c.timeMs,
+            },
+          };
+        }));
+      } catch (err: any) {
+        setResults(testCases.map(tc => ({ tc, result: null, error: err?.message || 'Network error' })));
+      }
+      setRunning(false);
+      return;
+    }
     // Serial to keep within the ~20-parallel Piston budget noted in memory.
     const built = buildSource(language, functionContract, solutionCode);
     if (!built.supported) {

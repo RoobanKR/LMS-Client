@@ -96,6 +96,62 @@ export interface RunOptions {
   version?: string
 }
 
+// ── Server judge (POST /api/run/judge) ──────────────────────────────────────
+// The same judge Run tests / Submit use. A Function-based question
+// (executionType 'function') gets its hidden driver there: for Java the
+// student writes only class Solution, and each case's input is one argument
+// per line. Nothing is stored.
+export interface JudgeCaseResult {
+  index: number
+  passed: boolean
+  hidden: boolean
+  input: string
+  expectedOutput: string
+  actualOutput: string
+  verdict?: "AC" | "WA" | "CE" | "RE" | "TLE" | "JE" | string
+  timeMs?: number
+  /** Function-based questions: what the student's own code printed. */
+  printed?: string
+}
+export interface JudgeResultBody {
+  passed: number
+  total: number
+  score: number
+  maxMarks: number
+  status: string
+  perCase: JudgeCaseResult[]
+  mode?: string
+  fnName?: string | null
+  log?: Array<{ type: string; text: string }>
+}
+export async function judgeOnServer(
+  body: {
+    language: string
+    files: { path: string; content: string; isEntryPoint?: boolean }[]
+    testCases: { input: string; expectedOutput: string; isHidden?: boolean }[]
+    functionName?: string | null
+    executionType?: string | null
+    functionContract?: unknown
+    maxMarks?: number
+    version?: string | null
+  },
+  signal?: AbortSignal,
+): Promise<JudgeResultBody> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" }
+  if (typeof window !== "undefined") {
+    const token = window.localStorage.getItem("smartcliff_token")
+    if (token) headers.Authorization = `Bearer ${token}`
+  }
+  const res = await fetch(`${API_BASE}/api/run/judge`, { method: "POST", headers, body: JSON.stringify(body), signal })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error((data && data.error) || `Judge HTTP ${res.status}`)
+  return data as JudgeResultBody
+}
+
+/** True for a question whose Execution Setup is Function and whose language is Java. */
+export const isFunctionJava = (q: any, language: string): boolean =>
+  !!q && q.executionType === "function" && String(language || "").toLowerCase() === "java"
+
 export async function runOnPiston(opts: RunOptions): Promise<RunResult> {
   const { language, files, stdin = "", signal, entryContentOverride, version } = opts
   if (!files.length) {

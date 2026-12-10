@@ -41,7 +41,9 @@ import { evaluateWithAi, cachedAiTestCasesFor, AI_TESTCASE_SET_VERSION } from '@
 // the same case list Test Case scoring shows plus the parameter/allocation
 // detail. Identical to what the multi-file and We_Do editors render.
 import { buildAiTestResultState } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/aiTestResult';
-import { withExerciseVersion } from '@/lib/pistonVersions';
+import { withExerciseVersion, exerciseLanguageVersion } from '@/lib/pistonVersions';
+import { judgeOnServer, isFunctionJava } from '@/lib/pistonClient';
+import { functionRunPlan, runFunctionPlan } from '@/lib/functionRun';
 import { firstSampleInput } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/sampleInput';
 import { type TermLine } from '../multi-file/RunTerminal';
 import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLED } from './useAssessmentSecurity'
@@ -2961,6 +2963,33 @@ else:
         // same program is used for every case. Falls back to raw (I/O) execution.
         const studentCode = editorInstanceRef.current ? editorInstanceRef.current.getValue() : code;
         const liveQ: any = exercise?.questions?.[currentProblemIndex] ?? currentQuestion;
+        // Function-based Java question (only class Solution): the server
+        // judge's hidden driver calls the method once per case — the same
+        // judge the submit endpoint uses.
+        if (isFunctionJava(liveQ, selectedLanguage)) {
+            const judged = await judgeOnServer({
+                language: 'java',
+                files: [{ path: 'Main.java', content: studentCode, isEntryPoint: true }],
+                testCases: cases.map((tc: any) => ({ input: String(tc.input ?? ''), expectedOutput: String(tc.expectedOutput ?? ''), isHidden: !!tc.isHidden })),
+                functionName: liveQ?.solutions?.functionName || null,
+                executionType: 'function',
+                functionContract: liveQ?.functionContract || null,
+                maxMarks: 10,
+                version: exerciseLanguageVersion(exData, selectedLanguage),
+            });
+            return cases.map((tc: any, i: number) => {
+                const c = judged.perCase.find((p) => p.index === i);
+                return {
+                    caseNo: i + 1,
+                    input: tc.input ?? '',
+                    expected: tc.expectedOutput ?? '',
+                    actual: c ? (c.actualOutput || '') : '(not run)',
+                    status: (c?.passed ? 'passed' : 'failed') as 'passed' | 'failed',
+                    time: `${((c?.timeMs || 0) / 1000).toFixed(2)}s`,
+                    isHidden: !!tc.isHidden,
+                };
+            });
+        }
         const fnName = liveQ?.solutions?.functionName || 'main';
         const wrapped = isFunctionStyle(studentCode, fnName)
             ? buildHarness(studentCode, selectedLanguage, fnName)
@@ -3505,6 +3534,29 @@ else:
             const runInput = customInput !== ''
                 ? customInput
                 : (problem?.examples?.[0]?.input || "");
+
+            // Function-based Java question: only class Solution, no main —
+            // Run calls the method on the server judge with the Input box and
+            // the visible test cases (nothing is stored).
+            const fnQ: any = exercise?.questions?.[currentProblemIndex] ?? currentQuestion;
+            if (isFunctionJava(fnQ, selectedLanguage)) {
+                const plan = functionRunPlan(fnQ, customInput);
+                if (!plan.cases.length) { addTerminalLog('system', plan.emptyHint); return; }
+                addTerminalLog('system', `$ Run (Java · calls ${plan.fnName}(…) once per case)`);
+                const src = editorInstanceRef.current ? editorInstanceRef.current.getValue() : code;
+                try {
+                    const lines = await runFunctionPlan(plan, {
+                        question: fnQ,
+                        language: 'java',
+                        files: [{ path: 'Main.java', content: src, isEntryPoint: true }],
+                        version: exerciseLanguageVersion(exData, selectedLanguage),
+                    });
+                    for (const l of lines) addTerminalLog(l.kind, l.text);
+                } catch (e: any) {
+                    addTerminalLog('error', `Run failed: ${e?.message || e}`);
+                }
+                return;
+            }
 
             const executionResult = await executeCode(runInput);
 

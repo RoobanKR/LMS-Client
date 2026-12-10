@@ -33,7 +33,9 @@ import { evaluateWithAi, cachedAiTestCasesFor, AI_TESTCASE_SET_VERSION } from '@
 import { TestResultsDrawer, type SubmitStatus, type TestResultCase, type TestResultState } from './multi-file/BottomPanel';
 import { AiReviewPrompt, requestAiCodeReview, type AiReviewState } from './multi-file/AiCodeReview';
 import { buildAiTestResultState } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/aiTestResult';
-import { withExerciseVersion } from '@/lib/pistonVersions';
+import { withExerciseVersion, exerciseLanguageVersion } from '@/lib/pistonVersions';
+import { isFunctionJava } from '@/lib/pistonClient';
+import { functionRunPlan, runFunctionPlan } from '@/lib/functionRun';
 import { firstSampleInput } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/sampleInput';
 import { API_ORIGIN } from '@/lib/apiBase'
 import { uploadRecordingToVps } from '@/lib/uploadRecording'
@@ -2565,6 +2567,29 @@ export default function CodeEditor({
                 ? customInput
                 : (problem?.examples?.[0]?.input || "");
 
+            // Function-based Java question: only class Solution, no main —
+            // Run calls the method on the server judge with the Input box and
+            // the visible test cases (nothing is stored).
+            const fnQ: any = exercise?.questions?.[currentProblemIndex] ?? currentQuestion;
+            if (isFunctionJava(fnQ, selectedLanguage)) {
+                const plan = functionRunPlan(fnQ, customInput);
+                if (!plan.cases.length) { addTerminalLog('system', plan.emptyHint); return; }
+                addTerminalLog('system', `$ Run (Java · calls ${plan.fnName}(…) once per case)`);
+                const src = editorInstanceRef.current ? editorInstanceRef.current.getValue() : code;
+                try {
+                    const lines = await runFunctionPlan(plan, {
+                        question: fnQ,
+                        language: 'java',
+                        files: [{ path: 'Main.java', content: src, isEntryPoint: true }],
+                        version: exerciseLanguageVersion(exData, selectedLanguage),
+                    });
+                    for (const l of lines) addTerminalLog(l.kind, l.text);
+                } catch (e: any) {
+                    addTerminalLog('error', `Run failed: ${e?.message || e}`);
+                }
+                return;
+            }
+
             runCaptureRef.current = {
                 lines: [], stdin: runInput, at: new Date().toISOString(), active: true,
                 code: editorInstanceRef.current ? editorInstanceRef.current.getValue() : code,
@@ -3169,6 +3194,7 @@ export default function CodeEditor({
                         input: c.input ?? '',
                         expectedOutput: c.expectedOutput ?? '',
                         actualOutput: c.actualOutput ?? '',
+                        ...(typeof c.stdout === 'string' && c.stdout ? { stdout: c.stdout } : {}),
                         errorMessage: c.errorMessage,
                     }));
                     const passed = typeof tc.passed === 'number' ? tc.passed : cases.filter(c => c.passed).length;

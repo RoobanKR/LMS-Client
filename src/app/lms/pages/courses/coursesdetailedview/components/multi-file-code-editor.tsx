@@ -35,6 +35,8 @@ import { evaluateWithAi, cachedAiTestCasesFor, AI_TESTCASE_SET_VERSION } from "@
 // detail. Used identically by the We_Do and You_Do single-file editors.
 import { buildAiTestResultState } from "@/app/lms/pages/courses/coursesdetailedview/components/lib/aiTestResult"
 import { exerciseLanguageVersion } from "@/lib/pistonVersions"
+import { isFunctionJava } from "@/lib/pistonClient"
+import { functionRunPlan, runFunctionPlan } from "@/lib/functionRun"
 import axios from "axios"
 import toast from "react-hot-toast"
 import {
@@ -418,6 +420,9 @@ export default function MultiFileCodeEditor({
   const [awaitingInput, setAwaitingInput] = useState(false)
   const [inputPrompt, setInputPrompt] = useState("")
   const interactiveHandleRef = useRef<InteractiveHandle | null>(null)
+  // Run of a Function-based Java question (see runFunctionCases): Stop and a
+  // question switch abort it.
+  const fnRunAbortRef = useRef<AbortController | null>(null)
   // Python Runs are numbered; Stop marks every run up to the current one as
   // stopped, so a run still starting (loading saved files, or Pyodide) does
   // not start after all — even if Run was clicked again meanwhile.
@@ -721,6 +726,7 @@ export default function MultiFileCodeEditor({
     // several seconds after a cold-load Next click, cannot leak into the
     // new question's terminal.
     runGenRef.current += 1
+    fnRunAbortRef.current?.abort()
     // Tear down any active Pyodide interactive run — this terminates the
     // Web Worker (see pyodideRunner.stop) so its onStdout/onStderr/onDone
     // callbacks stop firing.
@@ -802,6 +808,7 @@ export default function MultiFileCodeEditor({
   useEffect(() => {
     return () => {
       runGenRef.current += 1
+      fnRunAbortRef.current?.abort()
       try { interactiveHandleRef.current?.stop() } catch { /* noop */ }
       interactiveHandleRef.current = null
       // The server also ends a live run when the socket goes; this ends it now.
@@ -1504,12 +1511,52 @@ export default function MultiFileCodeEditor({
   const stopInteractive = useCallback(() => {
     // A live run reports "Stopped." itself once the server has ended it.
     if (liveSessionRef.current) { liveSessionRef.current.stop(); return }
+    fnRunAbortRef.current?.abort()
     stoppedRunRef.current = runSeqRef.current
     interactiveHandleRef.current?.stop()
     interactiveHandleRef.current = null
     setAwaitingInput(false)
     setInteractiveActive(false)
   }, [])
+
+  // Function-based Java question (Execution Setup → Function): the student
+  // writes only class Solution, so there is no main for a console run. Run
+  // calls the method on the server judge instead — once with the Input box
+  // (one argument per line) and once per visible test case; nothing is
+  // stored — and prints each call's input, prints and returned value.
+  const runFunctionCases = useCallback(async () => {
+    const q: any = currentQuestion
+    const entry = pickEntryFor("java")
+    if (!entry || !entry.content.trim()) { toast("Write some Java first.", { icon: "ℹ️" }); return }
+    const plan = functionRunPlan(q, runInput)
+    if (!plan.cases.length) { log("system", plan.emptyHint); return }
+
+    setInteractiveActive(true)
+    markRunStart()
+    log("system", `$ Run ${basename(entry.path)} (Java · calls ${plan.fnName}(…) once per case)`)
+    const myGen = runGenRef.current
+    const current = () => runGenRef.current === myGen
+    const ctrl = new AbortController()
+    fnRunAbortRef.current = ctrl
+    try {
+      const lines = await runFunctionPlan(plan, {
+        question: q,
+        language: "java",
+        files: files.map((f) => ({ path: f.path, content: f.content && f.content.length ? f.content : "\n", isEntryPoint: !!f.isEntryPoint })),
+        version: exerciseLanguageVersion(exData, "java"),
+        signal: ctrl.signal,
+      })
+      if (!current()) return
+      for (const l of lines) log(l.kind, l.text)
+    } catch (e: any) {
+      if (!current()) return
+      if (ctrl.signal.aborted) log("system", "Stopped.")
+      else log("error", `Run failed: ${e?.message || e}`)
+    } finally {
+      if (fnRunAbortRef.current === ctrl) fnRunAbortRef.current = null
+      if (current()) setInteractiveActive(false)
+    }
+  }, [currentQuestion, pickEntryFor, runInput, files, exData, log])
 
   // Run with the live interactive compiler. Python keeps its in-browser
   // interactive run (Pyodide); every other language runs on the compiler
@@ -1519,6 +1566,7 @@ export default function MultiFileCodeEditor({
     if (interactiveActive || vizRunning || !ready) return
     setShowTerminal(true)
     setBottomTab("terminal")
+    if (isFunctionJava(currentQuestion, selectedLanguage)) { void runFunctionCases(); return }
     if (selectedLanguage === "python") { void runInteractive(); return }
 
     const label = LANGUAGE_CONFIG[selectedLanguage].label
@@ -1587,7 +1635,7 @@ export default function MultiFileCodeEditor({
     } catch (e) {
       end("error", liveStartErrorText(e))
     }
-  }, [interactiveActive, vizRunning, ready, selectedLanguage, runInteractive, pickEntryFor, projectFor, log, liveOut, trimLiveTail, runInput])
+  }, [interactiveActive, vizRunning, ready, selectedLanguage, runInteractive, pickEntryFor, projectFor, log, liveOut, trimLiveTail, runInput, currentQuestion, runFunctionCases])
 
   // ═════════════════════════════════════════════════════════════════════════════
   // Visualize (Python only) — PythonTutor-style.
@@ -2076,6 +2124,9 @@ export default function MultiFileCodeEditor({
                 files: submitFiles.map((file) => ({ path: file.path, content: file.content, isEntryPoint: file.isEntryPoint })),
                 testCases: currentQuestion?.testCases || [],
                 functionName: currentQuestion?.solutions?.functionName || null,
+                // Execution Setup → Function: class Solution + the judge's hidden driver.
+                executionType: (currentQuestion as any)?.executionType || null,
+                functionContract: (currentQuestion as any)?.functionContract || null,
                 maxMarks: Number(currentQuestion?.score ?? currentQuestion?.points ?? 10) || 10,
                 version: exerciseLanguageVersion(exData, selectedLanguage),
                 queue_token: queueToken,
@@ -2141,6 +2192,7 @@ export default function MultiFileCodeEditor({
         input: c.input ?? "",
         expectedOutput: c.expectedOutput ?? "",
         actualOutput: c.actualOutput ?? "",
+        ...(typeof c.stdout === "string" && c.stdout ? { stdout: c.stdout } : {}),
         runtimeMs: typeof c.runtimeMs === "number" ? c.runtimeMs : null,
         errorMessage: c.errorMessage,
       }))

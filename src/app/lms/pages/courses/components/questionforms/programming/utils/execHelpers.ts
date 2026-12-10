@@ -147,6 +147,26 @@ export function coerceTcInput(raw: string): any {
   return s;
 }
 
+// Function-based question: a test case's arguments are SAVED in `input`, one
+// value per line in parameter order ([2,7,11,15] / 9 / "abc") — that is what
+// the judge's hidden driver reads (the server keeps no per-parameter fields).
+// Nothing typed per parameter yet → the stored input stays as it is.
+export function fnTestInput(tc: { input?: string; functionInputs?: Record<string, string> }, params: FunctionParam[]): string {
+  if (!params.length) return '';
+  const fi = tc.functionInputs;
+  if (!fi || !params.some(p => String(fi[p.name] ?? '').trim())) return String(tc.input ?? '');
+  return params.map(p => String(fi[p.name] ?? '').replace(/\r?\n/g, ' ').trim()).join('\n');
+}
+
+// The reverse, for the per-parameter fields when a saved question is opened:
+// line i of the stored input is parameter i's value.
+export function fnValuesFromInput(input: string, params: FunctionParam[]): Record<string, string> {
+  const lines = String(input ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const out: Record<string, string> = {};
+  params.forEach((p, i) => { out[p.name] = (lines[i] ?? '').trim(); });
+  return out;
+}
+
 export function tcInputsToPayload(tc: TC, params: FunctionParam[]): Record<string, any> {
   const out: Record<string, any> = {};
   params.forEach(p => { out[p.name] = coerceTcInput((tc.functionInputs || {})[p.name] || ''); });
