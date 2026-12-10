@@ -72,9 +72,11 @@ type ContentItem = {
     // Start / End cell spans ("t:<first rowId>") or one Assessment bar
     // ("a:<first rowId>"). A postponement names its block by this key.
     blockKey?: string
-    // Postponed hours: held back where they would have run and done first
-    // thing on the next working day (see generateCalendar).
+    // Postponed hours: held back where they would have run (see
+    // generateCalendar). waitMins = the block's whole postponement: the next
+    // items run that long first, then the held-back part.
     deferred?: boolean
+    waitMins?: number
 }
 // Hours of one block taken out of their planned day, in the PLANNED calendar
 // itself. Not a deviation: the day still runs, the next rows take the time.
@@ -349,18 +351,21 @@ function blockStarts(rows: TableRowItem[], pvs: any[], acts: Array<['iDo'|'weDo'
     return starts
 }
 
-// Marks each block's postponed hours deferred, taken off the END of the
-// block's queue items (an item is split when only part of it goes).
-// generateCalendar holds a deferred item back where it would have run, lets
-// the next items take that time, and runs it first on the next working day.
-// Hours beyond the block's own are ignored.
+// Marks each block's postponed part deferred: as many hours as were postponed,
+// up to the block's own, taken off the END of the block's queue items (an item
+// is split when only part of it goes). Every deferred item carries the block's
+// whole postponement as waitMins, which may be more than the block itself
+// (a 1 h assessment postponed 12 h = two days of sessions): generateCalendar
+// holds it back where it would have run, runs the next items that long first,
+// then runs it, never on the working day it was due.
 function applyPostponements(items: ContentItem[], postponements: Postponement[]): ContentItem[] {
-    const left: Record<string, number> = {}
+    const total: Record<string, number> = {}
     postponements.forEach(p => {
         const mins = Math.round((Number(p.hours) || 0) * 60)
-        if (p.blockKey && mins > 0) left[p.blockKey] = (left[p.blockKey] || 0) + mins
+        if (p.blockKey && mins > 0) total[p.blockKey] = (total[p.blockKey] || 0) + mins
     })
-    if (!Object.keys(left).length) return items
+    if (!Object.keys(total).length) return items
+    const left: Record<string, number> = { ...total }
     const deferMins = new Array<number>(items.length).fill(0)
     for (let i = items.length - 1; i >= 0; i--) {
         const k = items[i].blockKey
@@ -375,7 +380,7 @@ function applyPostponements(items: ContentItem[], postponements: Postponement[])
         if (!d) { out.push(it); return }
         const mins = Math.round(it.hours * 60)
         if (d < mins) out.push({ ...it, hours: (mins - d) / 60 })
-        out.push({ ...it, hours: d / 60, deferred: true })
+        out.push({ ...it, hours: d / 60, deferred: true, waitMins: total[it.blockKey as string] })
     })
     return out
 }
@@ -421,9 +426,20 @@ function generateCalendar(daySlots: DaySlot[], contentItems: ContentItem[], conf
     // mutable queue (minutes remaining)
     const queue = contentItems.map(i => ({ ...i, remMins: Math.round(i.hours * 60) }))
     let qi = 0
-    // Postponed (deferred) items reached on a day wait here: the items after
-    // them take their time, and they run first on the next working day.
-    let carry: typeof queue = []
+    // Postponed (deferred) items wait here from the moment they fall due. The
+    // items after them run meanwhile; a waiting item runs, ahead of whatever is
+    // next, once those have run its postponed hours (waitMins) and a later
+    // working day than the one it fell due on has begun. With nothing left to
+    // run, it goes on the next working day. A block's postponed items wait
+    // together, in their order.
+    let carry: { key: string; items: typeof queue; waitMins: number; day: number }[] = []
+    let workDay = 0
+    const release = () => {
+        const ready = carry.filter(c => c.day < workDay && (c.waitMins <= 0 || qi >= queue.length))
+        if (!ready.length) return
+        queue.splice(qi, 0, ...ready.flatMap(c => c.items.map(it => ({ ...it, deferred: false }))))
+        carry = carry.filter(c => !ready.includes(c))
+    }
     const rows: GenRow[] = []
     let cur = new Date(config.startDate + 'T00:00:00')
     let guard = 0
@@ -441,8 +457,9 @@ function generateCalendar(daySlots: DaySlot[], contentItems: ContentItem[], conf
             continue
         }
         if (!isWorking(cur)) { cur = addDays(cur, 1); continue }
-        // A new working day: hours postponed from an earlier day go first.
-        if (carry.length) { queue.splice(qi, 0, ...carry.map(c => ({ ...c, deferred: false }))); carry = [] }
+        // A new working day: postponed items now due go first.
+        workDay++
+        release()
         const holidayDuration = holidayMap.get(isoDate(cur))
 
         for (const slot of sessionSlots) {
@@ -457,9 +474,17 @@ function generateCalendar(daySlots: DaySlot[], contentItems: ContentItem[], conf
                 const item = queue[qi]
                 // Stop filling this slot if the next item is a gap — let the outer loop handle it
                 if (item.type === 'assessmentGap') break
-                if (item.deferred) { carry.push(item); qi++; continue }
+                if (item.deferred) {
+                    const key = item.blockKey || ''
+                    const waiting = carry.find(c => c.key === key)
+                    if (waiting) waiting.items.push(item)
+                    else carry.push({ key, items: [item], waitMins: item.waitMins || 0, day: workDay })
+                    qi++; release(); continue
+                }
                 const avail = slotEnd - clock
-                const use = Math.min(item.remMins, avail)
+                // Stop where a waiting item falls due, so it runs right there.
+                const due = carry.reduce((m, c) => c.day < workDay && c.waitMins > 0 ? Math.min(m, c.waitMins) : m, Infinity)
+                const use = Math.min(item.remMins, avail, due)
                 if (use <= 0) { qi++; continue }
                 rows.push({
                     module: item.module, subModule: item.subModule, topic: item.topic, subTopic: item.subTopic,
@@ -468,7 +493,9 @@ function generateCalendar(daySlots: DaySlot[], contentItems: ContentItem[], conf
                 })
                 clock += use
                 item.remMins -= use
+                carry.forEach(c => { c.waitMins -= use })
                 if (item.remMins <= 0) qi++
+                release()
             }
         }
         cur = addDays(cur, 1)
@@ -1345,12 +1372,11 @@ function ProgramCalendarScreen(
     const plannedRangeText = (d: { start?: Date; end?: Date }) =>
         !d.start ? '' : d.end && isoDate(d.end) !== isoDate(d.start) ? `${fmtDateShort(d.start)} – ${fmtDateShort(d.end)}` : fmtDateShort(d.start)
     // One block's Postponed cell: a chip per postponement (click to change or
-    // remove), where the block was planned, and + while hours are left.
+    // remove), where the block was planned, and + to postpone it (again): any
+    // number of hours, not only the block's own.
     const renderPostponeCell = (blockKey: string, blockHours: number, label: string, planned: string) => {
         if (!(blockHours > 0)) return <span className="text-ink-200">—</span>
         const entries = postponements.filter(p => p.blockKey === blockKey)
-        const used = entries.reduce((a, p) => a + p.hours, 0)
-        const remaining = Math.round((blockHours - used) * 100) / 100
         return (
             <div className="flex flex-col items-center gap-1">
                 {entries.map(p => (
@@ -1364,13 +1390,11 @@ function ProgramCalendarScreen(
                 {entries.length > 0 && planned && (
                     <span className="text-[9px] font-medium text-ink-400 whitespace-nowrap">Planned {planned}</span>
                 )}
-                {remaining > 0 && (
-                    <button type="button" title={`Postpone hours of ${label}`}
-                        onClick={() => openPostponeModal(blockKey, blockHours, label, planned, null)}
-                        className="h-6 w-6 rounded-full bg-ink-100 hover:bg-warn-50 border border-ink-200 hover:border-warn-500/40 text-ink-400 hover:text-warn-700 text-base font-light flex items-center justify-center transition-all leading-none">
-                        +
-                    </button>
-                )}
+                <button type="button" title={`Postpone ${label}`}
+                    onClick={() => openPostponeModal(blockKey, blockHours, label, planned, null)}
+                    className="h-6 w-6 rounded-full bg-ink-100 hover:bg-warn-50 border border-ink-200 hover:border-warn-500/40 text-ink-400 hover:text-warn-700 text-base font-light flex items-center justify-center transition-all leading-none">
+                    +
+                </button>
             </div>
         )
     }
@@ -4071,21 +4095,27 @@ function ProgramCalendarScreen(
             {postponeModal && (() => {
                 const pm = postponeModal
                 const round2 = (h: number) => Math.round(h * 100) / 100
-                const usedByOthers = postponements.filter(p => p.blockKey === pm.blockKey && p.id !== pm.editId).reduce((a, p) => a + p.hours, 0)
-                // Full = what this block still has; Half = half of it, to the
-                // half hour; Custom = up to one day's session hours.
-                const available = Math.max(0, round2(pm.blockHours - usedByOthers))
-                const halfHours = Math.min(available, Math.max(0.5, Math.round(available) / 2))
-                const customMax = dailyHours > 0 ? Math.min(available, round2(dailyHours)) : available
+                // Full = the block's own hours; Half = half of them, to the half
+                // hour; Custom = any number of hours, also more than the block
+                // has (12 h = two 6 h days): the rows after it run that long
+                // first. (Until 2026-12-10 a block could lose only its own hours,
+                // so a 1 h assessment could not move past the next day.)
+                const CUSTOM_MAX = 999
+                const halfHours = Math.min(pm.blockHours, Math.max(0.5, Math.round(pm.blockHours) / 2))
                 const customVal = Number(postponeHours)
                 const customOk = postponeHours.trim() !== '' && Number.isFinite(customVal) && customVal >= 0.5
-                    && customVal <= customMax + 1e-9 && Math.abs(customVal * 2 - Math.round(customVal * 2)) < 1e-9
-                const hours = postponeMode === 'full' ? available : postponeMode === 'half' ? halfHours : customVal
-                const canSave = available > 0 && (postponeMode !== 'custom' || customOk)
+                    && customVal <= CUSTOM_MAX && Math.abs(customVal * 2 - Math.round(customVal * 2)) < 1e-9
+                const hours = postponeMode === 'full' ? pm.blockHours : postponeMode === 'half' ? halfHours : customVal
+                const canSave = hours > 0 && (postponeMode !== 'custom' || customOk)
+                const dayHours = round2(dailyHours)
+                const asDays = (h: number) => {
+                    const d = Math.round((h / dayHours) * 10) / 10
+                    return `${fmtHours(d)} day${d === 1 ? '' : 's'}`
+                }
                 const options: { m: PostponeMode; title: string; sub: string }[] = [
-                    { m: 'full', title: 'Full', sub: `all ${fmtHours(available)} h` },
+                    { m: 'full', title: 'Full', sub: `the whole ${fmtHours(pm.blockHours)} h` },
                     { m: 'half', title: 'Half', sub: `${fmtHours(halfHours)} h` },
-                    { m: 'custom', title: 'Custom', sub: `choose the hours, up to ${fmtHours(customMax)} h` },
+                    { m: 'custom', title: 'Custom', sub: dayHours > 0 ? `any number of hours · ${fmtHours(dayHours)} h = 1 day` : 'any number of hours' },
                 ]
                 return (
                     <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
@@ -4117,18 +4147,21 @@ function ProgramCalendarScreen(
                                     ))}
                                     {postponeMode === 'custom' && (
                                         <div className="flex items-center gap-2 pl-6 flex-wrap">
-                                            <input type="number" min={0.5} max={customMax} step={0.5} value={postponeHours} autoFocus
+                                            <input type="number" min={0.5} max={CUSTOM_MAX} step={0.5} value={postponeHours} autoFocus
                                                 onChange={e=>setPostponeHours(e.target.value)}
                                                 className="w-24 h-8 text-[13px] border border-ink-200 rounded-lg px-2 focus:outline-none focus:ring-1 focus:ring-warn-500"/>
                                             <span className="text-[12px] text-ink-500">hours</span>
                                             {postponeHours.trim() !== '' && !customOk && (
-                                                <span className="text-[11px] text-danger-500">0.5 to {fmtHours(customMax)}, in steps of 0.5</span>
+                                                <span className="text-[11px] text-danger-500">0.5 to {CUSTOM_MAX}, in steps of 0.5</span>
+                                            )}
+                                            {customOk && dayHours > 0 && (
+                                                <span className="text-[11px] text-ink-400">= {asDays(customVal)} of sessions</span>
                                             )}
                                         </div>
                                     )}
                                 </div>
                                 <div className="rounded-lg bg-warn-50 border border-warn-500/30 px-3 py-2.5 text-[12px] text-warn-700">
-                                    The postponed hours move to the first session of the next working day, and the rows after this one take their time. Rows keep their order; only the dates change. This changes the Planned Calendar itself; it is not a deviation.
+                                    The rows after this one take the postponed hours first, so no time is lost; then it runs, on a later working day (the next one at the earliest). More hours than it has push it further{dayHours > 0 ? `: with ${fmtHours(dayHours)} h a day, ${fmtHours(dayHours * 2)} h = 2 days` : ''}. Rows keep their order; only the dates change. This changes the Planned Calendar itself; it is not a deviation.
                                 </div>
                                 <div className="flex gap-2">
                                     <button onClick={()=>setPostponeModal(null)}
