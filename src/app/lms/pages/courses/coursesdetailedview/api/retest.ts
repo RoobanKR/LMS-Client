@@ -79,6 +79,8 @@ export interface EnrolledStudent {
   profile?: string;
   role?: string;
   status?: string;
+  /** The course batches the student is in (course roster). */
+  batches?: string[];
   attempt?: AttemptFacts | null;
   exerciseProgress?: {
     status: string;

@@ -317,6 +317,12 @@ const STATUS_FILTER_OPTIONS: { value: StatusFilterValue; label: string }[] = [
   { value: "completed",    label: "Completed"   },
 ];
 
+// Batch filter value for students who are on no batch of the course.
+const NO_BATCH = "__no_batch__";
+
+const FILTER_SELECT =
+  "w-full h-9 px-3 rounded-control border border-hairline-strong bg-surface text-sm text-body focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150";
+
 // The Live Dashboard's socket events that can move a row (see the effect in
 // ManageUsersInner). `dashboard:student_reset` comes from Unlock.
 type StudentUpdateEvent = LiveEvent & { studentId?: string };
@@ -432,6 +438,8 @@ function ManageUsersInner() {
   const [search, setSearch] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilterValue>("all");
+  // "all", a batch name, or NO_BATCH for students on no batch of the course.
+  const [batchFilter, setBatchFilter] = useState<string>("all");
   const [currentPage, setCurrentPage] = useState(1);
 
   // Message-a-student modal target (null = closed). Broadcast modal open flag.
@@ -595,13 +603,18 @@ function ManageUsersInner() {
     if (statusFilter !== "all") {
       rows = rows.filter(s => statusOf.get(s._id)?.status === statusFilter);
     }
+    if (batchFilter !== "all") {
+      rows = rows.filter(s => batchFilter === NO_BATCH
+        ? !(s.batches || []).length
+        : (s.batches || []).includes(batchFilter));
+    }
     if (q) {
       rows = rows.filter(s =>
         (s.name || "").toLowerCase().includes(q) || (s.email || "").toLowerCase().includes(q)
       );
     }
     return rows;
-  }, [students, search, statusFilter, statusOf]);
+  }, [students, search, statusFilter, batchFilter, statusOf]);
 
   // ── Pagination (client-side; enrolment lists are small) ──
   const totalFiltered = filteredStudents.length;
@@ -613,15 +626,43 @@ function ManageUsersInner() {
     () => filteredStudents.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
     [filteredStudents, safePage],
   );
-  useEffect(() => { setCurrentPage(1); }, [search, statusFilter, tab]);
+  useEffect(() => { setCurrentPage(1); }, [search, statusFilter, batchFilter, tab]);
   useEffect(() => { setCurrentPage(p => Math.min(p, totalPages)); }, [totalPages]);
 
   const pendingCount = useMemo(() => requests.filter(r => r.status === "Pending").length, [requests]);
 
-  const activeFilterCount = statusFilter === "all" ? 0 : 1;
+  // The batches on this list (a trainer's list holds only their own), A→Z
+  // with numbers in order ("Batch 2" before "Batch 10"), plus "No batch"
+  // when some students are on none.
+  const batchOptions = useMemo(() => {
+    const names = new Set<string>();
+    let unbatched = false;
+    for (const s of students) {
+      if (!(s.batches || []).length) unbatched = true;
+      for (const b of s.batches || []) names.add(b);
+    }
+    const list = [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+    const opts = list.map(b => ({ value: b, label: b }));
+    if (list.length && unbatched) opts.push({ value: NO_BATCH, label: "No batch" });
+    return opts;
+  }, [students]);
+  // A batch that has left the list (e.g. after a refetch) falls back to all.
+  useEffect(() => {
+    if (batchFilter !== "all" && !batchOptions.some(o => o.value === batchFilter)) setBatchFilter("all");
+  }, [batchFilter, batchOptions]);
+
+  const activeFilterCount = (statusFilter === "all" ? 0 : 1) + (batchFilter === "all" ? 0 : 1);
   const hasActiveFilters = activeFilterCount > 0 || !!search.trim();
-  const clearAllFilters = () => { setStatusFilter("all"); setSearch(""); };
-  const statusChipLabel = statusFilter === "all" ? "" : STATUS_PILL[statusFilter].label;
+  const resetFilters = () => { setStatusFilter("all"); setBatchFilter("all"); };
+  const clearAllFilters = () => { resetFilters(); setSearch(""); };
+  const filterChips: { key: string; label: string; clear: () => void }[] = [
+    ...(statusFilter === "all" ? [] : [{ key: "status", label: STATUS_PILL[statusFilter].label, clear: () => setStatusFilter("all") }]),
+    ...(batchFilter === "all" ? [] : [{
+      key: "batch",
+      label: batchFilter === NO_BATCH ? "No batch" : `Batch: ${batchFilter}`,
+      clear: () => setBatchFilter("all"),
+    }]),
+  ];
 
   // ─── Header actions (Message All / Live Screens / Reports) + Check Answer ──
   const buildDashboardParams = useCallback(() => {
@@ -852,7 +893,7 @@ function ManageUsersInner() {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setStatusFilter("all")}
+                      onClick={resetFilters}
                       disabled={activeFilterCount === 0}
                       className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control text-xs font-medium text-subtle hover:text-heading hover:bg-row-hover disabled:opacity-40 disabled:hover:bg-transparent transition-colors duration-150"
                     >
@@ -869,19 +910,38 @@ function ManageUsersInner() {
                     </button>
                   </div>
                 </div>
-                <div className="max-w-xs">
-                  <span className="block text-2xs font-semibold uppercase tracking-wider text-subtle mb-1.5">
-                    Submission
-                  </span>
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value as StatusFilterValue)}
-                    className="w-full h-9 px-3 rounded-control border border-hairline-strong bg-surface text-sm text-body focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150"
-                  >
-                    {STATUS_FILTER_OPTIONS.map(o => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                  </select>
+                {/* Same grid of labelled dropdowns as User Management's panel. */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <span className="block text-2xs font-semibold uppercase tracking-wider text-subtle mb-1.5">
+                      Status
+                    </span>
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value as StatusFilterValue)}
+                      className={FILTER_SELECT}
+                    >
+                      {STATUS_FILTER_OPTIONS.map(o => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <span className="block text-2xs font-semibold uppercase tracking-wider text-subtle mb-1.5">
+                      Batch
+                    </span>
+                    <select
+                      value={batchFilter}
+                      onChange={(e) => setBatchFilter(e.target.value)}
+                      disabled={batchOptions.length === 0}
+                      className={`${FILTER_SELECT} disabled:opacity-60 disabled:cursor-not-allowed`}
+                    >
+                      <option value="all">{batchOptions.length ? "All batches" : "No batches in this course"}</option>
+                      {batchOptions.map(o => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
             </motion.div>
@@ -891,17 +951,22 @@ function ManageUsersInner() {
         {/* Active-filter chips (visible only when filters are on) */}
         {tab === "users" && activeFilterCount > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-1.5 rounded-full border border-brand-500/30 bg-brand-wash text-xs font-medium text-brand-strong">
-              {statusChipLabel}
-              <button
-                type="button"
-                aria-label={`Remove ${statusChipLabel} filter`}
-                onClick={() => setStatusFilter("all")}
-                className="inline-flex size-4 items-center justify-center rounded-full hover:bg-brand-500/20 transition-colors duration-150"
+            {filterChips.map(chip => (
+              <span
+                key={chip.key}
+                className="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-1.5 rounded-full border border-brand-500/30 bg-brand-wash text-xs font-medium text-brand-strong"
               >
-                <X size={11} />
-              </button>
-            </span>
+                {chip.label}
+                <button
+                  type="button"
+                  aria-label={`Remove ${chip.label} filter`}
+                  onClick={chip.clear}
+                  className="inline-flex size-4 items-center justify-center rounded-full hover:bg-brand-500/20 transition-colors duration-150"
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
             <button
               type="button"
               onClick={clearAllFilters}
