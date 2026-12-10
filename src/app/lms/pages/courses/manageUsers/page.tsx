@@ -39,6 +39,11 @@ import type { StatusPillTone } from "@/app/lms/shared/ui/StatusPill";
 import TableFooter from "@/app/lms/shared/listing/TableFooter";
 import { UserAvatar } from "@/app/lms/pages/usermanagement/components/UserAvatar";
 import { Loading } from "@/components/loading-ui/loading";
+import { useHasPassed } from "@/app/lms/pages/courses/liveDashboard/hooks/useHasPassed";
+import {
+  applyLiveEvent, closedByTime, nextFlip, rowStatus,
+  type LiveEvent, type RowStatus,
+} from "./attemptStatus";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const formatDateTime = (d?: string | null): string => {
@@ -56,18 +61,19 @@ const toLocalInput = (d: Date): string => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-// Enrolled-student exerciseProgress.status → StatusPill tone + label. Same
-// three-way UX as the Dashboard: Not Submitted / In Progress / Submitted.
-// `evaluated` / `completed` / `submitted` all collapse to a single green
-// "Submitted" so trainers don't have to distinguish trivially-different
-// server states in the table.
-const studentStatusPill = (raw?: string | null): { tone: StatusPillTone; label: string } => {
-  const s = (raw || "").toLowerCase();
-  if (s === "evaluated" || s === "completed" || s === "submitted")
-    return { tone: "success", label: "Submitted" };
-  if (s === "in_progress")
-    return { tone: "brand", label: "In Progress" };
-  return { tone: "neutral", label: "Not Submitted" };
+// Row status (./attemptStatus) → StatusPill tone + label.
+const STATUS_PILL: Record<RowStatus, { tone: StatusPillTone; label: string }> = {
+  completed:   { tone: "success", label: "Completed" },
+  in_progress: { tone: "brand",   label: "In Progress" },
+  not_started: { tone: "neutral", label: "Not Started" },
+};
+
+// "11 Dec, 02:30 pm" — the unlock-window note under a row's status.
+const formatShort = (d?: string | null): string => {
+  if (!d) return "";
+  const t = new Date(d);
+  if (Number.isNaN(t.getTime())) return "";
+  return t.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true });
 };
 
 const requestStatusPill = (raw?: string | null): { tone: StatusPillTone; label: string } => {
@@ -302,22 +308,25 @@ function emitWithAck(event: string, payload: Record<string, any>) {
 }
 
 // ─── Status filter options ────────────────────────────────────────────────────
-// Same three-way UX as the Dashboard, keyed to the retest API's raw
-// `exerciseProgress.status` vocabulary via `bucketStatus`.
-type StatusFilterValue = "all" | "not_started" | "in_progress" | "submitted";
+// The same three statuses the table shows (./attemptStatus).
+type StatusFilterValue = "all" | RowStatus;
 const STATUS_FILTER_OPTIONS: { value: StatusFilterValue; label: string }[] = [
   { value: "all",          label: "All statuses" },
-  { value: "not_started",  label: "Not Submitted" },
-  { value: "in_progress",  label: "In Progress"   },
-  { value: "submitted",    label: "Submitted"     },
+  { value: "not_started",  label: "Not Started" },
+  { value: "in_progress",  label: "In Progress" },
+  { value: "completed",    label: "Completed"   },
 ];
 
-const bucketStatus = (raw?: string | null): Exclude<StatusFilterValue, "all"> => {
-  const s = (raw || "").toLowerCase();
-  if (s === "evaluated" || s === "completed" || s === "submitted") return "submitted";
-  if (s === "in_progress") return "in_progress";
-  return "not_started";
-};
+// The Live Dashboard's socket events that can move a row (see the effect in
+// ManageUsersInner). `dashboard:student_reset` comes from Unlock.
+type StudentUpdateEvent = LiveEvent & { studentId?: string };
+type StudentJoinedEvent = LiveEvent & { id?: string };
+
+// One empty list for "not loaded yet", so memos keyed on it stay put.
+const NO_STUDENTS: EnrolledStudent[] = [];
+
+// setTimeout fires at once past ~24.8 days; a far-off flip is re-checked hourly.
+const MAX_WAIT_MS = 60 * 60 * 1000;
 
 // Fixed page size — matches User Management + the student Feedback list, so
 // every listing surface in the app paginates at the same rhythm.
@@ -410,7 +419,7 @@ function ManageUsersInner() {
     gcTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
-  const students = studentsQuery.data ?? [];
+  const students = studentsQuery.data ?? NO_STUDENTS;
   const requests = requestsQuery.data ?? [];
   // Only show the loader on the FIRST fetch (no data yet). Background
   // refetches keep the previous rows on screen — no spinner flicker.
@@ -437,7 +446,9 @@ function ManageUsersInner() {
   // Whether the assessment is still within its own schedule. If it has ended,
   // the coordinator sets a per-student retest window on unlock; if still open,
   // unlocking is a plain reset (student retakes within the current window).
-  const [assessmentActive, setAssessmentActive] = useState<boolean | null>(null);
+  // `endMs` undefined = not read yet, null = no end date (always open). The
+  // flag flips at the end time on an open page, not only on load.
+  const [endMs, setEndMs] = useState<number | null | undefined>(undefined);
 
   useEffect(() => {
     if (!exerciseId) return;
@@ -446,14 +457,92 @@ function ManageUsersInner() {
       try {
         const res = await exerciseApi.getExerciseById(exerciseId);
         const ex = res?.data?.exercise || res?.exercise || res?.data;
-        const end = ex?.availabilityPeriod?.endDate;
-        if (!cancelled) setAssessmentActive(end ? new Date() <= new Date(end) : true);
+        const t = ex?.availabilityPeriod?.endDate ? new Date(ex.availabilityPeriod.endDate).getTime() : NaN;
+        if (!cancelled) setEndMs(Number.isFinite(t) ? t : null);
       } catch {
-        if (!cancelled) setAssessmentActive(null);
+        if (!cancelled) setEndMs(undefined);
       }
     })();
     return () => { cancelled = true; };
   }, [exerciseId]);
+  const assessmentEnded = useHasPassed(endMs ?? null);
+  const assessmentActive: boolean | null = endMs === undefined ? null : !assessmentEnded;
+
+  // ── Live: the Live Dashboard's socket room for this test ──────────────────
+  // Start, answers, submit, leaving and the timer all broadcast there; Unlock
+  // and new retest requests too. Each event patches the row at once; the ones
+  // that change more than presence (Start, submit, unlock) also re-read the
+  // list a moment later so marks and answers catch up.
+  const roomId = assessmentId || exerciseId;
+  useEffect(() => {
+    if (!roomId || !courseId || !exerciseId) return;
+    const socket = getSocket();
+    const key = ["manageUsers", "students", courseId, exerciseId];
+    const reqKey = ["manageUsers", "requests", courseId, exerciseId];
+    let studentsTimer: ReturnType<typeof setTimeout> | undefined;
+    let requestsTimer: ReturnType<typeof setTimeout> | undefined;
+    const reloadStudents = () => {
+      clearTimeout(studentsTimer);
+      studentsTimer = setTimeout(() => queryClient.invalidateQueries({ queryKey: key }), 1500);
+    };
+    const reloadRequests = () => {
+      clearTimeout(requestsTimer);
+      requestsTimer = setTimeout(() => queryClient.invalidateQueries({ queryKey: reqKey }), 800);
+    };
+    const patch = (studentId: string | undefined, p: LiveEvent, joined: boolean) => {
+      if (!studentId) return;
+      queryClient.setQueryData<EnrolledStudent[]>(key, (old) => old?.map((s) =>
+        String(s._id) === String(studentId) && s.attempt
+          ? { ...s, attempt: applyLiveEvent(s.attempt, p, joined) }
+          : s));
+    };
+    const onUpdate = (p: StudentUpdateEvent) => {
+      patch(p?.studentId, p || {}, false);
+      if (p?.submitted || p?.attemptStatus === "submitted" || p?.attemptStatus === "terminated") reloadStudents();
+    };
+    const onJoined = (p: StudentJoinedEvent) => {
+      patch(p?.id, p || {}, true);
+      reloadStudents();
+    };
+    const onReset = () => { reloadStudents(); reloadRequests(); };
+    const join = () => socket.emit("teacher:join_dashboard", { assessmentId: roomId });
+    // After a reconnect, catch up on anything missed while offline.
+    const rejoin = () => { join(); reloadStudents(); reloadRequests(); };
+
+    join();
+    socket.on("connect", rejoin);
+    socket.on("dashboard:student_update", onUpdate);
+    socket.on("dashboard:student_joined", onJoined);
+    socket.on("dashboard:student_reset", onReset);
+    socket.on("dashboard:retest_request", reloadRequests);
+    return () => {
+      clearTimeout(studentsTimer);
+      clearTimeout(requestsTimer);
+      socket.emit("teacher:leave_dashboard", { assessmentId: roomId });
+      socket.off("connect", rejoin);
+      socket.off("dashboard:student_update", onUpdate);
+      socket.off("dashboard:student_joined", onJoined);
+      socket.off("dashboard:student_reset", onReset);
+      socket.off("dashboard:retest_request", reloadRequests);
+    };
+  }, [roomId, courseId, exerciseId, queryClient]);
+
+  // ── Clock: re-render when the next started attempt's window closes ────────
+  const [tick, setTick] = useState(() => Date.now());
+  const flipAt = useMemo(() => nextFlip(students, tick), [students, tick]);
+  useEffect(() => {
+    if (flipAt == null) return;
+    const wait = Math.min(Math.max(flipAt - Date.now() + 250, 0), MAX_WAIT_MS);
+    const t = setTimeout(() => setTick(Date.now()), wait);
+    return () => clearTimeout(t);
+  }, [flipAt, tick]);
+  // Each row's status, read with the time of this render.
+  const statusOf = useMemo(() => {
+    const now = Math.max(tick, Date.now());
+    const map = new Map<string, { status: RowStatus; closed: boolean }>();
+    for (const s of students) map.set(s._id, { status: rowStatus(s, now), closed: closedByTime(s, now) });
+    return map;
+  }, [students, tick]);
 
   // Explicit refresh — used by the toolbar Refresh button and after
   // Unlock. Invalidates the two RQ caches so any concurrent viewer of
@@ -504,7 +593,7 @@ function ManageUsersInner() {
     const q = search.trim().toLowerCase();
     let rows = students;
     if (statusFilter !== "all") {
-      rows = rows.filter(s => bucketStatus(s.exerciseProgress?.status) === statusFilter);
+      rows = rows.filter(s => statusOf.get(s._id)?.status === statusFilter);
     }
     if (q) {
       rows = rows.filter(s =>
@@ -512,7 +601,7 @@ function ManageUsersInner() {
       );
     }
     return rows;
-  }, [students, search, statusFilter]);
+  }, [students, search, statusFilter, statusOf]);
 
   // ── Pagination (client-side; enrolment lists are small) ──
   const totalFiltered = filteredStudents.length;
@@ -532,9 +621,7 @@ function ManageUsersInner() {
   const activeFilterCount = statusFilter === "all" ? 0 : 1;
   const hasActiveFilters = activeFilterCount > 0 || !!search.trim();
   const clearAllFilters = () => { setStatusFilter("all"); setSearch(""); };
-  const statusChipLabel = statusFilter === "not_started" ? "Not Submitted"
-    : statusFilter === "in_progress" ? "In Progress"
-      : statusFilter === "submitted" ? "Submitted" : "";
+  const statusChipLabel = statusFilter === "all" ? "" : STATUS_PILL[statusFilter].label;
 
   // ─── Header actions (Message All / Live Screens / Reports) + Check Answer ──
   const buildDashboardParams = useCallback(() => {
@@ -884,8 +971,15 @@ function ManageUsersInner() {
                     </tr>
                   ) : (
                     pageStudents.map(s => {
-                      const pill = studentStatusPill(s.exerciseProgress?.status);
-                      const hasAnswerInDb = bucketStatus(s.exerciseProgress?.status) !== "not_started";
+                      const row = statusOf.get(s._id) || { status: rowStatus(s, Date.now()), closed: false };
+                      const pill = STATUS_PILL[row.status];
+                      // Check Answer needs saved answers, whatever the status.
+                      const hasAnswerInDb = (s.exerciseProgress?.questionsAttempted || 0) > 0
+                        || !["", "not_started"].includes((s.exerciseProgress?.status || "").toLowerCase());
+                      // The student's own window from an Unlock, shown under the status.
+                      const retest = s.attempt?.retestEnd
+                        ? `Retest ${s.attempt.retestStart ? `${formatShort(s.attempt.retestStart)} – ` : "until "}${formatShort(s.attempt.retestEnd)}`
+                        : "";
                       return (
                         <tr
                           key={s._id}
@@ -903,9 +997,21 @@ function ManageUsersInner() {
                             </span>
                           </td>
                           <td className={`${USERS_COL.status} ${BODY_CELL}`}>
-                            <StatusPill tone={pill.tone} dot className="max-w-full">
-                              <span className="truncate">{pill.label}</span>
-                            </StatusPill>
+                            <div className="flex flex-col items-end gap-0.5 min-w-0">
+                              <span
+                                className="max-w-full"
+                                title={row.closed ? "Not submitted — closed when the window ended" : undefined}
+                              >
+                                <StatusPill tone={pill.tone} dot className="max-w-full">
+                                  <span className="truncate">{pill.label}</span>
+                                </StatusPill>
+                              </span>
+                              {retest && (
+                                <span className="text-2xs text-faint truncate max-w-full" title={retest}>
+                                  {retest}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className={`${USERS_COL.actions} ${BODY_CELL}`}>
                             <div className="flex justify-end">
