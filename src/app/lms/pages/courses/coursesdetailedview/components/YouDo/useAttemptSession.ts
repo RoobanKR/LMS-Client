@@ -34,6 +34,7 @@ import { API_BASE_URL } from "@/lib/http";
 import { getToken } from "@/lib/session";
 import { enqueue, count as queueCount, flush as queueFlush, dropAll, newClientEventId, type PendingAnswer } from "./attemptStorage";
 import NotStartedScreen from "./NotStartedScreen";
+import ExpiredScreen from "./ExpiredScreen";
 
 // ── Types ─────────────────────────────────────────────────────────────────
 export type AttemptStatus = "active" | "submitted" | "terminated";
@@ -199,6 +200,8 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   const [queueSize, setQueueSize] = useState(0);
   // The server's "not started yet" refusal: when the test opens + clock offset.
   const [notStarted, setNotStarted] = useState<{ startsAt: string; clockOffsetMs: number } | null>(null);
+  // The server's "expired" refusal (window closed, no unlock for this user).
+  const [expired, setExpired] = useState<{ closedAt: string | null } | null>(null);
 
   // Refs to avoid re-triggering effects on every state churn.
   const attemptRef = useRef<AttemptShape | null>(null);
@@ -259,6 +262,10 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
         });
         // Nothing was started, so the list shouldn't offer "Resume".
         try { window.localStorage.removeItem("ex_in_progress_" + exerciseId); } catch { /* ignore */ }
+      } else if (err?.body?.code === "expired") {
+        // Closed, and not unlocked for this user (Server utils/youDoWindowGate.js).
+        setExpired({ closedAt: err.body.closedAt ? String(err.body.closedAt) : null });
+        try { window.localStorage.removeItem("ex_in_progress_" + exerciseId); } catch { /* ignore */ }
       } else {
         console.error("[useAttemptSession] start/state failed:", err);
       }
@@ -274,7 +281,7 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   // Rendered into its own root on <body>, over whatever the page shows, so
   // every test page gets it without wiring. Start asks the server again.
   const noticeRootRef = useRef<Root | null>(null);
-  const noticeOpen = notStarted != null;
+  const noticeOpen = notStarted != null || expired != null;
   useEffect(() => {
     if (!noticeOpen) return;
     const host = document.createElement("div");
@@ -288,6 +295,10 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       window.setTimeout(() => { root.unmount(); host.remove(); }, 0);
     };
   }, [noticeOpen]);
+  useEffect(() => {
+    if (!expired || !noticeRootRef.current) return;
+    noticeRootRef.current.render(createElement(ExpiredScreen, { closedAt: expired.closedAt }));
+  }, [expired, noticeOpen]);
   useEffect(() => {
     if (!notStarted || !noticeRootRef.current) return;
     noticeRootRef.current.render(createElement(NotStartedScreen, {

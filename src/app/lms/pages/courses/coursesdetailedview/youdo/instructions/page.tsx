@@ -466,12 +466,39 @@ function startsInLabel(leftMs: number): string {
   return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
 }
 
+/** The student's own start/end from a trainer's Unlock (attempt/state), or null. */
+type RetestWindow = { startDate: string | null; endDate: string | null } | null;
+
 /**
  * Availability gate — mirrors the list's getExerciseAvailability. `nowMs` is
  * the SERVER's time (see the page's clock below), the same clock the server
  * checks when a test is started.
+ *
+ * Once the test's own window has closed, a student the trainer unlocked
+ * starts inside THEIR start/end (`retest`, read for the signed-in user only),
+ * as the list's "Start Retest" promised. Anyone else still sees it expired —
+ * and the server refuses them too (Server utils/youDoWindowGate.js).
  */
-function computeAvailability(ex: any, nowMs: number = Date.now()): { canStart: boolean; message: string; tone: "ok" | "warn" | "blocked" } {
+function computeAvailability(ex: any, nowMs: number = Date.now(), retest: RetestWindow = null): { canStart: boolean; message: string; tone: "ok" | "warn" | "blocked" } {
+  const own = classAvailability(ex, nowMs);
+  if (own.canStart || own.message !== EXPIRED || !retest) return own;
+  const start = retest.startDate ? Date.parse(retest.startDate) : NaN;
+  const end = retest.endDate ? Date.parse(retest.endDate) : NaN;
+  if (!Number.isNaN(start) && nowMs < start) {
+    const left = startsInLabel(start - nowMs);
+    return { canStart: false, message: `Your retest opens ${formatDateTime(retest.startDate)}${left ? ` · starts in ${left}` : ""}`, tone: "blocked" };
+  }
+  // A window with no end closes with the test's own end, which has passed.
+  if (!Number.isNaN(end) && nowMs <= end) {
+    return { canStart: true, message: `Retest unlocked for you until ${formatDateTime(retest.endDate)}`, tone: "warn" };
+  }
+  return { canStart: false, message: "Your retest window has ended", tone: "blocked" };
+}
+
+const EXPIRED = "This assessment has expired";
+
+/** The test's own schedule, for everyone. */
+function classAvailability(ex: Parameters<typeof computeAvailability>[0], nowMs: number): { canStart: boolean; message: string; tone: "ok" | "warn" | "blocked" } {
   const now = new Date(nowMs);
   const ap = ex?.availabilityPeriod || {};
   const start = ap.startDate ? new Date(ap.startDate) : null;
@@ -486,7 +513,7 @@ function computeAvailability(ex: any, nowMs: number = Date.now()): { canStart: b
   if (end && now <= end) return { canStart: true, message: "", tone: "ok" };
   if (cutoff && end && now > end && now <= cutoff) return { canStart: true, message: `Late submission until ${formatDateTime(ap.cutOffDate)}`, tone: "warn" };
   if (!start && !end) return { canStart: true, message: "", tone: "ok" };
-  return { canStart: false, message: "This assessment has expired", tone: "blocked" };
+  return { canStart: false, message: EXPIRED, tone: "blocked" };
 }
 
 /** Resolve the test route + localStorage key — mirrors [id]/page.tsx's branching. */
@@ -741,6 +768,8 @@ function InstructionsContent() {
   // the clock is known (at most 5 s).
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [clockReady, setClockReady] = useState(false);
+  // Same call: this user's own unlock window, if a trainer gave them one.
+  const [retest, setRetest] = useState<RetestWindow>(null);
   useEffect(() => {
     if (!exerciseId) { setClockReady(true); return; }
     let cancelled = false;
@@ -758,6 +787,10 @@ function InstructionsContent() {
         const serverNow = Date.parse(data?.serverNow);
         // Against the request's midpoint, so the round trip counts half.
         if (!cancelled && res.ok && !Number.isNaN(serverNow)) setClockOffsetMs(serverNow - (sentAt + Date.now()) / 2);
+        const w = data?.retestWindow;
+        if (!cancelled && res.ok && w && (w.startDate || w.endDate)) {
+          setRetest({ startDate: w.startDate || null, endDate: w.endDate || null });
+        }
       } catch { /* this computer's clock */ }
       finally {
         window.clearTimeout(timer);
@@ -770,7 +803,9 @@ function InstructionsContent() {
   // Tick each second while the test hasn't opened yet, so Start turns on by itself.
   const [nowMs, setNowMs] = useState(() => Date.now());
   const startMs = ap.startDate ? Date.parse(ap.startDate) : NaN;
-  const waitingForStart = !Number.isNaN(startMs) && nowMs + clockOffsetMs < startMs;
+  const retestStartMs = retest?.startDate ? Date.parse(retest.startDate) : NaN;
+  const waitingForStart = (!Number.isNaN(startMs) && nowMs + clockOffsetMs < startMs)
+    || (!Number.isNaN(retestStartMs) && nowMs + clockOffsetMs < retestStartMs);
   useEffect(() => {
     if (!waitingForStart) return;
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -778,8 +813,8 @@ function InstructionsContent() {
   }, [waitingForStart]);
 
   const availability = useMemo(
-    () => (exercise ? computeAvailability(exercise, nowMs + clockOffsetMs) : null),
-    [exercise, nowMs, clockOffsetMs],
+    () => (exercise ? computeAvailability(exercise, nowMs + clockOffsetMs, retest) : null),
+    [exercise, nowMs, clockOffsetMs, retest],
   );
   const totalQuestions = useMemo(() => getTotalQuestions(exercise), [exercise]);
   const totalMarks = useMemo(() => getTotalMarks(exercise), [exercise]);
@@ -807,7 +842,10 @@ function InstructionsContent() {
   const prog = exercise?.questionConfiguration?.programmingQuestionConfiguration;
   const flow = prog?.questionFlow || exercise?.questionConfiguration?.othersQuestionConfiguration?.questionFlow;
   const cameraOn = !!(security.enableFaceVerification || security.multipleFaceDetection || security.faceMonitoringDetection);
-  const dueLabel = ap.endDate ? formatDateTime(ap.endDate) : "";
+  // Inside their own unlock window a student is due at its end, not the test's.
+  const dueLabel = retest?.endDate && availability?.message?.startsWith("Retest unlocked")
+    ? formatDateTime(retest.endDate)
+    : ap.endDate ? formatDateTime(ap.endDate) : "";
   const trainerInstructions: string = typeof exercise?.instructions === "string" ? exercise.instructions : "";
   const hasTrainerInstructions = trainerInstructions.replace(/<[^>]*>/g, "").trim().length > 0;
   const assignedBy: string = exercise?.createdByEmail || exercise?.createdBy || "";
