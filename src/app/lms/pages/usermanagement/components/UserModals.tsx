@@ -93,6 +93,10 @@ interface UserModalsProps {
   onConfigurePermissions: () => void;
   isDeleting: boolean;
   isEditing: boolean;
+  // What the last save did, for the success modal. `isEditing` comes from the
+  // form, which is already reset by the time that modal shows, so on its own
+  // it reads every update as a create. Omit to keep the old isEditing logic.
+  successMode?: "created" | "updated";
   canBulkUpload: boolean;
   canBulkPermission: boolean;
   isSubmitting?: boolean;
@@ -125,11 +129,16 @@ export const UserModals: React.FC<UserModalsProps> = ({
   selectedUserForBulkPermissions, setSelectedUserForBulkPermissions,
   roles, isLoadingRoles, basedOn, userPermissions, allUsers,
   onAddUserSubmit, onConfirmDelete, onConfigurePermissions,
-  isDeleting, isEditing, canBulkUpload, canBulkPermission,
+  isDeleting, isEditing, successMode, canBulkUpload, canBulkPermission,
   isSubmitting = false,
   onSubmitSuccess,
 }) => {
   const queryClient = useQueryClient();
+  const successIsUpdate = successMode ? successMode === "updated" : isEditing;
+  // With successMode the page knows which user was just saved (created OR
+  // updated), so Configure Permissions works after either. Without it, keep
+  // the old create-only button.
+  const showConfigurePermissions = successMode ? true : !isEditing;
 
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
   const [isGenderDropdownOpen, setIsGenderDropdownOpen] = useState(false);
@@ -1009,10 +1018,10 @@ export const UserModals: React.FC<UserModalsProps> = ({
               </div>
               <div className="min-w-0">
                 <DialogTitle>
-                  {isEditing ? "User Updated Successfully" : "User Created Successfully"}
+                  {successIsUpdate ? "User Updated Successfully" : "User Created Successfully"}
                 </DialogTitle>
                 <DialogDescription className="mt-1">
-                  {isEditing ? "The user account has been updated successfully." : "The user account has been created and is ready to use."}
+                  {successIsUpdate ? "The user account has been updated successfully." : "The user account has been created and is ready to use."}
                 </DialogDescription>
               </div>
             </div>
@@ -1027,11 +1036,11 @@ export const UserModals: React.FC<UserModalsProps> = ({
             {newUser.semester && <p className="text-sm text-body"><span className="font-medium text-heading">Semester:</span> {newUser.semester}</p>}
             {newUser.section && <p className="text-sm text-body"><span className="font-medium text-heading">Section:</span> {newUser.section}</p>}
             {newUser.phase && <p className="text-sm text-body"><span className="font-medium text-heading">Phase:</span> {newUser.phase}</p>}
-            <p className="text-xs text-faint pt-1">The user will receive login credentials via email.</p>
+            {!successIsUpdate && <p className="text-xs text-faint pt-1">The user will receive login credentials via email.</p>}
           </div>
           <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <Button variant="outline" onClick={() => setShowSuccessModal(false)} className="w-full sm:w-auto">Close</Button>
-            {!isEditing && <Button onClick={onConfigurePermissions} className="w-full sm:w-auto">Configure Permissions</Button>}
+            {showConfigurePermissions && <Button onClick={onConfigurePermissions} className="w-full sm:w-auto">Configure Permissions</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1070,7 +1079,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
         <DialogContent className="sm:max-w-[640px] max-h-[88dvh] overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center gap-3">
-              <UserAvatar name={selectedUserForDetails?.firstName} size="lg" />
+              <UserAvatar name={selectedUserForDetails?.firstName} src={selectedUserForDetails?.profile} size="lg" />
               <div className="min-w-0">
                 <DialogTitle className="truncate">
                   {selectedUserForDetails?.firstName} {selectedUserForDetails?.lastName}

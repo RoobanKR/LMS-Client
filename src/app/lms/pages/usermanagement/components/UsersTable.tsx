@@ -280,7 +280,7 @@ export function UsersTable({
                   </td>
                   <td className={`${COL.user} ${BODY_CELL}`}>
                     <div className="flex items-center gap-2 min-w-0">
-                      <UserAvatar name={user.firstName} size="xs" />
+                      <UserAvatar name={user.firstName} src={user.profile} size="xs" />
                       {/* Long values ellipsize with the full value in the
                           tooltip, rather than stretching the row. */}
                       <span className="truncate" title={fullName}>{fullName}</span>

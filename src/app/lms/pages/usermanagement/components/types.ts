@@ -37,6 +37,9 @@ export interface User {
   lastLogin: string;
   /** When the user first signed in (ISO); null = never yet. */
   firstLoginAt?: string | null;
+  /** Profile picture URL. Users who never uploaded one carry the shared
+   *  `default_profile_image` URL (or "default"), which is not their photo. */
+  profile?: string;
   degree?: string;
   department?: string;
   semester?: string;

@@ -38,6 +38,7 @@ export const transformUser = (user: any): User => ({
   status: user.status || "active",
   lastLogin: user.lastLogin || "",
   firstLoginAt: user.firstLoginAt || null,
+  profile: user.profile || "",
   degree: user.degree || "",
   department: user.department || "",
   semester: user.semester || "",

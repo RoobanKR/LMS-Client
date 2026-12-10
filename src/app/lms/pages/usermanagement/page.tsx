@@ -139,7 +139,11 @@ export default function UserManagementPage() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [newUserId, setNewUserId] = useState("");
-  const [createdUser, setCreatedUser] = useState<User | null>(null);
+  // The user the last create OR update saved, for the success modal's
+  // Configure Permissions; and which of the two it was. The form is reset
+  // before that modal shows, so neither can be read back from it.
+  const [savedUser, setSavedUser] = useState<User | null>(null);
+  const [successMode, setSuccessMode] = useState<"created" | "updated">("created");
   const [updatingStatus, setUpdatingStatus] = useState<Record<string, boolean>>({});
   const [token, setToken] = useState<string | null>(null);
   const [institutionId, setInstitutionId] = useState<string | null>(null);
@@ -369,6 +373,17 @@ export default function UserManagementPage() {
     showBulkPermissionModal || showBulkUserModal || showBulkEditModal,
   );
 
+  // The create response, and the update payload, carry the role as a bare id.
+  // PermissionModal scopes its catalog by role NAME (a Student sees only the
+  // Student tree), so attach the name from the roles list before keeping it.
+  const toSavedUser = (raw: any, roleId: string): User => {
+    const roleObj = roles.find((r) => r._id === roleId);
+    return transformUser({
+      ...raw,
+      role: { _id: roleId, renameRole: roleObj?.renameRole || roleObj?.originalRole || "" },
+    });
+  };
+
   // Mutations
   const addUserMutation = useMutation({
     mutationFn: async (userData: any) => addUser(userData, token!),
@@ -379,7 +394,8 @@ export default function UserManagementPage() {
       // Kept so the success modal's "Configure Permissions" has the row: the
       // new user may not be on the visible page, and the full directory is no
       // longer loaded to look them up in.
-      setCreatedUser(data.user ? transformUser(data.user) : null);
+      setSavedUser(data.user ? toSavedUser(data.user, submittedUserData.role) : null);
+      setSuccessMode("created");
 
       // Persist role-based baseline permissions right after creation so the
       // account can sign in and reach its "home" pages without the admin
@@ -423,8 +439,14 @@ export default function UserManagementPage() {
 
   const updateUserMutation = useMutation({
     mutationFn: async ({ userId, userData }: { userId: string; userData: any }) => updateUser(userId, userData, token!),
-    onSuccess: () => {
+    onSuccess: (_data, { userId, userData }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+      // Without these the success modal kept the last create's id/user, so
+      // after an edit it showed a blank User ID and Configure Permissions
+      // did nothing (or opened a previously created user).
+      setNewUserId(userId);
+      setSavedUser(toSavedUser({ _id: userId, ...userData }, userData.role));
+      setSuccessMode("updated");
       setShowAddUserModal(false);
       setShowSuccessModal(true);
       resetForm();
@@ -1777,10 +1799,10 @@ export default function UserManagementPage() {
           onAddUserSubmit={handleAddUserSubmit}
           onConfirmDelete={confirmDelete}
           onConfigurePermissions={() => {
-            // The just-created user came back on the create response — it is
+            // The just-saved user (create response or update payload) — it is
             // not necessarily on the visible page, and the whole directory is
             // no longer in memory to search.
-            const user = createdUser;
+            const user = savedUser;
             if (user) {
               setSelectedUserForPermission(user);
               setShowSuccessModal(false);
@@ -1789,6 +1811,7 @@ export default function UserManagementPage() {
           }}
           isDeleting={deleteUserMutation.isPending}
           isEditing={!!newUser.id}
+          successMode={successMode}
           canBulkUpload={canBulkUpload}
           canBulkPermission={canBulkPermission}
           isSubmitting={isSubmitting}
