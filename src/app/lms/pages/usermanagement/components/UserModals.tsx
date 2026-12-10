@@ -942,13 +942,14 @@ export const UserModals: React.FC<UserModalsProps> = ({
           </div>
           {/* Bottom action area — matches the reference's borderless
               foot: no divider above, everything just sits on the modal's
-              surface. Bulk Upload stays on the left as a tertiary action;
+              surface. Bulk Upload stays on the left as a tertiary action
+              (create mode only — it makes no sense while editing one user);
               Cancel + Create are the right-aligned secondary/primary
               pair the spec calls out. */}
           <DialogFooter className="bg-surface px-3 sm:px-5 pb-4 pt-2">
             <div className="flex flex-wrap items-center justify-between w-full gap-3">
               <div className="flex items-center gap-2">
-                {canBulkUpload && !isSubmitting && (
+                {canBulkUpload && !isEditing && !isSubmitting && (
                   <Button
                     onClick={() => { setShowAddUserModal(false); setShowBulkUploadModal(true); }}
                     variant="outline"
