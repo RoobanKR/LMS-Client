@@ -54,6 +54,10 @@ interface Exercise {
   }
   passingMarks?: number
   totalMarks?: number
+  /** false = a General test (every MCQ test, Programming / Other "General"): its questions have no
+   *  difficulty levels, so the page shows no Difficulty column, filter or Easy/Medium/Hard breakdown.
+   *  Missing (an older server) = shown as before. */
+  usesDifficulty?: boolean
 }
 
 interface Summary {
@@ -117,6 +121,28 @@ interface ApiResponse {
 
 type SortKey = 'userScore' | 'maxScore' | 'difficulty' | 'sequence' | 'percentage';
 type SortDirection = 'asc' | 'desc';
+
+// Question titles come as stored, and an MCQ title is the editor's HTML ("<p>…</p>"), which the table
+// printed tag and all. Show (and search) it as text. Only a title that really carries markup is changed,
+// so a plain-text title such as "a < b" stays exactly as it is.
+const HAS_MARKUP = /<\/?(?:p|br|div|span|strong|b|i|em|u|s|sub|sup|ul|ol|li|h[1-6]|code|pre|blockquote|table|thead|tbody|tr|td|th|img|a|font|mark)\b[^>]*>/i
+const toPlainText = (value: unknown): string => {
+  const text = String(value ?? '')
+  if (!HAS_MARKUP.test(text)) return text
+  return text
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(?:p|div|li|h[1-6]|tr|blockquote|pre)>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 export default function ExerciseGradeDashboard() {
   const router = useRouter()
@@ -214,7 +240,10 @@ export default function ExerciseGradeDashboard() {
       const data: ApiResponse = await response.json()
 
       if (data.success && data.data) {
-        setApiData(data.data)
+        setApiData({
+          ...data.data,
+          questions: (data.data.questions || []).map(q => ({ ...q, title: toPlainText(q.title) })),
+        })
         setError(null)
       } else {
         throw new Error(data.message || 'Failed to fetch exercise analytics')
@@ -394,12 +423,20 @@ export default function ExerciseGradeDashboard() {
       totalAttempted: 0,
       totalQuestions: apiData.questions.length,
       totalEarnedScore: 0,
-      totalPossibleScore: 0
+      totalPossibleScore: 0,
+      // A General test's breakdown is by result, not by level (correct = the page's own "Correct" rule).
+      correct: 0,
+      incorrect: 0,
+      notAttempted: 0
     };
 
     apiData.questions.forEach(q => {
-      const diff = q.difficulty.toLowerCase() as 'easy' | 'medium' | 'hard';
-      
+      if (!q.userAttempt) stats.notAttempted++;
+      else if (q.isCorrect) stats.correct++;
+      else stats.incorrect++;
+
+      const diff = String(q.difficulty || '').toLowerCase() as 'easy' | 'medium' | 'hard';
+
       if (stats[diff]) {
         // Count total questions per difficulty
         stats[diff].total++;
@@ -421,6 +458,9 @@ export default function ExerciseGradeDashboard() {
     return stats;
   }, [apiData]);
 
+  // Level-wise test → Difficulty column, filter and Easy/Medium/Hard breakdown; General test → none of them.
+  const showDifficulty = apiData?.exercise?.usesDifficulty !== false;
+
   // --- Filtering & Sorting Logic ---
   const processedQuestions = useMemo(() => {
     if (!apiData?.questions) return [];
@@ -434,9 +474,9 @@ export default function ExerciseGradeDashboard() {
       );
     }
 
-    if (difficultyFilter !== 'all') {
-      result = result.filter(q => 
-        q.difficulty.toLowerCase() === difficultyFilter
+    if (showDifficulty && difficultyFilter !== 'all') {
+      result = result.filter(q =>
+        String(q.difficulty || '').toLowerCase() === difficultyFilter
       );
     }
 
@@ -463,7 +503,7 @@ export default function ExerciseGradeDashboard() {
     }
 
     return result;
-  }, [apiData, searchQuery, difficultyFilter, sortConfig]);
+  }, [apiData, searchQuery, difficultyFilter, sortConfig, showDifficulty]);
 
   const handleSort = (key: SortKey) => {
     setSortConfig(current => {
@@ -618,7 +658,7 @@ export default function ExerciseGradeDashboard() {
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="flex bg-slate-100 rounded-lg p-0.5">
+                  {showDifficulty && <div className="flex bg-slate-100 rounded-lg p-0.5">
                     {(['all', 'easy', 'medium', 'hard'] as const).map((filter) => (
                       <button
                         key={filter}
@@ -632,7 +672,7 @@ export default function ExerciseGradeDashboard() {
                         {filter}
                       </button>
                     ))}
-                  </div>
+                  </div>}
 
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 transform -translate-y-1/2 text-slate-400" />
@@ -654,7 +694,7 @@ export default function ExerciseGradeDashboard() {
                       <th className="px-6 py-3.5 w-16">#</th>
                       <th className="px-6 py-3.5 w-32">Status</th>
                       <th className="px-6 py-3.5">Question</th>
-                      <th 
+                      {showDifficulty && <th
                         className="px-6 py-3.5 w-24 cursor-pointer hover:bg-slate-100 transition-colors select-none"
                         onClick={() => handleSort('difficulty')}
                       >
@@ -662,7 +702,7 @@ export default function ExerciseGradeDashboard() {
                           Difficulty
                           <SortIcon active={sortConfig?.key === 'difficulty'} direction={sortConfig?.direction || 'asc'} />
                         </div>
-                      </th>
+                      </th>}
                       <th 
                         className="px-6 py-3.5 w-24 cursor-pointer hover:bg-slate-100 transition-colors select-none"
                         onClick={() => handleSort('userScore')}
@@ -712,7 +752,7 @@ export default function ExerciseGradeDashboard() {
                             <td className="px-6 py-4 font-medium text-slate-900 group-hover:text-orange-600 transition-colors">
                               {question.title}
                             </td>
-                            <td className="px-6 py-4">
+                            {showDifficulty && <td className="px-6 py-4">
                               <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold capitalize border ${
                                 question.difficulty === 'easy' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                                 question.difficulty === 'medium' ? 'bg-amber-50 text-amber-700 border-amber-200' :
@@ -720,7 +760,7 @@ export default function ExerciseGradeDashboard() {
                               }`}>
                                 {question.difficulty}
                               </span>
-                            </td>
+                            </td>}
                             <td className="px-6 py-4">
                               <div className={`text-sm font-bold ${getScoreColor(question.userScore, question.maxScore)}`}>
                                 {question.userScore}
@@ -741,7 +781,7 @@ export default function ExerciseGradeDashboard() {
                       })
                     ) : (
                       <tr>
-                        <td colSpan={7} className="px-6 py-12 text-center text-slate-500">
+                        <td colSpan={showDifficulty ? 7 : 6} className="px-6 py-12 text-center text-slate-500">
                           <div className="flex flex-col items-center justify-center">
                             <Search className="w-8 h-8 text-slate-300 mb-2" />
                             <p>No questions found matching your filters.</p>
@@ -810,8 +850,32 @@ export default function ExerciseGradeDashboard() {
               {detailedStats && (
                 <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 font-body">
                   <h3 className="text-slate-500 text-xs font-semibold uppercase mb-4 tracking-wider">Question Breakdown</h3>
-                  
-                  <div className="space-y-4">
+
+                  {/* General test: no levels, so the breakdown is by result. */}
+                  {!showDifficulty && (
+                    <div className="space-y-2.5">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-emerald-600 font-medium">Correct</span>
+                        <span className={`font-semibold ${detailedStats.correct > 0 ? 'text-emerald-600' : 'text-slate-400'}`}>
+                          {detailedStats.correct}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-rose-500 font-medium">Incorrect</span>
+                        <span className={`font-semibold ${detailedStats.incorrect > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                          {detailedStats.incorrect}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-slate-500 font-medium">Not attempted</span>
+                        <span className="font-semibold text-slate-600">
+                          {detailedStats.notAttempted}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {showDifficulty && <div className="space-y-4">
                     {/* Easy */}
                     <div>
                       <div className="flex justify-between text-xs mb-1">
@@ -859,7 +923,7 @@ export default function ExerciseGradeDashboard() {
                         </span>
                       </div>
                     </div>
-                  </div>
+                  </div>}
                   
                   <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
                     <span className="text-slate-500 font-medium">Total Attempted</span>
