@@ -12,12 +12,16 @@ import {
   GripVertical, Sparkles, Brain, Award, Timer, BarChart, Bookmark,
   Circle, CircleDot, PenTool, ListChecks, Grid3x3, Maximize2, Minimize2,
   ShieldCheck, Shield, EyeOff, MonitorOff, Wifi, Lock, Video, Camera,
-  AlertTriangle
+  AlertTriangle, Monitor, Loader2
 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+// Security messages use the app-wide toaster, same as the You Do code editor
+// test (MockMultiFileTest): one toast per kind, replaced in place.
+import hotToast from 'react-hot-toast';
 import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLED } from './useAssessmentSecurity';
+import { isMockAssessment } from './mockTest';
 import { useExamLiveEmitter } from '../useExamLiveEmitter';
 import ScreenShareGuard from './ScreenShareGuard';
 import TestMessageBell from './TestMessageBell';
@@ -29,6 +33,10 @@ import { useFaceProctor } from './useFaceProctor';
 import ExerciseInfoModals, { ExerciseInfoButtons } from './ExerciseInfoModals';
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
 import { API_ORIGIN } from '@/lib/apiBase'
+
+// Auto-submit reasons (same wording as the You Do code editor test).
+const TIME_UP = 'Time limit reached';
+const TAB_LIMIT = 'Tab switch limit reached';
 
 // ── Design tokens ─────────────────────────────────────────────────────────
 const T = {
@@ -729,37 +737,47 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
   // Reason for an auto-submit (null = manual USER submit). Set by tab-switch /
   // timeout / face-proctor before the submit fires; read in sendFinalSubmission.
   const autoReasonRef = useRef<string | null>(null);
+  // Set the moment a proctoring limit ends the test: the page is covered and
+  // frozen at once and violations stop counting while the answers go in —
+  // the same as the You Do code editor test (MockMultiFileTest).
+  const [ending, setEnding] = useState<string | null>(null);
+  const endingRef = useRef(false);
+  // Fullscreen is required and the student left it: the test is covered until
+  // they go back in (a browser only enters fullscreen from a click).
+  const [fsLost, setFsLost] = useState(false);
+  // localStorage key for the tab switches of this attempt (survives a reload).
+  const tabKeyRef = useRef('');
+  // The security callbacks below are created once; they reach the latest
+  // endByLimit / handleTimeUp through these refs. (Calling handleTimeUp
+  // directly ran the FIRST render's copy — no exercise loaded yet — so a tab
+  // limit closed the test without handing the answers in.)
+  const endByLimitRef = useRef<(reason: string) => void>(() => {});
+  const handleTimeUpRef = useRef<() => Promise<void>>(async () => {});
 
   // Security callbacks — defined before the hook so they're stable references
   const onSecTabSwitch = useCallback((count: number, max: number) => {
     setTabSwitchCount(count);
-    toast.warn(`⚠️ Tab switch detected (${count}/${max}). Continued violations will auto-submit.`, { toastId: 'tab-sw' });
-    if (count >= max) {
-      if (ASSESSMENT_LOCK_DISABLED) {
-        toast.warn('Tab switch limit reached — ignored (test mode).', { toastId: 'tab-terminate' });
-        return;
-      }
-      toast.error('Maximum tab switches exceeded — submitting.', { toastId: 'tab-terminate' });
-      autoReasonRef.current = 'Tab switch limit reached';
-      handleTimeUp();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (tabKeyRef.current) { try { localStorage.setItem(tabKeyRef.current, String(count)); } catch { /* ignore */ } }
+    if (count >= max) { endByLimitRef.current(TAB_LIMIT); return; }
+    hotToast(`Tab switch ${count}/${max}. Continued switching will submit your test.`, { icon: '⚠️', id: 'mcq-tab' });
   }, []);
   const onSecTimeWarning = useCallback((secs: number) => {
-    toast.warn(`⏰ Only ${secs} seconds remaining!`, { toastId: 'time-warn', autoClose: 8000 });
+    hotToast(`Only ${secs} seconds left — your test will be submitted automatically.`, { icon: '⏰', id: 'mcq-time-warn', duration: 8000 });
   }, []);
-  // Enforce security after agreement
-  useAssessmentSecurity({
+  // Enforced while the test runs; off once it is handed in or ending.
+  // In section mode the parent SectionBasedTestPage owns security — don't run a
+  // second instance here (it caused duplicate tab-switch toasts + double submit).
+  const secRunning = !embedded && quizStarted && securityAgreed && !quizCompleted && !ending;
+  const { tabSwitchCount: secTabRef } = useAssessmentSecurity({
     config: securityConfig,
-    // In section mode the parent SectionBasedTestPage owns security — don't run a
-    // second instance here (it caused duplicate tab-switch toasts + double submit).
-    isActive: !embedded && quizStarted && securityAgreed,
+    isActive: secRunning,
     // startTimer below owns the countdown and the auto-submit; the hook only
     // fires the warning, so the two can't submit the same attempt twice.
     externalSecondsLeft: timeLeft,
     onTabSwitchViolation: onSecTabSwitch,
     onTimeWarning: onSecTimeWarning,
   });
+  const maxTabs = securityConfig.maxTabSwitches ?? 3;
 
   // ── Recovery & Resume attempt session ──────────────────────────────────
   // Server-authoritative attempt: idempotent /start on mount returns the SAME
@@ -777,6 +795,74 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
     durationMinutesHint: totalDuration || undefined,
     enabled: !embedded && !!(urlCourseId || courseId) && !!((propExercise as any)?._id || urlExerciseId),
   });
+
+  // Tab switches already used in this attempt survive a reload, so reloading
+  // never resets the budget (same key as the You Do code editor test).
+  const secExerciseId = String((propExercise as any)?._id || urlExerciseId || '');
+  const tabKey = !embedded && secExerciseId && attemptSession.attempt?.id ? `yd_tabs_${secExerciseId}_${attemptSession.attempt.id}` : '';
+  useEffect(() => {
+    tabKeyRef.current = tabKey;
+    if (!tabKey) return;
+    let saved = 0;
+    try { saved = Number(localStorage.getItem(tabKey) || 0) || 0; } catch { /* ignore */ }
+    if (saved > secTabRef.current) { secTabRef.current = saved; setTabSwitchCount(saved); }
+  }, [tabKey, secTabRef]);
+  // The budget is used up (also right after a reload at the limit) → end it.
+  useEffect(() => {
+    if (secRunning && securityConfig.preventTabSwitch && tabSwitchCount > 0 && tabSwitchCount >= maxTabs) endByLimitRef.current(TAB_LIMIT);
+  }, [secRunning, securityConfig.preventTabSwitch, tabSwitchCount, maxTabs]);
+
+  // Fullscreen required: leaving it (Esc, or a switch that drops it) covers the
+  // test until the student goes back in. The security hook's own retry can't
+  // work — a browser only enters fullscreen from a click — so the cover
+  // carries a "Return to fullscreen" button, as in the code editor test.
+  useEffect(() => {
+    if (!secRunning || !securityConfig.requireFullscreen) { setFsLost(false); return; }
+    const check = () => setFsLost(!document.fullscreenElement);
+    check();
+    document.addEventListener('fullscreenchange', check);
+    return () => document.removeEventListener('fullscreenchange', check);
+  }, [secRunning, securityConfig.requireFullscreen]);
+  const backToFullscreen = () => {
+    document.documentElement.requestFullscreen().catch(() => {
+      hotToast.error('Allow fullscreen to continue the test.', { id: 'mcq-fs' });
+    });
+  };
+
+  // Copy / paste / right-click: the code editor test's rules and message.
+  // Blocked in the capture phase, before anything on the page sees the event.
+  // Drag-and-drop stays (matching / ordering questions use it); only dropping
+  // outside text into an answer box is refused.
+  useEffect(() => {
+    if (!secRunning) return;
+    const blockClipboard = !!securityConfig.preventCopyPaste;
+    const blockMenu = !!securityConfig.preventRightClick || blockClipboard;
+    if (!blockClipboard && !blockMenu) return;
+    const notify = () => hotToast.error('Copy and paste are disabled in this test.', { id: 'mcq-clipboard' });
+    const onClip = (e: Event) => { e.preventDefault(); e.stopPropagation(); notify(); };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x'].includes(String(e.key || '').toLowerCase())) {
+        e.preventDefault(); e.stopPropagation(); notify();
+      }
+    };
+    const onDrop = (e: DragEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest?.('input, textarea, [contenteditable="true"]')) { e.preventDefault(); e.stopPropagation(); notify(); }
+    };
+    const onMenu = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+    if (blockClipboard) {
+      ['copy', 'cut', 'paste'].forEach((t) => window.addEventListener(t, onClip, true));
+      window.addEventListener('keydown', onKey, true);
+      window.addEventListener('drop', onDrop, true);
+    }
+    if (blockMenu) window.addEventListener('contextmenu', onMenu, true);
+    return () => {
+      ['copy', 'cut', 'paste'].forEach((t) => window.removeEventListener(t, onClip, true));
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('drop', onDrop, true);
+      window.removeEventListener('contextmenu', onMenu, true);
+    };
+  }, [secRunning, securityConfig.preventCopyPaste, securityConfig.preventRightClick]);
 
   // Server timer wins over the local setInterval. When the hook returns a
   // fresh remaining-seconds value we mirror it into local `timeLeft` so the
@@ -937,7 +1023,8 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
     // "Auto-submit on Timeout" — on by default. Off means the clock reaches zero
     // without ending the attempt; tab-switch and face-proctor termination still
     // call handleTimeUp directly and are unaffected.
-    timerRef.current=setInterval(()=>{ setTimeLeft(prev=>{ if(prev<=1){ clearInterval(timerRef.current!); if(securityConfig.autoSubmitOnTimeout!==false) handleTimeUp(); return 0; } return prev-1; }); },1000);
+    // Through the ref: this interval outlives the render that started it.
+    timerRef.current=setInterval(()=>{ setTimeLeft(prev=>{ if(prev<=1){ clearInterval(timerRef.current!); if(securityConfig.autoSubmitOnTimeout!==false) void handleTimeUpRef.current(); return 0; } return prev-1; }); },1000);
   };
 
 const handleTimeUp = async () => {
@@ -951,22 +1038,71 @@ const handleTimeUp = async () => {
   if (quizCompleted || isSubmitting) return;
   // Auto-submit path (timer / tab-switch / face proctor). If no specific
   // violation reason was set, the session timer ran out.
-  if (!autoReasonRef.current) autoReasonRef.current = 'Time limit reached';
+  if (!autoReasonRef.current) autoReasonRef.current = TIME_UP;
+  const reason = autoReasonRef.current;
   setIsSubmitting(true);
   await saveCurrentAnswer();
   await sendFinalSubmission();
-  if (!embedded) { try { await attemptSession.submit({ submitType: "AUTO" }); } catch (e) { console.warn('attempt.submit failed:', e); } }
+  if (!embedded) { try { await attemptSession.submit({ submitType: "AUTO", autoSubmitReason: reason }); } catch (e) { console.warn('attempt.submit failed:', e); } }
+  // Time-up is an ordinary auto-submit. A proctoring limit ends a Final test
+  // for good (terminated + locked), as in the code editor test; Mock never locks.
+  if (reason !== TIME_UP && !isMockAssessment(exerciseData, urlSubcategory || subcategory)) await lockTerminated(reason);
   stopRecording(); // stop proctoring recording on timeout
   if (timerRef.current) clearInterval(timerRef.current);
   if (exerciseData?._id) {
     localStorage.removeItem(`mcq_answers_${exerciseData._id}`);
     localStorage.removeItem(`mcq_flagged_${exerciseData._id}`);
   }
+  if (tabKeyRef.current) { try { localStorage.removeItem(tabKeyRef.current); } catch { /* ignore */ } }
   setQuizCompleted(true);
   live.submitted();
-  toast.info("Time's up! Your answers have been submitted.");
+  toast.info(reason === TIME_UP ? "Time's up! Your answers have been submitted." : `${reason} — your answers have been submitted.`);
   setTimeout(() => { if (onCloseExercise) onCloseExercise(); else router.back(); }, 1000);
 };
+handleTimeUpRef.current = handleTimeUp;
+
+// A Final test ended by a proctoring limit is terminated and locked — the same
+// POST /exercise/lock the code editor test sends. The answers already handed
+// in stay. Never throws; gives up after 15 s.
+const lockTerminated = async (reason: string) => {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const token = getToken() || localStorage.getItem('token') || '';
+    await fetch(`${API_ORIGIN}/exercise/lock`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        courseId: urlCourseId || courseId, exerciseId: exerciseData?._id || secExerciseId,
+        category: 'You_Do', subcategory: urlSubcategory || subcategory,
+        status: 'terminated', isLocked: true, submitType: 'AUTO', autoSubmitReason: reason, reason,
+      }),
+      signal: ctl.signal,
+    });
+  } catch (e) {
+    console.warn('Locking the test failed:', e);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+// A proctoring limit (tab switches, face warnings) ends the test: cover and
+// freeze the page at once, stop counting, then hand the answers in with the
+// reason (handleTimeUp). Test-mode builds only warn.
+const endByLimit = (reason: string) => {
+  if (embedded || endingRef.current || quizCompleted) return;
+  if (ASSESSMENT_LOCK_DISABLED) {
+    hotToast(`${reason} — ignored (test mode).`, { icon: '⚠️', id: 'mcq-test-mode', duration: 4000 });
+    return;
+  }
+  endingRef.current = true;
+  autoReasonRef.current = reason;
+  setEnding(reason);
+  try { (document.activeElement as HTMLElement | null)?.blur?.(); } catch { /* ignore */ }
+  hotToast.error(`${reason} — submitting your test.`, { id: 'mcq-auto-submit' });
+  void handleTimeUp();
+};
+endByLimitRef.current = endByLimit;
 
   // ── NEW: send isTestSubmission:true on final MCQ submit ──────────────────
 const sendFinalSubmission = async () => {
@@ -1020,15 +1156,8 @@ const sendFinalSubmission = async () => {
     onWarning: ({ reason, count, limit }) => {
       toast.warn(`⚠️ ${reason} (${count}/${limit}). Continued violations will auto-submit.`, { toastId: `face-warn-${count}`, autoClose: 4000 });
     },
-    onLimitReached: (reason) => {
-      if (ASSESSMENT_LOCK_DISABLED) {
-        toast.warn(`${reason} — ignored (test mode).`, { toastId: 'face-terminate' });
-        return;
-      }
-      toast.error(`${reason} — submitting.`, { toastId: 'face-terminate' });
-      autoReasonRef.current = reason;
-      handleTimeUp();
-    },
+    // Same end as the tab limit: cover, hand in with the reason, lock a Final.
+    onLimitReached: (reason) => { endByLimitRef.current(reason); },
   });
 
 
@@ -1314,6 +1443,7 @@ const submitQuiz = async () => {
     localStorage.removeItem(`mcq_answers_${exerciseData._id}`);
     localStorage.removeItem(`mcq_flagged_${exerciseData._id}`);
   }
+  if (tabKeyRef.current) { try { localStorage.removeItem(tabKeyRef.current); } catch { /* ignore */ } }
   setQuizCompleted(true);
   live.submitted();
   toast.success('Exercise submitted successfully');
@@ -1347,7 +1477,12 @@ const submitQuiz = async () => {
   };
   const flaggedForSidebar=new Set(Array.from(flaggedQuestions).map(gi=>questions[gi]?._id).filter(id=>id&&filteredQuestions.some(q=>q._id===id)).map(id=>filteredQuestions.findIndex(q=>q._id===id)).filter(i=>i!==-1));
 
-  const handleSecurityAgree = () => {
+  const handleSecurityAgree = async () => {
+    // This click is the moment a browser lets the page enter fullscreen; if it
+    // is refused, the "Fullscreen required" cover asks again with its button.
+    if (securityConfig.requireFullscreen && typeof document !== 'undefined' && !document.fullscreenElement) {
+      try { await document.documentElement.requestFullscreen(); } catch { /* the cover asks again */ }
+    }
     setShowSecurityModal(false);
     // If face verification required → show that gate first, then start
     if (securityConfig.enableFaceVerification) {
@@ -1471,8 +1606,24 @@ const submitQuiz = async () => {
     );
   }
 
+  // Covers over the running test (same look as the code editor test): the page
+  // under them is inert, so nothing can be answered while they show.
+  const showFsCover = !ending && secRunning && fsLost;
+  const noSelect = secRunning && !!securityConfig.preventCopyPaste;
+  const cover = (children: React.ReactNode) => (
+    <div role="alertdialog" aria-modal="true" style={{
+      position:'fixed',inset:0,zIndex:10000,display:'flex',alignItems:'center',justifyContent:'center',
+      background:'rgba(15,23,42,0.72)',backdropFilter:'blur(3px)',fontFamily:"'Poppins',-apple-system,BlinkMacSystemFont,sans-serif",padding:16,
+    }}>
+      <div style={{ background:'#fff',borderRadius:14,padding:'26px 28px',maxWidth:420,width:'100%',textAlign:'center',boxShadow:'0 20px 50px rgba(16,24,40,0.25)' }}>
+        {children}
+      </div>
+    </div>
+  );
+
   return (
-    <div style={{ position:'fixed',inset:0,background:T.pageBg,fontFamily:"'Poppins',-apple-system,BlinkMacSystemFont,sans-serif",color:T.textMain,display:'flex',flexDirection:'column',overflow:'hidden' }}>
+    <>
+    <div inert={!!ending || showFsCover} className={noSelect ? 'mcq-noselect' : undefined} style={{ position:'fixed',inset:0,background:T.pageBg,fontFamily:"'Poppins',-apple-system,BlinkMacSystemFont,sans-serif",color:T.textMain,display:'flex',flexDirection:'column',overflow:'hidden' }}>
       {/* Recovery & Resume connection status banner — invisible when online +
           empty queue, orange when offline, blue while syncing pending writes.
           Hidden in embedded mode; the section parent owns its own banner. */}
@@ -1485,6 +1636,8 @@ const submitQuiz = async () => {
         @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.45;}}
         @keyframes fadeIn{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
         .mcq-fade{animation:fadeIn 0.2s ease;}
+        .mcq-noselect{-webkit-user-select:none;user-select:none;}
+        .mcq-noselect input,.mcq-noselect textarea,.mcq-noselect [contenteditable="true"]{-webkit-user-select:text;user-select:text;}
         .mcq-s::-webkit-scrollbar{width:7px;}
         .mcq-s::-webkit-scrollbar-track{background:#e4e4ed;border-radius:99px;}
         .mcq-s::-webkit-scrollbar-thumb{background:#9b9bae;border-radius:99px;}
@@ -1597,6 +1750,17 @@ const submitQuiz = async () => {
       ))}
 
       <div className="mcq-stat-div" style={{ width:1,height:18,background:T.border }} />
+
+      {/* Tab switches used — same badge as the code editor test */}
+      {!embedded && securityConfig.preventTabSwitch && (
+        <span title="Tab switches used" style={{
+          display:'inline-flex',alignItems:'center',gap:4,fontSize:12,fontWeight:600,
+          color: tabSwitchCount > 0 ? '#B45309' : '#475467', background: tabSwitchCount > 0 ? '#FFFBEB' : '#F2F4F7',
+          border: `1px solid ${tabSwitchCount > 0 ? '#FDE68A' : '#E4E7EC'}`, borderRadius:6, padding:'4px 8px',
+        }}>
+          <AlertTriangle size={13} /> {tabSwitchCount}/{maxTabs}
+        </span>
+      )}
 
       {/* Proctor message notification (ephemeral, test-only) */}
       <TestMessageBell assessmentId={(((exerciseData as any)?._id) || ((propExercise as any)?._id) || "")} />
@@ -1754,6 +1918,31 @@ const submitQuiz = async () => {
         )}
       </div>
     </div>
+    {ending && cover(
+      <>
+        <Lock size={30} style={{ color:'#DC2626',margin:'0 auto 12px' }} />
+        <h3 style={{ fontSize:16,fontWeight:700,color:'#101828',margin:0 }}>Test ended</h3>
+        <p style={{ fontSize:13,color:'#B42318',fontWeight:600,marginTop:8 }}>
+          {ending}{ending === TAB_LIMIT ? ` (${maxTabs}/${maxTabs})` : ''}
+        </p>
+        <p style={{ fontSize:13,color:'#475467',marginTop:6,lineHeight:1.6,display:'flex',alignItems:'center',justifyContent:'center',gap:8 }}>
+          <Loader2 className="animate-spin" size={16} style={{ color:'#F97316' }} /> Submitting your answers…
+        </p>
+      </>,
+    )}
+    {showFsCover && cover(
+      <>
+        <Monitor size={30} style={{ color:'#F97316',margin:'0 auto 12px' }} />
+        <h3 style={{ fontSize:16,fontWeight:700,color:'#101828',margin:0 }}>Fullscreen required</h3>
+        <p style={{ fontSize:13,color:'#475467',marginTop:8,lineHeight:1.6 }}>
+          This test runs in fullscreen. Go back to fullscreen to continue.
+        </p>
+        <button type="button" onClick={backToFullscreen} style={{ marginTop:16,padding:'10px 18px',borderRadius:6,border:'none',background:'#F97316',color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit' }}>
+          Return to fullscreen
+        </button>
+      </>,
+    )}
+    </>
 
     
   );
