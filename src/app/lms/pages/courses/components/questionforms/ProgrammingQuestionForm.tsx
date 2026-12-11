@@ -48,7 +48,7 @@ import {
   EXEC_DATA_TYPES, normalizeExecLang, execDataTypesFor,
   mkFunctionContract, mkFunctionParam,
   execSignatureFor, jType, cppType, cType,
-  execGeneratedStarter, jDefault, cppDefault, cDefault,
+  execGeneratedStarter, jDefault, cppDefault, cDefault, execCodeAfterContractEdit,
   execDriverPreview, execBuildFunctionRunPayload,
   coerceTcInput, tcInputsToPayload, fnTestInput, fnValuesFromInput,
 } from './programming/utils/execHelpers';
@@ -573,6 +573,18 @@ const getQuotaForDiff = useCallback((d: Diff): number => {
   const [functionContract, setFunctionContract] = useState<FunctionContract>(mkFunctionContract());
   const [startingExperience, setStartingExperience] = useState<'blank' | 'generated' | 'custom'>('blank');
   const [showDriverPreview, setShowDriverPreview] = useState<boolean>(false);
+  // Function-setup edits from the Execution setup card (name, return type, parameters): a Custom
+  // starter and the Solution follow the new signature (execCodeAfterContractEdit). Loading a
+  // question calls setFunctionContract directly, so opening one rewrites nothing.
+  const editFunctionContract = (next: FunctionContract) => {
+    const r = execCodeAfterContractEdit({
+      lang: codeSetupLanguage || 'Python', executionType, startingExperience,
+      starter: starterCode, solution: solutionCode, prev: functionContract, next,
+    });
+    setFunctionContract(next);
+    if (r.starter !== starterCode) setStarterCode(r.starter);
+    if (r.solution !== solutionCode) setSolutionCode(r.solution);
+  };
   // Modal flags for the execution playground surfaces
   const [showRunTestsModal, setShowRunTestsModal] = useState<boolean>(false);
   const [showTryFunctionModal, setShowTryFunctionModal] = useState<boolean>(false);
@@ -3821,7 +3833,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
               executionType={executionType}
               setExecutionType={setExecutionType}
               functionContract={functionContract}
-              setFunctionContract={setFunctionContract}
+              setFunctionContract={editFunctionContract}
               startingExperience={startingExperience}
               setStartingExperience={setStartingExperience}
               language={codeSetupLanguage}
@@ -3864,6 +3876,22 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                         border: '1px solid #FDE68A', borderRadius: 8, color: '#92400E', fontSize: 11.5,
                       }}>
                         Custom starter does not contain the configured function name &ldquo;{functionContract.functionName}&rdquo;. Students may not know where to write their solution.
+                        {/* The starter's signature could not be matched, so it did not follow the
+                            function setup; this puts the generated skeleton in its place. */}
+                        {!isFormDisabled && (
+                          <div style={{ marginTop: 6 }}>
+                            <button
+                              type="button"
+                              onClick={() => setStarterCode(execGeneratedStarter(codeSetupLanguage || 'Python', functionContract))}
+                              style={{
+                                padding: '3px 10px', borderRadius: 6, border: '1px solid #F59E0B', background: '#FFFFFF',
+                                color: '#92400E', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--lms-font)',
+                              }}
+                            >
+                              Replace with generated starter
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )
                     : null

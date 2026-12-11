@@ -91,9 +91,90 @@ export function execGeneratedStarter(lang: string, contract: FunctionContract): 
   return `${sig}\n    # Write your code here\n    pass`;
 }
 
-export function jDefault(t: string): string { return ({ integer:'0', decimal:'0.0', boolean:'false', string:'""', 'integer[]':'new int[0]', 'decimal[]':'new double[0]', 'string[]':'new String[0]' } as any)[t] || 'null'; }
+// Java's own type names (the Java type list offers int / double) need a primitive default too:
+// `return null;` in an int / double method does not compile.
+export function jDefault(t: string): string { return ({ integer:'0', int:'0', decimal:'0.0', double:'0.0', boolean:'false', string:'""', 'integer[]':'new int[0]', 'decimal[]':'new double[0]', 'string[]':'new String[0]' } as any)[t] || 'null'; }
 export function cppDefault(t: string): string { return ({ integer:'0', decimal:'0.0', boolean:'false', string:'""', 'integer[]':'{}', 'decimal[]':'{}', 'string[]':'{}' } as any)[t] || '{}'; }
 export function cDefault(t: string): string { return ({ integer:'0', decimal:'0.0', boolean:'0', string:'""' } as any)[t] || '0'; }
+
+// ── Code follows the function setup (2026-12-11) ─────────────────────────────
+// When the trainer edits the Function Name, Return Type or Parameters, the method signature in a
+// Custom starter and in the Solution follows; the body and everything else stay as typed:
+//   1. the exact signature the form generates for the old setup → the one for the new setup;
+//   2. else (signature edited by hand) a declaration of the old name → renamed only;
+//   3. the untouched template's placeholder `return <default>;` follows a return-type change.
+// Code that matches none of these comes back unchanged. Calls of the function inside a body
+// (recursion) are not renamed.
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const NOT_A_TYPE_WORD = /^(return|new|throw|else|case|yield|await|delete|typeof|void|in|of|do|goto)$/;
+
+function renameDeclaration(L: string, code: string, oldName: string, newName: string): string {
+  const o = escRe(oldName);
+  if (L === 'Python') {
+    return code.replace(new RegExp(`^([ \\t]*(?:async[ \\t]+)?def[ \\t]+)${o}(?=[ \\t]*\\()`, 'm'), (_m, head) => head + newName);
+  }
+  if (L === 'JavaScript') {
+    const fn = new RegExp(`(^|[^\\w$.])(function[ \\t]*\\*?[ \\t]*)${o}(?=[ \\t]*\\()`, 'm');
+    if (fn.test(code)) return code.replace(fn, (_m, pre, head) => pre + head + newName);
+    return code.replace(new RegExp(`(^|[^\\w$.])((?:const|let|var)[ \\t]+)${o}(?=[ \\t]*=)`, 'm'), (_m, pre, head) => pre + head + newName);
+  }
+  // Java / C++ / C: `<modifiers and type> name(` at the start of a line that is not a statement.
+  const decl = new RegExp(`^([ \\t]*)((?:[\\w$<>\\[\\],.?*&:]+[ \\t]+)+)${o}(?=[ \\t]*\\()`);
+  const lines = code.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(decl);
+    if (!m) continue;
+    if (NOT_A_TYPE_WORD.test(m[2].trim().split(/[ \t]+/)[0])) continue;   // `return name(…)`, `new name(…)`
+    if (/;[ \t]*(\/\/.*)?\r?$/.test(lines[i])) continue;                    // a statement, not a declaration
+    lines[i] = m[1] + m[2] + newName + lines[i].slice(m[0].length);
+    return lines.join('\n');
+  }
+  return code;
+}
+
+function syncPlaceholderReturn(L: string, code: string, oldType: string, newType: string): string {
+  const def = L === 'Java' ? jDefault : L === 'C++' ? cppDefault : L === 'C' ? cDefault : null;
+  if (!def) return code;
+  // Java int / double starters made before jDefault knew those names say `return null;`.
+  const olds = Array.from(new Set([def(oldType), ...(L === 'Java' ? ['null'] : [])]));
+  const comment = L === 'C' ? '\\/\\*[ \\t]*Write your code here[ \\t]*\\*\\/' : '\\/\\/[ \\t]*Write your code here';
+  const re = new RegExp(`(${comment}[ \\t]*\\r?\\n[ \\t]*return )(?:${olds.map(escRe).join('|')});`);
+  return code.replace(re, (_m, head) => `${head}${def(newType)};`);
+}
+
+export function execSyncCodeToContract(lang: string, code: string, prev: FunctionContract, next: FunctionContract): string {
+  if (!code || !code.trim()) return code;
+  const L = normalizeExecLang(lang);
+  let out = code;
+  const oldSig = execSignatureFor(L, prev), newSig = execSignatureFor(L, next);
+  if (oldSig !== newSig) {
+    if (out.includes(oldSig)) out = out.replace(oldSig, () => newSig);
+    else if (prev.functionName && next.functionName && prev.functionName !== next.functionName) {
+      out = renameDeclaration(L, out, prev.functionName, next.functionName);
+    }
+  }
+  if (prev.returnType !== next.returnType) out = syncPlaceholderReturn(L, out, prev.returnType, next.returnType);
+  return out;
+}
+
+// What the Starter / Solution editors hold after a function-setup edit in the question form.
+// A Generated starter is rebuilt from the contract anyway and a Blank one has no code, so only a
+// Custom starter is rewritten; the Solution follows in every function-mode question.
+export function execCodeAfterContractEdit(a: {
+  lang: string;
+  executionType: 'function' | 'fullProgram';
+  startingExperience: 'blank' | 'generated' | 'custom';
+  starter: string;
+  solution: string;
+  prev: FunctionContract;
+  next: FunctionContract;
+}): { starter: string; solution: string } {
+  if (a.executionType !== 'function') return { starter: a.starter, solution: a.solution };
+  return {
+    starter: a.startingExperience === 'custom' ? execSyncCodeToContract(a.lang, a.starter, a.prev, a.next) : a.starter,
+    solution: execSyncCodeToContract(a.lang, a.solution, a.prev, a.next),
+  };
+}
 
 // Conceptual driver preview shown to the teacher. String, not executed —
 // mirrors the real wrapper the run flow prepends to the submission.
