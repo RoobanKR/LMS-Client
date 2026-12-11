@@ -351,6 +351,31 @@ export interface StudentLine {
   batch: string;
 }
 
+/** One exercise's sheet: each student ONCE, as the screen and the printout
+ *  list them. A student in two batches (Phase II's and Phase III's, say) has
+ *  a line under each; the sheet keeps the one that fits the exercise best —
+ *  a picked batch first, then a batch the exercise was set for, then one in
+ *  the exercise's phase — else the first. Lines keep their order. Keeping
+ *  every batch's line repeated those students on the Excel sheet. */
+export function exerciseSheetLines(
+  lines: StudentLine[],
+  exercise: Pick<ReportExercise, "batchIds">,
+  exercisePhase: string,
+  pickedBatches: string[],
+): StudentLine[] {
+  const misfit = (l: StudentLine) =>
+    (pickedBatches.length && !pickedBatches.includes(l.batchId) ? 4 : 0)
+    + (exercise.batchIds && !exercise.batchIds.has(l.batchId) ? 2 : 0)
+    + (l.phase !== exercisePhase ? 1 : 0);
+  const best = new Map<string, StudentLine>();
+  for (const l of lines) {
+    const held = best.get(l.student.id);
+    if (!held || misfit(l) < misfit(held)) best.set(l.student.id, l);
+  }
+  const keep = new Set(best.values());
+  return lines.filter((l) => keep.has(l));
+}
+
 /** By Student, totals: the same lines the list shows, in its order. Each
  *  PHASE is a block (one Phase cell over its students); the Batch cell
  *  merges down its students; every student row has its own S. No. (the

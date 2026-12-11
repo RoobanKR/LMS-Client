@@ -27,7 +27,7 @@ import { fetchReportPayload, liveBatches } from "./reportApi";
 import {
   exerciseBlocks, exerciseListBlocks, exerciseQuestionColumns, exerciseQuestionFields, exerciseSummaryFields, LAYOUT_FIELDS,
   studentBlocks, studentPhone, studentTotalsBlocks, studentTotalsFields,
-  type PrintLayout, type PrintSources, type StudentLine,
+  exerciseSheetLines, type PrintLayout, type PrintSources, type StudentLine,
 } from "./courseReportPrint";
 import { usePrintSetup } from "./usePrintSetup";
 import { exportExerciseWorkbook, exportTotalsWorkbook, type CourseExcelBase, type ExcelField } from "./courseReportExcel";
@@ -520,6 +520,10 @@ export default function CourseReport() {
     const lines = linesOf(list);
     return appliedBatches.length ? lines.filter((l) => appliedBatches.includes(l.batchId)) : lines;
   };
+  /** An exercise sheet's lines: each student once, as the screen and the
+   *  printout list them (see exerciseSheetLines). */
+  const exerciseLines = (ex: ReportExercise, list: ReportStudent[]) =>
+    exerciseSheetLines(linesOf(list), ex, phaseOfExercise(ex), appliedBatches);
 
   const visibleExercises = filteredExercises.filter((ex) => matches(q, ex.name, ex.location, ex.activity));
   const visibleStudents = roster.filter((s) => matches(q, s.name, s.regNo, s.email));
@@ -649,7 +653,7 @@ export default function CourseReport() {
         : (filename, fields) => exportExerciseWorkbook({
           ...excelBase(filename, fields),
           exercises: filteredExercises,
-          linesFor: (ex) => linesOf(chosen.filter((st) => appliesTo(ex, st))),
+          linesFor: (ex) => exerciseLines(ex, chosen.filter((st) => appliesTo(ex, st))),
           resultOf,
           questionsOf,
           totalsOf,
@@ -996,7 +1000,7 @@ export default function CourseReport() {
               excel: (filename, fields) => exportExerciseWorkbook({
                 ...excelBase(filename, fields),
                 exercises: [currentExercise],
-                linesFor: () => linesOf(chosen),
+                linesFor: (ex) => exerciseLines(ex, chosen),
                 resultOf,
                 questionsOf,
                 totalsOf,
@@ -1006,7 +1010,7 @@ export default function CourseReport() {
               byExercise: true,
               fileBase: `${courseName}-${currentExercise.name}`,
               when: runDateOf([currentExercise]),
-              gradeScale: buildGradeScale([currentExercise], pickedLines(chosen), resultOf),
+              gradeScale: buildGradeScale([currentExercise], exerciseLines(currentExercise, chosen), resultOf),
               scopeNote: scopeNote(chosen.length, visible.length, "student"),
             });
           }}
@@ -1039,7 +1043,7 @@ export default function CourseReport() {
             excel: (filename, fields) => exportExerciseWorkbook({
               ...excelBase(filename, fields),
               exercises: filteredExercises.filter((ex) => appliesTo(ex, currentStudent)),
-              linesFor: () => linesOf([currentStudent]),
+              linesFor: (ex) => exerciseLines(ex, [currentStudent]),
               resultOf,
               questionsOf,
               totalsOf,
@@ -1073,7 +1077,7 @@ export default function CourseReport() {
             excel: (filename, fields) => exportExerciseWorkbook({
               ...excelBase(filename, fields),
               exercises: [exercise],
-              linesFor: () => linesOf([student]),
+              linesFor: (ex) => exerciseLines(ex, [student]),
               resultOf,
               questionsOf,
               totalsOf,
