@@ -64,6 +64,28 @@ export interface StudentProgress {
   scaleLabel?: string;
   /** Proctoring recording of the attempt, when one was captured. */
   videoRecordingUrl?: string | null;
+
+  // ── Attendance + Timer column (utils/attendance.ts) ──────────────────────
+  /** When the student ticked "I've read the instructions" on the You Do
+   *  instructions page — sent only when the tick counts for this test (the
+   *  test day). A ticked or started student is Present. */
+  acknowledgedAt?: string | null;
+  /** The attempt's first start (ExamSession.startedAt). */
+  startedAt?: string | null;
+  /** The test's time limit, null when untimed. */
+  timeLimitSeconds?: number | null;
+  /** Seconds left on the student's own clock when the server read it. */
+  remainingSeconds?: number | null;
+  /** Seconds used when the server read it. */
+  elapsedSeconds?: number | null;
+  /** True while the test page is open and its clock is running; false while
+   *  the test is closed (the clock stands still) or after it ended. */
+  clockRunning?: boolean;
+  /** When the attempt ended (submit / time up), null while active. */
+  endedAt?: string | null;
+  /** Client time (ms) the timer fields above were received — the countdown
+   *  runs from here. */
+  timerAt?: number;
 }
 
 /**
@@ -87,6 +109,8 @@ export interface LiveDashboardResponse {
   courseName?: string;
   startDate: string;
   endDate: string;
+  /** The server's clock when the list was read. */
+  serverNow?: string;
   totalStudents: number;
   students: StudentProgress[];
   /** True when the server narrowed the list to the viewing trainer's batches. */
@@ -154,6 +178,15 @@ export interface DashboardStudentUpdate {
   resumeState?: 'active' | 'awaiting_approval' | 'approved_for_resume' | 'rejected';
   resumeRequestedAt?: string | null;
   resumeApprovedAt?: string | null;
+  /** Attendance tick ("I've read the instructions") — Present. */
+  acknowledgedAt?: string | null;
+  /** Timer reading, sent when the attempt starts, resumes or ends. */
+  startedAt?: string | null;
+  timeLimitSeconds?: number | null;
+  remainingSeconds?: number | null;
+  elapsedSeconds?: number | null;
+  clockRunning?: boolean;
+  endedAt?: string | null;
 }
 
 /** "dashboard:student_joined" — a full new student row. */

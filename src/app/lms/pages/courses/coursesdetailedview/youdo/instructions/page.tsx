@@ -1032,6 +1032,30 @@ function InstructionsContent() {
     router.push(`/lms/pages/courses/coursesdetailedview/youdo/${path}?${params.toString()}`);
   }, [exercise, starting, context, exerciseId, info.exerciseName, router, security, mock]);
 
+  // ── Attendance ────────────────────────────────────────────────────────────
+  // Ticking "I've read the instructions" marks the student Present on the
+  // trainer's Live Dashboard (server: POST /api/assessment/acknowledge). Best
+  // effort — it never holds up the page or Start.
+  const reportAcknowledged = useCallback(() => {
+    const id = exercise?._id || exerciseId;
+    if (!id) return;
+    try {
+      const token = getToken() || localStorage.getItem("token") || "";
+      void fetch(`${API_BASE}/api/assessment/acknowledge`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assessmentId: id,
+          courseId: context?.courseId || exercise?.courseId || "",
+          nodeId: context?.nodeId || "",
+          nodeType: context?.nodeType || "",
+          category: context?.category || "You_Do",
+        }),
+        keepalive: true,
+      }).catch(() => { /* attendance is best effort */ });
+    } catch { /* attendance is best effort */ }
+  }, [exercise, exerciseId, context]);
+
   // ── load / error ──────────────────────────────────────────────────────────
   if (loading && !exercise) {
     return (
@@ -1478,7 +1502,10 @@ function InstructionsContent() {
               <input
                 type="checkbox"
                 checked={acknowledged}
-                onChange={(e) => setAcknowledged(e.target.checked)}
+                onChange={(e) => {
+                  setAcknowledged(e.target.checked);
+                  if (e.target.checked) reportAcknowledged();
+                }}
                 style={{ width: 19, height: 19, accentColor: C.orange, cursor: "pointer", flexShrink: 0, marginTop: 1 }}
               />
               <span style={{ fontSize: 13.5, color: C.text, lineHeight: 1.45 }}>
