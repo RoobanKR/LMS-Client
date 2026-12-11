@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "react-toastify";
 import {
-  ArrowLeft, BookOpen, CalendarDays, CheckCircle2, ChevronRight, CircleDashed, ClipboardList, Clock, Download, Eye, FileText, Info, Loader2, RotateCcw,
+  ArrowLeft, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, ClipboardList, Clock, Download, Eye, FileText, Info, Loader2, RotateCcw,
   Search, SearchX, TrendingUp, UsersRound, X,
 } from "lucide-react";
 import { MappingMultiFilter, MappingSingleFilter } from "@/app/lms/pages/servicemapping/components/MappingReportFilters";
@@ -1171,11 +1171,17 @@ function StatTile({ icon: Icon, color, bg, label, value, hint }: {
   );
 }
 
-function Card({ children, toolbar }: { children: React.ReactNode; toolbar?: React.ReactNode }) {
+function Card({ children, toolbar, onScroll, scrollRef }: {
+  children: React.ReactNode;
+  toolbar?: React.ReactNode;
+  /** The list's own scroll (the rows scroll inside the card). */
+  onScroll?: React.UIEventHandler<HTMLDivElement>;
+  scrollRef?: React.Ref<HTMLDivElement>;
+}) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xs">
       {toolbar && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2.5">{toolbar}</div>}
-      <div className="min-h-0 flex-1 overflow-auto">{children}</div>
+      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto">{children}</div>
     </div>
   );
 }
@@ -1350,6 +1356,30 @@ function ExerciseResults({
   const share = (n: number) => (roster.length ? (n / roster.length) * 100 : 0);
   const shareText = (n: number) => `${Math.round(share(n))}% of students`;
 
+  // The table is what this page is for. Scrolling it folds the headline
+  // tiles into one line of figures beside the title, so the rows get the
+  // page and scroll inside the table; back at the top the tiles open again.
+  // A list too short to still scroll once the tiles fold leaves them open —
+  // folding would end its scroll and reopen them, back and forth.
+  const [folded, setFolded] = useState(false);
+  const tilesRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const onListScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollTop <= 0) { if (folded) setFolded(false); return; }
+    if (folded || el.scrollTop < 12) return;
+    const tiles = tilesRef.current?.offsetHeight || 0;
+    if (el.scrollHeight - el.clientHeight > tiles + 24) setFolded(true);
+  };
+  const unfold = () => {
+    listRef.current?.scrollTo({ top: 0 });
+    setFolded(false);
+  };
+  // A filter that leaves the list too short to scroll brings the tiles back.
+  useEffect(() => {
+    if (folded && (listRef.current?.scrollTop ?? 0) <= 0) setFolded(false);
+  }, [rows, folded]);
+
   return (
     <>
       <div className="rounded-xl border border-hairline bg-surface px-4 py-3 shadow-xs">
@@ -1363,21 +1393,47 @@ function ExerciseResults({
               {exercise.endDate && <> – {startDateTime(exercise.endDate)}</>}
             </span>
           )}
-        </div>
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-          <StatTile icon={UsersRound} color="#475467" bg="#F2F4F7" label="Students" value={roster.length} hint="set this exercise" />
-          <StatTile icon={CheckCircle2} color="#067647" bg="#ECFDF3" label="Completed" value={counts.completed} hint={shareText(counts.completed)} />
-          <StatTile icon={Clock} color="#175CD3" bg="#EFF8FF" label="In progress" value={counts.inProgress} hint={shareText(counts.inProgress)} />
-          <StatTile icon={CircleDashed} color="#667085" bg="#F9FAFB" label="Not started" value={counts.notStarted} hint={shareText(counts.notStarted)} />
-          {exercise.graded && (
-            <StatTile
-              icon={TrendingUp} color="#C4320A" bg="#FFF4ED" label="Average score" value={formatPercent(counts.avg)}
-              hint={counts.completed ? `of ${counts.completed} completed attempt${counts.completed === 1 ? "" : "s"}` : "no completed attempt yet"}
-            />
+          {folded && (
+            <button
+              type="button"
+              onClick={unfold}
+              title="Show the summary"
+              className="ml-auto inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-chip px-2 py-0.5 text-2xs text-subtle transition-colors hover:bg-row-hover hover:text-heading"
+            >
+              <span><b className="tabular-nums text-heading">{roster.length}</b> students</span>
+              <span><b className="tabular-nums text-[#067647]">{counts.completed}</b> completed</span>
+              <span><b className="tabular-nums text-[#175CD3]">{counts.inProgress}</b> in progress</span>
+              <span><b className="tabular-nums text-heading">{counts.notStarted}</b> not started</span>
+              {exercise.graded && <span>Avg <b className="tabular-nums text-[#C4320A]">{formatPercent(counts.avg)}</b></span>}
+              <ChevronDown size={12} className="text-faint" />
+            </button>
           )}
+        </div>
+        <div
+          ref={tilesRef}
+          aria-hidden={folded}
+          className="grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none"
+          style={{ gridTemplateRows: folded ? "0fr" : "1fr", opacity: folded ? 0 : 1 }}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+              <StatTile icon={UsersRound} color="#475467" bg="#F2F4F7" label="Students" value={roster.length} hint="set this exercise" />
+              <StatTile icon={CheckCircle2} color="#067647" bg="#ECFDF3" label="Completed" value={counts.completed} hint={shareText(counts.completed)} />
+              <StatTile icon={Clock} color="#175CD3" bg="#EFF8FF" label="In progress" value={counts.inProgress} hint={shareText(counts.inProgress)} />
+              <StatTile icon={CircleDashed} color="#667085" bg="#F9FAFB" label="Not started" value={counts.notStarted} hint={shareText(counts.notStarted)} />
+              {exercise.graded && (
+                <StatTile
+                  icon={TrendingUp} color="#C4320A" bg="#FFF4ED" label="Average score" value={formatPercent(counts.avg)}
+                  hint={counts.completed ? `of ${counts.completed} completed attempt${counts.completed === 1 ? "" : "s"}` : "no completed attempt yet"}
+                />
+              )}
+            </div>
+          </div>
         </div>
       </div>
       <Card
+        scrollRef={listRef}
+        onScroll={onListScroll}
         toolbar={(
           <>
             {/* Search + floating-label filters over the list. They wrap
