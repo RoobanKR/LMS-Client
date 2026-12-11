@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "react-toastify";
 import {
-  ArrowLeft, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, ClipboardList, Clock, Download, Eye, FileText, Info, Loader2, RotateCcw,
+  ArrowLeft, BookOpen, CalendarDays, CheckCircle2, ChevronRight, CircleDashed, ClipboardList, Clock, Download, Eye, FileText, Info, Loader2, RotateCcw,
   Search, SearchX, TrendingUp, UsersRound, X,
 } from "lucide-react";
 import { MappingMultiFilter, MappingSingleFilter } from "@/app/lms/pages/servicemapping/components/MappingReportFilters";
@@ -1171,17 +1171,16 @@ function StatTile({ icon: Icon, color, bg, label, value, hint }: {
   );
 }
 
-function Card({ children, toolbar, onScroll, scrollRef }: {
+function Card({ children, toolbar, scrollRef }: {
   children: React.ReactNode;
   toolbar?: React.ReactNode;
-  /** The list's own scroll (the rows scroll inside the card). */
-  onScroll?: React.UIEventHandler<HTMLDivElement>;
+  /** The box the rows scroll in. */
   scrollRef?: React.Ref<HTMLDivElement>;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xs">
       {toolbar && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2.5">{toolbar}</div>}
-      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto">{children}</div>
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">{children}</div>
     </div>
   );
 }
@@ -1356,33 +1355,37 @@ function ExerciseResults({
   const share = (n: number) => (roster.length ? (n / roster.length) * 100 : 0);
   const shareText = (n: number) => `${Math.round(share(n))}% of students`;
 
-  // The table is what this page is for. Scrolling it folds the headline
-  // tiles into one line of figures beside the title, so the rows get the
-  // page and scroll inside the table; back at the top the tiles open again.
-  // A list too short to still scroll once the tiles fold leaves them open —
-  // folding would end its scroll and reopen them, back and forth.
-  const [folded, setFolded] = useState(false);
-  const tilesRef = useRef<HTMLDivElement>(null);
+  // The table is what this page is for. The page scrolls first: the summary
+  // goes up until the table reaches the top and fills the view, then the
+  // rows scroll inside the table under its heading row. Scrolling up runs
+  // the other way: the rows back to the top, then the summary.
+  //   A long table's card is as tall as the scrolling area, so the page
+  // stops where the table fills it. A wheel turned over the table would
+  // scroll the rows first, so while the page can still go down the wheel
+  // moves the page (and any rest of the turn the rows).
+  const pageRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const onListScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
-    if (el.scrollTop <= 0) { if (folded) setFolded(false); return; }
-    if (folded || el.scrollTop < 12) return;
-    const tiles = tilesRef.current?.offsetHeight || 0;
-    if (el.scrollHeight - el.clientHeight > tiles + 24) setFolded(true);
-  };
-  const unfold = () => {
-    listRef.current?.scrollTo({ top: 0 });
-    setFolded(false);
-  };
-  // A filter that leaves the list too short to scroll brings the tiles back.
   useEffect(() => {
-    if (folded && (listRef.current?.scrollTop ?? 0) <= 0) setFolded(false);
-  }, [rows, folded]);
+    const page = pageRef.current;
+    const list = listRef.current;
+    if (!page || !list) return;
+    const onWheel = (e: WheelEvent) => {
+      // Ctrl + wheel zooms, Shift + wheel scrolls sideways: leave those be.
+      if (e.ctrlKey || e.shiftKey || e.deltaY <= 0) return;
+      const left = page.scrollHeight - page.clientHeight - page.scrollTop;
+      if (left < 1) return;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? page.clientHeight : 1);
+      e.preventDefault();
+      page.scrollTop += Math.min(dy, left);
+      if (dy > left) list.scrollTop += dy - left;
+    };
+    list.addEventListener("wheel", onWheel, { passive: false });
+    return () => list.removeEventListener("wheel", onWheel);
+  }, []);
 
   return (
-    <>
-      <div className="rounded-xl border border-hairline bg-surface px-4 py-3 shadow-xs">
+    <div ref={pageRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+      <div className="shrink-0 rounded-xl border border-hairline bg-surface px-4 py-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="truncate text-sm font-semibold text-heading" title={exercise.name}>{exercise.name}</h2>
           <TypeChip exercise={exercise} />
@@ -1393,153 +1396,133 @@ function ExerciseResults({
               {exercise.endDate && <> – {startDateTime(exercise.endDate)}</>}
             </span>
           )}
-          {folded && (
-            <button
-              type="button"
-              onClick={unfold}
-              title="Show the summary"
-              className="ml-auto inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-chip px-2 py-0.5 text-2xs text-subtle transition-colors hover:bg-row-hover hover:text-heading"
-            >
-              <span><b className="tabular-nums text-heading">{roster.length}</b> students</span>
-              <span><b className="tabular-nums text-[#067647]">{counts.completed}</b> completed</span>
-              <span><b className="tabular-nums text-[#175CD3]">{counts.inProgress}</b> in progress</span>
-              <span><b className="tabular-nums text-heading">{counts.notStarted}</b> not started</span>
-              {exercise.graded && <span>Avg <b className="tabular-nums text-[#C4320A]">{formatPercent(counts.avg)}</b></span>}
-              <ChevronDown size={12} className="text-faint" />
-            </button>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+          <StatTile icon={UsersRound} color="#475467" bg="#F2F4F7" label="Students" value={roster.length} hint="set this exercise" />
+          <StatTile icon={CheckCircle2} color="#067647" bg="#ECFDF3" label="Completed" value={counts.completed} hint={shareText(counts.completed)} />
+          <StatTile icon={Clock} color="#175CD3" bg="#EFF8FF" label="In progress" value={counts.inProgress} hint={shareText(counts.inProgress)} />
+          <StatTile icon={CircleDashed} color="#667085" bg="#F9FAFB" label="Not started" value={counts.notStarted} hint={shareText(counts.notStarted)} />
+          {exercise.graded && (
+            <StatTile
+              icon={TrendingUp} color="#C4320A" bg="#FFF4ED" label="Average score" value={formatPercent(counts.avg)}
+              hint={counts.completed ? `of ${counts.completed} completed attempt${counts.completed === 1 ? "" : "s"}` : "no completed attempt yet"}
+            />
           )}
         </div>
-        <div
-          ref={tilesRef}
-          aria-hidden={folded}
-          className="grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none"
-          style={{ gridTemplateRows: folded ? "0fr" : "1fr", opacity: folded ? 0 : 1 }}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-              <StatTile icon={UsersRound} color="#475467" bg="#F2F4F7" label="Students" value={roster.length} hint="set this exercise" />
-              <StatTile icon={CheckCircle2} color="#067647" bg="#ECFDF3" label="Completed" value={counts.completed} hint={shareText(counts.completed)} />
-              <StatTile icon={Clock} color="#175CD3" bg="#EFF8FF" label="In progress" value={counts.inProgress} hint={shareText(counts.inProgress)} />
-              <StatTile icon={CircleDashed} color="#667085" bg="#F9FAFB" label="Not started" value={counts.notStarted} hint={shareText(counts.notStarted)} />
-              {exercise.graded && (
-                <StatTile
-                  icon={TrendingUp} color="#C4320A" bg="#FFF4ED" label="Average score" value={formatPercent(counts.avg)}
-                  hint={counts.completed ? `of ${counts.completed} completed attempt${counts.completed === 1 ? "" : "s"}` : "no completed attempt yet"}
-                />
-              )}
-            </div>
-          </div>
-        </div>
       </div>
-      <Card
-        scrollRef={listRef}
-        onScroll={onListScroll}
-        toolbar={(
-          <>
-            {/* Search + floating-label filters over the list. They wrap
-                inside their own area (flex-1, basis 0), so picking a filter
-                (the Clear button, a longer count) never pushes the count and
-                Preview & Print off the first line: those stay top-right. */}
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-3 pt-1">
-              <span className="relative">
-                <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search name, reg no…"
-                  aria-label="Search students"
-                  className="h-9 w-52 rounded-[10px] border border-[#e7ddd1] bg-surface pl-7 pr-7 text-xs text-body shadow-xs focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
-                />
-                {query && (
-                  <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 text-faint hover:text-heading">
-                    <X size={13} />
+      {/* Its rows' height, at least the room under the summary and at most
+          the whole scrolling area — see above. A short list fills the room
+          and the page does not scroll. */}
+      <div className="flex max-h-full shrink-0 grow flex-col">
+        <Card
+          scrollRef={listRef}
+          toolbar={(
+            <>
+              {/* Search + floating-label filters over the list. They wrap
+                  inside their own area (flex-1, basis 0), so picking a filter
+                  (the Clear button, a longer count) never pushes the count and
+                  Preview & Print off the first line: those stay top-right. */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-3 pt-1">
+                <span className="relative">
+                  <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search name, reg no…"
+                    aria-label="Search students"
+                    className="h-9 w-52 rounded-[10px] border border-[#e7ddd1] bg-surface pl-7 pr-7 text-xs text-body shadow-xs focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
+                  />
+                  {query && (
+                    <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 text-faint hover:text-heading">
+                      <X size={13} />
+                    </button>
+                  )}
+                </span>
+                <BorderLabel label="Status" className={`${REPORT_FIELD} w-[150px]`}>
+                  <MappingMultiFilter label="Status" options={statusOptions} value={statusF} onChange={setStatusF} placeholder="All statuses" />
+                </BorderLabel>
+                {batchOptions.length > 1 && (
+                  <BorderLabel label="Batch" className={`${REPORT_FIELD} w-[150px]`}>
+                    <MappingMultiFilter label="Batches" options={batchOptions} value={batchF} onChange={setBatchF} placeholder="All batches" />
+                  </BorderLabel>
+                )}
+                {levelOptions.length > 0 && (
+                  <BorderLabel label="Performance level" className={`${REPORT_FIELD} w-[170px]`}>
+                    <MappingMultiFilter label="Performance levels" options={levelOptions} value={levelF} onChange={setLevelF} placeholder="All levels" />
+                  </BorderLabel>
+                )}
+                {filtered && (
+                  <button type="button" onClick={clearFilters} className="inline-flex h-9 items-center gap-1 rounded-[10px] px-2 text-xs font-medium text-subtle hover:bg-row-hover hover:text-heading">
+                    <RotateCcw size={12} /> Clear
                   </button>
                 )}
-              </span>
-              <BorderLabel label="Status" className={`${REPORT_FIELD} w-[150px]`}>
-                <MappingMultiFilter label="Status" options={statusOptions} value={statusF} onChange={setStatusF} placeholder="All statuses" />
-              </BorderLabel>
-              {batchOptions.length > 1 && (
-                <BorderLabel label="Batch" className={`${REPORT_FIELD} w-[150px]`}>
-                  <MappingMultiFilter label="Batches" options={batchOptions} value={batchF} onChange={setBatchF} placeholder="All batches" />
-                </BorderLabel>
-              )}
-              {levelOptions.length > 0 && (
-                <BorderLabel label="Performance level" className={`${REPORT_FIELD} w-[170px]`}>
-                  <MappingMultiFilter label="Performance levels" options={levelOptions} value={levelF} onChange={setLevelF} placeholder="All levels" />
-                </BorderLabel>
-              )}
-              {filtered && (
-                <button type="button" onClick={clearFilters} className="inline-flex h-9 items-center gap-1 rounded-[10px] px-2 text-xs font-medium text-subtle hover:bg-row-hover hover:text-heading">
-                  <RotateCcw size={12} /> Clear
-                </button>
-              )}
-            </div>
-            <div className="ml-auto flex shrink-0 items-center gap-2 self-start pt-1">
-              <span className="whitespace-nowrap text-xs text-subtle">
-                {sel.picked
-                  ? `${sel.picked} of ${rows.length} selected`
-                  : `${rows.length}${filtered ? ` of ${roster.length}` : ""} student${(filtered ? roster.length : rows.length) === 1 ? "" : "s"}`}
-              </span>
-              <PrintMenu
-              layouts={["exercise-summary", "exercise-questions"]}
-              scopeLabel={sel.picked ? `${sel.picked} selected` : `all ${rows.length}`}
-              disabled={rows.length === 0}
-              onPick={(layout) => onPrint(layout, rows)}
-            />
-            </div>
-          </>
-        )}
-      >
-        <table className="w-full min-w-[900px] border-collapse lg:min-w-0">
-          <thead className={THEAD}>
-            <tr>
-              <th className={`${TH} w-10`}><Checkbox checked={sel.all} indeterminate={sel.some} onChange={sel.toggleAll} label="Select all students" disabled={!rows.length} /></th>
-              <th className={`${TH} w-10 text-right`}>#</th>
-              <th className={TH}>Reg No</th>
-              <th className={TH}>Student</th>
-              <th className={TH}>Batch</th>
-              <th className={TH}>Status</th>
-              <th className={`${TH} text-right`}>Attempted</th>
-              {/* A non-graded exercise has no marks to show. */}
-              {exercise.graded && (<>
-                <th className={`${TH} text-right`}>Marks</th>
-                <th className={`${TH} text-right`}>Marks (100)</th>
-                <th className={TH}>Performance Level</th>
-              </>)}
-              <th className={`${TH} text-right`}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && <EmptyRow colSpan={exercise.graded ? 11 : 8} text={filtered ? "No students match these filters." : "No students."} />}
-            {rows.map((s, i) => {
-              const r = results.get(s.id)!;
-              const started = r.status !== "not-started";
-              return (
-                <tr key={s.id} onClick={() => onView(s.id)} className={`cursor-pointer border-t border-hairline transition-colors hover:bg-row-hover ${selected.has(s.id) ? "bg-brand-wash/40" : ""}`}>
-                  <td className={TD}><Checkbox checked={selected.has(s.id)} onChange={(c) => sel.toggle(s.id, c)} label={`Select ${s.name}`} /></td>
-                  <td className={`${TD_NUM} text-faint`}>{i + 1}</td>
-                  <td className={`${TD} whitespace-nowrap`}>{s.regNo || <Dash />}</td>
-                  <td className={`${TD} max-w-[240px]`}>
-                    <span className="block truncate font-semibold text-heading" title={s.name}>{s.name}</span>
-                    {s.email && <span className="block truncate text-2xs text-faint" title={s.email}>{s.email}</span>}
-                  </td>
-                  <td className={`${TD} max-w-[160px]`}><span className="block truncate" title={s.batch}>{s.batch || <Dash />}</span></td>
-                  <td className={TD}><StatusChip status={r.status} /></td>
-                  <td className={TD_NUM}>{r.attempted} / {r.totalQuestions}</td>
-                  {exercise.graded && (<>
-                    <td className={`${TD_NUM} font-semibold text-heading`}>{formatMarks(r.scored, r.total, started)}</td>
-                    <td className={TD_NUM}>{formatPercent(r.percent)}</td>
-                    <td className={TD}>{r.scale || <Dash />}</td>
-                  </>)}
-                  <td className={`${TD} text-right`}><ViewButton onClick={() => onView(s.id)} label={`View ${s.name}`} /></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </Card>
-    </>
+              </div>
+              <div className="ml-auto flex shrink-0 items-center gap-2 self-start pt-1">
+                <span className="whitespace-nowrap text-xs text-subtle">
+                  {sel.picked
+                    ? `${sel.picked} of ${rows.length} selected`
+                    : `${rows.length}${filtered ? ` of ${roster.length}` : ""} student${(filtered ? roster.length : rows.length) === 1 ? "" : "s"}`}
+                </span>
+                <PrintMenu
+                layouts={["exercise-summary", "exercise-questions"]}
+                scopeLabel={sel.picked ? `${sel.picked} selected` : `all ${rows.length}`}
+                disabled={rows.length === 0}
+                onPick={(layout) => onPrint(layout, rows)}
+              />
+              </div>
+            </>
+          )}
+        >
+          <table className="w-full min-w-[900px] border-collapse lg:min-w-0">
+            <thead className={THEAD}>
+              <tr>
+                <th className={`${TH} w-10`}><Checkbox checked={sel.all} indeterminate={sel.some} onChange={sel.toggleAll} label="Select all students" disabled={!rows.length} /></th>
+                <th className={`${TH} w-10 text-right`}>#</th>
+                <th className={TH}>Reg No</th>
+                <th className={TH}>Student</th>
+                <th className={TH}>Batch</th>
+                <th className={TH}>Status</th>
+                <th className={`${TH} text-right`}>Attempted</th>
+                {/* A non-graded exercise has no marks to show. */}
+                {exercise.graded && (<>
+                  <th className={`${TH} text-right`}>Marks</th>
+                  <th className={`${TH} text-right`}>Marks (100)</th>
+                  <th className={TH}>Performance Level</th>
+                </>)}
+                <th className={`${TH} text-right`}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 && <EmptyRow colSpan={exercise.graded ? 11 : 8} text={filtered ? "No students match these filters." : "No students."} />}
+              {rows.map((s, i) => {
+                const r = results.get(s.id)!;
+                const started = r.status !== "not-started";
+                return (
+                  <tr key={s.id} onClick={() => onView(s.id)} className={`cursor-pointer border-t border-hairline transition-colors hover:bg-row-hover ${selected.has(s.id) ? "bg-brand-wash/40" : ""}`}>
+                    <td className={TD}><Checkbox checked={selected.has(s.id)} onChange={(c) => sel.toggle(s.id, c)} label={`Select ${s.name}`} /></td>
+                    <td className={`${TD_NUM} text-faint`}>{i + 1}</td>
+                    <td className={`${TD} whitespace-nowrap`}>{s.regNo || <Dash />}</td>
+                    <td className={`${TD} max-w-[240px]`}>
+                      <span className="block truncate font-semibold text-heading" title={s.name}>{s.name}</span>
+                      {s.email && <span className="block truncate text-2xs text-faint" title={s.email}>{s.email}</span>}
+                    </td>
+                    <td className={`${TD} max-w-[160px]`}><span className="block truncate" title={s.batch}>{s.batch || <Dash />}</span></td>
+                    <td className={TD}><StatusChip status={r.status} /></td>
+                    <td className={TD_NUM}>{r.attempted} / {r.totalQuestions}</td>
+                    {exercise.graded && (<>
+                      <td className={`${TD_NUM} font-semibold text-heading`}>{formatMarks(r.scored, r.total, started)}</td>
+                      <td className={TD_NUM}>{formatPercent(r.percent)}</td>
+                      <td className={TD}>{r.scale || <Dash />}</td>
+                    </>)}
+                    <td className={`${TD} text-right`}><ViewButton onClick={() => onView(s.id)} label={`View ${s.name}`} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </Card>
+      </div>
+    </div>
   );
 }
 
