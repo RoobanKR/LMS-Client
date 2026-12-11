@@ -68,7 +68,9 @@ export function useLiveDashboard({
     setStudents(prev => {
       const idx = prev.findIndex(s => s.id === p.studentId);
       if (idx === -1) return prev;
-      const patch = stripStudentId(p);
+      const patch: Partial<StudentProgress> = stripStudentId(p);
+      // A timer reading (attempt started / resumed / ended) counts down from now.
+      if ("remainingSeconds" in patch || "clockRunning" in patch) patch.timerAt = Date.now();
       // An open assignment editor repeats its presence every 25 s — skip the
       // re-render when the patch changes nothing.
       const row = prev[idx] as unknown as Record<string, unknown>;
@@ -95,6 +97,68 @@ export function useLiveDashboard({
 
   useEffect(() => { onUpdateRef.current = handleStudentUpdate; }, [handleStudentUpdate]);
   useEffect(() => { onJoinedRef.current = handleStudentJoined; }, [handleStudentJoined]);
+
+  // ── Timer + Present refresh ───────────────────────────────────────────────
+  // Every student's clock reading and "I've read the instructions" tick, read
+  // again every 20 s and shortly after a learner opens or closes the test, so
+  // a paused / resumed clock and a new tick show without a reload. A server
+  // without the endpoint (older deploy) just leaves the rows as they are.
+  const refreshTimers = useCallback(async () => {
+    if (!assessmentId) return;
+    try {
+      const token =
+        (typeof window !== "undefined" &&
+          (getToken() || localStorage.getItem("token"))) || "";
+      const qs = new URLSearchParams({ assessmentId });
+      if (nodeId) qs.set("nodeId", nodeId);
+      if (nodeType) qs.set("nodeType", nodeType);
+      if (tabType) qs.set("category", tabType);
+      const res = await fetch(`${API_URL}/api/assessment/live-dashboard/timers?${qs.toString()}`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const at = Date.now();
+      const byId = new Map<string, any>(
+        (Array.isArray(data?.students) ? data.students : []).map((r: any) => [String(r.studentId), r]),
+      );
+      setStudents(prev => prev.map(s => {
+        const r = byId.get(s.id);
+        return {
+          ...s,
+          acknowledgedAt: r?.acknowledgedAt ?? null,
+          startedAt: r?.startedAt ?? null,
+          timeLimitSeconds: r?.timeLimitSeconds ?? null,
+          remainingSeconds: r?.remainingSeconds ?? null,
+          elapsedSeconds: r?.elapsedSeconds ?? null,
+          clockRunning: !!r?.clockRunning,
+          endedAt: r?.endedAt ?? null,
+          timerAt: at,
+        };
+      }));
+    } catch { /* next round */ }
+  }, [assessmentId, nodeId, nodeType, tabType]);
+  const refreshTimersRef = useRef(refreshTimers);
+  useEffect(() => { refreshTimersRef.current = refreshTimers; }, [refreshTimers]);
+
+  const timerRefreshPending = useRef<number | null>(null);
+  const scheduleTimerRefresh = useCallback(() => {
+    if (typeof window === "undefined" || timerRefreshPending.current) return;
+    timerRefreshPending.current = window.setTimeout(() => {
+      timerRefreshPending.current = null;
+      void refreshTimersRef.current();
+    }, 1500);
+  }, []);
+  useEffect(() => () => {
+    if (timerRefreshPending.current) window.clearTimeout(timerRefreshPending.current);
+  }, []);
+
+  useEffect(() => {
+    if (!assessmentId || isLoading) return;
+    const id = window.setInterval(() => { void refreshTimersRef.current(); }, 20000);
+    return () => window.clearInterval(id);
+  }, [assessmentId, isLoading]);
 
   // ── Initial fetch (seeded from persisted answers on the server) ───────────
   useEffect(() => {
@@ -123,7 +187,9 @@ export function useLiveDashboard({
         if (cancelled) return;
         batchScopedRef.current = !!data.batchScoped;
         setBatchScoped(!!data.batchScoped);
-        setStudents(data.students || []);
+        // The timer fields were read just now — the countdown runs from here.
+        const receivedAt = Date.now();
+        setStudents((data.students || []).map(s => ({ ...s, timerAt: receivedAt })));
         setTotalStudents(data.totalStudents ?? (data.students?.length || 0));
         setAssessmentName(data.assessmentName || "");
         setCourseName(data.courseName || "");
@@ -144,8 +210,16 @@ export function useLiveDashboard({
     if (!assessmentId) return;
     const socket = getSocket();
 
-    const updateListener = (p: DashboardStudentUpdate) => onUpdateRef.current(p);
-    const joinedListener = (p: DashboardStudentJoined) => onJoinedRef.current(p);
+    // A learner opening or leaving the test → read the clocks again soon.
+    const updateListener = (p: DashboardStudentUpdate) => {
+      onUpdateRef.current(p);
+      const q = p as unknown as Record<string, unknown>;
+      if (q.inProgress === false || q.isOnline === false) scheduleTimerRefresh();
+    };
+    const joinedListener = (p: DashboardStudentJoined) => {
+      onJoinedRef.current(p);
+      scheduleTimerRefresh();
+    };
 
     const join = () => socket.emit("teacher:join_dashboard", { assessmentId });
 
@@ -161,7 +235,7 @@ export function useLiveDashboard({
       socket.off("dashboard:student_update", updateListener);
       socket.off("dashboard:student_joined", joinedListener);
     };
-  }, [assessmentId]);
+  }, [assessmentId, scheduleTimerRefresh]);
 
   return { students, totalStudents, assessmentName, courseName, startDate, endDate, isLoading, error, batchScoped };
 }

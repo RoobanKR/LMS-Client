@@ -29,6 +29,7 @@ import { computeStudentMarks } from "../utils/computeStudentMarks";
 import type { StudentProgress } from "../types/liveDashboard.types";
 import { aggregateExercise } from "../utils/questionAggregate";
 import { deriveTestStatus } from "../utils/deriveTestStatus";
+import { attendanceOf } from "../utils/attendance";
 import { findExerciseLocation } from "../utils/exerciseLocation";
 import { RerunDialog } from "@/app/lms/pages/courses/reviewSubmission/components/rerun/RerunDialog";
 import { RerunConfirmDialog } from "@/app/lms/pages/courses/reviewSubmission/components/rerun/RerunConfirmDialog";
@@ -51,6 +52,14 @@ const STATUS_OPTIONS: { value: UiStatus; label: string }[] = [
   { value: "started", label: "Started" },
   { value: "not-started", label: "Not Started" },
   { value: "submitted", label: "Completed" },
+];
+
+// Present = ticked "I've read the instructions" on the test day, or started.
+type AttendanceFilter = "all" | "present" | "absent";
+const ATTENDANCE_OPTIONS: { value: AttendanceFilter; label: string }[] = [
+  { value: "all", label: "All attendance" },
+  { value: "present", label: "Present" },
+  { value: "absent", label: "Absent" },
 ];
 
 // Modern compact dropdown — a real popover, not a native `<select>`, so the
@@ -172,6 +181,7 @@ export default function SessionDetail() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<UiStatus>("all");
+  const [attendanceFilter, setAttendanceFilter] = useState<AttendanceFilter>("all");
   // Batch tab next to "Students" — "all" or one batch's name.
   const [batchTab, setBatchTab] = useState("all");
   // Currently-open "Send Message" modal — `null` when closed, a
@@ -308,13 +318,15 @@ export default function SessionDetail() {
     let notStarted = 0;
     let inProgress = 0;
     let completed = 0;
+    let present = 0;
     for (const s of visibleStudents) {
       const st = deriveTestStatus(s);
       if (st === "submitted") completed++;
       else if (st === "not-started") notStarted++;
       else inProgress++;
+      if (attendanceOf(s) === "present") present++;
     }
-    return { notStarted, inProgress, completed };
+    return { notStarted, inProgress, completed, present, absent: visibleStudents.length - present };
   }, [visibleStudents]);
 
   const exercise = useMemo(() => findExercise(courseData, assessmentId), [courseData, assessmentId]);
@@ -592,6 +604,8 @@ export default function SessionDetail() {
             notStarted: learnerStats.notStarted,
             inProgress: learnerStats.inProgress,
             completed: learnerStats.completed,
+            present: learnerStats.present,
+            absent: learnerStats.absent,
           }}
           // Popover behind the (i) icon next to the title — the full two
           // -column "Assessment Details" panel (General / Structure /
@@ -622,6 +636,7 @@ export default function SessionDetail() {
             onRerunStudent={canRerun ? ((student) => setRerunAsk(student)) : undefined}
             search={search}
             statusFilter={statusFilter}
+            attendanceFilter={attendanceFilter}
             toolbar={(
               <div className="sticky top-0 z-30 flex min-h-[52px] flex-wrap items-center justify-between gap-3 border-b border-indigo-100 bg-white px-3 py-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -664,6 +679,12 @@ export default function SessionDetail() {
                       className="h-8 w-full sm:w-[min(250px,24vw)] sm:min-w-[160px] rounded-md border border-indigo-100 bg-white pl-8 pr-2.5 text-[11px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
                     />
                   </div>
+                  <StatusSelect
+                    label="Filter by attendance"
+                    value={attendanceFilter}
+                    onChange={setAttendanceFilter}
+                    options={ATTENDANCE_OPTIONS}
+                  />
                   <StatusSelect
                     label="Filter by status"
                     value={statusFilter}

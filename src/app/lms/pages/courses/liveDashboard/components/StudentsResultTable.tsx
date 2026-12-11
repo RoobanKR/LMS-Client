@@ -10,6 +10,7 @@ import {
 import type { StudentProgress } from "../types/liveDashboard.types";
 import { getExerciseGradeBands, scaleForPercent, type GradeBand } from "../utils/computeStudentMarks";
 import { deriveTestStatus } from "../utils/deriveTestStatus";
+import { attendanceOf, liveTimer, formatClock, formatClockTime } from "../utils/attendance";
 // Shared resolver so a bare Supabase filename / backend-relative path /
 // absolute URL all render correctly. Also drives the initials fallback.
 import { resolveAvatarUrl, initialsOfName } from "@/lib/avatarUrl";
@@ -60,6 +61,8 @@ export interface StudentsResultTableProps {
   onRerunStudent?: (student: StudentProgress) => void;
   search?: string;
   statusFilter?: string;
+  /** "all" | "present" | "absent" — see utils/attendance.ts. */
+  attendanceFilter?: string;
   toolbar?: React.ReactNode;
   /** False for a non-graded assignment/assessment: the Marks, Percentage and
    *  Scale columns are left out. Defaults to true. */
@@ -239,6 +242,57 @@ function StudentAvatar({
   );
 }
 
+// Timer column cell — the learner's test clock (utils/attendance.ts):
+//   running  29:55 (ticks), started time below
+//   paused   the test is closed, so the clock stands still: 29:55 · Paused
+//   ended    Submitted / Time up · time used, start – end below
+//   none     —   (not started)
+function TimerCell({ student, nowMs }: { student: StudentProgress; nowMs: number }) {
+  const t = liveTimer(student, nowMs);
+  if (t.mode === "none") return <span className="text-[12.5px] text-gray-400">—</span>;
+  const started = formatClockTime(student.startedAt, nowMs);
+  if (t.mode === "ended") {
+    const ended = formatClockTime(student.endedAt, nowMs);
+    const label = student.attemptStatus === "terminated"
+      ? (student.terminationReason === "timer" ? "Time up" : "Ended")
+      : "Submitted";
+    return (
+      <div className="leading-tight" title={t.elapsed != null ? `Time used ${formatClock(t.elapsed)}` : undefined}>
+        <div className="whitespace-nowrap text-[11.5px] font-semibold tabular-nums text-emerald-700">
+          {label}{t.elapsed != null ? ` · ${formatClock(t.elapsed)}` : ""}
+        </div>
+        <div className="whitespace-nowrap text-[10.5px] text-gray-500">{started}{ended ? ` – ${ended}` : ""}</div>
+      </div>
+    );
+  }
+  const timedLeft = t.timed && t.remaining != null;
+  const value = timedLeft ? formatClock(t.remaining as number) : t.elapsed != null ? formatClock(t.elapsed) : "—";
+  const color = t.mode === "paused"
+    ? "text-gray-500"
+    : !timedLeft ? "text-violet-700"
+    : (t.remaining as number) <= 60 ? "text-rose-600"
+    : (t.remaining as number) <= 300 ? "text-amber-600"
+    : "text-violet-700";
+  return (
+    <div
+      className="leading-tight"
+      title={t.mode === "paused"
+        ? "The test is closed — the learner's clock is paused until they open it again"
+        : timedLeft ? "Time left on the learner's clock" : "Time used (no time limit)"}
+    >
+      <div className={`flex items-center gap-1.5 text-[14px] font-bold tabular-nums ${color}`}>
+        {t.mode === "running" && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-current" aria-hidden="true" />}
+        <span>{value}</span>
+        {t.mode === "paused" && (
+          <span className="rounded bg-gray-100 px-1 py-px text-[9.5px] font-semibold uppercase tracking-wide text-gray-500">Paused</span>
+        )}
+        {!timedLeft && <span className="text-[9.5px] font-medium text-gray-500">used</span>}
+      </div>
+      <div className="whitespace-nowrap text-[10.5px] text-gray-500">Started {started}</div>
+    </div>
+  );
+}
+
 // Sortable column keys. `action` isn't sortable — a per-row navigate button
 // has no natural order.
 type SortKey = "student" | "status" | "marks" | "percent" | "scale";
@@ -268,12 +322,23 @@ export default function StudentsResultTable({
   onRerunStudent,
   search = "",
   statusFilter = "all",
+  attendanceFilter = "all",
   toolbar,
   graded = true,
   batchOf,
 }: StudentsResultTableProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
+  // Timer column — one clock for the table, ticking each second while any
+  // learner's test clock runs.
+  const anyClockRunning = useMemo(() => students.some((s) => s.clockRunning && !s.endedAt), [students]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    setNowMs(Date.now());
+    if (!anyClockRunning) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [anyClockRunning]);
   // Which row's kebab menu is currently open. One at a time so background
   // clicks or a fresh kebab open collapse the previous popover.
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -341,11 +406,14 @@ export default function StudentsResultTable({
       if (statusFilter && statusFilter !== "all") {
         if (deriveTestStatus(s) !== statusFilter) return false;
       }
+      if (attendanceFilter && attendanceFilter !== "all") {
+        if (attendanceOf(s) !== attendanceFilter) return false;
+      }
       return true;
     });
-  }, [students, search, statusFilter]);
+  }, [students, search, statusFilter, attendanceFilter]);
 
-  useEffect(() => { setPage(1); }, [search, statusFilter, students.length, pageSize, sortKey, sortDir]);
+  useEffect(() => { setPage(1); }, [search, statusFilter, attendanceFilter, students.length, pageSize, sortKey, sortDir]);
 
   // Sort AFTER filter and BEFORE pagination so the currently-visible page
   // always shows the top N of what the trainer asked for, not the first N
@@ -483,6 +551,10 @@ export default function StudentsResultTable({
               <th className="border-b border-gray-200 px-3 py-2 text-left text-[11px] font-medium text-gray-500 min-w-[220px] bg-gray-50">
                 <SortableHeader label="Student" columnKey="student" align="left" active={sortKey} dir={sortDir} onToggle={toggleSort} />
               </th>
+              {/* Timer — time left on the learner's own test clock + when they started. */}
+              <th className="border-b border-gray-200 px-3 py-2 text-left text-[11px] font-medium text-gray-500 w-[136px] bg-gray-50">
+                Timer
+              </th>
               {batchOf && (
                 <th className="border-b border-gray-200 px-3 py-2 text-left text-[11px] font-medium text-gray-500 w-[130px] bg-gray-50">
                   Batch
@@ -573,6 +645,9 @@ export default function StudentsResultTable({
                           </div>
                         </div>
                       </div>
+                    </td>
+                    <td className="w-[136px] px-3 py-1.5">
+                      <TimerCell student={s} nowMs={nowMs} />
                     </td>
                     {batchOf && (
                       <td className="w-[130px] px-3 py-1.5">
@@ -749,7 +824,7 @@ export default function StudentsResultTable({
               })}
               {pagedStudents.length === 0 && (
                 <tr>
-                  <td colSpan={(graded ? 8 : 5) + (batchOf ? 1 : 0)} className="px-4 py-8 text-center text-[12.5px] text-gray-400">
+                  <td colSpan={(graded ? 9 : 6) + (batchOf ? 1 : 0)} className="px-4 py-8 text-center text-[12.5px] text-gray-400">
                     No learners match this search or filter.
                   </td>
                 </tr>

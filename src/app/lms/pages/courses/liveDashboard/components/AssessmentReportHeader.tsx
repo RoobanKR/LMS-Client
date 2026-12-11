@@ -10,6 +10,8 @@ import {
   CalendarDays,
   Info,
   X,
+  UserCheck,
+  UserX,
 } from "lucide-react";
 
 import {
@@ -27,6 +29,9 @@ export interface LearnerCounts {
   notStarted: number;
   inProgress: number;
   completed: number;
+  /** Ticked "I've read the instructions" on the test day, or started. */
+  present?: number;
+  absent?: number;
 }
 
 export interface AssessmentReportHeaderProps {
@@ -48,7 +53,7 @@ interface MetricBlockProps {
 
 function MetricBlock({ value, label, icon }: MetricBlockProps) {
   return (
-    <div className="flex w-1/2 items-center gap-2 pr-3 sm:w-auto sm:min-w-[100px] sm:px-3 sm:first:pl-0">
+    <div className="flex w-1/2 items-center gap-2 pr-3 sm:w-auto sm:min-w-[88px] sm:px-3 sm:first:pl-0">
       <div className="flex h-6 w-6 shrink-0 items-center justify-center">{icon}</div>
       <div className="min-w-0">
         <div className="text-[15px] font-bold leading-none tabular-nums text-slate-950">
@@ -544,7 +549,7 @@ export default function AssessmentReportHeader({
           {/* <p className="mt-1 text-[13px] text-slate-600">Live assessment dashboard</p> */}
         </div>
 
-        <div className="flex max-w-[620px] flex-wrap items-center gap-y-3 divide-indigo-200/80 sm:flex-nowrap sm:divide-x">
+        <div className="flex max-w-[760px] flex-wrap items-center gap-y-3 divide-indigo-200/80 sm:flex-nowrap sm:divide-x">
           <MetricBlock
             value={counts.total}
             label="Total Students"
@@ -565,6 +570,20 @@ export default function AssessmentReportHeader({
             label="Completed"
             icon={<CircleCheck size={16} strokeWidth={2} className="text-emerald-600" />}
           />
+          {counts.present != null && (
+            <MetricBlock
+              value={counts.present}
+              label="Present"
+              icon={<UserCheck size={16} strokeWidth={2} className="text-green-600" />}
+            />
+          )}
+          {counts.absent != null && (
+            <MetricBlock
+              value={counts.absent}
+              label="Absent"
+              icon={<UserX size={16} strokeWidth={2} className="text-rose-500" />}
+            />
+          )}
         </div>
       </div>
 
