@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { clearSession } from "./session";
+import { AUTH_LOST_EVENT, isAuthRedirectHeld } from "./tokenKeeper";
 
 const STALE_5_MIN = 5 * 60 * 1000;
 const GC_10_MIN = 10 * 60 * 1000;
@@ -29,6 +30,12 @@ export const isNotFoundError = (err: unknown): boolean => {
 
 const clearAuthAndRedirect = () => {
   if (typeof window === "undefined") return;
+  // A test is open: it asks the student to log in again in place
+  // (YouDo/SessionExpiredDialog). Going to /login would lose the page.
+  if (isAuthRedirectHeld()) {
+    window.dispatchEvent(new Event(AUTH_LOST_EVENT));
+    return;
+  }
   clearSession();
   const currentHref = encodeURIComponent(window.location.href);
   window.location.href = `/login?redirect=${currentHref}`;

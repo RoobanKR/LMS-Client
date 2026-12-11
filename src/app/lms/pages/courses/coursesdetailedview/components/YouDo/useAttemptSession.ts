@@ -23,6 +23,11 @@
 //   • Wraps `submit()` — flushes queue, then POSTs /attempt/submit. Terminal.
 //   • Tracks `netStatus` + `queueCount` so `ConnectionStatusBanner` can
 //     render without extra listeners.
+//   • Login ran out mid-test (401): the writes stay queued (never dropped),
+//     netStatus turns "unauthorized" and the banner asks the student to log
+//     in again in place (SessionExpiredDialog); the queue is sent after. The
+//     token is renewed before the test starts (lib/tokenKeeper.ts), and a 401
+//     elsewhere doesn't send the open test to /login meanwhile.
 //
 // The hook DOES NOT touch grading, scoring, or per-answer evaluation. Every
 // answer write ultimately lands on the existing /courses/answers/submit
@@ -31,7 +36,8 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { API_BASE_URL } from "@/lib/http";
-import { getToken } from "@/lib/session";
+import { getToken, SESSION_KEYS } from "@/lib/session";
+import { AUTH_LOST_EVENT, TOKEN_REFRESHED_EVENT, ensureFreshToken, holdAuthRedirect, tokenUserId } from "@/lib/tokenKeeper";
 import { enqueue, count as queueCount, flush as queueFlush, dropAll, newClientEventId, type PendingAnswer } from "./attemptStorage";
 import NotStartedScreen from "./NotStartedScreen";
 import ExpiredScreen from "./ExpiredScreen";
@@ -81,7 +87,12 @@ export interface QuestionStatus {
   lastActivityAt: string | null;
 }
 
-export type NetStatus = "online" | "offline" | "syncing";
+/** "unauthorized": the server refused the login (token ran out) — nothing is
+ *  sent until the student logs in again; the writes stay queued. */
+export type NetStatus = "online" | "offline" | "syncing" | "unauthorized";
+
+/** Why a submit / flush did not go through. */
+export type DeliveryFailure = "auth" | "pending" | "error";
 
 export interface QuestionStatusRich extends QuestionStatus {
   submittedAt?: string | null;
@@ -111,7 +122,11 @@ export interface UseAttemptSessionResult {
   queueCount: number;              // for the banner
   saveAnswer: (params: SaveAnswerParams) => Promise<void>;
   setCurrentQuestion: (questionId: string) => void;
-  submit: (opts?: { autoSubmitReason?: string; submitType?: "USER" | "AUTO" }) => Promise<{ ok: boolean; alreadyFinal?: boolean }>;
+  /** `requireSynced`: refuse to close the attempt while answers are still
+   *  queued (they would be refused once it is closed). */
+  submit: (opts?: { autoSubmitReason?: string; submitType?: "USER" | "AUTO"; requireSynced?: boolean }) => Promise<{ ok: boolean; alreadyFinal?: boolean; reason?: DeliveryFailure }>;
+  /** Send every queued answer now. ok = nothing left on this device. */
+  flushPending: () => Promise<{ ok: boolean; reason?: DeliveryFailure }>;
   refresh: () => Promise<void>;
   /** Student action: send /attempt/request-resume. Idempotent. After success,
    *  attempt.resumeState becomes 'awaiting_approval'. */
@@ -198,6 +213,13 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
     typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "online"
   );
   const [queueSize, setQueueSize] = useState(0);
+  // The server refused the login (401). Sticky until the student logs in again.
+  const [authLost, setAuthLostState] = useState(false);
+  const authLostRef = useRef(false);
+  const setAuthLost = useCallback((lost: boolean) => {
+    authLostRef.current = lost;
+    setAuthLostState(lost);
+  }, []);
   // The server's "not started yet" refusal: when the test opens + clock offset.
   const [notStarted, setNotStarted] = useState<{ startsAt: string; clockOffsetMs: number } | null>(null);
   // The server's "expired" refusal (window closed, no unlock for this user).
@@ -216,6 +238,9 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
     setLoading(true);
     setError(null);
     try {
+      // A token from a login long ago could run out during the test: renew it
+      // first (no request when it is recent; never throws).
+      await ensureFreshToken();
       const startBody = {
         exerciseId, courseId, nodeId, nodeType, subcategory, category,
         totalQuestions, durationMinutesHint,
@@ -267,13 +292,14 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
         setExpired({ closedAt: err.body.closedAt ? String(err.body.closedAt) : null });
         try { window.localStorage.removeItem("ex_in_progress_" + exerciseId); } catch { /* ignore */ }
       } else {
+        if (err?.status === 401) setAuthLost(true);
         console.error("[useAttemptSession] start/state failed:", err);
       }
       setError(err?.message || "Failed to start assessment");
     } finally {
       setLoading(false);
     }
-  }, [enabled, exerciseId, courseId, nodeId, nodeType, subcategory, category, totalQuestions, durationMinutesHint]);
+  }, [enabled, exerciseId, courseId, nodeId, nodeType, subcategory, category, totalQuestions, durationMinutesHint, setAuthLost]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -364,7 +390,11 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
         if (typeof resp?.remainingSeconds === "number") {
           setTimeLeftSeconds(Math.max(0, Math.floor(resp.remainingSeconds)));
         }
-      } catch { /* the next beat tries again */ }
+      } catch (err: any) {
+        // The login ran out: ask for it again now, not at the next answer.
+        if (!stopped && err?.status === 401) setAuthLost(true);
+        /* otherwise the next beat tries again */
+      }
     };
     const id = window.setInterval(() => { void beat(); }, BEAT_MS);
     const onHide = () => {
@@ -384,7 +414,7 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       window.clearInterval(id);
       window.removeEventListener("pagehide", onHide);
     };
-  }, [enabled, beatable, exerciseId]);
+  }, [enabled, beatable, exerciseId, setAuthLost]);
 
   // ── Online/offline listener + queue count polling ───────────────────────
   const refreshQueueCount = useCallback(async () => {
@@ -410,6 +440,7 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
 
   // ── Queue flush ─────────────────────────────────────────────────────────
   const sendPending = useCallback(async (row: PendingAnswer): Promise<boolean> => {
+    if (authLostRef.current) return false; // kept until the student logs in again
     try {
       await jsonFetch(row.endpoint || SUBMIT_ANSWER, {
         method: "POST",
@@ -418,7 +449,14 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       });
       return true;
     } catch (err: any) {
-      // 4xx → server rejected. Don't retry forever; drop the row so a
+      // 401 → the login ran out, the answer itself is fine: KEEP the row and
+      // ask the student to log in again; it is sent after. (Dropping it here
+      // lost five students' answers on 11 Dec 2026.)
+      if (err?.status === 401) {
+        setAuthLost(true);
+        return false;
+      }
+      // Other 4xx → server rejected. Don't retry forever; drop the row so a
       // permanently-bad payload doesn't block the queue. 5xx / network →
       // keep for the next flush.
       if (err && typeof err.status === "number" && err.status >= 400 && err.status < 500) {
@@ -427,11 +465,13 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       }
       return false;
     }
-  }, []);
+  }, [setAuthLost]);
 
   const tryFlush = useCallback(async () => {
     const a = attemptRef.current;
     if (!a) return;
+    // Nothing goes out until the student logs in again.
+    if (authLostRef.current) { await refreshQueueCount(); return; }
     setNetStatus((prev) => (prev === "offline" ? prev : "syncing"));
     const result = await queueFlush(a.id, sendPending);
     await refreshQueueCount();
@@ -476,6 +516,8 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
     // "sent" via the queue's own flush (idempotent per clientEventId).
     await enqueue(row);
     await refreshQueueCount();
+    // Login ran out: kept in the queue, sent after the student logs in again.
+    if (authLostRef.current) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       setNetStatus("offline");
       return;
@@ -519,13 +561,17 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   }, []);
 
   // ── Public: submit ──────────────────────────────────────────────────────
-  const submit = useCallback(async (submitOpts?: { autoSubmitReason?: string; submitType?: "USER" | "AUTO" }) => {
+  const submit = useCallback(async (submitOpts?: { autoSubmitReason?: string; submitType?: "USER" | "AUTO"; requireSynced?: boolean }): Promise<{ ok: boolean; alreadyFinal?: boolean; reason?: DeliveryFailure }> => {
     const a = attemptRef.current;
-    if (!a) return { ok: false };
+    if (!a) return { ok: false, reason: "error" };
     // Flush queued answers FIRST so no local edit is dropped on the way out.
     // We tolerate failure — the /attempt/submit call still proceeds so the
-    // student isn't left in limbo, but we bubble a warning to the caller.
+    // student isn't left in limbo, but we bubble a warning to the caller —
+    // except when the login ran out (that call would be refused too) or the
+    // caller asked for every answer to be on the server first.
     await tryFlush();
+    if (authLostRef.current) return { ok: false, reason: "auth" };
+    if (submitOpts?.requireSynced && (await queueCount(a.id)) > 0) return { ok: false, reason: "pending" };
     try {
       const resp = await jsonFetch<{ attempt: AttemptShape; alreadyFinal?: boolean }>(SUBMIT_ATTEMPT, {
         method: "POST",
@@ -542,11 +588,57 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
         await refreshQueueCount();
       }
       return { ok: true, alreadyFinal: resp.alreadyFinal };
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.status === 401) {
+        setAuthLost(true);
+        return { ok: false, reason: "auth" };
+      }
       console.error("[useAttemptSession] submit failed:", err);
-      return { ok: false };
+      return { ok: false, reason: "error" };
     }
-  }, [tryFlush, refreshQueueCount]);
+  }, [tryFlush, refreshQueueCount, setAuthLost]);
+
+  // ── Public: send the queue now (before a final hand-in) ────────────────
+  const flushPending = useCallback(async (): Promise<{ ok: boolean; reason?: DeliveryFailure }> => {
+    const a = attemptRef.current;
+    if (!a) return { ok: true };
+    await tryFlush();
+    if (authLostRef.current) return { ok: false, reason: "auth" };
+    if ((await queueCount(a.id)) > 0) return { ok: false, reason: "pending" };
+    return { ok: true };
+  }, [tryFlush]);
+
+  // ── Login ran out / came back ───────────────────────────────────────────
+  // While the test is open, a 401 elsewhere must not navigate to /login.
+  const attemptActive = attempt?.status === "active";
+  useEffect(() => {
+    if (!enabled || !attemptActive) return;
+    return holdAuthRedirect();
+  }, [enabled, attemptActive]);
+
+  useEffect(() => {
+    // A new token (logged in again here, in another tab, or renewed): send
+    // what was kept — but only under the account taking this test.
+    const onToken = () => {
+      if (!authLostRef.current) return;
+      const owner = attemptRef.current?.studentId;
+      const tokenOwner = tokenUserId(getToken());
+      if (owner && tokenOwner && String(owner) !== tokenOwner) return;
+      setAuthLost(false);
+      if (attemptRef.current) void tryFlush();
+      else void load();
+    };
+    const onStorage = (e: StorageEvent) => { if (e.key === SESSION_KEYS.token && e.newValue) onToken(); };
+    const onAuthLost = () => { if (attemptRef.current) setAuthLost(true); };
+    window.addEventListener(TOKEN_REFRESHED_EVENT, onToken);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(AUTH_LOST_EVENT, onAuthLost);
+    return () => {
+      window.removeEventListener(TOKEN_REFRESHED_EVENT, onToken);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(AUTH_LOST_EVENT, onAuthLost);
+    };
+  }, [tryFlush, load, setAuthLost]);
 
   // ── Public: request resume permission (permission-gate flow) ────────────
   const requestResume = useCallback(async (): Promise<{ ok: boolean }> => {
@@ -608,14 +700,14 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   const value: UseAttemptSessionResult = useMemo(() => ({
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
     resumeQuestionId, elapsedAtOpenSeconds,
-    timeLeftSeconds, hasTimer, netStatus, queueCount: queueSize,
-    saveAnswer, setCurrentQuestion, submit, refresh: load, requestResume,
+    timeLeftSeconds, hasTimer, netStatus: authLost ? "unauthorized" : netStatus, queueCount: queueSize,
+    saveAnswer, setCurrentQuestion, submit, flushPending, refresh: load, requestResume,
     notStarted: notStarted ? { startsAt: notStarted.startsAt } : null,
   }), [
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
     resumeQuestionId, elapsedAtOpenSeconds,
-    timeLeftSeconds, hasTimer, netStatus, queueSize,
-    saveAnswer, setCurrentQuestion, submit, load, requestResume, notStarted,
+    timeLeftSeconds, hasTimer, netStatus, authLost, queueSize,
+    saveAnswer, setCurrentQuestion, submit, flushPending, load, requestResume, notStarted,
   ]);
 
   return value;

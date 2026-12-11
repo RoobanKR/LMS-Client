@@ -1,6 +1,7 @@
 'use client';
 import { getToken } from "@/lib/session";
-import { useAttemptSession } from "./useAttemptSession";
+import { AUTH_LOST_EVENT } from "@/lib/tokenKeeper";
+import { useAttemptSession, type DeliveryFailure } from "./useAttemptSession";
 import ResumeGate from "./ResumeGate";
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -742,6 +743,12 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
   // the same as the You Do code editor test (MockMultiFileTest).
   const [ending, setEnding] = useState<string | null>(null);
   const endingRef = useRef(false);
+  // An auto-submit (time up / proctoring limit) that did not reach the server
+  // — the login ran out or there was no connection. Nothing is cleared, the
+  // page stays covered, and it tries again on its own (effect below).
+  const [autoSubmitPending, setAutoSubmitPending] = useState<DeliveryFailure | null>(null);
+  const finishAutoSubmitRef = useRef<() => Promise<void>>(async () => {});
+  const autoRetryBusyRef = useRef(false);
   // Fullscreen is required and the student left it: the test is covered until
   // they go back in (a browser only enters fullscreen from a click).
   const [fsLost, setFsLost] = useState(false);
@@ -767,7 +774,7 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
   // Enforced while the test runs; off once it is handed in or ending.
   // In section mode the parent SectionBasedTestPage owns security — don't run a
   // second instance here (it caused duplicate tab-switch toasts + double submit).
-  const secRunning = !embedded && quizStarted && securityAgreed && !quizCompleted && !ending;
+  const secRunning = !embedded && quizStarted && securityAgreed && !quizCompleted && !ending && !autoSubmitPending;
   const { tabSwitchCount: secTabRef } = useAssessmentSecurity({
     config: securityConfig,
     isActive: secRunning,
@@ -1039,11 +1046,25 @@ const handleTimeUp = async () => {
   // Auto-submit path (timer / tab-switch / face proctor). If no specific
   // violation reason was set, the session timer ran out.
   if (!autoReasonRef.current) autoReasonRef.current = TIME_UP;
-  const reason = autoReasonRef.current;
   setIsSubmitting(true);
+  await finishAutoSubmit();
+};
+handleTimeUpRef.current = handleTimeUp;
+
+// Hands the test in after time-up / a proctoring limit. If a step did not
+// reach the server, nothing is cleared and the page stays covered saying so;
+// it tries again by itself (autoSubmitPending) — and never says "submitted"
+// before the server has it.
+const finishAutoSubmit = async () => {
+  const reason = autoReasonRef.current || TIME_UP;
   await saveCurrentAnswer();
-  await sendFinalSubmission();
-  if (!embedded) { try { await attemptSession.submit({ submitType: "AUTO", autoSubmitReason: reason }); } catch (e) { console.warn('attempt.submit failed:', e); } }
+  const sent = await deliverFinal("AUTO", reason);
+  if (!sent.ok) {
+    if (timerRef.current) clearInterval(timerRef.current);
+    setAutoSubmitPending(sent.reason || "error");
+    return;
+  }
+  setAutoSubmitPending(null);
   // Time-up is an ordinary auto-submit. A proctoring limit ends a Final test
   // for good (terminated + locked), as in the code editor test; Mock never locks.
   if (reason !== TIME_UP && !isMockAssessment(exerciseData, urlSubcategory || subcategory)) await lockTerminated(reason);
@@ -1059,7 +1080,43 @@ const handleTimeUp = async () => {
   toast.info(reason === TIME_UP ? "Time's up! Your answers have been submitted." : `${reason} — your answers have been submitted.`);
   setTimeout(() => { if (onCloseExercise) onCloseExercise(); else router.back(); }, 1000);
 };
-handleTimeUpRef.current = handleTimeUp;
+finishAutoSubmitRef.current = finishAutoSubmit;
+
+// One retry at a time (the timer, the button, a fresh login).
+const retryAutoSubmit = useCallback(async () => {
+  if (autoRetryBusyRef.current) return;
+  autoRetryBusyRef.current = true;
+  try { await finishAutoSubmitRef.current(); } finally { autoRetryBusyRef.current = false; }
+}, []);
+// A pending auto-submit tries again every 15 s, and right after the student
+// logs in again (the "log in again" dialog is up while the login is missing).
+const loginMissing = attemptSession.netStatus === "unauthorized";
+useEffect(() => {
+  if (!autoSubmitPending || quizCompleted || loginMissing) return;
+  const first = window.setTimeout(() => { void retryAutoSubmit(); }, 1500);
+  const id = window.setInterval(() => { void retryAutoSubmit(); }, 15000);
+  return () => { window.clearTimeout(first); window.clearInterval(id); };
+}, [autoSubmitPending, quizCompleted, loginMissing, retryAutoSubmit]);
+
+// Everything the server needs before the test counts as handed in, in order:
+// the queued answers, the final "test submitted" flag, then the attempt close.
+// Stops at the first step that did not reach the server. (11 Dec 2026: the
+// login had run out, every step was refused, and the page still said
+// "submitted" and threw the answers away.)
+const deliverFinal = async (submitType: "USER" | "AUTO", reason?: string): Promise<{ ok: boolean; reason?: DeliveryFailure }> => {
+  if (embedded) return { ok: true };
+  if (attemptSession.attempt) {
+    const flushed = await attemptSession.flushPending();
+    if (!flushed.ok) return flushed;
+  }
+  const flag = await sendFinalSubmission();
+  if (flag !== "ok") return { ok: false, reason: flag };
+  if (attemptSession.attempt) {
+    const closed = await attemptSession.submit({ submitType, autoSubmitReason: reason, requireSynced: true });
+    if (!closed.ok) return { ok: false, reason: closed.reason || "error" };
+  }
+  return { ok: true };
+};
 
 // A Final test ended by a proctoring limit is terminated and locked — the same
 // POST /exercise/lock the code editor test sends. The answers already handed
@@ -1105,16 +1162,18 @@ const endByLimit = (reason: string) => {
 endByLimitRef.current = endByLimit;
 
   // ── NEW: send isTestSubmission:true on final MCQ submit ──────────────────
-const sendFinalSubmission = async () => {
+// "ok" also when the server refused for good (e.g. 410: the attempt is already
+// closed by its own timer) — a retry could not change that.
+const sendFinalSubmission = async (): Promise<"ok" | DeliveryFailure> => {
   // In embedded/section mode the parent SectionBasedTestPage fires isTestSubmission
-  if (embedded) return;
+  if (embedded) return "ok";
   try {
     const token = getToken() || localStorage.getItem('token') || '';
     const fCId = urlCourseId || courseId;
-    if (!fCId || !exerciseData?._id) return;
+    if (!fCId || !exerciseData?._id) return "ok";
 
     const lastQ = questions[questions.length - 1]; // always use the real last question
-    if (!lastQ) return;
+    if (!lastQ) return "ok";
 
     const fd = new FormData();
     fd.append('courseId', fCId);
@@ -1135,13 +1194,20 @@ const sendFinalSubmission = async () => {
     fd.append('submitType', _autoReason ? 'AUTO' : 'USER');
     fd.append('autoSubmitReason', _autoReason || '');
 
-    await fetch(`${API_ORIGIN}/courses/answers/submit`, {
+    const res = await fetch(`${API_ORIGIN}/courses/answers/submit`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${token}` },
       body: fd,
     });
+    if (res.status === 401) {
+      // The login ran out: the test asks the student to log in again.
+      window.dispatchEvent(new Event(AUTH_LOST_EVENT));
+      return "auth";
+    }
+    return res.status >= 500 ? "error" : "ok";
   } catch (e) {
     console.error('Error sending final submission flag:', e);
+    return "error"; // no connection
   }
 };
 
@@ -1432,11 +1498,20 @@ const submitQuiz = async () => {
   setIsSubmitting(true);
   setShowSubmitDialog(false);
   await saveCurrentAnswer();
-  await sendFinalSubmission();
-  // Recovery hook: flip attempt.status → 'submitted' server-side so a
-  // reopen no longer hits the resume path AND the IndexedDB queue is
-  // cleaned up. Idempotent — safe to call after sendFinalSubmission.
-  if (!embedded) { try { await attemptSession.submit({ submitType: autoReasonRef.current ? "AUTO" : "USER" }); } catch (e) { console.warn('attempt.submit failed:', e); } }
+  // Queued answers → the final flag → the attempt close (recovery hook: flips
+  // attempt.status → 'submitted' so a reopen no longer resumes, and clears the
+  // IndexedDB queue). Nothing counts as submitted until all of it got there.
+  const sent = await deliverFinal(autoReasonRef.current ? "AUTO" : "USER", autoReasonRef.current || undefined);
+  if (!sent.ok) {
+    // Not handed in: everything stays on this device and the student can
+    // press Submit again (after logging in again, when that was the cause).
+    setIsSubmitting(false);
+    toast.error(sent.reason === "auth"
+      ? "Your login has expired, so the test is not submitted yet. Log in again in the box on screen, then press Submit again. Your answers are kept."
+      : "The test is not submitted yet — some answers have not reached the server. Check your internet connection and press Submit again. Your answers are kept on this device.",
+      { toastId: 'mcq-submit-failed', autoClose: 10000 });
+    return;
+  }
   stopRecording(); // stop proctoring recording on submit
   if (timerRef.current) clearInterval(timerRef.current);
   if (exerciseData?._id) {
@@ -1610,6 +1685,21 @@ const submitQuiz = async () => {
   // under them is inert, so nothing can be answered while they show.
   const showFsCover = !ending && secRunning && fsLost;
   const noSelect = secRunning && !!securityConfig.preventCopyPaste;
+  // An auto-submit that has not reached the server yet (see finishAutoSubmit).
+  const pendingNote = autoSubmitPending ? (
+    <>
+      <p style={{ fontSize:12.5,color:'#B42318',fontWeight:600,marginTop:10,lineHeight:1.6 }}>
+        {autoSubmitPending === 'auth'
+          ? 'Your login has expired. Log in again to finish submitting — your answers are kept.'
+          : 'Your answers have not reached the server yet. Keep this page open — it keeps trying. Check your internet connection.'}
+      </p>
+      {autoSubmitPending !== 'auth' && (
+        <button type="button" onClick={() => { void retryAutoSubmit(); }} style={{ marginTop:12,padding:'9px 16px',borderRadius:6,border:'none',background:'#F97316',color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit' }}>
+          Try again now
+        </button>
+      )}
+    </>
+  ) : null;
   const cover = (children: React.ReactNode) => (
     <div role="alertdialog" aria-modal="true" style={{
       position:'fixed',inset:0,zIndex:10000,display:'flex',alignItems:'center',justifyContent:'center',
@@ -1623,7 +1713,7 @@ const submitQuiz = async () => {
 
   return (
     <>
-    <div inert={!!ending || showFsCover} className={noSelect ? 'mcq-noselect' : undefined} style={{ position:'fixed',inset:0,background:T.pageBg,fontFamily:"'Poppins',-apple-system,BlinkMacSystemFont,sans-serif",color:T.textMain,display:'flex',flexDirection:'column',overflow:'hidden' }}>
+    <div inert={!!ending || showFsCover || !!autoSubmitPending} className={noSelect ? 'mcq-noselect' : undefined} style={{ position:'fixed',inset:0,background:T.pageBg,fontFamily:"'Poppins',-apple-system,BlinkMacSystemFont,sans-serif",color:T.textMain,display:'flex',flexDirection:'column',overflow:'hidden' }}>
       {/* Recovery & Resume connection status banner — invisible when online +
           empty queue, orange when offline, blue while syncing pending writes.
           Hidden in embedded mode; the section parent owns its own banner. */}
@@ -1928,6 +2018,19 @@ const submitQuiz = async () => {
         <p style={{ fontSize:13,color:'#475467',marginTop:6,lineHeight:1.6,display:'flex',alignItems:'center',justifyContent:'center',gap:8 }}>
           <Loader2 className="animate-spin" size={16} style={{ color:'#F97316' }} /> Submitting your answers…
         </p>
+        {autoSubmitPending && pendingNote}
+      </>,
+    )}
+    {autoSubmitPending && !ending && cover(
+      <>
+        <AlertCircle size={30} style={{ color:'#F97316',margin:'0 auto 12px' }} />
+        <h3 style={{ fontSize:16,fontWeight:700,color:'#101828',margin:0 }}>
+          {autoReasonRef.current && autoReasonRef.current !== TIME_UP ? autoReasonRef.current : 'Time is up'}
+        </h3>
+        <p style={{ fontSize:13,color:'#475467',marginTop:8,lineHeight:1.6,display:'flex',alignItems:'center',justifyContent:'center',gap:8 }}>
+          <Loader2 className="animate-spin" size={16} style={{ color:'#F97316' }} /> Submitting your answers…
+        </p>
+        {pendingNote}
       </>,
     )}
     {showFsCover && cover(

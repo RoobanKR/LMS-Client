@@ -11,6 +11,7 @@ import { showSuccessToast } from '@/components/ui/toastUtils'
 import { Settings2 } from 'lucide-react'
 import ClientWorkspaceSkeleton from '@/features/businessmanagement/ClientWorkspaceSkeleton'
 import { createQueryClient } from '@/lib/queryClient'
+import { startTokenKeeper } from '@/lib/tokenKeeper'
 import { buildQueryPersister, queryPersistOptions } from '@/lib/queryPersister'
 import { fetchCurrentUser } from '@/queries/auth'
 // The gate and the sidebar MUST resolve a permission key to the same route or
@@ -727,6 +728,10 @@ function AuthWrapper({ children }: { children: ReactNode }) {
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => createQueryClient())
+
+  // Renew the login token while the app is open, so a token from a login two
+  // days ago doesn't run out in the middle of a test (lib/tokenKeeper.ts).
+  useEffect(() => startTokenKeeper(), [])
 
   // Build the persister once. Returns `null` on the server (SSR has no
   // `localStorage`), in which case we fall back to a plain QueryClientProvider —

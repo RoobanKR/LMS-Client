@@ -8,6 +8,8 @@
 //   online + queue empty        → invisible (default; nothing to say).
 //   syncing / queue has items   → thin blue strip: "Syncing your last N…".
 //   offline                     → persistent orange strip.
+//   unauthorized (login ran out) → "log in again" dialog over the test
+//                                  (SessionExpiredDialog), whatever offlineOnly says.
 //
 // Rendered by the attempt page as a sibling of the exam content; positioned
 // fixed at top so the exam layout doesn't reshuffle when the banner appears.
@@ -15,6 +17,7 @@
 import React from "react";
 import { CloudOff, Loader2, CheckCircle2 } from "lucide-react";
 import { NetStatus } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/useAttemptSession";
+import SessionExpiredDialog from "./SessionExpiredDialog";
 
 interface Props {
   netStatus: NetStatus;
@@ -25,6 +28,10 @@ interface Props {
 }
 
 export default function ConnectionStatusBanner({ netStatus, queueCount, offlineOnly = false }: Props) {
+  // The server refused the login: nothing can be saved until the student logs
+  // in again. The answers stay queued on this device meanwhile.
+  if (netStatus === "unauthorized") return <SessionExpiredDialog />;
+
   // Priority: offline first (user needs to know NOW), then syncing (only
   // meaningful when the queue is non-empty), else invisible.
   const isOffline = netStatus === "offline";
