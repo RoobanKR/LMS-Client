@@ -1376,8 +1376,11 @@ function ExerciseResults({
       <Card
         toolbar={(
           <>
-            {/* Search + floating-label filters over the list */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-3 pt-1">
+            {/* Search + floating-label filters over the list. They wrap
+                inside their own area (flex-1, basis 0), so picking a filter
+                (the Clear button, a longer count) never pushes the count and
+                Preview & Print off the first line: those stay top-right. */}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-3 pt-1">
               <span className="relative">
                 <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
                 <input
@@ -1412,8 +1415,8 @@ function ExerciseResults({
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-subtle">
+            <div className="ml-auto flex shrink-0 items-center gap-2 self-start pt-1">
+              <span className="whitespace-nowrap text-xs text-subtle">
                 {sel.picked
                   ? `${sel.picked} of ${rows.length} selected`
                   : `${rows.length}${filtered ? ` of ${roster.length}` : ""} student${(filtered ? roster.length : rows.length) === 1 ? "" : "s"}`}
