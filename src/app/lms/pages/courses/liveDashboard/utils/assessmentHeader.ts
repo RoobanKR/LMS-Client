@@ -588,6 +588,51 @@ export const deriveAssessmentState = (args: {
   return null;
 };
 
+// ─── When the window shuts for good ─────────────────────────────────────────
+
+/**
+ * The moment no more work can come in: the end time, or the cut-off when late
+ * submission is on (answers between the two are accepted and flagged late —
+ * answer.js isLateSubmissionForExercise). Null when there is no usable end.
+ */
+export const windowCloseTime = (
+  endDate: string | null | undefined,
+  availabilityPeriod?: Loose | null,
+): number | null => {
+  const end = endDate ? new Date(endDate).getTime() : NaN;
+  if (!Number.isFinite(end)) return null;
+  const ap: Loose = availabilityPeriod || {};
+  const cut = ap.cutOffEnabled && ap.cutOffDate ? new Date(ap.cutOffDate).getTime() : NaN;
+  return Number.isFinite(cut) && cut > end ? cut : end;
+};
+
+// ─── Schedule status (the header's top-right date card) ─────────────────────
+
+export type ScheduleStatus = "upcoming" | "in_progress" | "completed";
+
+/**
+ * Where the availability window stands right now — by the clock alone, the
+ * same rule as the assessment card in Upload Resources (Assessment.tsx):
+ * before the start → Upcoming, from the start until the end → In Progress
+ * (no end set: stays In Progress), after the end → Completed. No usable
+ * start → null, and the card shows no status.
+ *
+ * Learner activity deliberately does not count (unlike deriveAssessmentState):
+ * students left at "Started" when the window closed must not make an ended
+ * test read as still running.
+ */
+export const deriveScheduleStatus = (
+  startDate?: string | null,
+  endDate?: string | null,
+  now: number = Date.now(),
+): ScheduleStatus | null => {
+  const start = startDate ? new Date(startDate).getTime() : NaN;
+  if (!Number.isFinite(start)) return null;
+  if (now < start) return "upcoming";
+  const end = endDate ? new Date(endDate).getTime() : NaN;
+  return Number.isFinite(end) && now > end ? "completed" : "in_progress";
+};
+
 // ─── Header metrics ─────────────────────────────────────────────────────────
 
 export interface HeaderMetrics {

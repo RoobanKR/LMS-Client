@@ -610,6 +610,30 @@ export const updateParticipantEnrollment = async (courseId: string, userId: stri
   }
 };
 
+/** Marks (or unmarks) people as trial participants of a course. A trial
+ *  learner takes every activity but is left out of every report, export,
+ *  print and attendance list. Applies to all their batches in the course. */
+export const setTrialParticipants = async (
+  courseId: string,
+  userIds: string[],
+  isTrial: boolean,
+  institutionId: string,
+  token: string,
+) => {
+  const response = await fetch(`${API_ORIGIN}/courses/${courseId}/trial-participants`, {
+    method: 'PUT',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'institution': institutionId,
+    },
+    body: JSON.stringify({ userIds, isTrial }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body?.message || 'Failed to update trial participants');
+  return body as { success: boolean; message: string; updated: string[]; notFound: string[] };
+};
+
 export const removeParticipantFromCourse = async (
   courseId: string,
   userId: string,

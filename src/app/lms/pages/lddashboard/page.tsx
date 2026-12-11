@@ -58,6 +58,7 @@ import { programCalendarApi } from "@/app/lms/pages/coursestructure/programcalen
 import { fetchAllPedagogyViews } from "@/app/lms/pages/coursestructure/pedagogy2/api/pedagogy";
 import CourseActionsMenu from "../coursestructure/components/CourseActionsMenu";
 import dynamic from "next/dynamic";
+import { withoutTrial } from "@/lib/trialParticipants";
 
 /* The real screens, hosted in this shell instead of navigated to. Loaded on
    demand: each is a large client bundle and none of them is needed until a
@@ -3503,7 +3504,8 @@ function useCourseAttendance(courseId: string) {
     (async () => {
       try {
         const [rc, rec] = await Promise.all([authGet(`/getAll/courses-data/${courseId}`), authGet(`/attendance/get/${courseId}`)]);
-        const cd = rc?.data ?? rc ?? {};
+        // Trial participants stay out of attendance (lib/trialParticipants).
+        const cd = withoutTrial(rc?.data ?? rc ?? {});
         const seen = new Set<string>(); const students: any[] = [];
         (cd.batchAndParticipants || []).forEach((b: any) => (b.users || []).forEach((u: any) => {
           const su = u.user || u; const id = String(su._id || u._id || "");
@@ -5279,7 +5281,8 @@ function useAttReport(courseId: string) {
     (async () => {
       try {
         const [rc, rec] = await Promise.all([authGet(`/getAll/courses-data/${courseId}`), authGet(`/attendance/get/${courseId}`)]);
-        const cd = rc?.data ?? rc ?? {};
+        // Trial participants stay out of attendance (lib/trialParticipants).
+        const cd = withoutTrial(rc?.data ?? rc ?? {});
         const seen = new Set<string>(); const students: any[] = []; const batches: { id: string; name: string }[] = [];
         (cd.batchAndParticipants || []).forEach((b: any) => {
           batches.push({ id: String(b._id || ""), name: b.batchName || b.name || "Batch" });

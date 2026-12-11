@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/queryKeys";
 import { http } from "@/lib/http";
+import { withoutTrial } from "@/lib/trialParticipants";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The course roster — `GET /getAll/courses-data/:courseId?roster=1`.
@@ -109,6 +110,7 @@ export const isStudentUser = (user: unknown): boolean => {
 };
 
 /** `batchAndParticipants[].users[]` flattened to the enrollment entries, in
- *  batch-then-user order. */
+ *  batch-then-user order. Trial participants are left out: every caller
+ *  counts learners for a report (lib/trialParticipants). */
 export const rosterEnrollments = (roster?: CourseRoster): RosterEnrollment[] =>
-  (roster?.batchAndParticipants || []).flatMap((b) => b?.users || []);
+  (withoutTrial(roster)?.batchAndParticipants || []).flatMap((b) => b?.users || []);

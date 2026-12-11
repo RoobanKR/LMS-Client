@@ -151,7 +151,7 @@ export const LAYOUT_FIELDS: Record<PrintLayout, { fields: FieldRow[]; defaults: 
       { key: "dates", label: "Dates", scope: "client", column: "Dates", dataKey: "dates" },
       { key: "questions", label: "Questions", scope: "service", column: "Questions", dataKey: "questions" },
       { key: "totalMarks", label: "Total Marks", scope: "service", column: "Total Marks", dataKey: "totalMarks" },
-      { key: "attempted", label: "Attempted", scope: "service", column: "Attempted", dataKey: "attempted" },
+      { key: "attempted", label: "Students", scope: "service", column: "Students", dataKey: "attempted" },
       { key: "completed", label: "Completed", scope: "service", column: "Completed", dataKey: "completed" },
       { key: "avg", label: "Average %", scope: "service", column: "Avg %", dataKey: "avg" },
     ],
@@ -349,6 +349,31 @@ export interface StudentLine {
   phase: string;
   batchId: string;
   batch: string;
+}
+
+/** One exercise's sheet: each student ONCE, as the screen and the printout
+ *  list them. A student in two batches (Phase II's and Phase III's, say) has
+ *  a line under each; the sheet keeps the one that fits the exercise best —
+ *  a picked batch first, then a batch the exercise was set for, then one in
+ *  the exercise's phase — else the first. Lines keep their order. Keeping
+ *  every batch's line repeated those students on the Excel sheet. */
+export function exerciseSheetLines(
+  lines: StudentLine[],
+  exercise: Pick<ReportExercise, "batchIds">,
+  exercisePhase: string,
+  pickedBatches: string[],
+): StudentLine[] {
+  const misfit = (l: StudentLine) =>
+    (pickedBatches.length && !pickedBatches.includes(l.batchId) ? 4 : 0)
+    + (exercise.batchIds && !exercise.batchIds.has(l.batchId) ? 2 : 0)
+    + (l.phase !== exercisePhase ? 1 : 0);
+  const best = new Map<string, StudentLine>();
+  for (const l of lines) {
+    const held = best.get(l.student.id);
+    if (!held || misfit(l) < misfit(held)) best.set(l.student.id, l);
+  }
+  const keep = new Set(best.values());
+  return lines.filter((l) => keep.has(l));
 }
 
 /** By Student, totals: the same lines the list shows, in its order. Each

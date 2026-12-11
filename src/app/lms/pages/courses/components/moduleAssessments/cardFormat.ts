@@ -63,10 +63,10 @@ const num = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
-const LEVELS = ["easy", "medium", "hard"] as const;
-type Level = (typeof LEVELS)[number];
+export const LEVELS = ["easy", "medium", "hard"] as const;
+export type Level = (typeof LEVELS)[number];
 
-function levelCountsOf(cfg: any): Record<Level, number> | null {
+export function levelCountsOf(cfg: any): Record<Level, number> | null {
   if (!cfg) return null;
   const t = cfg.questionConfigType;
   const raw = t === "levelBased" ? cfg.levelBasedCounts
@@ -78,7 +78,7 @@ function levelCountsOf(cfg: any): Record<Level, number> | null {
   return counts.easy + counts.medium + counts.hard > 0 ? counts : null;
 }
 
-function levelTotalMarks(cfg: any, level: Level, count: number): number | null {
+export function levelTotalMarks(cfg: any, level: Level, count: number): number | null {
   const s = cfg?.scoreSettings?.levelScoringConfiguration?.[level] || cfg?.levelScoring?.[level];
   if (!s) return null;
   if (s.type === "level_specific" && num(s.marksPerQuestion) > 0) return count * num(s.marksPerQuestion);
@@ -87,7 +87,7 @@ function levelTotalMarks(cfg: any, level: Level, count: number): number | null {
   return null;
 }
 
-const isSectionBased = (ex: any): boolean => ex?.exerciseType === "SectionBased" || ex?.isSectionBased === true;
+export const isSectionBased = (ex: any): boolean => ex?.exerciseType === "SectionBased" || ex?.isSectionBased === true;
 
 const entriesOf = (v: any): any[] =>
   Array.isArray(v) ? v
@@ -120,8 +120,8 @@ function sectionMarks(s: any): number {
   return m;
 }
 
-/** All sections' marks; a total kept on `sections` fills a config that has none. */
-function sectionsTotal(ex: any): number {
+/** Each section with its marks; a total kept on `sections` fills a config that has none. */
+export function sectionList(ex: any): { name: string; marks: number; section: unknown }[] {
   const configs = ex?.sectionConfigs ? entriesOf(ex.sectionConfigs) : entriesOf(ex?.sections);
   const extra = ex?.sectionConfigs ? entriesOf(ex?.sections) : [];
   const byKey = new Map<string, number>();
@@ -129,15 +129,15 @@ function sectionsTotal(ex: any): number {
     const tm = num(d.totalMarks);
     if (tm > 0) [d.name, d.sectionName, d._recordKey, d.id, d.sectionId].filter(Boolean).forEach((k: any) => byKey.set(String(k), tm));
   }
-  return configs.reduce((sum: number, s: any, i: number) => {
+  return configs.map((s: any, i: number) => {
+    const name = s.name || s.sectionName || s._recordKey || s.id || s.sectionId || `Section ${i + 1}`;
     let m = sectionMarks(s);
     if (!(m > 0)) {
-      const name = s.name || s.sectionName || s._recordKey || s.id || s.sectionId || `Section ${i + 1}`;
       const key = s._recordKey || s.id || s.sectionId || name;
       m = byKey.get(String(name)) ?? byKey.get(String(key)) ?? m;
     }
-    return sum + m;
-  }, 0);
+    return { name: String(name), marks: m, section: s };
+  });
 }
 
 function bucketMarks(qc: any): number {
@@ -159,7 +159,7 @@ function bucketMarks(qc: any): number {
 function totalMarksOf(ex: any): number | null {
   if (!ex || ex.isGraded === false) return null;
   if (isSectionBased(ex)) {
-    const sum = sectionsTotal(ex);
+    const sum = sectionList(ex).reduce((total, s) => total + s.marks, 0);
     if (sum > 0) return sum;
   }
   const info = ex.exerciseInformation || {};

@@ -15,9 +15,11 @@ import {
 } from "lucide-react";
 
 import {
+  deriveScheduleStatus,
   formatDateTime,
   type AssessmentChip,
   type AssessmentDetails,
+  type ScheduleStatus,
 } from "../utils/assessmentHeader";
 
 // Re-export so existing importers (SessionDetail) don't need to change their
@@ -38,6 +40,9 @@ export interface AssessmentReportHeaderProps {
   title: string;
   chips: AssessmentChip[];
   startDate: string | null;
+  /** End of the availability window. With startDate it drives the status in
+   *  the top-right card (Upcoming / In Progress / Completed). */
+  endDate?: string | null;
   counts: LearnerCounts;
   imageUrl?: string;
   /** Optional — when passed the info icon appears to the right of the
@@ -65,6 +70,25 @@ function MetricBlock({ value, label, icon }: MetricBlockProps) {
       </div>
     </div>
   );
+}
+
+// Same labels and colour families as the assessment card's status badge
+// (ModuleAssessmentsView), so a test reads the same in both places.
+const SCHEDULE_STATUS: Record<ScheduleStatus, { label: string; pill: string; dot: string }> = {
+  upcoming:    { label: "Upcoming",    pill: "bg-blue-50 text-blue-700",       dot: "bg-blue-500" },
+  in_progress: { label: "In Progress", pill: "bg-orange-50 text-orange-700",   dot: "bg-orange-500" },
+  completed:   { label: "Completed",   pill: "bg-emerald-50 text-emerald-700", dot: "bg-emerald-500" },
+};
+
+/** The clock, re-read every 30 s so a dashboard left open flips its status
+ *  when the window opens or closes, without a reload. */
+function useNow(intervalMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(t);
+  }, [intervalMs]);
+  return now;
 }
 
 const PANEL_WIDTH = 680;   // requested "620–720px" range midpoint
@@ -511,10 +535,17 @@ export default function AssessmentReportHeader({
   title,
   chips: _chips,
   startDate,
+  endDate = null,
   counts,
   imageUrl = "/active-images/result.png",
   details,
 }: AssessmentReportHeaderProps) {
+  const now = useNow();
+  const status = deriveScheduleStatus(startDate, endDate, now);
+  const statusStyle = status ? SCHEDULE_STATUS[status] : null;
+  const dateLabelCls = "self-center text-[9px] font-semibold uppercase tracking-[0.1em] text-slate-500";
+  const dateValueCls = "whitespace-nowrap text-[10.5px] font-semibold text-slate-900";
+
   return (
     <section
       className="relative min-h-[158px] overflow-hidden rounded-xl border border-indigo-100 bg-[#f2f1ff] lg:h-[158px]"
@@ -587,18 +618,31 @@ export default function AssessmentReportHeader({
         </div>
       </div>
 
+      {/* Status by the clock (Upcoming / In Progress / Completed), then the
+          window itself. It used to read "Started <start>" forever — even
+          for a test whose window had long closed. */}
       {startDate && (
-        <div className="absolute right-4 top-3 z-20 hidden items-center gap-2 rounded-xl border border-white/80 bg-white/90 px-3 py-2 shadow-sm backdrop-blur-md lg:flex">
+        <div className="absolute right-4 top-3 z-20 hidden items-start gap-2 rounded-xl border border-white/80 bg-white/90 px-3 py-2 shadow-sm backdrop-blur-md lg:flex">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50">
             <CalendarDays size={14} className="text-indigo-600" />
           </div>
-          <div>
-            <div className="text-[9px] font-semibold uppercase tracking-[0.1em] text-slate-500">
-              Started
-            </div>
-            <div className="mt-0.5 whitespace-nowrap text-[10.5px] font-semibold text-slate-900">
-              {formatDateTime(startDate)}
-            </div>
+          <div className="min-w-0">
+            {statusStyle && (
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-[1px] text-[10px] font-semibold ${statusStyle.pill}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`} aria-hidden="true" />
+                {statusStyle.label}
+              </span>
+            )}
+            <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-2 gap-y-0.5">
+              <dt className={dateLabelCls}>Start</dt>
+              <dd className={dateValueCls}>{formatDateTime(startDate)}</dd>
+              {endDate && (
+                <>
+                  <dt className={dateLabelCls}>End</dt>
+                  <dd className={dateValueCls}>{formatDateTime(endDate)}</dd>
+                </>
+              )}
+            </dl>
           </div>
         </div>
       )}

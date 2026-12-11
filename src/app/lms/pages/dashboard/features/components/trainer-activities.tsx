@@ -8,6 +8,7 @@ import { getToken } from "@/lib/session";
 import { useUserId } from "@/features/ld-dashboard/hooks/use-ld-dashboard";
 import type { StudentProgress } from "@/app/lms/pages/courses/liveDashboard/types/liveDashboard.types";
 import type { CoursePerfRow } from "../hooks/use-trainer-dashboard";
+import { withoutTrial } from "@/lib/trialParticipants";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com";
 
@@ -157,7 +158,11 @@ export function TrainerActivities({ courses, batchIdByCourse }: { courses: Cours
             params: batchId ? { batchId } : undefined,
             headers: token ? { Authorization: `Bearer ${token}` } : undefined,
           });
-          return response.data;
+          // Trial participants stay out of these progress counts
+          // (lib/trialParticipants).
+          return response.data?.data
+            ? { ...response.data, data: withoutTrial(response.data.data) }
+            : response.data;
         },
       };
     }),

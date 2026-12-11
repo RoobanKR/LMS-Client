@@ -19,6 +19,7 @@ import {
   type GradeBand,
 } from "@/app/lms/pages/courses/liveDashboard/utils/computeStudentMarks";
 import type { ExerciseView } from "./reportApi";
+import { withoutTrial } from "@/lib/trialParticipants";
 
 type Loose = Record<string, any>;
 
@@ -60,6 +61,9 @@ export interface ReportExercise {
   /** "Coding Test" — the key made readable. */
   subcategory: string;
   module: string;
+  /** The module's id (its title when it has none) — what the Module report
+   *  groups by, so two modules of the same name stay apart. */
+  moduleId: string;
   /** The module's phase name ("Phase III"); "" for a module saved before
    *  phases existed, which the report counts as the first phase. */
   phase: string;
@@ -176,6 +180,11 @@ export const humanize = (key: string): string =>
 
 export const round1 = (n: number): number => Math.round(n * 10) / 10;
 
+/** A module's assessment: You Do › Assessment, whose key is stored misspelt
+ *  ("assesment") and, on older courses, spelt right. */
+export const isAssessment = (ex: { subcategoryKey: string }): boolean =>
+  /^assess?ments?$/i.test((ex.subcategoryKey || "").trim());
+
 export const formatPercent = (pct: number | null): string =>
   pct == null ? "—" : `${round1(pct)}%`;
 
@@ -189,9 +198,81 @@ export const formatDate = (iso: string | null): string => {
   return d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
 };
 
+// ─── When an exercise ran ───────────────────────────────────────────────────
+// A report is read and filed by when the assessment ran, not by when it was
+// downloaded, so the printouts, the Excel and their file names carry the
+// exercises' start date and time.
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** "09-Dec-2026" */
+const dayText = (d: Date) => `${pad2(d.getDate())}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
+/** "10:00 AM" */
+const timeText = (d: Date) => {
+  const h = d.getHours();
+  return `${pad2(h % 12 || 12)}:${pad2(d.getMinutes())} ${h < 12 ? "AM" : "PM"}`;
+};
+
+/** "09-Dec-2026, 10:00 AM"; "" without a (valid) date. */
+export const startDateTime = (iso: string | null | undefined): string => {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return "";
+  const d = new Date(t);
+  return `${dayText(d)}, ${timeText(d)}`;
+};
+
+/** When an exercise is scheduled: "09-Dec-2026, 03:40 PM – 04:40 PM" (one
+ *  day), "09-Dec-2026, 03:40 PM – 10-Dec-2026, 09:00 AM", or the start alone;
+ *  "" without a start. */
+export function scheduleText(start: string | null | undefined, end?: string | null): string {
+  const s = start ? Date.parse(start) : NaN;
+  if (Number.isNaN(s)) return "";
+  const a = new Date(s);
+  const e = end ? Date.parse(end) : NaN;
+  if (Number.isNaN(e)) return `${dayText(a)}, ${timeText(a)}`;
+  const b = new Date(e);
+  return dayText(a) === dayText(b)
+    ? `${dayText(a)}, ${timeText(a)} – ${timeText(b)}`
+    : `${dayText(a)}, ${timeText(a)} – ${dayText(b)}, ${timeText(b)}`;
+}
+
+export interface RunDate {
+  /** "09-Dec-2026, 10:00 AM", "09-Dec-2026, 10:00 AM – 02:00 PM" (one day)
+   *  or "01-Dec-2026 – 09-Dec-2026". */
+  text: string;
+  /** The same for a file name: "09-Dec-2026-10-00-AM", "01-Dec-2026-to-09-Dec-2026". */
+  file: string;
+  /** More than one start. */
+  range: boolean;
+}
+
+/** When a set of exercises started — null when none has a start date. */
+export function runDateOf(exercises: { startDate: string | null }[]): RunDate | null {
+  const times = exercises
+    .map((ex) => (ex.startDate ? Date.parse(ex.startDate) : NaN))
+    .filter((t) => !Number.isNaN(t))
+    .sort((a, b) => a - b);
+  if (!times.length) return null;
+  const first = new Date(times[0]);
+  const last = new Date(times[times.length - 1]);
+  const slug = (s: string) => s.replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "");
+  if (first.getTime() === last.getTime()) {
+    const text = `${dayText(first)}, ${timeText(first)}`;
+    return { text, file: slug(text), range: false };
+  }
+  if (dayText(first) === dayText(last)) {
+    return {
+      text: `${dayText(first)}, ${timeText(first)} – ${timeText(last)}`,
+      file: slug(`${dayText(first)} ${timeText(first)}`),
+      range: true,
+    };
+  }
+  return { text: `${dayText(first)} – ${dayText(last)}`, file: `${dayText(first)}-to-${dayText(last)}`, range: true };
+}
+
 // Mirrors the Live Dashboard's scale fallback, which lives unexported beside
 // getExerciseGradeBands; kept in step with it by hand.
-const DEFAULT_GRADE_BANDS: GradeBand[] = [
+export const DEFAULT_GRADE_BANDS: GradeBand[] = [
   { label: "Poor", fromPercent: 0, toPercent: 40 },
   { label: "Average", fromPercent: 40, toPercent: 60 },
   { label: "Good", fromPercent: 60, toPercent: 80 },
@@ -223,7 +304,7 @@ const miniCourseFor = (section: Section, exercise: Loose): Loose => ({
 
 // ─── Exercises ──────────────────────────────────────────────────────────────
 
-type Place = { module: string; phase: string; subModule: string; topic: string; subTopic: string };
+type Place = { module: string; moduleId: string; phase: string; subModule: string; topic: string; subTopic: string };
 
 /** Every We Do / You Do exercise in the course, in syllabus order, as the
  *  batches see them. `views` is one course payload per batch (or a single
@@ -329,21 +410,22 @@ function collectView(view: ExerciseView, viewIdx: number, byId: Map<string, Repo
 
   for (const mod of courseData.modules as Loose[]) {
     const module = text(mod?.title);
+    const moduleId = idOf(mod?._id) || module;
     const phase = text(mod?.phase);
-    take(mod?.pedagogy, { module, phase, subModule: "", topic: "", subTopic: "" });
+    take(mod?.pedagogy, { module, moduleId, phase, subModule: "", topic: "", subTopic: "" });
     const topicsUnder = (topics: Loose[] | undefined, subModule: string) => {
       for (const topic of topics || []) {
         const topicName = text(topic?.title);
-        take(topic?.pedagogy, { module, phase, subModule, topic: topicName, subTopic: "" });
+        take(topic?.pedagogy, { module, moduleId, phase, subModule, topic: topicName, subTopic: "" });
         for (const st of topic?.subTopics || []) {
-          take(st?.pedagogy, { module, phase, subModule, topic: topicName, subTopic: text(st?.title) });
+          take(st?.pedagogy, { module, moduleId, phase, subModule, topic: topicName, subTopic: text(st?.title) });
         }
       }
     };
     topicsUnder(mod?.topics, "");
     for (const sub of mod?.subModules || []) {
       const subModule = text(sub?.title);
-      take(sub?.pedagogy, { module, phase, subModule, topic: "", subTopic: "" });
+      take(sub?.pedagogy, { module, moduleId, phase, subModule, topic: "", subTopic: "" });
       topicsUnder(sub?.topics, subModule);
     }
   }
@@ -369,10 +451,11 @@ const isStudent = (user: Loose | null | undefined): boolean => {
 export const batchLabel = (batch: Loose | null | undefined): string =>
   [text(batch?.phase), text(batch?.batchName)].filter(Boolean).join(" · ");
 
-/** Enrolled students, one entry each even when enrolled in several batches. */
+/** Enrolled students, one entry each even when enrolled in several batches.
+ *  Trial participants are left out (see lib/trialParticipants). */
 export function collectStudents(courseData: Loose | null | undefined): ReportStudent[] {
   const byId = new Map<string, ReportStudent>();
-  for (const batch of (courseData?.batchAndParticipants || []) as Loose[]) {
+  for (const batch of (withoutTrial(courseData)?.batchAndParticipants || []) as Loose[]) {
     const batchName = batchLabel(batch);
     const batchId = idOf(batch?._id);
     for (const participant of (batch?.users || []) as Loose[]) {

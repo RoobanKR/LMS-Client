@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/queryKeys'
-import { fetchUsers, addUser, addParticipantsToCourse, removeParticipantFromCourse, removeMultipleParticipantsFromCourse, updateParticipantEnrollment } from '@/app/lms/pages/usermanagement/api/userService'
+import { fetchUsers, addUser, addParticipantsToCourse, removeParticipantFromCourse, removeMultipleParticipantsFromCourse, updateParticipantEnrollment, setTrialParticipants } from '@/app/lms/pages/usermanagement/api/userService'
 import { fetchRoles } from '@/apiServices/rolesApi'
 import { userPermission } from '@/apiServices/tokenVerify'
 import { UserModals } from '@/app/lms/pages/usermanagement/components/UserModals'
@@ -641,6 +641,10 @@ export default function EnrollmentTab({
       return {
         user: userData,
         status: enrollment.status || 'active',
+        // Trial (test) participant: the table tags and tints the row, offers
+        // Remove Trial, and filters on it. Dropping it here left every row
+        // reading as not-trial, so "Mark as Trial" was all it ever offered.
+        isTrial: enrollment.isTrial === true,
         batchId: enrollment.batchId || '',
         batchName: enrollment.batchName || '',
         enableEnrolmentDates: false,
@@ -934,6 +938,27 @@ export default function EnrollmentTab({
     },
     onError: (error: any) => {
       showErrorToast(error.message || "Failed to update enrollment. Please try again.")
+    }
+  })
+
+  // Trial participants: take every activity, left out of every report and
+  // attendance list. Set course-wide (all their batches) — see the server's
+  // utils/trialUsers.
+  const trialMutation = useMutation({
+    mutationFn: async ({ userIds, isTrial }: { userIds: string[], isTrial: boolean }) => {
+      if (!token || !institutionId || !courseId) {
+        throw new Error('Missing required data')
+      }
+      return await setTrialParticipants(courseId, userIds, isTrial, institutionId, token)
+    },
+    onSuccess: (data) => {
+      showSuccessToast(data.message || 'Trial updated')
+      setSelectedUsersToRemove([])
+      refetchCourseData()
+      queryClient.invalidateQueries({ queryKey: ['courseData', courseId] })
+    },
+    onError: (error: Error) => {
+      showErrorToast(error.message || 'Failed to update trial participants. Please try again.')
     }
   })
 
@@ -1399,6 +1424,8 @@ function calculateDuration(startDate: string, endDate: string): string {
         onToggleStatus={(userId, status) =>
           updateEnrollmentMutation.mutate({ userId, enrollmentData: { status } })}
         isTogglingStatus={updateEnrollmentMutation.isPending}
+        onSetTrial={(userIds, isTrial) => trialMutation.mutate({ userIds, isTrial })}
+        isSettingTrial={trialMutation.isPending}
         onRemoveUser={(userId) => {
           const user = allParticipants.find((u: { id: string; _id: string }) => u.id === userId || u._id === userId)
           if (user) {

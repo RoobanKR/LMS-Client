@@ -348,6 +348,45 @@ export function PreviewPage({
                                         </tr>
                                     )
                                 }
+                                if (line.grid) {
+                                    // An appendix row (Grade Scale): its own
+                                    // columns across the table's full width.
+                                    const g = line.grid
+                                    return (
+                                        <tr key={rowIndex}>
+                                            <td colSpan={headers.length} style={{ padding: 0, border: 'none' }}>
+                                                <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                                                    <colgroup>{g.widths.map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+                                                    <tbody>
+                                                        <tr>
+                                                            {g.cells.map((text, i) => {
+                                                                const tinted = !g.head && (g.fillAll || i === 0)
+                                                                return (
+                                                                    <td
+                                                                        key={i}
+                                                                        style={{
+                                                                            border: '1px solid #a6b4c5',
+                                                                            padding: '1px 4px',
+                                                                            minHeight: `${REPORT_ROW_MM}mm`,
+                                                                            height: `${REPORT_ROW_MM}mm`,
+                                                                            background: g.head ? '#5a7690' : tinted && g.fill ? g.fill : undefined,
+                                                                            color: g.head ? '#fff' : tinted && g.color ? g.color : undefined,
+                                                                            fontWeight: g.head || g.bold ? 700 : undefined,
+                                                                            textAlign: i > 0 ? 'center' : 'left',
+                                                                            wordBreak: 'break-word',
+                                                                            overflowWrap: 'anywhere',
+                                                                            verticalAlign: 'middle',
+                                                                        }}
+                                                                    >{text}</td>
+                                                                )
+                                                            })}
+                                                        </tr>
+                                                    </tbody>
+                                                </table>
+                                            </td>
+                                        </tr>
+                                    )
+                                }
                                 /* Render each non-null cell of the row. A
                                  * null cell is covered by a rowSpan from a
                                  * previous row on this page and must be

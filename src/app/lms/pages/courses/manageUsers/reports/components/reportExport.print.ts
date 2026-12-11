@@ -11,7 +11,7 @@ export const buildPrintableHtml = (ctx: ExportContext, title: string) => {
     reportMode, assessmentName, metaItems, filteredRows,
     activeSummaryCols, activeDetailCols, sectionMode,
     pageLayout, customStudentsPerPage,
-    buildAllBreakdowns, groupBreakdownBySection,
+    buildAllBreakdowns, groupBreakdownBySection, schedule,
   } = ctx;
 
   const escape = (v: any) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -93,7 +93,7 @@ export const buildPrintableHtml = (ctx: ExportContext, title: string) => {
   return `
 <!doctype html><html><head>
 <meta charset="utf-8" />
-<title>${escape(title)}</title>
+<title>${escape([assessmentName || "Assessment", title, schedule?.file].filter(Boolean).join(" - "))}</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Poppins, sans-serif; color: #111; padding: 24px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
@@ -119,7 +119,7 @@ export const buildPrintableHtml = (ctx: ExportContext, title: string) => {
   @media print { body { padding: 12px; } }
 </style></head><body>
 <h1>${escape(assessmentName || "Assessment")}</h1>
-<div class="sub">${escape(title)} · Generated ${new Date().toLocaleString("en-GB")}</div>
+<div class="sub">${escape(title)} · ${escape(schedule ? `Scheduled ${schedule.text}` : `Generated ${new Date().toLocaleString("en-GB")}`)}</div>
 ${body}
 </body></html>`;
 };

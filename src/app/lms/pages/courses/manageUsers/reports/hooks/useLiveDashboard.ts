@@ -43,6 +43,8 @@ export function useLiveDashboard({
   //    listeners never read stale closures. ──────────────────────────────────
   const onUpdateRef = useRef<(p: DashboardStudentUpdate) => void>(() => {});
   const onJoinedRef = useRef<(p: DashboardStudentJoined) => void>(() => {});
+  // Trial participants the server left out of the list (excludedIds).
+  const excludedRef = useRef<Set<string>>(new Set());
 
   // Update ONLY the matching row (functional update keeps other rows' refs).
   const handleStudentUpdate = useCallback((p: DashboardStudentUpdate) => {
@@ -56,6 +58,8 @@ export function useLiveDashboard({
   }, []);
 
   const handleStudentJoined = useCallback((p: DashboardStudentJoined) => {
+    // Trial participants the server left out stay out (lib/trialParticipants).
+    if (excludedRef.current.has(String(p.id))) return;
     setStudents(prev => {
       if (prev.some(s => s.id === p.id)) {
         // already present → merge instead of duplicating
@@ -93,6 +97,7 @@ export function useLiveDashboard({
         if (!res.ok) throw new Error(`Failed to load dashboard (${res.status})`);
         const data: LiveDashboardResponse = await res.json();
         if (cancelled) return;
+        excludedRef.current = new Set(((data as { excludedIds?: string[] }).excludedIds || []).map(String));
         setStudents(data.students || []);
         setTotalStudents(data.totalStudents ?? (data.students?.length || 0));
         setAssessmentName(data.assessmentName || "");

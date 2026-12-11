@@ -54,6 +54,7 @@ import QuestionBankSelector from "../../components/questionforms/mcq/QuestionBan
 import { API_ORIGIN } from '@/lib/apiBase'
 import StudentMultiFilePreview from './StudentMultiFilePreview';
 import StudentDbPreview from './StudentDbPreview';
+import ExerciseDetailsModal from './ExerciseDetailsModal';
 import StudentFrontendPreview from './StudentFrontendPreview';
 
 // ─── Design tokens (parity with QuestionsView) ────────────────────────────────
@@ -3323,6 +3324,8 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
   // list. Resubmit resets the workflow to step 1 (in_progress) and flips every
   // question approval back to pending on the server.
   const [rejectionViewer, setRejectionViewer] = useState<Exercise | null>(null);
+  // Row menu "View details": a read-only look at the whole record.
+  const [detailsExercise, setDetailsExercise] = useState<Exercise | null>(null);
   const [resubmittingId, setResubmittingId] = useState<string | null>(null);
   const handleResubmit = async (ex: Exercise) => {
     if (resubmittingId) return;
@@ -4027,6 +4030,17 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-72" style={{ ...JKT, border: '1px solid #e4e4ed', boxShadow: '0 8px 32px rgba(26,26,46,0.14)' }}>
+
+            {/* View details — read-only, so it is there whatever the
+                exercise's state, complete or not. */}
+            <DropdownMenuItem
+              onClick={() => setDetailsExercise(exercise)}
+              className="cursor-pointer text-xs gap-2"
+              style={{ color: '#1a1a2e', fontFamily: JKT.fontFamily }}>
+              <Info className="h-3.5 w-3.5" style={{ color: '#64748b' }} />
+              View details
+            </DropdownMenuItem>
+            <div style={{ height: 1, background: 'rgba(15,23,42,0.06)', margin: '4px 0' }} aria-hidden />
 
             {/* NEW: Mock Preview - Only show when exercise is complete */}
             {exerciseComplete && exercise.questions && exercise.questions.length > 0 && (
@@ -5201,6 +5215,19 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
           </div>
         );
       })()}
+
+      {/* Row menu › View details — reads the row's record, changes nothing.
+          Status is the row's own Status badge (getExerciseStatus). */}
+      <ExerciseDetailsModal
+        exercise={detailsExercise}
+        onClose={() => setDetailsExercise(null)}
+        noun={emptyNoun}
+        status={detailsExercise
+          ? (getExerciseStatus(detailsExercise) === 'Completed'
+            ? { label: 'Complete', tone: 'success' }
+            : { label: 'Incomplete', tone: 'danger' })
+          : null}
+      />
     </div>
   );
 };

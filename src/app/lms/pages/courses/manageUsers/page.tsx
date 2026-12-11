@@ -24,11 +24,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useSectionHref } from "@/lib/sectionRoute";
 import ReactDOM from "react-dom";
 import { toast } from "react-hot-toast";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   ArrowLeft, Users, ClipboardList, MoreVertical, Lock, X, AlertTriangle,
   Search, RefreshCw, CheckCircle, Send, MonitorPlay, ClipboardCheck,
-  MessageSquare, Filter, Info, Loader2, FileText, RotateCcw, SearchX,
+  MessageSquare, Info, Loader2, FileText, RotateCcw, SearchX,
 } from "lucide-react";
 import { retestApi, type RetestRequestRecord, type EnrolledStudent } from "@/app/lms/pages/courses/coursesdetailedview/api/retest";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,6 +39,11 @@ import type { StatusPillTone } from "@/app/lms/shared/ui/StatusPill";
 import TableFooter from "@/app/lms/shared/listing/TableFooter";
 import { UserAvatar } from "@/app/lms/pages/usermanagement/components/UserAvatar";
 import { Loading } from "@/components/loading-ui/loading";
+import { useHasPassed } from "@/app/lms/pages/courses/liveDashboard/hooks/useHasPassed";
+import {
+  applyLiveEvent, closedByTime, nextFlip, rowStatus,
+  type LiveEvent, type RowStatus,
+} from "./attemptStatus";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const formatDateTime = (d?: string | null): string => {
@@ -56,18 +61,19 @@ const toLocalInput = (d: Date): string => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-// Enrolled-student exerciseProgress.status → StatusPill tone + label. Same
-// three-way UX as the Dashboard: Not Submitted / In Progress / Submitted.
-// `evaluated` / `completed` / `submitted` all collapse to a single green
-// "Submitted" so trainers don't have to distinguish trivially-different
-// server states in the table.
-const studentStatusPill = (raw?: string | null): { tone: StatusPillTone; label: string } => {
-  const s = (raw || "").toLowerCase();
-  if (s === "evaluated" || s === "completed" || s === "submitted")
-    return { tone: "success", label: "Submitted" };
-  if (s === "in_progress")
-    return { tone: "brand", label: "In Progress" };
-  return { tone: "neutral", label: "Not Submitted" };
+// Row status (./attemptStatus) → StatusPill tone + label.
+const STATUS_PILL: Record<RowStatus, { tone: StatusPillTone; label: string }> = {
+  completed:   { tone: "success", label: "Completed" },
+  in_progress: { tone: "brand",   label: "In Progress" },
+  not_started: { tone: "neutral", label: "Not Started" },
+};
+
+// "11 Dec, 02:30 pm" — the unlock-window note under a row's status.
+const formatShort = (d?: string | null): string => {
+  if (!d) return "";
+  const t = new Date(d);
+  if (Number.isNaN(t.getTime())) return "";
+  return t.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true });
 };
 
 const requestStatusPill = (raw?: string | null): { tone: StatusPillTone; label: string } => {
@@ -302,22 +308,33 @@ function emitWithAck(event: string, payload: Record<string, any>) {
 }
 
 // ─── Status filter options ────────────────────────────────────────────────────
-// Same three-way UX as the Dashboard, keyed to the retest API's raw
-// `exerciseProgress.status` vocabulary via `bucketStatus`.
-type StatusFilterValue = "all" | "not_started" | "in_progress" | "submitted";
+// The same three statuses the table shows (./attemptStatus).
+type StatusFilterValue = "all" | RowStatus;
 const STATUS_FILTER_OPTIONS: { value: StatusFilterValue; label: string }[] = [
   { value: "all",          label: "All statuses" },
-  { value: "not_started",  label: "Not Submitted" },
-  { value: "in_progress",  label: "In Progress"   },
-  { value: "submitted",    label: "Submitted"     },
+  { value: "not_started",  label: "Not Started" },
+  { value: "in_progress",  label: "In Progress" },
+  { value: "completed",    label: "Completed"   },
 ];
 
-const bucketStatus = (raw?: string | null): Exclude<StatusFilterValue, "all"> => {
-  const s = (raw || "").toLowerCase();
-  if (s === "evaluated" || s === "completed" || s === "submitted") return "submitted";
-  if (s === "in_progress") return "in_progress";
-  return "not_started";
-};
+// Batch filter value for students who are on no batch of the course.
+const NO_BATCH = "__no_batch__";
+
+const FILTER_SELECT =
+  "h-9 w-auto min-w-[140px] max-w-[200px] pl-3 pr-8 rounded-control border border-hairline-strong bg-surface text-sm text-body focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150";
+// A dropdown with a filter set reads as on, like the old Filter button did.
+const FILTER_ON = "border-brand text-brand-strong bg-brand-wash";
+
+// The Live Dashboard's socket events that can move a row (see the effect in
+// ManageUsersInner). `dashboard:student_reset` comes from Unlock.
+type StudentUpdateEvent = LiveEvent & { studentId?: string };
+type StudentJoinedEvent = LiveEvent & { id?: string };
+
+// One empty list for "not loaded yet", so memos keyed on it stay put.
+const NO_STUDENTS: EnrolledStudent[] = [];
+
+// setTimeout fires at once past ~24.8 days; a far-off flip is re-checked hourly.
+const MAX_WAIT_MS = 60 * 60 * 1000;
 
 // Fixed page size — matches User Management + the student Feedback list, so
 // every listing surface in the app paginates at the same rhythm.
@@ -410,7 +427,7 @@ function ManageUsersInner() {
     gcTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
-  const students = studentsQuery.data ?? [];
+  const students = studentsQuery.data ?? NO_STUDENTS;
   const requests = requestsQuery.data ?? [];
   // Only show the loader on the FIRST fetch (no data yet). Background
   // refetches keep the previous rows on screen — no spinner flicker.
@@ -418,11 +435,11 @@ function ManageUsersInner() {
   const loadingRequests = requestsQuery.isPending;
   const error = studentsQuery.error?.message ?? null;
 
-  // Toolbar state — mirrors User Management's compact search + Filter toggle
-  // + expanding filter panel + chip strip pattern exactly.
+  // Toolbar state — search plus the always-shown Status and Batch dropdowns
   const [search, setSearch] = useState("");
-  const [showFilters, setShowFilters] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilterValue>("all");
+  // "all", a batch name, or NO_BATCH for students on no batch of the course.
+  const [batchFilter, setBatchFilter] = useState<string>("all");
   const [currentPage, setCurrentPage] = useState(1);
 
   // Message-a-student modal target (null = closed). Broadcast modal open flag.
@@ -437,7 +454,9 @@ function ManageUsersInner() {
   // Whether the assessment is still within its own schedule. If it has ended,
   // the coordinator sets a per-student retest window on unlock; if still open,
   // unlocking is a plain reset (student retakes within the current window).
-  const [assessmentActive, setAssessmentActive] = useState<boolean | null>(null);
+  // `endMs` undefined = not read yet, null = no end date (always open). The
+  // flag flips at the end time on an open page, not only on load.
+  const [endMs, setEndMs] = useState<number | null | undefined>(undefined);
 
   useEffect(() => {
     if (!exerciseId) return;
@@ -446,14 +465,92 @@ function ManageUsersInner() {
       try {
         const res = await exerciseApi.getExerciseById(exerciseId);
         const ex = res?.data?.exercise || res?.exercise || res?.data;
-        const end = ex?.availabilityPeriod?.endDate;
-        if (!cancelled) setAssessmentActive(end ? new Date() <= new Date(end) : true);
+        const t = ex?.availabilityPeriod?.endDate ? new Date(ex.availabilityPeriod.endDate).getTime() : NaN;
+        if (!cancelled) setEndMs(Number.isFinite(t) ? t : null);
       } catch {
-        if (!cancelled) setAssessmentActive(null);
+        if (!cancelled) setEndMs(undefined);
       }
     })();
     return () => { cancelled = true; };
   }, [exerciseId]);
+  const assessmentEnded = useHasPassed(endMs ?? null);
+  const assessmentActive: boolean | null = endMs === undefined ? null : !assessmentEnded;
+
+  // ── Live: the Live Dashboard's socket room for this test ──────────────────
+  // Start, answers, submit, leaving and the timer all broadcast there; Unlock
+  // and new retest requests too. Each event patches the row at once; the ones
+  // that change more than presence (Start, submit, unlock) also re-read the
+  // list a moment later so marks and answers catch up.
+  const roomId = assessmentId || exerciseId;
+  useEffect(() => {
+    if (!roomId || !courseId || !exerciseId) return;
+    const socket = getSocket();
+    const key = ["manageUsers", "students", courseId, exerciseId];
+    const reqKey = ["manageUsers", "requests", courseId, exerciseId];
+    let studentsTimer: ReturnType<typeof setTimeout> | undefined;
+    let requestsTimer: ReturnType<typeof setTimeout> | undefined;
+    const reloadStudents = () => {
+      clearTimeout(studentsTimer);
+      studentsTimer = setTimeout(() => queryClient.invalidateQueries({ queryKey: key }), 1500);
+    };
+    const reloadRequests = () => {
+      clearTimeout(requestsTimer);
+      requestsTimer = setTimeout(() => queryClient.invalidateQueries({ queryKey: reqKey }), 800);
+    };
+    const patch = (studentId: string | undefined, p: LiveEvent, joined: boolean) => {
+      if (!studentId) return;
+      queryClient.setQueryData<EnrolledStudent[]>(key, (old) => old?.map((s) =>
+        String(s._id) === String(studentId) && s.attempt
+          ? { ...s, attempt: applyLiveEvent(s.attempt, p, joined) }
+          : s));
+    };
+    const onUpdate = (p: StudentUpdateEvent) => {
+      patch(p?.studentId, p || {}, false);
+      if (p?.submitted || p?.attemptStatus === "submitted" || p?.attemptStatus === "terminated") reloadStudents();
+    };
+    const onJoined = (p: StudentJoinedEvent) => {
+      patch(p?.id, p || {}, true);
+      reloadStudents();
+    };
+    const onReset = () => { reloadStudents(); reloadRequests(); };
+    const join = () => socket.emit("teacher:join_dashboard", { assessmentId: roomId });
+    // After a reconnect, catch up on anything missed while offline.
+    const rejoin = () => { join(); reloadStudents(); reloadRequests(); };
+
+    join();
+    socket.on("connect", rejoin);
+    socket.on("dashboard:student_update", onUpdate);
+    socket.on("dashboard:student_joined", onJoined);
+    socket.on("dashboard:student_reset", onReset);
+    socket.on("dashboard:retest_request", reloadRequests);
+    return () => {
+      clearTimeout(studentsTimer);
+      clearTimeout(requestsTimer);
+      socket.emit("teacher:leave_dashboard", { assessmentId: roomId });
+      socket.off("connect", rejoin);
+      socket.off("dashboard:student_update", onUpdate);
+      socket.off("dashboard:student_joined", onJoined);
+      socket.off("dashboard:student_reset", onReset);
+      socket.off("dashboard:retest_request", reloadRequests);
+    };
+  }, [roomId, courseId, exerciseId, queryClient]);
+
+  // ── Clock: re-render when the next started attempt's window closes ────────
+  const [tick, setTick] = useState(() => Date.now());
+  const flipAt = useMemo(() => nextFlip(students, tick), [students, tick]);
+  useEffect(() => {
+    if (flipAt == null) return;
+    const wait = Math.min(Math.max(flipAt - Date.now() + 250, 0), MAX_WAIT_MS);
+    const t = setTimeout(() => setTick(Date.now()), wait);
+    return () => clearTimeout(t);
+  }, [flipAt, tick]);
+  // Each row's status, read with the time of this render.
+  const statusOf = useMemo(() => {
+    const now = Math.max(tick, Date.now());
+    const map = new Map<string, { status: RowStatus; closed: boolean }>();
+    for (const s of students) map.set(s._id, { status: rowStatus(s, now), closed: closedByTime(s, now) });
+    return map;
+  }, [students, tick]);
 
   // Explicit refresh — used by the toolbar Refresh button and after
   // Unlock. Invalidates the two RQ caches so any concurrent viewer of
@@ -489,6 +586,7 @@ function ManageUsersInner() {
         retestStart: startISO || undefined,
         retestEnd: endISO || undefined,
         requestId: unlockTarget.requestId,
+        nodeId: nodeId || undefined,
       });
       toast.success(`Assessment unlocked for ${unlockTarget.name}`);
       setUnlockTarget(null);
@@ -504,7 +602,12 @@ function ManageUsersInner() {
     const q = search.trim().toLowerCase();
     let rows = students;
     if (statusFilter !== "all") {
-      rows = rows.filter(s => bucketStatus(s.exerciseProgress?.status) === statusFilter);
+      rows = rows.filter(s => statusOf.get(s._id)?.status === statusFilter);
+    }
+    if (batchFilter !== "all") {
+      rows = rows.filter(s => batchFilter === NO_BATCH
+        ? !(s.batches || []).length
+        : (s.batches || []).includes(batchFilter));
     }
     if (q) {
       rows = rows.filter(s =>
@@ -512,7 +615,7 @@ function ManageUsersInner() {
       );
     }
     return rows;
-  }, [students, search, statusFilter]);
+  }, [students, search, statusFilter, batchFilter, statusOf]);
 
   // ── Pagination (client-side; enrolment lists are small) ──
   const totalFiltered = filteredStudents.length;
@@ -524,17 +627,35 @@ function ManageUsersInner() {
     () => filteredStudents.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
     [filteredStudents, safePage],
   );
-  useEffect(() => { setCurrentPage(1); }, [search, statusFilter, tab]);
+  useEffect(() => { setCurrentPage(1); }, [search, statusFilter, batchFilter, tab]);
   useEffect(() => { setCurrentPage(p => Math.min(p, totalPages)); }, [totalPages]);
 
   const pendingCount = useMemo(() => requests.filter(r => r.status === "Pending").length, [requests]);
 
-  const activeFilterCount = statusFilter === "all" ? 0 : 1;
+  // The batches on this list (a trainer's list holds only their own), A→Z
+  // with numbers in order ("Batch 2" before "Batch 10"), plus "No batch"
+  // when some students are on none.
+  const batchOptions = useMemo(() => {
+    const names = new Set<string>();
+    let unbatched = false;
+    for (const s of students) {
+      if (!(s.batches || []).length) unbatched = true;
+      for (const b of s.batches || []) names.add(b);
+    }
+    const list = [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+    const opts = list.map(b => ({ value: b, label: b }));
+    if (list.length && unbatched) opts.push({ value: NO_BATCH, label: "No batch" });
+    return opts;
+  }, [students]);
+  // A batch that has left the list (e.g. after a refetch) falls back to all.
+  useEffect(() => {
+    if (batchFilter !== "all" && !batchOptions.some(o => o.value === batchFilter)) setBatchFilter("all");
+  }, [batchFilter, batchOptions]);
+
+  const activeFilterCount = (statusFilter === "all" ? 0 : 1) + (batchFilter === "all" ? 0 : 1);
   const hasActiveFilters = activeFilterCount > 0 || !!search.trim();
-  const clearAllFilters = () => { setStatusFilter("all"); setSearch(""); };
-  const statusChipLabel = statusFilter === "not_started" ? "Not Submitted"
-    : statusFilter === "in_progress" ? "In Progress"
-      : statusFilter === "submitted" ? "Submitted" : "";
+  const resetFilters = () => { setStatusFilter("all"); setBatchFilter("all"); };
+  const clearAllFilters = () => { resetFilters(); setSearch(""); };
 
   // ─── Header actions (Message All / Live Screens / Reports) + Check Answer ──
   const buildDashboardParams = useCallback(() => {
@@ -656,12 +777,11 @@ function ManageUsersInner() {
           </div>
         </div>
 
-        {/* One toolbar — search left, Refresh + Filter + Reports + Message All +
-            Live Screens right. Mirrors User Management's toolbar composition,
-            including the brand-strong primary button on the right for the
-            "start a live operation" action (Live Screens here). */}
+        {/* One toolbar — search, then the Status and Batch filters (always
+            shown, like the Live Dashboard's), then Refresh + Reports + Message
+            All + Live Screens on the right. */}
         <div className="mt-3 flex items-center gap-2 flex-wrap min-w-0">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-faint pointer-events-none" />
             <input
               type="text"
@@ -682,6 +802,43 @@ function ManageUsersInner() {
             )}
           </div>
 
+          {tab === "users" && (
+            <>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as StatusFilterValue)}
+                aria-label="Filter by status"
+                className={`${FILTER_SELECT} ${statusFilter !== "all" ? FILTER_ON : ""}`}
+              >
+                {STATUS_FILTER_OPTIONS.map(o => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+              <select
+                value={batchFilter}
+                onChange={(e) => setBatchFilter(e.target.value)}
+                disabled={batchOptions.length === 0}
+                aria-label="Filter by batch"
+                className={`${FILTER_SELECT} ${batchFilter !== "all" ? FILTER_ON : ""} disabled:opacity-60 disabled:cursor-not-allowed`}
+              >
+                <option value="all">{batchOptions.length ? "All batches" : "No batches"}</option>
+                {batchOptions.map(o => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 h-9 px-2 rounded-control text-xs font-medium text-subtle hover:text-heading hover:bg-row-hover transition-colors duration-150"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Clear
+                </button>
+              )}
+            </>
+          )}
+
           <div className="ml-auto flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
@@ -692,26 +849,6 @@ function ManageUsersInner() {
               <RefreshCw size={14} className={loadingStudents || loadingRequests ? "animate-spin" : ""} />
             </button>
 
-            {tab === "users" && (
-              <button
-                type="button"
-                onClick={() => setShowFilters(v => !v)}
-                aria-expanded={showFilters}
-                className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-control border text-sm font-medium transition-colors duration-150 relative ${
-                  activeFilterCount > 0 || showFilters
-                    ? "border-brand text-brand-strong bg-brand-wash"
-                    : "border-hairline-strong bg-surface text-body hover:bg-row-hover hover:text-heading"
-                }`}
-              >
-                <Filter className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Filter</span>
-                {activeFilterCount > 0 && (
-                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-strong px-1 text-2xs font-bold text-white tabular-nums">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
-            )}
 
             {tab === "users" && (
               <>
@@ -746,84 +883,7 @@ function ManageUsersInner() {
           </div>
         </div>
 
-        {/* Inline filter panel — expands under the toolbar exactly like User
-            Management's UserFilterPanel. Only Status matters for this list, so
-            the panel is a single dropdown; the shell (rounded-xl border
-            hairline shadow-xs card, header row with Reset + close) matches. */}
-        <AnimatePresence initial={false}>
-          {tab === "users" && showFilters && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
-              className="overflow-hidden"
-            >
-              <div className="mt-3 rounded-xl border border-hairline bg-surface shadow-xs p-4 sm:p-5">
-                <div className="flex items-center justify-between gap-3 mb-4">
-                  <h3 className="text-sm font-semibold text-heading">Filters</h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter("all")}
-                      disabled={activeFilterCount === 0}
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control text-xs font-medium text-subtle hover:text-heading hover:bg-row-hover disabled:opacity-40 disabled:hover:bg-transparent transition-colors duration-150"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Reset
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowFilters(false)}
-                      aria-label="Close filters"
-                      className="inline-flex size-8 items-center justify-center rounded-control text-faint hover:bg-row-hover hover:text-heading transition-colors duration-150"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                </div>
-                <div className="max-w-xs">
-                  <span className="block text-2xs font-semibold uppercase tracking-wider text-subtle mb-1.5">
-                    Submission
-                  </span>
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value as StatusFilterValue)}
-                    className="w-full h-9 px-3 rounded-control border border-hairline-strong bg-surface text-sm text-body focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150"
-                  >
-                    {STATUS_FILTER_OPTIONS.map(o => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
-        {/* Active-filter chips (visible only when filters are on) */}
-        {tab === "users" && activeFilterCount > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-1.5 rounded-full border border-brand-500/30 bg-brand-wash text-xs font-medium text-brand-strong">
-              {statusChipLabel}
-              <button
-                type="button"
-                aria-label={`Remove ${statusChipLabel} filter`}
-                onClick={() => setStatusFilter("all")}
-                className="inline-flex size-4 items-center justify-center rounded-full hover:bg-brand-500/20 transition-colors duration-150"
-              >
-                <X size={11} />
-              </button>
-            </span>
-            <button
-              type="button"
-              onClick={clearAllFilters}
-              className="text-xs font-medium text-subtle hover:text-heading transition-colors duration-150 ml-0.5"
-            >
-              Clear all
-            </button>
-          </div>
-        )}
 
         {/* Tabs — same underline strip as before but retuned to the brand
             palette: idle = text-subtle, active = text-brand-strong with a
@@ -884,8 +944,15 @@ function ManageUsersInner() {
                     </tr>
                   ) : (
                     pageStudents.map(s => {
-                      const pill = studentStatusPill(s.exerciseProgress?.status);
-                      const hasAnswerInDb = bucketStatus(s.exerciseProgress?.status) !== "not_started";
+                      const row = statusOf.get(s._id) || { status: rowStatus(s, Date.now()), closed: false };
+                      const pill = STATUS_PILL[row.status];
+                      // Check Answer needs saved answers, whatever the status.
+                      const hasAnswerInDb = (s.exerciseProgress?.questionsAttempted || 0) > 0
+                        || !["", "not_started"].includes((s.exerciseProgress?.status || "").toLowerCase());
+                      // The student's own window from an Unlock, shown under the status.
+                      const retest = s.attempt?.retestEnd
+                        ? `Retest ${s.attempt.retestStart ? `${formatShort(s.attempt.retestStart)} – ` : "until "}${formatShort(s.attempt.retestEnd)}`
+                        : "";
                       return (
                         <tr
                           key={s._id}
@@ -894,7 +961,10 @@ function ManageUsersInner() {
                           <td className={`${USERS_COL.user} ${BODY_CELL} text-sm font-medium text-heading`}>
                             <div className="flex items-center gap-2.5 min-w-0">
                               <UserAvatar name={s.name} size="xs" />
-                              <span className="truncate" title={s.name || undefined}>{s.name || "—"}</span>
+                              <span className="truncate" title={s.isTrial ? `${s.name || ""} (Trial) — left out of reports and attendance` : s.name || undefined}>
+                                {s.name || "—"}
+                                {s.isTrial && <span className="ml-1 font-semibold text-amber-700">(Trial)</span>}
+                              </span>
                             </div>
                           </td>
                           <td className={`${USERS_COL.email} ${BODY_CELL}`}>
@@ -903,9 +973,21 @@ function ManageUsersInner() {
                             </span>
                           </td>
                           <td className={`${USERS_COL.status} ${BODY_CELL}`}>
-                            <StatusPill tone={pill.tone} dot className="max-w-full">
-                              <span className="truncate">{pill.label}</span>
-                            </StatusPill>
+                            <div className="flex flex-col items-end gap-0.5 min-w-0">
+                              <span
+                                className="max-w-full"
+                                title={row.closed ? "Not submitted — closed when the window ended" : undefined}
+                              >
+                                <StatusPill tone={pill.tone} dot className="max-w-full">
+                                  <span className="truncate">{pill.label}</span>
+                                </StatusPill>
+                              </span>
+                              {retest && (
+                                <span className="text-2xs text-faint truncate max-w-full" title={retest}>
+                                  {retest}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className={`${USERS_COL.actions} ${BODY_CELL}`}>
                             <div className="flex justify-end">

@@ -14,7 +14,7 @@ import {
   List, Code, Layers, Brain, FlaskConical, PenLine, Settings,
   X, AlertTriangle, ChevronLeft, ChevronsLeft, ChevronRight as ChevronRightIcon, ChevronsRight,
   Check, Calendar, Search, RefreshCw, Activity, Users, ClipboardCheck,
-  GraduationCap, ChevronDown, CalendarClock, Eye, EyeOff,
+  GraduationCap, ChevronDown, CalendarClock, Eye, EyeOff, Info,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useQuery } from "@tanstack/react-query";
@@ -22,6 +22,7 @@ import TableFooter from "@/app/lms/shared/listing/TableFooter";
 import { getCurrentUser } from "@/apiServices/tokenVerify";
 import type { YouDoProps } from "./TestYourSkills";
 import CreateAssessmentModal from "./CreateAssessmentModal";
+import ExerciseDetailsModal from "../ExerciseDetailsModal";
 import { exerciseApi, EntityType } from "@/app/lms/pages/courses/api/exercise";
 import { resubmitExerciseForApproval } from "@/app/lms/pages/usermanagement/api/userService";
 import { useYouDoExercises } from "@/app/lms/pages/courses/hooks/useYouDoExercises";
@@ -1089,6 +1090,8 @@ export default function Assessment({
   // re-triggering the animation on unrelated re-renders.
   const highlightExerciseId = searchParams?.get("highlightExerciseId") || null;
   const [rejectionViewer, setRejectionViewer] = useState<AssessmentRecord | null>(null);
+  // Card menu "View details": a read-only look at the whole record.
+  const [detailsAsm, setDetailsAsm] = useState<AssessmentRecord | null>(null);
   // Source-of-truth for the list moved out of local state into React Query
   // (see `useYouDoExercises` hook below). `assessments` / `rawExercises` are
   // now derived via `useMemo` and stay referentially stable across renders
@@ -1663,9 +1666,11 @@ export default function Assessment({
       asm.hiddenFromStudents
         ? { key: "visibility", label: "Show to students", icon: <Eye size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: false }) }
         : { key: "visibility", label: "Hide from students", icon: <EyeOff size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: true }) },
+      { key: "info", label: "View details", icon: <Info size={15} />, onSelect: () => setDetailsAsm(asm) },
       { key: "edit", label: "Edit", icon: <Edit2 size={15} />, onSelect: () => openSlotEditor(asm) },
       { key: "reschedule", label: "Reschedule", icon: <CalendarClock size={15} />, onSelect: () => openSlotEditor(asm, "Schedule") },
-      { key: "details", label: "View Details", icon: <Eye size={15} />, onSelect: () => openAssessmentReport(asm) },
+      // The Live Dashboard — named "report" so it can't be mistaken for View details above.
+      { key: "details", label: "View report", icon: <Eye size={15} />, onSelect: () => openAssessmentReport(asm) },
     ];
     if (asm.hasParticipants) {
       items.push({
@@ -2027,6 +2032,20 @@ export default function Assessment({
         onConfirm={handleDelete}
         assessmentName={deleteModal.name}
         isDeleting={isDeleting}
+      />
+
+      {/* Card menu › View details — reads the list's record, changes nothing.
+          Status is the card's own Complete / Incomplete badge. */}
+      <ExerciseDetailsModal
+        exercise={detailsAsm ? (rawExercises.find((e) => String(e._id || e.id) === String(detailsAsm._id || detailsAsm.id)) ?? null) : null}
+        onClose={() => setDetailsAsm(null)}
+        noun="assessment"
+        showTestType
+        status={detailsAsm
+          ? (detailsAsm.setup.isComplete
+            ? { label: 'Complete', tone: 'success' }
+            : { label: 'Incomplete', tone: 'danger' })
+          : null}
       />
 
       <HideFromStudentsConfirm

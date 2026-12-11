@@ -36,6 +36,21 @@ export type ReportColumn = {
      *  GROUP_SPAN_KEY (see businessreports/groupSpans.ts). */
     mergeGroup?: boolean
 }
+/** A small table printed after the main one (the Course Report's Grade
+ *  Scale): its own title and columns, laid across the table's full width. */
+export type ReportAppendix = {
+    title: string
+    headers: string[]
+    rows: {
+        cells: string[]
+        /** CSS colours for the first (label) cell — or the whole row with
+         *  `fillAll`. */
+        fill?: string
+        color?: string
+        fillAll?: boolean
+        bold?: boolean
+    }[]
+}
 export type ReportTable = {
     headers: string[]
     rows: string[][]
@@ -77,6 +92,8 @@ export type ReportTable = {
      *  (Course Report's student list: the blocks are phases, the rows are
      *  students). Default: one S. No. per block. Opt-in. */
     serialPerRow?: boolean
+    /** Tables printed after the last row, each under its own title band. */
+    appendix?: ReportAppendix[]
 }
 
 export async function loadServiceReport(filters: MappingPageFilters, signal: AbortSignal): Promise<ServiceMapping[]> {

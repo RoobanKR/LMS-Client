@@ -57,6 +57,13 @@ export function useLiveDashboard({
   const [batchScoped, setBatchScoped] = useState(false);
   // Read by the socket handler, which is registered once.
   const batchScopedRef = useRef(false);
+  // Trial participants the server left out of the list: their live events are
+  // ignored so starting the test does not add them back (utils/trialUsers).
+  const excludedRef = useRef<Set<string>>(new Set());
+  // Bumped to re-read the list quietly (after an Unlock, or a reconnect that
+  // may have missed events); the spinner shows only on a page's first load.
+  const [reloadTick, setReloadTick] = useState(0);
+  const loadedKeyRef = useRef("");
 
   // ── Refs hold the latest handlers so the (once-registered) socket
   //    listeners never read stale closures. ──────────────────────────────────
@@ -82,6 +89,7 @@ export function useLiveDashboard({
   }, []);
 
   const handleStudentJoined = useCallback((p: DashboardStudentJoined) => {
+    if (excludedRef.current.has(String(p.id))) return;
     setStudents(prev => {
       if (prev.some(s => s.id === p.id)) {
         // already present → merge instead of duplicating
@@ -165,8 +173,10 @@ export function useLiveDashboard({
     if (!assessmentId) return;
     let cancelled = false;
 
+    const loadKey = [assessmentId, courseId, nodeId, nodeType, tabType].join("|");
+    const quiet = loadedKeyRef.current === loadKey;
     (async () => {
-      setIsLoading(true);
+      if (!quiet) setIsLoading(true);
       setError(null);
       try {
         const token =
@@ -186,6 +196,7 @@ export function useLiveDashboard({
         const data: LiveDashboardResponse = await res.json();
         if (cancelled) return;
         batchScopedRef.current = !!data.batchScoped;
+        excludedRef.current = new Set((data.excludedIds || []).map(String));
         setBatchScoped(!!data.batchScoped);
         // The timer fields were read just now — the countdown runs from here.
         const receivedAt = Date.now();
@@ -195,6 +206,7 @@ export function useLiveDashboard({
         setCourseName(data.courseName || "");
         setStartDate(data.startDate || null);
         setEndDate(data.endDate || null);
+        loadedKeyRef.current = loadKey;
       } catch (e: any) {
         if (!cancelled) setError(e?.message ?? "Failed to load dashboard");
       } finally {
@@ -203,7 +215,7 @@ export function useLiveDashboard({
     })();
 
     return () => { cancelled = true; };
-  }, [assessmentId, courseId, nodeId, nodeType, tabType]);
+  }, [assessmentId, courseId, nodeId, nodeType, tabType, reloadTick]);
 
   // ── Socket: join room, register listeners once, leave + cleanup on unmount ─
   useEffect(() => {
@@ -221,19 +233,36 @@ export function useLiveDashboard({
       scheduleTimerRefresh();
     };
 
-    const join = () => socket.emit("teacher:join_dashboard", { assessmentId });
+    let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+    const reload = () => {
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => setReloadTick(t => t + 1), 800);
+    };
+    // Back after a drop: events sent meanwhile were missed, so re-read.
+    let dropped = false;
+    const onDisconnect = () => { dropped = true; };
+    const join = () => {
+      socket.emit("teacher:join_dashboard", { assessmentId });
+      if (dropped) { dropped = false; reload(); }
+    };
 
     // join now (and again after any reconnect)
     join();
     socket.on("connect", join);
+    socket.on("disconnect", onDisconnect);
     socket.on("dashboard:student_update", updateListener);
     socket.on("dashboard:student_joined", joinedListener);
+    // A trainer unlocked a student (retest.js): their row starts over.
+    socket.on("dashboard:student_reset", reload);
 
     return () => {
+      clearTimeout(reloadTimer);
       socket.emit("teacher:leave_dashboard", { assessmentId });
       socket.off("connect", join);
+      socket.off("disconnect", onDisconnect);
       socket.off("dashboard:student_update", updateListener);
       socket.off("dashboard:student_joined", joinedListener);
+      socket.off("dashboard:student_reset", reload);
     };
   }, [assessmentId, scheduleTimerRefresh]);
 

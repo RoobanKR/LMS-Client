@@ -16,10 +16,11 @@
 
 import { saveAs } from "file-saver";
 import {
-  QUESTION_STATUS_LABEL, round1, STATUS_LABEL,
+  QUESTION_STATUS_LABEL, round1, runDateOf, startDateTime, STATUS_LABEL,
   type QuestionRow, type ReportExercise, type ReportStudent, type StudentResult, type StudentTotals,
 } from "./reportData";
 import { activityFieldKey, type StudentLine } from "./courseReportPrint";
+import { buildGradeScale, type GradeScale } from "./gradeScale";
 
 type Cell = string | number | null;
 
@@ -59,7 +60,7 @@ const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
 const solid = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
 
 /** A Performance Level's tint, the way the hand-made sheet colours it. */
-function levelFill(level: string): { fill: string; font: string } {
+export function levelFill(level: string): { fill: string; font: string } {
   const l = level.toLowerCase();
   if (l.includes("excellent")) return { fill: "FFC6EFCE", font: "FF006100" };
   if (l.includes("very good")) return { fill: "FFD9EAD3", font: "FF1E5631" };
@@ -80,7 +81,7 @@ const levelRank = (level: string) => {
 };
 
 /** Excel sheet names: 31 characters, none of []:*?/\ , unique in the book. */
-function sheetNameFor(name: string, used: Set<string>): string {
+export function sheetNameFor(name: string, used: Set<string>): string {
   const base = (name.replace(/[[\]:*?/\\]/g, " ").replace(/\s+/g, " ").trim() || "Sheet").slice(0, 31);
   let out = base;
   for (let n = 2; used.has(out.toLowerCase()); n++) {
@@ -144,12 +145,93 @@ function withLevel<C>(cols: Column<C>[], ids: string[]): Column<C>[] {
 
 interface SheetSpec {
   name: string;
+  /** The Date band: when the exercise started ("09-Dec-2026, 10:00 AM"),
+   *  or the span of the exercises' starts. Empty = today, for work with no
+   *  start date. */
+  date?: string;
   detail: string[];
   headers: { text: string; width: number; role?: Role }[];
   /** One entry per student line, cells in header order. */
   rows: { line: StudentLine; cells: Cell[] }[];
   /** What the count table's second column is headed. */
   summaryTitle: string;
+  /** The exercise's Grade Scale, written under the table in place of the
+   *  level column's plain counts. */
+  gradeScale?: GradeScale | null;
+}
+
+/** The Grade Scale table: a title band, "Grade Scale | exercise…" headers,
+ *  one row per band (the exercise's own, best first, with its range), then
+ *  Absent (and In Progress / Yet to Attempt when anyone is), and Total.
+ *  Returns the row after it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function writeGradeScale(ws: any, scale: GradeScale, top: number, labelCol: number, opts: { font?: string; valueWidth?: number } = {}) {
+  const font = opts.font || FONT;
+  const n = scale.exercises.length;
+  const last = labelCol + n;
+  for (let c = labelCol + 1; c <= last; c++) {
+    const col = ws.getColumn(c);
+    if (!col.width || col.width < (opts.valueWidth || 16)) col.width = opts.valueWidth || 16;
+  }
+  if (!ws.getColumn(labelCol).width || ws.getColumn(labelCol).width < 26) ws.getColumn(labelCol).width = 26;
+
+  if (last > labelCol) ws.mergeCells(top, labelCol, top, last);
+  const title = ws.getCell(top, labelCol);
+  title.value = scale.title;
+  title.font = { name: font, size: 12, bold: true, color: { argb: "FFFFFFFF" } };
+  title.fill = solid("FF344B63");
+  title.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+  title.border = BORDER;
+  ws.getRow(top).height = 22;
+
+  const head = top + 1;
+  const headCells = ["Grade Scale", ...scale.exercises.map((ex) => `${ex.name} (100)`)];
+  headCells.forEach((text, i) => {
+    const cell = ws.getCell(head, labelCol + i);
+    cell.value = text;
+    cell.font = { name: font, size: 11, bold: true, color: { argb: "FFC00000" } };
+    cell.fill = solid("FFFFE699");
+    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    cell.border = BORDER;
+  });
+  const longest = Math.max(1, ...headCells.slice(1).map((t) => Math.ceil(t.length / 14)));
+  ws.getRow(head).height = Math.min(longest, 5) * 15 + 6;
+
+  scale.rows.forEach((r, i) => {
+    const row = head + 1 + i;
+    const tone = r.kind === "total" ? null : levelFill(r.level);
+    const whole = r.level === "Absent";
+    [r.label, ...r.values].forEach((v, c) => {
+      const cell = ws.getCell(row, labelCol + c);
+      cell.value = v;
+      const tinted = tone && (c === 0 || whole);
+      cell.font = { name: font, size: 11, bold: r.kind !== "band", color: tinted ? { argb: tone!.font } : undefined };
+      if (tinted) cell.fill = solid(tone!.fill);
+      cell.alignment = { horizontal: c === 0 ? "left" : "center", vertical: "middle", wrapText: true };
+      cell.border = BORDER;
+    });
+  });
+  return head + 1 + scale.rows.length;
+}
+
+/** A sheet of its own for a workbook's Grade Scale over several exercises. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function writeGradeScaleSheet(wb: any, scale: GradeScale, base: CourseExcelBase, used: Set<string>, date?: string) {
+  const ws = wb.addWorksheet(sheetNameFor("Grade Scale", used));
+  const width = scale.exercises.length + 1;
+  ws.getColumn(1).width = 30;
+  const band = (row: number, text: string, size: number, fill?: string) => {
+    if (width > 1) ws.mergeCells(row, 1, row, width);
+    const cell = ws.getCell(row, 1);
+    cell.value = text;
+    cell.font = { name: FONT, size, bold: true };
+    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    if (fill) cell.fill = solid(fill);
+    ws.getRow(row).height = size * 1.9;
+  };
+  band(1, base.title, 16);
+  band(2, date ? `Date : ${date}` : dateText(), 12, FILL_DATE);
+  writeGradeScale(ws, scale, 4, 1, { valueWidth: 18 });
 }
 
 /** Headers and rows of a sheet: S. No., then the columns. */
@@ -187,7 +269,7 @@ function writeSheet(wb: any, spec: SheetSpec, base: CourseExcelBase, used: Set<s
   };
   const detail = spec.detail.join("\n");
   band(1, base.title, { size: 18, height: Math.max(34, linesOf(base.title, 1.9) * 24 + 8) });
-  band(2, dateText(), { size: 13, fill: FILL_DATE, height: 22 });
+  band(2, spec.date ? `Date : ${spec.date}` : dateText(), { size: 13, fill: FILL_DATE, height: 22 });
   band(3, detail, { size: 12, fill: FILL_COURSE, height: Math.max(22, linesOf(detail, 1.25) * 17 + 6) });
 
   // Headers
@@ -247,8 +329,10 @@ function writeSheet(wb: any, spec: SheetSpec, base: CourseExcelBase, used: Set<s
     for (let c = 1; c <= cols; c++) ws.getCell(r, c).border = BORDER;
   }
 
-  // The level column's counts under the table.
-  if (levelCol >= 0 && spec.rows.length) {
+  // The Grade Scale under the table — or, without one, the level column's counts.
+  if (spec.gradeScale && spec.rows.length) {
+    writeGradeScale(ws, spec.gradeScale, lastRow + 3, nameCol >= 0 ? nameCol + 1 : Math.min(2, cols));
+  } else if (levelCol >= 0 && spec.rows.length) {
     const counts = new Map<string, number>();
     for (const r of spec.rows) {
       const level = String(r.cells[levelCol] || "—");
@@ -291,7 +375,7 @@ const batchLine = (lines: StudentLine[], base: CourseExcelBase) => {
   ].filter(Boolean);
 };
 
-const saveBook = async (wb: { xlsx: { writeBuffer: () => Promise<ArrayBuffer> } }, filename: string) => {
+export const saveBook = async (wb: { xlsx: { writeBuffer: () => Promise<ArrayBuffer> } }, filename: string) => {
   const buffer = await wb.xlsx.writeBuffer();
   saveAs(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${filename}.xlsx`);
 };
@@ -398,6 +482,20 @@ export async function exportExerciseWorkbook(input: CourseExcelBase & {
   const now = Date.now();
   const withQuestions = wantsQuestions(input.fields);
 
+  // Over every exercise, first — when two or more of them are graded.
+  if (input.exercises.filter((ex) => ex.graded).length > 1) {
+    const seen = new Set<string>();
+    const all: StudentLine[] = [];
+    for (const ex of input.exercises) {
+      for (const l of input.linesFor(ex)) {
+        const key = `${l.student.id}|${l.batchId}`;
+        if (!seen.has(key)) { seen.add(key); all.push(l); }
+      }
+    }
+    const scale = buildGradeScale(input.exercises, all, input.resultOf, now);
+    if (scale) writeGradeScaleSheet(wb, scale, input, used, runDateOf(scale.exercises)?.text);
+  }
+
   for (const ex of input.exercises) {
     const lines = input.linesFor(ex);
     const closed = Boolean(ex.endDate && new Date(ex.endDate).getTime() < now);
@@ -425,6 +523,7 @@ export async function exportExerciseWorkbook(input: CourseExcelBase & {
 
     writeSheet(wb, {
       name: ex.name,
+      date: startDateTime(ex.startDate),
       detail: [
         `Course : ${input.courseName}`,
         ...batchLine(lines, input),
@@ -434,6 +533,7 @@ export async function exportExerciseWorkbook(input: CourseExcelBase & {
       ].filter(Boolean),
       ...sheetBody(cols, ctxs),
       summaryTitle: ex.name,
+      gradeScale: buildGradeScale([ex], lines, input.resultOf, now),
     }, input, used);
   }
 
@@ -452,6 +552,10 @@ export async function exportTotalsWorkbook(input: CourseExcelBase & {
   exerciseCount: number;
   /** One "completed / set" column each — the course's own names. */
   activities: { key: string; label: string }[];
+  /** The exercises the totals cover — their start dates head the sheet. */
+  exercises?: { startDate: string | null }[];
+  /** The Grade Scale over those exercises — written on a sheet of its own. */
+  gradeScale?: GradeScale | null;
 }) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
@@ -477,6 +581,7 @@ export async function exportTotalsWorkbook(input: CourseExcelBase & {
 
   writeSheet(wb, {
     name: "Course Totals",
+    date: input.exercises ? runDateOf(input.exercises)?.text : undefined,
     detail: [
       `Course : ${input.courseName}`,
       ...batchLine(input.lines, input),
@@ -485,6 +590,7 @@ export async function exportTotalsWorkbook(input: CourseExcelBase & {
     ...sheetBody(withLevel(cols, ["scale"]), input.lines.map((line) => ({ line, t: input.totalsOf(line.student) }))),
     summaryTitle: "Students",
   }, input, used);
+  if (input.gradeScale) writeGradeScaleSheet(wb, input.gradeScale, input, used, runDateOf(input.gradeScale.exercises)?.text);
 
   await saveBook(wb, input.filename);
 }

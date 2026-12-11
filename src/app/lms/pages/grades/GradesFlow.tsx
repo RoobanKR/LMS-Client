@@ -572,7 +572,8 @@ export default function GradesFlow({
     queryFn: async () => {
       const res: any = await api.get(`/exercises/${courseId}/${selectedExercise._id}/students${ALL_STUDENTS}`);
       if (!res?.success) throw new Error("Failed to load students");
-      return res.data?.students || [];
+      // Trial participants are left out of grades and their exports/prints.
+      return (res.data?.students || []).filter((st: { isTrial?: boolean } | null) => !st?.isTrial);
     },
     enabled: !!courseId && !!selectedExercise,
     // Marks and submissions change the moment a student submits or a trainer
@@ -1152,7 +1153,7 @@ export default function GradesFlow({
           queryFn: async () => {
             const res: any = await api.get(`/exercises/${courseId}/${exId}/students${ALL_STUDENTS}`);
             if (!res?.success) throw new Error("Failed to load students");
-            return res.data?.students || [];
+            return (res.data?.students || []).filter((st: { isTrial?: boolean } | null) => !st?.isTrial);
           },
         });
       } catch {

@@ -22,15 +22,19 @@ import MessageStudentModal from "./MessageStudentModal";
 import LearnerDetailModal from "./LearnerDetailModal";
 import ReportGenerateModal from "./ReportGenerateModal";
 import { useLiveDashboard } from "../hooks/useLiveDashboard";
+import { getSocket } from "@/apiServices/socketClient";
+import { withoutTrial } from "@/lib/trialParticipants";
+import { useHasPassed } from "../hooks/useHasPassed";
 import {
-  findExercise, deriveAssessmentMeta, deriveAssessmentDetails,
+  findExercise, deriveAssessmentMeta, deriveAssessmentDetails, windowCloseTime,
 } from "../utils/assessmentHeader";
 import { computeStudentMarks } from "../utils/computeStudentMarks";
 import type { StudentProgress } from "../types/liveDashboard.types";
 import { aggregateExercise } from "../utils/questionAggregate";
-import { deriveTestStatus } from "../utils/deriveTestStatus";
+import { closeUnfinishedAttempts, deriveTestStatus } from "../utils/deriveTestStatus";
 import { attendanceOf } from "../utils/attendance";
 import { findExerciseLocation } from "../utils/exerciseLocation";
+import { isAssignmentStyle } from "@/lib/activityKind";
 import { RerunDialog } from "@/app/lms/pages/courses/reviewSubmission/components/rerun/RerunDialog";
 import { RerunConfirmDialog } from "@/app/lms/pages/courses/reviewSubmission/components/rerun/RerunConfirmDialog";
 
@@ -212,7 +216,7 @@ export default function SessionDetail() {
   const [rerunRun, setRerunRun] = useState<RerunTarget | undefined>(undefined);
 
   const {
-    students, assessmentName: apiAssessmentName, startDate,
+    students, assessmentName: apiAssessmentName, startDate, endDate,
     isLoading: liveLoading, error: liveError, batchScoped,
   } = useLiveDashboard({ assessmentId, courseId, nodeId, nodeType, tabType });
 
@@ -232,7 +236,38 @@ export default function SessionDetail() {
     gcTime: 10 * 60 * 1000,
   });
 
-  const courseDataFull = (courseDataResponse as any)?.data ?? null;
+  // Marks, percentage and scale are read off the course data above, which is
+  // kept for 5 minutes. When a learner submits (or the timer ends them, or a
+  // trainer unlocks them) re-read it, so their row's result shows without a
+  // refresh. Debounced: a class finishing together costs one read, not 50.
+  useEffect(() => {
+    if (!courseId || !assessmentId) return;
+    const socket = getSocket();
+    const key = courseDataApi.getById(courseId).queryKey;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refreshMarks = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { void queryClient.invalidateQueries({ queryKey: key }); }, 2000);
+    };
+    const onUpdate = (p: { submitted?: boolean; attemptStatus?: string } | undefined) => {
+      if (p?.submitted || p?.attemptStatus === "submitted" || p?.attemptStatus === "terminated") refreshMarks();
+    };
+    socket.on("dashboard:student_update", onUpdate);
+    socket.on("dashboard:student_reset", refreshMarks);
+    return () => {
+      clearTimeout(timer);
+      socket.off("dashboard:student_update", onUpdate);
+      socket.off("dashboard:student_reset", refreshMarks);
+    };
+  }, [courseId, assessmentId, queryClient]);
+
+  // Trial participants are left out of this report — its counts, question
+  // analysis, exports and prints (lib/trialParticipants); the server already
+  // leaves them out of the live list.
+  const courseDataFull = useMemo(
+    () => withoutTrial((courseDataResponse as any)?.data ?? null),
+    [courseDataResponse],
+  );
   // A trainer's list is their batches only (server-side). The course payload
   // still carries every batch, so narrow it to the same learners — otherwise
   // the header counts, question analysis and reports would count everyone.
@@ -254,7 +289,33 @@ export default function SessionDetail() {
     };
   }, [courseDataFull, batchScoped, visibleIdsKey]);
 
-  const studentsWithMarks: StudentProgress[] = useMemo(() => {
+  const exercise = useMemo(() => findExercise(courseData, assessmentId), [courseData, assessmentId]);
+  // Rerun needs the pedagogy CATEGORY + the subcategory MAP KEY, not the
+  // human label the URL carries (`subcategory` here is "Assesment", the map
+  // key is "assesment"). Reading it off the course-data payload is what the
+  // reviewSubmission list used to do via `_category` / `_subcategory`, so the
+  // two callers send the server identical parameters.
+  const rerunLocation = useMemo(
+    () => findExerciseLocation(courseData, assessmentId),
+    [courseData, assessmentId],
+  );
+
+  // When this assessment's window shuts for good (end, or cut-off when late
+  // submission is on). We Do / Practice assignments keep taking work after
+  // their dates, so they are never closed here — null.
+  const assignmentStyle = isAssignmentStyle(
+    rerunLocation?.category || tabType,
+    rerunLocation?.subcategory || subcategory,
+  );
+  const closesAt = useMemo(
+    () => (assignmentStyle
+      ? null
+      : windowCloseTime(endDate || (exercise as any)?.availabilityPeriod?.endDate, (exercise as any)?.availabilityPeriod)),
+    [assignmentStyle, endDate, exercise],
+  );
+  const windowClosed = useHasPassed(closesAt);
+
+  const studentsMarked: StudentProgress[] = useMemo(() => {
     if (!courseData || !assessmentId) return students;
     const participants = (courseData.batchAndParticipants || []).flatMap((b: any) => b?.users || []);
     return students.map((s) => {
@@ -275,6 +336,14 @@ export default function SessionDetail() {
       };
     });
   }, [students, courseData, courseId, assessmentId]);
+
+  // After the window closes, a started-but-unsubmitted attempt reads as
+  // Completed; never-started stays Not Started. Every view below — table,
+  // header counts, status filter, Generate Report, Export — reads this list.
+  const studentsWithMarks: StudentProgress[] = useMemo(
+    () => (windowClosed ? closeUnfinishedAttempts(studentsMarked) : studentsMarked),
+    [windowClosed, studentsMarked],
+  );
 
 
   // Each learner's batch(es), read off the course roster (already narrowed to
@@ -329,21 +398,11 @@ export default function SessionDetail() {
     return { notStarted, inProgress, completed, present, absent: visibleStudents.length - present };
   }, [visibleStudents]);
 
-  const exercise = useMemo(() => findExercise(courseData, assessmentId), [courseData, assessmentId]);
   // A non-graded assignment / assessment has no marks to show — the table,
   // Detailed View and report leave out Marks, Percentage and Scale. Unknown
   // (exercise not resolved yet, or older records without the flag) = graded.
   const graded = (exercise as any)?.isGraded !== false;
 
-  // Rerun needs the pedagogy CATEGORY + the subcategory MAP KEY, not the
-  // human label the URL carries (`subcategory` here is "Assesment", the map
-  // key is "assesment"). Reading it off the course-data payload is what the
-  // reviewSubmission list used to do via `_category` / `_subcategory`, so the
-  // two callers send the server identical parameters.
-  const rerunLocation = useMemo(
-    () => findExerciseLocation(courseData, assessmentId),
-    [courseData, assessmentId],
-  );
   const canRerun = !!(rerunLocation && courseId && assessmentId && nodeId);
   const meta = useMemo(() => deriveAssessmentMeta(exercise, subcategory), [exercise, subcategory]);
   // Rich details behind the (i) icon. Same input source as `meta` above, but
@@ -354,6 +413,7 @@ export default function SessionDetail() {
     [exercise, subcategory],
   );
   const headerStartDate = startDate || meta.startDate;
+  const headerEndDate = endDate || meta.endDate;
 
   const aggregate = useMemo(
     () => aggregateExercise({ courseData, courseId, exerciseId: assessmentId }),
@@ -598,6 +658,7 @@ export default function SessionDetail() {
           title={assessmentName || "Session"}
           chips={meta.chips}
           startDate={headerStartDate}
+          endDate={headerEndDate}
           imageUrl={courseData?.courseImage || undefined}
           counts={{
             total,

@@ -51,6 +51,25 @@ export interface UnlockPayload {
   retestStart?: string | null;
   retestEnd?: string | null;
   requestId?: string;
+  /** The node the test sits on — lets the server file a first record under the test's own key. */
+  nodeId?: string;
+}
+
+/** Server utils/attemptState.js — where the student stands on this test. */
+export interface AttemptFacts {
+  /** Clicked Start (since the latest Unlock, if any). */
+  started: boolean;
+  /** Submitted, or ended by the timer. */
+  finished: boolean;
+  /** Inside the test right now. */
+  live: boolean;
+  /** When this student's window shuts: their own unlock end, else the assessment's end (or cut-off). */
+  closesAt: string | null;
+  unlockedAt: string | null;
+  retestStart: string | null;
+  retestEnd: string | null;
+  /** State when the server answered; the page re-applies the clock. */
+  state?: "not_started" | "in_progress" | "completed";
 }
 
 export interface EnrolledStudent {
@@ -62,6 +81,11 @@ export interface EnrolledStudent {
   profile?: string;
   role?: string;
   status?: string;
+  /** The course batches the student is in (course roster). */
+  batches?: string[];
+  /** Trial (test) participant: listed and unlockable, left out of reports. */
+  isTrial?: boolean;
+  attempt?: AttemptFacts | null;
   exerciseProgress?: {
     status: string;
     overallScore?: number;

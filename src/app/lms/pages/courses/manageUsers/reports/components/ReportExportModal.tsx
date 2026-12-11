@@ -35,7 +35,7 @@ export default function ReportExportModal(props: ReportExportModalProps) {
   const state = useReportExportState(props);
 
   const {
-    reportMode, statusFilter, metaItems, filteredRows,
+    reportMode, statusFilter, metaItems, schedule, filteredRows,
     activeSummaryCols, activeDetailCols, sectionMode,
     pageLayout, customStudentsPerPage,
     buildAllBreakdowns, groupBreakdownBySection,
@@ -51,6 +51,7 @@ export default function ReportExportModal(props: ReportExportModalProps) {
     activeSummaryCols, activeDetailCols, sectionMode,
     pageLayout, customStudentsPerPage,
     buildAllBreakdowns, groupBreakdownBySection,
+    schedule,
   };
 
   // ─── Render ─────────────────────────────────────────────────────────────────
