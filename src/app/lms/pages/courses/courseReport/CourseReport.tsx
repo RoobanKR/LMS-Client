@@ -1223,7 +1223,8 @@ function ExerciseList({
             <th className={TH}>Module › Topic</th>
             <th className={`${TH} text-right`}>Questions</th>
             <th className={`${TH} text-right`}>Total Marks</th>
-            <th className={`${TH} text-right`}>Attempted</th>
+            {/* Students who started it, of those it is set for. */}
+            <th className={`${TH} text-right`}>Students</th>
             <th className={`${TH} text-right`}>Completed</th>
             <th className={`${TH} text-right`}>Avg %</th>
             <th className={`${TH} text-right`}>Action</th>

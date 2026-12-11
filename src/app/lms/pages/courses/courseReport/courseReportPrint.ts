@@ -151,7 +151,7 @@ export const LAYOUT_FIELDS: Record<PrintLayout, { fields: FieldRow[]; defaults: 
       { key: "dates", label: "Dates", scope: "client", column: "Dates", dataKey: "dates" },
       { key: "questions", label: "Questions", scope: "service", column: "Questions", dataKey: "questions" },
       { key: "totalMarks", label: "Total Marks", scope: "service", column: "Total Marks", dataKey: "totalMarks" },
-      { key: "attempted", label: "Attempted", scope: "service", column: "Attempted", dataKey: "attempted" },
+      { key: "attempted", label: "Students", scope: "service", column: "Students", dataKey: "attempted" },
       { key: "completed", label: "Completed", scope: "service", column: "Completed", dataKey: "completed" },
       { key: "avg", label: "Average %", scope: "service", column: "Avg %", dataKey: "avg" },
     ],
