@@ -18,7 +18,7 @@
 // The marks are `resultFor`'s — the Live Dashboard's own marks functions.
 
 import { scaleForPercent, type GradeBand } from "@/app/lms/pages/courses/liveDashboard/utils/computeStudentMarks";
-import { appliesTo, DEFAULT_GRADE_BANDS, type ReportExercise, type StudentResult } from "./reportData";
+import { appliesTo, DEFAULT_GRADE_BANDS, startDateTime, type ReportExercise, type StudentResult } from "./reportData";
 import type { StudentLine } from "./courseReportPrint";
 
 /** What a score cell shows: out of 100, or the marks scored. */
@@ -210,16 +210,8 @@ export function buildAssessmentReport(
   return { groups, exercises: ordered, rows, levelCounts, levelLabels };
 }
 
-/** "09 Dec 2026", or "09 Dec 2026 – 11 Dec 2026"; "" with no dates. */
+/** When the assessment starts — "09-Dec-2026, 10:00 AM"; "" when it has
+ *  no start date. What the report is read by. */
 export function assessmentDates(ex: ReportExercise): string {
-  const fmt = (iso: string | null) => {
-    if (!iso) return "";
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-  };
-  const a = fmt(ex.startDate);
-  const b = fmt(ex.endDate);
-  if (!a && !b) return "";
-  if (!a || !b || a === b) return a || b;
-  return `${a} – ${b}`;
+  return startDateTime(ex.startDate);
 }

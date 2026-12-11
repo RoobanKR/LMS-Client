@@ -18,10 +18,11 @@ import { PrintPreviewModal, type FieldRow } from "@/app/lms/pages/businessreport
 import type { ServiceMapping } from "@/app/lms/pages/servicemapping/api/serviceMappingService";
 import type { ReportClientBlock } from "@/app/lms/pages/servicemapping/components/serviceReport";
 import {
-  activityColumns, appliesTo, batchLabel, collectExercises, collectStudents, formatDate, formatMarks, formatPercent,
-  questionsFor, resultFor, round1, STATUS_LABEL, totalsFor,
-  type QuestionRow, type ReportExercise, type ReportStudent, type StudentResult,
+  activityColumns, appliesTo, batchLabel, collectExercises, collectStudents, formatMarks, formatPercent,
+  questionsFor, resultFor, round1, runDateOf, startDateTime, STATUS_LABEL, totalsFor,
+  type QuestionRow, type ReportExercise, type ReportStudent, type RunDate, type StudentResult,
 } from "./reportData";
+import type { ReportFormat } from "@/app/lms/pages/reportsettings/api/reportSettingsService";
 import { fetchReportPayload, liveBatches } from "./reportApi";
 import {
   exerciseBlocks, exerciseListBlocks, exerciseQuestionColumns, exerciseQuestionFields, exerciseSummaryFields, LAYOUT_FIELDS,
@@ -99,6 +100,9 @@ interface PrintJob {
   /** One exercise's sheet: the Activity / Subcategory filters do not apply. */
   byExercise: boolean;
   fileBase: string;
+  /** When the exercises it covers started — what the letterhead and the
+   *  file name carry instead of the download date. Null = none is dated. */
+  when: RunDate | null;
   /** Extra words for the sheet's "Filtered by" line (e.g. who was ticked). */
   scopeNote: string;
   /** The sheet's columns when they depend on the exercise — "With question
@@ -150,6 +154,19 @@ const matches = (q: string, ...fields: (string | undefined)[]) =>
   !q || fields.some((f) => (f || "").toLowerCase().includes(q));
 
 const fileSafe = (s: string) => s.replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "");
+
+/** The saved letterhead says "Generated {generated}"; for a dated report
+ *  {generated} carries the exercises' start instead ("Start date: 09-Dec-2026,
+ *  10:00 AM"), so the word goes. Only this report's copy is changed. */
+const withoutGeneratedWord = (format: ReportFormat): ReportFormat => ({
+  ...format,
+  elements: format.elements.map((el) => (/\{generated\}/i.test(el.text || "")
+    ? { ...el, text: el.text.replace(/Generated(?:\s+on)?\s*:?\s*(?=\{generated\})/gi, "") }
+    : el)),
+});
+
+/** "Start date: 09-Dec-2026, 10:00 AM" / "Start dates: 01-Dec-2026 – 09-Dec-2026". */
+const runDateLine = (when: RunDate) => `${when.range ? "Start dates" : "Start date"}: ${when.text}`;
 
 // The Daily Report is otherwise reached only from the Reports page, which not
 // every user who can open a course's Report has. Linked from here with the
@@ -398,6 +415,11 @@ export default function CourseReport() {
 
   // ── Print ──
   const { letterhead, initialFormat } = usePrintSetup();
+  const printDated = Boolean(printJob?.when);
+  const printFormat = useMemo(
+    () => (printDated ? withoutGeneratedWord(initialFormat) : initialFormat),
+    [printDated, initialFormat],
+  );
   // The full-width line under the title, in plain words: what the sheet is
   // about, then each filter by name —
   //   "Phase: Phase III  |  Batch: Batch I  |  Activity: Assignment (We Do)"
@@ -431,7 +453,7 @@ export default function CourseReport() {
     // The course alone — the letterhead adds "· Generated …" after it, and
     // the phase / batch picks are on the filter line.
     scope: courseName,
-    generated: new Date().toLocaleString(),
+    generated: printJob?.when ? runDateLine(printJob.when) : new Date().toLocaleString(),
     filters: printJob ? filterWords(printJob) : "",
     ...letterhead,
   }), [printJob, courseName, letterhead, applied]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -560,7 +582,11 @@ export default function CourseReport() {
         showPhase: phaseNames.length > 0,
         batchInfo: (id: string) => batchMeta.get(id),
         scopeLine: scopeLineOf(applied.draft),
-        filename: `${fileSafe(`${courseName}-${kind}`)}-${new Date().toISOString().slice(0, 10)}`,
+        // The Assessment report is named for when its assessments ran; the
+        // Module report counts work done up to today.
+        filename: `${fileSafe(`${courseName}-${kind}`)}-${
+          (appliedType === "assessment" && assessmentReport ? runDateOf(assessmentReport.exercises)?.file : "")
+          || new Date().toISOString().slice(0, 10)}`,
       };
       if (appliedType === "assessment" && assessmentReport) {
         await exportAssessmentWorkbook({ ...base, report: assessmentReport, scoreMode, questionsOf });
@@ -580,11 +606,12 @@ export default function CourseReport() {
       setPrintJob({
         layout,
         blocks: exerciseListBlocks(visibleExercises, tallies, (ex) =>
-          ex.startDate || ex.endDate ? `${formatDate(ex.startDate)} – ${formatDate(ex.endDate)}` : "—"),
+          ex.startDate || ex.endDate ? `${startDateTime(ex.startDate) || "—"} – ${startDateTime(ex.endDate) || "—"}` : "—"),
         title: "Exercise Report",
         subject: "",
         byExercise: false,
         fileBase: `${courseName}-Exercise-Report`,
+        when: runDateOf(visibleExercises),
         scopeNote: "",
       });
       return;
@@ -600,6 +627,7 @@ export default function CourseReport() {
       excel: layout === "student-totals"
         ? (filename, fields) => exportTotalsWorkbook({
           ...excelBase(filename, fields), lines: linesOf(chosen), totalsOf, exerciseCount: filteredExercises.length, activities: activityCols,
+          exercises: filteredExercises,
         })
         : (filename, fields) => exportExerciseWorkbook({
           ...excelBase(filename, fields),
@@ -613,6 +641,7 @@ export default function CourseReport() {
       subject: "",
       byExercise: false,
       fileBase: `${courseName}-Student-Report`,
+      when: runDateOf(filteredExercises),
       scopeNote: scopeNote(chosen.length, visibleStudents.length, "student"),
     });
   };
@@ -958,6 +987,7 @@ export default function CourseReport() {
               subject: `Exercise: ${currentExercise.name}`,
               byExercise: true,
               fileBase: `${courseName}-${currentExercise.name}`,
+              when: runDateOf([currentExercise]),
               scopeNote: scopeNote(chosen.length, visible.length, "student"),
             });
           }}
@@ -999,6 +1029,7 @@ export default function CourseReport() {
             subject: `Student: ${currentStudent.name}${currentStudent.regNo ? ` (${currentStudent.regNo})` : ""}`,
             byExercise: false,
             fileBase: `${courseName}-${currentStudent.name}`,
+            when: runDateOf(filteredExercises.filter((ex) => appliesTo(ex, currentStudent))),
             scopeNote: "",
           })}
         />
@@ -1032,6 +1063,7 @@ export default function CourseReport() {
             subject: `Exercise: ${exercise.name}   |   Student: ${student.name}`,
             byExercise: true,
             fileBase: `${courseName}-${exercise.name}-${student.name}`,
+            when: runDateOf([exercise]),
             scopeNote: "",
             reopenDrawer: { exerciseId: exercise.id, studentId: student.id },
           });
@@ -1047,11 +1079,13 @@ export default function CourseReport() {
         snapshot={printSnapshot}
         blocks={printJob?.blocks || []}
         letterhead={letterhead}
-        initialFormat={initialFormat}
+        initialFormat={printFormat}
         meta={printMeta}
         fields={printFields}
         defaultEnabled={printJob ? (printJob.fields ?? LAYOUT_FIELDS[printJob.layout]).defaults : undefined}
-        filenameBase={printJob ? `${fileSafe(printJob.fileBase)}-${new Date().toISOString().slice(0, 10)}` : undefined}
+        // Named for when the exercises ran (the download date only for
+        // work with no start date).
+        filenameBase={printJob ? `${fileSafe(printJob.fileBase)}-${printJob.when?.file || new Date().toISOString().slice(0, 10)}` : undefined}
         keepBlocksTogether
         noFillerRows
         // The totals sheet merges Phase / Batch but numbers every student.
@@ -1206,7 +1240,7 @@ function ExerciseList({
                 <td className={`${TD} max-w-[260px]`}>
                   <span className="block truncate font-semibold text-heading" title={ex.name}>{ex.name}</span>
                   {(ex.startDate || ex.endDate) && (
-                    <span className="block text-2xs text-faint">{formatDate(ex.startDate)} – {formatDate(ex.endDate)}</span>
+                    <span className="block text-2xs text-faint">{startDateTime(ex.startDate) || "—"} – {startDateTime(ex.endDate) || "—"}</span>
                   )}
                   {batches && <span className="block truncate text-2xs text-faint" title={batches}>Batch: {batches}</span>}
                 </td>
@@ -1296,6 +1330,13 @@ function ExerciseResults({
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="truncate text-sm font-semibold text-heading" title={exercise.name}>{exercise.name}</h2>
           <TypeChip exercise={exercise} />
+          {(exercise.startDate || exercise.endDate) && (
+            <span className="inline-flex items-center gap-1 text-2xs text-subtle">
+              <CalendarDays size={12} className="text-faint" />
+              {startDateTime(exercise.startDate) || "—"}
+              {exercise.endDate && <> – {startDateTime(exercise.endDate)}</>}
+            </span>
+          )}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
           <StatTile icon={UsersRound} color="#475467" bg="#F2F4F7" label="Students" value={roster.length} hint="set this exercise" />

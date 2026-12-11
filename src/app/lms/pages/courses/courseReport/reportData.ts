@@ -193,6 +193,63 @@ export const formatDate = (iso: string | null): string => {
   return d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
 };
 
+// ─── When an exercise ran ───────────────────────────────────────────────────
+// A report is read and filed by when the assessment ran, not by when it was
+// downloaded, so the printouts, the Excel and their file names carry the
+// exercises' start date and time.
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** "09-Dec-2026" */
+const dayText = (d: Date) => `${pad2(d.getDate())}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
+/** "10:00 AM" */
+const timeText = (d: Date) => {
+  const h = d.getHours();
+  return `${pad2(h % 12 || 12)}:${pad2(d.getMinutes())} ${h < 12 ? "AM" : "PM"}`;
+};
+
+/** "09-Dec-2026, 10:00 AM"; "" without a (valid) date. */
+export const startDateTime = (iso: string | null | undefined): string => {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return "";
+  const d = new Date(t);
+  return `${dayText(d)}, ${timeText(d)}`;
+};
+
+export interface RunDate {
+  /** "09-Dec-2026, 10:00 AM", "09-Dec-2026, 10:00 AM – 02:00 PM" (one day)
+   *  or "01-Dec-2026 – 09-Dec-2026". */
+  text: string;
+  /** The same for a file name: "09-Dec-2026-10-00-AM", "01-Dec-2026-to-09-Dec-2026". */
+  file: string;
+  /** More than one start. */
+  range: boolean;
+}
+
+/** When a set of exercises started — null when none has a start date. */
+export function runDateOf(exercises: { startDate: string | null }[]): RunDate | null {
+  const times = exercises
+    .map((ex) => (ex.startDate ? Date.parse(ex.startDate) : NaN))
+    .filter((t) => !Number.isNaN(t))
+    .sort((a, b) => a - b);
+  if (!times.length) return null;
+  const first = new Date(times[0]);
+  const last = new Date(times[times.length - 1]);
+  const slug = (s: string) => s.replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "");
+  if (first.getTime() === last.getTime()) {
+    const text = `${dayText(first)}, ${timeText(first)}`;
+    return { text, file: slug(text), range: false };
+  }
+  if (dayText(first) === dayText(last)) {
+    return {
+      text: `${dayText(first)}, ${timeText(first)} – ${timeText(last)}`,
+      file: slug(`${dayText(first)} ${timeText(first)}`),
+      range: true,
+    };
+  }
+  return { text: `${dayText(first)} – ${dayText(last)}`, file: `${dayText(first)}-to-${dayText(last)}`, range: true };
+}
+
 // Mirrors the Live Dashboard's scale fallback, which lives unexported beside
 // getExerciseGradeBands; kept in step with it by hand.
 export const DEFAULT_GRADE_BANDS: GradeBand[] = [

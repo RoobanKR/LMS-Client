@@ -16,7 +16,7 @@
 
 import { saveAs } from "file-saver";
 import {
-  QUESTION_STATUS_LABEL, round1, STATUS_LABEL,
+  QUESTION_STATUS_LABEL, round1, runDateOf, startDateTime, STATUS_LABEL,
   type QuestionRow, type ReportExercise, type ReportStudent, type StudentResult, type StudentTotals,
 } from "./reportData";
 import { activityFieldKey, type StudentLine } from "./courseReportPrint";
@@ -144,6 +144,10 @@ function withLevel<C>(cols: Column<C>[], ids: string[]): Column<C>[] {
 
 interface SheetSpec {
   name: string;
+  /** The Date band: when the exercise started ("09-Dec-2026, 10:00 AM"),
+   *  or the span of the exercises' starts. Empty = today, for work with no
+   *  start date. */
+  date?: string;
   detail: string[];
   headers: { text: string; width: number; role?: Role }[];
   /** One entry per student line, cells in header order. */
@@ -187,7 +191,7 @@ function writeSheet(wb: any, spec: SheetSpec, base: CourseExcelBase, used: Set<s
   };
   const detail = spec.detail.join("\n");
   band(1, base.title, { size: 18, height: Math.max(34, linesOf(base.title, 1.9) * 24 + 8) });
-  band(2, dateText(), { size: 13, fill: FILL_DATE, height: 22 });
+  band(2, spec.date ? `Date : ${spec.date}` : dateText(), { size: 13, fill: FILL_DATE, height: 22 });
   band(3, detail, { size: 12, fill: FILL_COURSE, height: Math.max(22, linesOf(detail, 1.25) * 17 + 6) });
 
   // Headers
@@ -425,6 +429,7 @@ export async function exportExerciseWorkbook(input: CourseExcelBase & {
 
     writeSheet(wb, {
       name: ex.name,
+      date: startDateTime(ex.startDate),
       detail: [
         `Course : ${input.courseName}`,
         ...batchLine(lines, input),
@@ -452,6 +457,8 @@ export async function exportTotalsWorkbook(input: CourseExcelBase & {
   exerciseCount: number;
   /** One "completed / set" column each — the course's own names. */
   activities: { key: string; label: string }[];
+  /** The exercises the totals cover — their start dates head the sheet. */
+  exercises?: { startDate: string | null }[];
 }) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
@@ -477,6 +484,7 @@ export async function exportTotalsWorkbook(input: CourseExcelBase & {
 
   writeSheet(wb, {
     name: "Course Totals",
+    date: input.exercises ? runDateOf(input.exercises)?.text : undefined,
     detail: [
       `Course : ${input.courseName}`,
       ...batchLine(input.lines, input),

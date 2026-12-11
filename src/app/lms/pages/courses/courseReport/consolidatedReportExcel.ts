@@ -19,7 +19,7 @@
 
 import type { Workbook, Worksheet } from "exceljs";
 import { levelFill, saveBook, sheetNameFor, type ExcelBatchInfo } from "./courseReportExcel";
-import { round1, type QuestionRow, type ReportExercise, type ReportStudent } from "./reportData";
+import { round1, startDateTime, type QuestionRow, type ReportExercise, type ReportStudent } from "./reportData";
 import type { StudentLine } from "./courseReportPrint";
 import {
   ABSENT, assessmentDates, IN_PROGRESS, YET_TO_ATTEMPT,
@@ -266,7 +266,7 @@ export async function exportAssessmentWorkbook(input: AssessmentExcelInput) {
   {
     const ws = wb.addWorksheet(sheetNameFor("Assessment Schedule", used), { views: [{ state: "frozen", ySplit: 3 }] });
     const heads: [string, number][] = [
-      ["S.No", 7], ["Assessment", 34], ["Activity", 16], ["Module › Topic", 34], ["Start Date", 15], ["End Date", 15],
+      ["S.No", 7], ["Assessment", 34], ["Activity", 16], ["Module › Topic", 34], ["Start Date & Time", 22], ["End Date & Time", 22],
       ["Questions", 11], ["Total Marks", 12], ["Students", 11], ["Attempted", 11], ["Completed", 12], ["Absent", 10], ["Average Score (100)", 14],
     ];
     heads.forEach(([, w], i) => { ws.getColumn(i + 1).width = w; });
@@ -277,11 +277,7 @@ export async function exportAssessmentWorkbook(input: AssessmentExcelInput) {
     ws.getRow(2).height = lineCount(sub) * 18 + 6;
     heads.forEach(([t], i) => style(ws, 3, i + 1, t, { bold: true, fill: FILL_HEAD }));
     ws.getRow(3).height = 32;
-    const day = (iso: string | null) => {
-      if (!iso) return "-";
-      const d = new Date(iso);
-      return Number.isNaN(d.getTime()) ? "-" : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-    };
+    const day = (iso: string | null) => startDateTime(iso) || "-";
     report.exercises.forEach((ex, i) => {
       const seen = new Set<string>();
       let students = 0, attempted = 0, completed = 0, absent = 0, sum = 0, n = 0;
@@ -335,7 +331,12 @@ export async function exportAssessmentWorkbook(input: AssessmentExcelInput) {
     const detail = [
       `${ex.activity} : ${ex.name}`,
       ex.location ? `Module : ${ex.location}` : "",
-      [assessmentDates(ex) ? `Date : ${assessmentDates(ex)}` : "", `Total Marks : ${round1(ex.totalMarks)}`, `Questions : ${ex.questionCount}`]
+      [
+        assessmentDates(ex) ? `Start : ${assessmentDates(ex)}` : "",
+        startDateTime(ex.endDate) ? `End : ${startDateTime(ex.endDate)}` : "",
+        `Total Marks : ${round1(ex.totalMarks)}`,
+        `Questions : ${ex.questionCount}`,
+      ]
         .filter(Boolean).join("   |   "),
       exTrainers.length ? `Trainer : ${exTrainers.join(", ")}` : "",
     ].filter(Boolean).join("\n");
