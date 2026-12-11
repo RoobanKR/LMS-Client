@@ -10,9 +10,10 @@ import { Info } from "lucide-react";
 import type { StudentLine } from "./courseReportPrint";
 import { round1 } from "./reportData";
 import {
-  ABSENT, assessmentDates, type AssessmentCell, type AssessmentReport, type ScoreMode,
+  assessmentDates, type AssessmentCell, type AssessmentReport, type ScoreMode,
 } from "./assessmentReport";
 import { spanText, type Figure, type ModuleReport } from "./moduleReport";
+import { gradeScaleFrom } from "./gradeScale";
 
 const TH = "px-2.5 py-2 text-2xs font-semibold uppercase tracking-wide text-subtle whitespace-nowrap border-b border-hairline";
 const TH_GROUP = "px-2.5 py-1.5 text-2xs font-bold uppercase tracking-wider text-heading border-b border-l border-hairline bg-[#fbf3ea]";
@@ -129,6 +130,7 @@ export function AssessmentReportView({
   }
   const multi = report.groups.length > 1;
   const heads = studentHeads(showPhase, false);
+  const scale = gradeScaleFrom(report, report.rows.map((r) => r.line));
   const basicSpan = 2 + heads.length;
   const unique = new Set(report.rows.map((r) => r.line.student.id)).size;
 
@@ -238,26 +240,34 @@ export function AssessmentReportView({
         </tbody>
       </table>
 
-      {/* Grade scale: how many students reached each level, per assessment. */}
-      {report.rows.length > 0 && report.levelLabels.length > 0 && (
+      {/* Grade scale: how many students reached each band (each assessment's
+          own, with its range), were absent — and the total. */}
+      {scale && (
         <div className="border-t border-hairline px-3 py-3">
-          <p className="mb-2 text-xs font-semibold text-heading">Grade scale — students per level</p>
+          <p className="mb-2 text-xs font-semibold text-heading">{scale.title} — students per grade</p>
           <div className="overflow-x-auto">
             <table className="min-w-max border-separate border-spacing-0 text-left">
               <thead>
                 <tr>
-                  <th className={`${TH} bg-canvas`}>Level</th>
-                  {report.exercises.map((ex) => (
+                  <th className={`${TH} bg-canvas`}>Grade Scale</th>
+                  {scale.exercises.map((ex) => (
                     <th key={ex.id} className={`${TH} max-w-[160px] truncate bg-canvas text-center normal-case tracking-normal`} title={ex.name}>{ex.name}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {report.levelLabels.map((level) => (
-                  <tr key={level}>
-                    <td className={TD}>{level === ABSENT ? <LevelPill level={ABSENT} /> : <LevelPill level={level} />}</td>
-                    {report.exercises.map((ex) => (
-                      <td key={ex.id} className={TD_NUM}>{report.levelCounts.get(ex.id)?.get(level) || 0}</td>
+                {scale.rows.map((row) => (
+                  <tr key={row.label}>
+                    <td className={`${TD} ${row.kind === "total" ? "font-bold text-heading" : ""}`}>
+                      {row.kind === "total" ? row.label : (
+                        <span className="inline-flex items-center gap-1.5">
+                          <LevelPill level={row.level} />
+                          {row.label !== row.level && <span className="text-2xs text-subtle">{row.label.slice(row.level.length).trim()}</span>}
+                        </span>
+                      )}
+                    </td>
+                    {row.values.map((v, i) => (
+                      <td key={scale.exercises[i].id} className={`${TD_NUM} ${row.kind === "total" ? "font-bold text-heading" : ""}`}>{v}</td>
                     ))}
                   </tr>
                 ))}

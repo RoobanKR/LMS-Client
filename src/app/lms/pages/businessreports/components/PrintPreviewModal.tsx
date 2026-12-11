@@ -26,7 +26,7 @@ import toast from 'react-hot-toast'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import type { ServiceMapping } from '../../servicemapping/api/serviceMappingService'
-import type { ReportClientBlock, ReportTable } from '../../servicemapping/components/serviceReport'
+import type { ReportAppendix, ReportClientBlock, ReportTable } from '../../servicemapping/components/serviceReport'
 import {
     letterheadElements, newElement, PAPER_MM,
     type Align, type ElementKind, type Orientation, type PaperSize,
@@ -81,6 +81,8 @@ type Props = {
     noFillerRows?: boolean
     /** Number every row instead of every block — see ReportTable. */
     serialPerRow?: boolean
+    /** Tables printed after the last row (the Course Report's Grade Scale). */
+    appendix?: ReportAppendix[]
 }
 
 
@@ -256,7 +258,7 @@ export function PrintPreviewModal({
     open, onClose, snapshot, blocks, letterhead, initialFormat, meta,
     fields, defaultEnabled, exportExcel, filenameBase,
     showExport = true, layerClassName = 'z-50',
-    keepBlocksTogether = false, noFillerRows = false, serialPerRow = false,
+    keepBlocksTogether = false, noFillerRows = false, serialPerRow = false, appendix,
 }: Props) {
     void snapshot
     void letterhead
@@ -537,8 +539,8 @@ export function PrintPreviewModal({
                 ])
             }
         }
-        return { headers, rows: flat, groups: blocks, columns, clientColumns, serviceColumns, tableRotated, keepBlocksTogether, noFillerRows, serialPerRow }
-    }, [blocks, enabledFields, fieldOrder, tableRotated, effectiveFields, keepBlocksTogether, noFillerRows, serialPerRow])
+        return { headers, rows: flat, groups: blocks, columns, clientColumns, serviceColumns, tableRotated, keepBlocksTogether, noFillerRows, serialPerRow, appendix }
+    }, [blocks, enabledFields, fieldOrder, tableRotated, effectiveFields, keepBlocksTogether, noFillerRows, serialPerRow, appendix])
 
     const paginated = useMemo(() => {
         if (!effectiveFormat || !table) return null

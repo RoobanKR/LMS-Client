@@ -1,4 +1,4 @@
-import type { ReportClientBlock, ReportColumn, ReportTable } from '@/app/lms/pages/servicemapping/components/serviceReport'
+import type { ReportAppendix, ReportClientBlock, ReportColumn, ReportTable } from '@/app/lms/pages/servicemapping/components/serviceReport'
 import { groupCellSpans } from './groupSpans'
 import { saveAs } from 'file-saver'
 import { PAPER_MM, type ReportElement, type ReportFormat } from '@/app/lms/pages/reportsettings/api/reportSettingsService'
@@ -15,7 +15,51 @@ export type SpanCell = { text: string; rowSpan: number }
  *    section-based layout keeps working during the transition).
  *  - `cells` is a data row of one cell per column, with rowspan info per
  *    cell. `null` cells are skipped by the renderer. */
-export type ReportLine = { band?: string; cells?: (SpanCell | null)[] }
+export type ReportLine = { band?: string; cells?: (SpanCell | null)[]; grid?: ReportGridRow }
+
+/** A row of an appendix table (see `ReportTable.appendix`): its own cells,
+ *  laid across the table's full width at `widths` percent each, not on the
+ *  main table's columns. `head` styles it as a header row; `fill` / `color`
+ *  tint the first cell, or the whole row with `fillAll`. */
+export type ReportGridRow = {
+    cells: string[]
+    widths: number[]
+    head?: boolean
+    fill?: string
+    color?: string
+    fillAll?: boolean
+    bold?: boolean
+}
+
+/** An appendix's column widths in percent: a wide label column, the rest
+ *  shared equally. */
+export function appendixWidths(columns: number): number[] {
+    const values = columns - 1
+    if (values <= 0) return [100]
+    const label = Math.max(28, 60 - 10 * (values - 1))
+    const each = (100 - label) / values
+    return [label, ...Array.from({ length: values }, () => each)]
+}
+
+/** An appendix as the lines it prints: title band, header row, its rows. */
+export function appendixLines(extra: ReportAppendix): ReportLine[] {
+    const widths = appendixWidths(extra.headers.length)
+    return [
+        { band: extra.title },
+        { grid: { cells: extra.headers, widths, head: true } },
+        ...extra.rows.map((r) => ({
+            grid: { cells: r.cells, widths, fill: r.fill, color: r.color, fillAll: r.fillAll, bold: r.bold },
+        })),
+    ]
+}
+
+/** "#C6EFCE" → [198, 239, 206]; undefined for anything else. */
+const rgbOf = (hex: string | undefined): [number, number, number] | undefined => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '')
+    if (!m) return undefined
+    const n = parseInt(m[1], 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
 
 /** Paginated shape shared between the on-screen preview and the print/PDF
  *  paths — same box, same rows-per-page, same page count, so what the
@@ -563,6 +607,33 @@ export function paginateReport(format: ReportFormat, table: ReportTable): Pagina
                 currentHeightMm += rowHeightMm
             }
         }
+        // Appendix tables follow the last row: each kept on one page when it
+        // fits there, its title and header repeated when it has to split.
+        for (const extra of table.appendix ?? []) {
+            const lines = appendixLines(extra)
+            const heights = lines.map((line) => (line.grid
+                ? estimateRowMm(line.grid.cells, line.grid.widths, layout.width)
+                : REPORT_ROW_MM))
+            const totalMm = heights.reduce((a, b) => a + b, 0)
+            const breakPage = () => {
+                pages.push(current)
+                fillers.push(fillerRowsFor(currentHeightMm))
+                current = []
+                currentHeightMm = 0
+            }
+            if (current.length && currentHeightMm + totalMm > availableMm && totalMm <= availableMm) breakPage()
+            lines.forEach((line, i) => {
+                if (current.length && currentHeightMm + heights[i] > availableMm) {
+                    breakPage()
+                    if (i > 1) {
+                        current.push(lines[0], lines[1])
+                        currentHeightMm += heights[0] + heights[1]
+                    }
+                }
+                current.push(line)
+                currentHeightMm += heights[i]
+            })
+        }
         if (current.length) {
             pages.push(current)
             fillers.push(fillerRowsFor(currentHeightMm))
@@ -581,6 +652,7 @@ export function paginateReport(format: ReportFormat, table: ReportTable): Pagina
                 ...section.rows.map((cells) => ({ cells: wrap(cells) })),
             ])
             : table.rows.map((cells) => ({ cells: wrap(cells) }))
+        lines.push(...(table.appendix ?? []).flatMap(appendixLines))
 
         for (let i = 0; i < lines.length; i += rowsPerPage) {
             const slice = lines.slice(i, i + rowsPerPage)
@@ -916,6 +988,19 @@ export async function exportDesignedPdf(
                 if (line.band) {
                     return [{ content: pdfSafe(line.band), colSpan: table.headers.length, styles: { fillColor: [52, 75, 99], textColor: 255, fontStyle: 'bold' } }]
                 }
+                if (line.grid) {
+                    // Tall enough for its most-wrapped cell.
+                    const g = line.grid
+                    doc.setFontSize(8)
+                    const lines = Math.max(1, ...g.cells.map((text, i) =>
+                        doc.splitTextToSize(pdfSafe(text), Math.max(4, (g.widths[i] / 100) * contentWidth - 8)).length))
+                    return [{
+                        content: '',
+                        colSpan: table.headers.length,
+                        grid: g,
+                        styles: { minCellHeight: Math.max(minRowPt, lines * 8 * 1.15 + 5) },
+                    }]
+                }
                 return (line.cells || [])
                     .map((cell, cellIndex) => {
                         if (!cell) return null
@@ -952,6 +1037,10 @@ export async function exportDesignedPdf(
                 showHead: 'everyPage',
                 rowPageBreak: 'avoid',
                 willDrawPage: () => { behind.forEach((element) => paint(element, 0, 0)) },
+                didDrawCell: (data: { section: string; cell: { raw: unknown; x: number; y: number; width: number; height: number } }) => {
+                    const g = data.section === 'body' ? (data.cell.raw as { grid?: ReportGridRow } | null)?.grid : undefined
+                    if (g) drawGridRowPdf(doc as unknown as PdfDoc, g, data.cell)
+                },
             })
         })
     } else autoTable(doc, {
@@ -1018,6 +1107,38 @@ type PdfDoc = {
     rect: (x: number, y: number, w: number, h: number, style?: string) => void
     text: (text: string, x: number, y: number, options?: Record<string, unknown>) => void
     splitTextToSize: (text: string, width: number) => string[]
+}
+
+/** An appendix row on an upright PDF table: its own cells drawn over the
+ *  full-width cell autoTable placed for it. */
+function drawGridRowPdf(doc: PdfDoc, g: ReportGridRow, at: { x: number; y: number; width: number; height: number }) {
+    const fontSize = 8
+    const lineHeight = fontSize * 1.15
+    let x = at.x
+    g.cells.forEach((raw, i) => {
+        const w = (g.widths[i] / 100) * at.width
+        const tinted = !g.head && (g.fillAll || i === 0)
+        const fill = g.head ? ([90, 118, 144] as [number, number, number]) : tinted ? rgbOf(g.fill) : undefined
+        doc.setDrawColor(166, 180, 197)
+        doc.setLineWidth(0.4)
+        if (fill) {
+            doc.setFillColor(fill[0], fill[1], fill[2])
+            doc.rect(x, at.y, w, at.height, 'FD')
+        } else {
+            doc.setFillColor(255, 255, 255)
+            doc.rect(x, at.y, w, at.height, 'FD')
+        }
+        const colour = g.head ? ([255, 255, 255] as [number, number, number]) : (tinted && rgbOf(g.color)) || [23, 32, 51]
+        doc.setTextColor(colour[0], colour[1], colour[2])
+        doc.setFont('helvetica', g.head || g.bold ? 'bold' : 'normal')
+        doc.setFontSize(fontSize)
+        const lines = doc.splitTextToSize(pdfSafe(raw), Math.max(4, w - 8))
+        const top = at.y + (at.height - lines.length * lineHeight) / 2 + fontSize * 0.82
+        lines.forEach((text, li) => {
+            doc.text(text, i > 0 ? x + w / 2 : x + 4, top + li * lineHeight, { align: i > 0 ? 'center' : 'left' })
+        })
+        x += w
+    })
 }
 
 function drawRotatedTable(doc: PdfDoc, options: {
@@ -1112,6 +1233,24 @@ function drawRotatedTable(doc: PdfDoc, options: {
                 fill: [52, 75, 99],
                 textColor: [255, 255, 255],
                 bold: true,
+            })
+            return
+        }
+        if (line.grid) {
+            const g = line.grid
+            let x = 0
+            g.cells.forEach((text, i) => {
+                const w = (g.widths[i] / 100) * layout.width
+                const tinted = g.fillAll || i === 0
+                drawCell(x, ly, w, rowHeight, text, g.head
+                    ? { fill: HEAD_FILL, textColor: [255, 255, 255], bold: true, center: i > 0 }
+                    : {
+                        fill: tinted ? rgbOf(g.fill) : undefined,
+                        textColor: tinted ? rgbOf(g.color) : undefined,
+                        bold: g.bold || false,
+                        center: i > 0,
+                    })
+                x += w
             })
             return
         }
@@ -1294,6 +1433,22 @@ export function printDesignedReport(format: ReportFormat, table: ReportTable, me
             if (line.band) {
                 return `<tr class="band"><td colspan="${table.headers.length}">${escapeHtml(line.band)}</td></tr>`
             }
+            if (line.grid) {
+                const g = line.grid
+                const cols = g.widths.map((w) => `<col style="width:${w}%">`).join('')
+                const tds = g.cells.map((text, i) => {
+                    const tinted = !g.head && (g.fillAll || i === 0)
+                    const style = [
+                        tinted && g.fill ? `background:${g.fill}` : '',
+                        tinted && g.color ? `color:${g.color}` : '',
+                        g.bold ? 'font-weight:700' : '',
+                        i > 0 ? 'text-align:center' : '',
+                    ].filter(Boolean).join(';')
+                    const tag = g.head ? 'th' : 'td'
+                    return `<${tag}${style ? ` style="${style}"` : ''}>${escapeHtml(text)}</${tag}>`
+                }).join('')
+                return `<tr class="grid"><td colspan="${table.headers.length}"><table class="sub"><colgroup>${cols}</colgroup><tr>${tds}</tr></table></td></tr>`
+            }
             const cells = (line.cells || []).map((cell, columnIdx) => {
                 // A null cell is covered by a rowspan from a previous row on
                 // the same page and is deliberately not emitted — the printed
@@ -1422,6 +1577,8 @@ export function printDesignedReport(format: ReportFormat, table: ReportTable, me
       }
       th { background:#5a7690; color:#fff; text-align:left; font-weight:700; }
       tr.band td { background:#344b63; color:#fff; font-weight:700; text-align:left; }
+      tr.grid > td { padding:0; border:none; }
+      table.sub { width:100%; border-collapse:collapse; table-layout:fixed; }
 
       /* Column-specific styling. Every column can wrap, but the ones
          carrying tabular data (S. No., Year, Status) stay center-aligned
@@ -1556,6 +1713,45 @@ export async function exportDesignedExcel(
     // ── Auto-filter over the header row + column widths ───────────────────
     if (table.rows.length) {
         ws.autoFilter = `A${headerRowIdx}:${lastColLetter}${row - 1}`
+    }
+
+    // ── Appendix tables (e.g. the Grade Scale), each under its title ──────
+    const thin = { style: 'thin' as const, color: { argb: 'FF808080' } }
+    const box = { top: thin, bottom: thin, left: thin, right: thin }
+    const argb = (hex?: string) => (hex && /^#?[0-9a-f]{6}$/i.test(hex) ? `FF${hex.replace('#', '').toUpperCase()}` : undefined)
+    for (const extra of table.appendix ?? []) {
+        row++
+        const n = extra.headers.length
+        if (n > 1) ws.mergeCells(row, 1, row, n)
+        const titleCell = ws.getCell(row, 1)
+        titleCell.value = extra.title
+        titleCell.font = { bold: true, size: 12, color: { argb: 'FFFFFFFF' } }
+        titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF344B63' } }
+        titleCell.alignment = { horizontal: 'center', vertical: 'middle' }
+        row++
+        extra.headers.forEach((label, i) => {
+            const cell = ws.getCell(row, i + 1)
+            cell.value = label
+            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF5A7690' } }
+            cell.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle', wrapText: true }
+            cell.border = box
+        })
+        row++
+        for (const r of extra.rows) {
+            r.cells.forEach((text, i) => {
+                const cell = ws.getCell(row, i + 1)
+                const asNumber = i > 0 && text !== '' && !Number.isNaN(Number(text))
+                cell.value = asNumber ? Number(text) : text
+                const tinted = r.fillAll || i === 0
+                const fill = tinted ? argb(r.fill) : undefined
+                if (fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } }
+                cell.font = { bold: Boolean(r.bold), color: tinted && argb(r.color) ? { argb: argb(r.color)! } : undefined }
+                cell.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle' }
+                cell.border = box
+            })
+            row++
+        }
     }
     // Width estimate: max(header, sampled rows) × character factor, clamped
     // so no column dominates. Row 1 is the S. No. → keep it narrow.

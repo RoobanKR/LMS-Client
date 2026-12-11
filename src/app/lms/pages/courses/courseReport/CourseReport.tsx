@@ -31,6 +31,7 @@ import {
 } from "./courseReportPrint";
 import { usePrintSetup } from "./usePrintSetup";
 import { exportExerciseWorkbook, exportTotalsWorkbook, type CourseExcelBase, type ExcelField } from "./courseReportExcel";
+import { buildGradeScale, gradeScaleAppendix, type GradeScale } from "./gradeScale";
 import {
   Checkbox, Dash, PrintMenu, QuestionTable, SelectField, Stat, StatusChip, TD, TD_NUM, TH, TypeChip,
 } from "./ReportUi";
@@ -105,6 +106,10 @@ interface PrintJob {
   when: RunDate | null;
   /** Extra words for the sheet's "Filtered by" line (e.g. who was ticked). */
   scopeNote: string;
+  /** Students per grade band of each graded exercise it covers — printed
+   *  under the table (PDF / print; the Excel builds its own). Absent for a
+   *  single student's sheet. */
+  gradeScale?: GradeScale | null;
   /** The sheet's columns when they depend on the exercise — "With question
    *  details" has one per question. Absent = the layout's own LAYOUT_FIELDS. */
   fields?: { fields: FieldRow[]; defaults: Set<string> };
@@ -415,6 +420,7 @@ export default function CourseReport() {
 
   // ── Print ──
   const { letterhead, initialFormat } = usePrintSetup();
+  const printAppendix = useMemo(() => gradeScaleAppendix(printJob?.gradeScale ?? null), [printJob]);
   const printDated = Boolean(printJob?.when);
   const printFormat = useMemo(
     () => (printDated ? withoutGeneratedWord(initialFormat) : initialFormat),
@@ -509,6 +515,11 @@ export default function CourseReport() {
     return keys.map((key) => ({ key, label: columnOf.get(key) || key }));
   };
   const linesOf = (list: ReportStudent[]) => studentLines(list, batchOptions, batchMeta);
+  /** The lines of the picked batches only, when batches were picked. */
+  const pickedLines = (list: ReportStudent[]) => {
+    const lines = linesOf(list);
+    return appliedBatches.length ? lines.filter((l) => appliedBatches.includes(l.batchId)) : lines;
+  };
 
   const visibleExercises = filteredExercises.filter((ex) => matches(q, ex.name, ex.location, ex.activity));
   const visibleStudents = roster.filter((s) => matches(q, s.name, s.regNo, s.email));
@@ -616,6 +627,7 @@ export default function CourseReport() {
         byExercise: false,
         fileBase: `${courseName}-Exercise-Report`,
         when: runDateOf(visibleExercises),
+        gradeScale: buildGradeScale(visibleExercises, pickedLines(roster), resultOf),
         scopeNote: "",
       });
       return;
@@ -632,6 +644,7 @@ export default function CourseReport() {
         ? (filename, fields) => exportTotalsWorkbook({
           ...excelBase(filename, fields), lines: linesOf(chosen), totalsOf, exerciseCount: filteredExercises.length, activities: activityCols,
           exercises: filteredExercises,
+          gradeScale: buildGradeScale(filteredExercises, pickedLines(chosen), resultOf),
         })
         : (filename, fields) => exportExerciseWorkbook({
           ...excelBase(filename, fields),
@@ -646,6 +659,7 @@ export default function CourseReport() {
       byExercise: false,
       fileBase: `${courseName}-Student-Report`,
       when: runDateOf(filteredExercises),
+      gradeScale: buildGradeScale(filteredExercises, pickedLines(chosen), resultOf),
       scopeNote: scopeNote(chosen.length, visibleStudents.length, "student"),
     });
   };
@@ -992,6 +1006,7 @@ export default function CourseReport() {
               byExercise: true,
               fileBase: `${courseName}-${currentExercise.name}`,
               when: runDateOf([currentExercise]),
+              gradeScale: buildGradeScale([currentExercise], pickedLines(chosen), resultOf),
               scopeNote: scopeNote(chosen.length, visible.length, "student"),
             });
           }}
@@ -1094,6 +1109,8 @@ export default function CourseReport() {
         noFillerRows
         // The totals sheet merges Phase / Batch but numbers every student.
         serialPerRow={printJob?.layout === "student-totals"}
+        // The Grade Scale under the table.
+        appendix={printAppendix}
         // Student sheets download as the laid-out workbook, with the
         // columns ticked here — the same as the PDF.
         exportExcel={printJob?.excel ? (_table, _meta, filename, keys) => printJob.excel!(filename, excelFields(keys)) : undefined}

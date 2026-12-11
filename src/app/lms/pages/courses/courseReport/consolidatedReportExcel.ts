@@ -20,6 +20,7 @@
 import type { Workbook, Worksheet } from "exceljs";
 import { levelFill, saveBook, sheetNameFor, type ExcelBatchInfo } from "./courseReportExcel";
 import { round1, runDateOf, startDateTime, type QuestionRow, type ReportExercise, type ReportStudent } from "./reportData";
+import { gradeScaleFrom } from "./gradeScale";
 import type { StudentLine } from "./courseReportPrint";
 import {
   ABSENT, assessmentDates, IN_PROGRESS, YET_TO_ATTEMPT,
@@ -246,21 +247,31 @@ export async function exportAssessmentWorkbook(input: AssessmentExcelInput) {
       });
     });
 
-    // Grade scale: students per level, under each assessment.
+    // Grade scale: students per band of each assessment (its own bands,
+    // with their ranges), Absent and Total — under the assessment's column.
     const top = first + report.rows.length + 2;
     const labelCol = nb;
-    if (report.rows.length && report.levelLabels.length) {
-      style(ws, top, labelCol, "Grade Scale", { bold: true, fill: FILL_HEAD });
+    const scale = gradeScaleFrom(report, lines);
+    if (scale) {
+      const at = new Map(scale.exercises.map((ex, i) => [ex.id, i]));
+      style(ws, top, labelCol, scale.title, { bold: true, fill: "FF344B63", color: "FFFFFFFF" });
+      style(ws, top + 1, labelCol, "Grade Scale", { bold: true, fill: FILL_HEAD });
       slots.forEach((s, si) => {
-        if (s.kind === "score") style(ws, top, nb + si + 1, s.ex.name, { bold: true, fill: FILL_NAME });
+        if (s.kind === "score") style(ws, top + 1, nb + si + 1, `${s.ex.name} (100)`, { bold: true, fill: FILL_NAME });
       });
-      ws.getRow(top).height = Math.min(nameLines, 6) * 16;
-      report.levelLabels.forEach((level, li) => {
-        const r = top + 1 + li;
-        const tone = levelFill(level);
-        style(ws, r, labelCol, level, { bold: true, fill: tone.fill, color: tone.font });
+      ws.getRow(top + 1).height = Math.min(nameLines, 6) * 16;
+      scale.rows.forEach((row, li) => {
+        const r = top + 2 + li;
+        const tone = row.kind === "total" ? null : levelFill(row.level);
+        const whole = row.level === ABSENT;
+        style(ws, r, labelCol, row.label, { bold: true, fill: tone?.fill, color: tone?.font, align: "left" });
         slots.forEach((s, si) => {
-          if (s.kind === "score") style(ws, r, nb + si + 1, report.levelCounts.get(s.ex.id)?.get(level) || 0);
+          if (s.kind !== "score") return;
+          style(ws, r, nb + si + 1, row.values[at.get(s.ex.id) ?? -1] ?? 0, {
+            bold: row.kind !== "band",
+            fill: whole ? tone?.fill : undefined,
+            color: whole ? tone?.font : undefined,
+          });
         });
       });
     }
