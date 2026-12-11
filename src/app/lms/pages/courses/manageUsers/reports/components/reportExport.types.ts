@@ -101,4 +101,7 @@ export interface ExportContext {
   customStudentsPerPage: number;
   buildAllBreakdowns: () => Map<string, QuestionBreakdownRow[]>;
   groupBreakdownBySection: (rows: QuestionBreakdownRow[]) => SectionGroup[];
+  /** When the test is scheduled — what the files are dated and named by.
+   *  Null when it has no start date (then "Generated <now>"). */
+  schedule: { text: string; file: string } | null;
 }

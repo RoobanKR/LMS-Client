@@ -454,6 +454,8 @@ export default function CourseReport() {
     // the phase / batch picks are on the filter line.
     scope: courseName,
     generated: printJob?.when ? runDateLine(printJob.when) : new Date().toLocaleString(),
+    // The Excel's own date line: the start, without a "Generated:" in front.
+    dateLine: printJob?.when ? runDateLine(printJob.when) : undefined,
     filters: printJob ? filterWords(printJob) : "",
     ...letterhead,
   }), [printJob, courseName, letterhead, applied]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -582,10 +584,12 @@ export default function CourseReport() {
         showPhase: phaseNames.length > 0,
         batchInfo: (id: string) => batchMeta.get(id),
         scopeLine: scopeLineOf(applied.draft),
-        // The Assessment report is named for when its assessments ran; the
-        // Module report counts work done up to today.
+        // Named for when the work it covers was scheduled (today only when
+        // nothing in it is dated).
         filename: `${fileSafe(`${courseName}-${kind}`)}-${
-          (appliedType === "assessment" && assessmentReport ? runDateOf(assessmentReport.exercises)?.file : "")
+          (appliedType === "assessment"
+            ? (assessmentReport ? runDateOf(assessmentReport.exercises)?.file : "")
+            : moduleReport?.when?.file)
           || new Date().toISOString().slice(0, 10)}`,
       };
       if (appliedType === "assessment" && assessmentReport) {
@@ -862,8 +866,8 @@ export default function CourseReport() {
                 </p>
               ) : draft.reportType === "module" && appliedType !== "module" ? (
                 <p className="text-xs text-subtle">
-                  <span className="font-semibold text-heading">Module Report</span> — for each module, how many I Do, We Do and You Do
-                  each student completed. Then <span className="font-semibold text-heading">Generate Report</span>.
+                  <span className="font-semibold text-heading">Module Report</span> — for each module, how many I Do, We Do, You Do and
+                  assessments each student completed (assessments in their own column). Then <span className="font-semibold text-heading">Generate Report</span>.
                 </p>
               ) : !applied && (
                 <p className="text-xs text-subtle">
@@ -939,7 +943,7 @@ export default function CourseReport() {
           <Centered icon={<SearchX size={20} />} title="Couldn't load the modules" body="Check the connection and Generate Report again." />
         ) : !moduleReport ? (
           <div className="flex flex-1 items-center justify-center gap-2 py-16 text-xs text-subtle">
-            <Loader2 size={16} className="animate-spin" /> Counting I Do, We Do and You Do by module…
+            <Loader2 size={16} className="animate-spin" /> Counting I Do, We Do, You Do and assessments by module…
           </div>
         ) : (
           <ModuleReportView

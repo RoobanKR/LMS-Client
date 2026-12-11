@@ -244,6 +244,9 @@ export type ReportMeta = {
      *  element printing `{filters}` renders nothing for an empty token,
      *  so the sheet simply closes the gap. */
     filters?: string
+    /** The Excel's date line, written as is ("Start date: 09-Dec-2026,
+     *  10:00 AM"). Default: "Generated: {generated}". */
+    dateLine?: string
 }
 
 /** An unresolved token prints as NOTHING, never as a literal "{address}" —
@@ -1511,7 +1514,7 @@ export async function exportDesignedExcel(
         row++
     }
     metaLine(meta.scope || '')
-    metaLine(meta.generated ? `Generated: ${meta.generated}` : '')
+    metaLine(meta.dateLine ?? (meta.generated ? `Generated: ${meta.generated}` : ''))
     metaLine(meta.filters || '')
     // Blank spacer row before the header.
     row++

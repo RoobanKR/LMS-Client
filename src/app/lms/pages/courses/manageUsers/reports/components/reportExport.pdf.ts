@@ -19,7 +19,7 @@ export const runPdfExport = (ctx: ExportContext) => {
     reportMode, assessmentName, metaItems, filteredRows,
     activeSummaryCols, activeDetailCols, sectionMode,
     pageLayout, customStudentsPerPage,
-    buildAllBreakdowns, groupBreakdownBySection,
+    buildAllBreakdowns, groupBreakdownBySection, schedule,
   } = ctx;
 
   const orientation = activeSummaryCols.length > 6 ? "landscape" : "portrait";
@@ -37,7 +37,8 @@ export const runPdfExport = (ctx: ExportContext) => {
   doc.setFontSize(9);
   doc.setTextColor(110, 110, 110);
   doc.text(
-    `${reportMode === "summary" ? "Summary Report" : "Detailed Report"} · Generated ${new Date().toLocaleString("en-GB")}`,
+    // When the test is scheduled; "Generated <now>" only for an undated one.
+    `${reportMode === "summary" ? "Summary Report" : "Detailed Report"} · ${schedule ? `Scheduled ${schedule.text}` : `Generated ${new Date().toLocaleString("en-GB")}`}`,
     margin,
     margin + 26,
   );
@@ -185,5 +186,5 @@ export const runPdfExport = (ctx: ExportContext) => {
     doc.text(`Page ${i} of ${pageCount}`, pageWidth - margin, pageHeight - 16, { align: "right" });
   }
 
-  doc.save(`${sanitiseFilename(assessmentName || "report")}-${reportMode}.pdf`);
+  doc.save(`${sanitiseFilename(assessmentName || "report")}-${reportMode}${schedule ? `-${schedule.file}` : ""}.pdf`);
 };

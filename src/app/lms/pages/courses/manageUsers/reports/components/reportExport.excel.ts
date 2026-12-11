@@ -13,7 +13,7 @@ export const runExcelExport = async (ctx: ExportContext) => {
   const {
     reportMode, assessmentName, metaItems, filteredRows,
     activeSummaryCols, activeDetailCols, sectionMode,
-    buildAllBreakdowns, groupBreakdownBySection,
+    buildAllBreakdowns, groupBreakdownBySection, schedule,
   } = ctx;
 
   const workbook = new ExcelJS.Workbook();
@@ -139,7 +139,8 @@ export const runExcelExport = async (ctx: ExportContext) => {
     tCell.font = { bold: true, size: 14, color: { argb: PALETTE.indigoFill } };
     title.height = 24;
 
-    const sub = sheet.addRow([`Generated ${new Date().toLocaleString("en-GB")}`]);
+    // When the test is scheduled; "Generated <now>" only for an undated one.
+    const sub = sheet.addRow([schedule ? `Scheduled ${schedule.text}` : `Generated ${new Date().toLocaleString("en-GB")}`]);
     sheet.mergeCells(sub.number, 1, sub.number, span);
     sub.getCell(1).font = { italic: true, size: 9, color: { argb: PALETTE.grey } };
     sheet.addRow([]); // spacer
@@ -228,5 +229,5 @@ export const runExcelExport = async (ctx: ExportContext) => {
 
   const buf = await workbook.xlsx.writeBuffer();
   saveAs(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
-    `${sanitiseFilename(assessmentName || "report")}-${reportMode}.xlsx`);
+    `${sanitiseFilename(assessmentName || "report")}-${reportMode}${schedule ? `-${schedule.file}` : ""}.xlsx`);
 };

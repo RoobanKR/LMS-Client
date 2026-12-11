@@ -34,6 +34,8 @@ import {
   computeStudentQuestionRows, listExerciseQuestions,
   type StudentQuestionRow, type ExerciseQuestionMeta,
 } from "../utils/reportDetails";
+import { findExercise } from "../utils/assessmentHeader";
+import { runDateOf, scheduleText } from "@/app/lms/pages/courses/courseReport/reportData";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 type StudentsMode = "all" | "selected";
@@ -233,6 +235,18 @@ export default function ReportGenerateModal(props: ReportGenerateModalProps) {
   const bands: GradeBand[] = useMemo(
     () => getExerciseGradeBands(courseData, exerciseId),
     [courseData, exerciseId],
+  );
+  // When the assessment is scheduled — what the files are dated and named
+  // by ("Generated <now>" only for an undated one).
+  const schedule = useMemo(() => {
+    const period = findExercise(courseData, exerciseId)?.availabilityPeriod;
+    const text = scheduleText(period?.startDate, period?.endDate);
+    const file = runDateOf([{ startDate: period?.startDate || null }])?.file || "";
+    return text ? { text, file } : null;
+  }, [courseData, exerciseId]);
+  const fileStem = useMemo(
+    () => `${safeFileName(assessmentName || "Assessment Report")}${schedule ? `-${schedule.file}` : ""}`,
+    [assessmentName, schedule],
   );
   const exerciseQuestions: ExerciseQuestionMeta[] = useMemo(
     () => listExerciseQuestions(courseData, exerciseId),
@@ -508,7 +522,8 @@ export default function ReportGenerateModal(props: ReportGenerateModalProps) {
     // via the shared course-data lookup. Rendered only when actually present.
     const courseName = String((courseData as any)?.courseName || (courseData as any)?.name || "").trim();
     if (courseName) rows.push({ label: "Course", value: courseName });
-    rows.push({ label: "Report Generated", value: new Date().toLocaleString("en-GB") });
+    if (schedule) rows.push({ label: "Scheduled", value: schedule.text });
+    else rows.push({ label: "Report Generated", value: new Date().toLocaleString("en-GB") });
     rows.push({ label: "Report Type", value: detailedView ? "Detailed (per-question)" : "Summary" });
     rows.push({ label: "Selected Students", value: String(studentCount) });
     if (detailedView) {
@@ -517,7 +532,7 @@ export default function ReportGenerateModal(props: ReportGenerateModalProps) {
     rows.push({ label: "Applied Filters", value: filterParts.length > 0 ? filterParts.join("  ·  ") : "None" });
     return rows;
   }, [
-    assessmentName, courseData, detailedView, exportQuestionIds.size,
+    assessmentName, courseData, detailedView, exportQuestionIds.size, schedule,
     exerciseQuestions.length, studentsMode, performanceScaleFilter,
     percentageRange, testStatusFilter, searchQuery,
   ]);
@@ -623,8 +638,8 @@ export default function ReportGenerateModal(props: ReportGenerateModalProps) {
       }
     }
 
-    XLSX.writeFile(workbook, `${safeFileName(assessmentName || "Assessment Report")}.xlsx`);
-  }, [canExport, buildExportPayload, buildReportMetadata, detailedView, assessmentName, graded]);
+    XLSX.writeFile(workbook, `${fileStem}.xlsx`);
+  }, [canExport, buildExportPayload, buildReportMetadata, detailedView, fileStem, graded]);
 
   const handleExportPdf = useCallback(async () => {
     if (!canExport) return;
@@ -646,7 +661,7 @@ export default function ReportGenerateModal(props: ReportGenerateModalProps) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(100, 116, 139);
-    doc.text(`Generated ${new Date().toLocaleString("en-GB")}`, margin, margin + 11);
+    doc.text(schedule ? `Scheduled ${schedule.text}` : `Generated ${new Date().toLocaleString("en-GB")}`, margin, margin + 11);
 
     // ── Metadata block — label / value two-column table ─────────────────
     const metadata = buildReportMetadata(payload.length);
@@ -788,8 +803,8 @@ export default function ReportGenerateModal(props: ReportGenerateModalProps) {
       );
     }
 
-    doc.save(`${safeFileName(assessmentName || "Assessment Report")}.pdf`);
-  }, [canExport, buildExportPayload, buildReportMetadata, assessmentName, detailedView, graded]);
+    doc.save(`${fileStem}.pdf`);
+  }, [canExport, buildExportPayload, buildReportMetadata, fileStem, schedule, detailedView, graded]);
 
   if (!open) return null;
 

@@ -15,6 +15,8 @@ import {
   type ExerciseSection,
 } from "../utils/computeStudentMarks";
 import { SUMMARY_COLUMNS, DETAIL_COLUMNS } from "./reportExport.columns";
+import { findExercise } from "@/app/lms/pages/courses/liveDashboard/utils/assessmentHeader";
+import { runDateOf, scheduleText } from "@/app/lms/pages/courses/courseReport/reportData";
 import { PASS_THRESHOLD } from "./reportExport.helpers";
 import type {
   ExportStatusFilter,
@@ -112,6 +114,15 @@ export function useReportExportState({
     return s?.totalMarks ?? 0;
   }, [students]);
 
+  // When the test is scheduled (its availability window) — the report is
+  // read by that, not by when it was downloaded.
+  const schedule = useMemo(() => {
+    const period = findExercise(courseData, exerciseId)?.availabilityPeriod;
+    const text = scheduleText(period?.startDate, period?.endDate);
+    const file = runDateOf([{ startDate: period?.startDate || null }])?.file || "";
+    return text ? { text, file } : null;
+  }, [courseData, exerciseId]);
+
   const metaItems: MetaItem[] = useMemo(() => {
     const items: MetaItem[] = [];
     if (courseName)     items.push({ label: "Course",     value: courseName });
@@ -120,9 +131,10 @@ export function useReportExportState({
     if (topicName)      items.push({ label: "Topic",      value: topicName });
     if (subtopicName)   items.push({ label: "Subtopic",   value: subtopicName });
     if (assessmentName) items.push({ label: "Test",       value: assessmentName });
+    if (schedule)       items.push({ label: "Scheduled",  value: schedule.text });
     items.push({ label: "Total Marks", value: testTotalMarks > 0 ? String(testTotalMarks) : "—" });
     return items;
-  }, [courseName, moduleName, submoduleName, topicName, subtopicName, assessmentName, testTotalMarks]);
+  }, [courseName, moduleName, submoduleName, topicName, subtopicName, assessmentName, schedule, testTotalMarks]);
 
   // Students wrapped with their index for "S. No." rendering. The index is
   // assigned BEFORE filtering so the serial number reflects the student's
@@ -302,7 +314,7 @@ export function useReportExportState({
     pageLayout, setPageLayout,
     customStudentsPerPage, setCustomStudentsPerPage,
     // rows + pagination
-    metaItems, filteredRows, pageRows, visibleBreakdowns,
+    metaItems, schedule, filteredRows, pageRows, visibleBreakdowns,
     page, setPage, rowsPerPage, setRowsPerPage,
     totalPages, safePage, startIdx,
     // exporters' data source

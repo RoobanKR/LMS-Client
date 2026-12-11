@@ -3,8 +3,8 @@
 // The team's assignment tracker, module by module:
 //
 //   S.No · Reg No · Name · Email · Phase · Batch · Trainer |
-//     Module 1: I Do (n) · We Do (n) · You Do (n) | Module 2: … |
-//     Consolidated: I Do (N) · We Do (N) · You Do (N) · Total completed
+//     Module 1: I Do (n) · We Do (n) · You Do (n) · Assessment (n) | … |
+//     Consolidated: I Do (N) · We Do (N) · You Do (N) · Assessment (N) · Total
 //
 // The header carries how much the module holds; a student's cell, how much
 // of it they did:
@@ -12,12 +12,14 @@
 //            module's files; done = answered / submitted (the Daily Report's
 //            own reading of them).
 //   We Do  — every exercise; done = completed (submitted, or ended by the
-//   You Do   system) — the Course Report's "Completed".
+//   You Do   system) — the Course Report's "Completed". You Do leaves out the
+//            module's assessments (You Do › Assessment), which are counted
+//   Assessment  on their own the same way.
 // Everything is counted only where it is set for the student's batch, and
 // of that batch's phase, so the counts follow the course as each batch has it.
 
 import { fetchReportPayload, type ExerciseView } from "./reportApi";
-import { appliesTo, collectExercises, collectStudents, resultFor } from "./reportData";
+import { appliesTo, collectExercises, collectStudents, isAssessment, resultFor, runDateOf, type RunDate } from "./reportData";
 import type { StudentLine } from "./courseReportPrint";
 import {
   fetchSlideReport, settlePhases, slideExerciseItems, slideQuizItems, visibleToStudents,
@@ -27,11 +29,12 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = Record<string, any>;
 
-export type ModuleSection = "iDo" | "weDo" | "youDo";
+export type ModuleSection = "iDo" | "weDo" | "youDo" | "assessment";
 export const MODULE_SECTIONS: { key: ModuleSection; label: string }[] = [
   { key: "iDo", label: "I Do" },
   { key: "weDo", label: "We Do" },
   { key: "youDo", label: "You Do" },
+  { key: "assessment", label: "Assessment" },
 ];
 
 /** One countable piece of a module's work. */
@@ -45,6 +48,9 @@ export interface ModuleTask {
   phase: string;
   /** Units done, by student id (absent = none). */
   done: Map<string, number>;
+  /** When it is scheduled to start (an exercise's availability); null for
+   *  I Do items and undated exercises. */
+  startDate: string | null;
 }
 
 export interface ModuleInfo {
@@ -125,10 +131,14 @@ export function moduleModelFrom(
       const n = Math.min(item.questions, p.submitted);
       if (n > 0) done.set(sid, n);
     }
-    return { moduleId: item.moduleId, task: { section: "iDo" as const, units: item.questions, batchIds: item.batchIds, phase: item.phase, done } };
+    return {
+      moduleId: item.moduleId,
+      task: { section: "iDo" as const, units: item.questions, batchIds: item.batchIds, phase: item.phase, done, startDate: null },
+    };
   });
 
-  // We Do / You Do: one per exercise students can see, done once completed.
+  // We Do / You Do / Assessment: one per exercise students can see, done
+  // once completed.
   const exTasks = collectExercises(views)
     .filter((ex) => visibleToStudents(ex.raw))
     .map((ex) => {
@@ -137,8 +147,11 @@ export function moduleModelFrom(
         if (!appliesTo(ex, st)) continue;
         if (resultFor(courseId, ex, st).status === "completed") done.set(st.id, 1);
       }
-      const section: ModuleSection = ex.section === "We_Do" ? "weDo" : "youDo";
-      return { moduleId: ex.moduleId, task: { section, units: 1, batchIds: ex.batchIds, phase: ex.phase, done } };
+      const section: ModuleSection = isAssessment(ex) ? "assessment" : ex.section === "We_Do" ? "weDo" : "youDo";
+      return {
+        moduleId: ex.moduleId,
+        task: { section, units: 1, batchIds: ex.batchIds, phase: ex.phase, done, startDate: ex.startDate },
+      };
     });
 
   const all = [...iDoTasks, ...exTasks];
@@ -160,7 +173,9 @@ export function moduleModelFrom(
 export interface Figure { total: number; done: number }
 type Figures = Record<ModuleSection, Figure>;
 
-const zero = (): Figures => ({ iDo: { total: 0, done: 0 }, weDo: { total: 0, done: 0 }, youDo: { total: 0, done: 0 } });
+const zero = (): Figures => ({
+  iDo: { total: 0, done: 0 }, weDo: { total: 0, done: 0 }, youDo: { total: 0, done: 0 }, assessment: { total: 0, done: 0 },
+});
 
 /** The smallest and largest count across the listed students — the same
  *  for all unless their batches were set different work. */
@@ -174,6 +189,9 @@ export interface ModuleLine {
   done: number;
   /** Set across every section. */
   set: number;
+  /** The earliest and latest scheduled start of the work set for the line
+   *  (empty when none is dated) — what a sheet of these lines is dated by. */
+  dates: { startDate: string }[];
 }
 
 export interface ModuleReport {
@@ -183,6 +201,11 @@ export interface ModuleReport {
   /** Module id → section → how much it holds. */
   heads: Map<string, Record<ModuleSection, Span>>;
   totalHeads: Record<ModuleSection | "all", Span>;
+  /** The columns each module gets: I Do, We Do, You Do always (the tracker's
+   *  own three), Assessment when any listed student has one. */
+  sections: { key: ModuleSection; label: string }[];
+  /** When the work it covers was scheduled to start — null when none is dated. */
+  when: RunDate | null;
 }
 
 const span = (values: number[]): Span =>
@@ -205,12 +228,19 @@ export function buildModuleReport(model: ModuleModel, lines: StudentLine[], modu
 
   const out: ModuleLine[] = lines.map((line) => {
     const own = batchesOf(line);
+    let first: { t: number; iso: string } | null = null;
+    let last: { t: number; iso: string } | null = null;
     const by = new Map<string, Figures>();
     const totals = zero();
     for (const m of candidates) {
       const f = zero();
       for (const task of m.tasks) {
         if (!setFor(task, own)) continue;
+        const t = task.startDate ? Date.parse(task.startDate) : NaN;
+        if (!Number.isNaN(t)) {
+          if (!first || t < first.t) first = { t, iso: task.startDate! };
+          if (!last || t > last.t) last = { t, iso: task.startDate! };
+        }
         const cell = f[task.section];
         cell.total += task.units;
         cell.done += Math.min(task.units, task.done.get(line.student.id) || 0);
@@ -223,26 +253,22 @@ export function buildModuleReport(model: ModuleModel, lines: StudentLine[], modu
     }
     const done = MODULE_SECTIONS.reduce((n, s) => n + totals[s.key].done, 0);
     const set = MODULE_SECTIONS.reduce((n, s) => n + totals[s.key].total, 0);
-    return { line, by, totals, done, set };
+    const dates = first && last ? [{ startDate: first.iso }, { startDate: last.iso }] : [];
+    return { line, by, totals, done, set, dates };
   });
 
   const modules = candidates.filter((m) =>
     out.some((l) => MODULE_SECTIONS.some((s) => (l.by.get(m.id)?.[s.key].total || 0) > 0)));
+  const sectionSpans = (total: (key: ModuleSection) => number[]) =>
+    Object.fromEntries(MODULE_SECTIONS.map((s) => [s.key, span(total(s.key))])) as Record<ModuleSection, Span>;
   const heads = new Map<string, Record<ModuleSection, Span>>();
-  for (const m of modules) {
-    heads.set(m.id, {
-      iDo: span(out.map((l) => l.by.get(m.id)!.iDo.total)),
-      weDo: span(out.map((l) => l.by.get(m.id)!.weDo.total)),
-      youDo: span(out.map((l) => l.by.get(m.id)!.youDo.total)),
-    });
-  }
+  for (const m of modules) heads.set(m.id, sectionSpans((key) => out.map((l) => l.by.get(m.id)![key].total)));
   // A module left out holds nothing for anyone listed, so the totals are
   // the shown modules' totals.
   const totalHeads = {
-    iDo: span(out.map((l) => l.totals.iDo.total)),
-    weDo: span(out.map((l) => l.totals.weDo.total)),
-    youDo: span(out.map((l) => l.totals.youDo.total)),
+    ...sectionSpans((key) => out.map((l) => l.totals[key].total)),
     all: span(out.map((l) => l.set)),
   };
-  return { modules, lines: out, heads, totalHeads };
+  const sections = MODULE_SECTIONS.filter((s) => s.key !== "assessment" || totalHeads.assessment.max > 0);
+  return { modules, lines: out, heads, totalHeads, sections, when: runDateOf(out.flatMap((l) => l.dates)) };
 }

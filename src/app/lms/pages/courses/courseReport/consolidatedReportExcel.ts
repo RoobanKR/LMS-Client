@@ -19,13 +19,13 @@
 
 import type { Workbook, Worksheet } from "exceljs";
 import { levelFill, saveBook, sheetNameFor, type ExcelBatchInfo } from "./courseReportExcel";
-import { round1, startDateTime, type QuestionRow, type ReportExercise, type ReportStudent } from "./reportData";
+import { round1, runDateOf, startDateTime, type QuestionRow, type ReportExercise, type ReportStudent } from "./reportData";
 import type { StudentLine } from "./courseReportPrint";
 import {
   ABSENT, assessmentDates, IN_PROGRESS, YET_TO_ATTEMPT,
   type AssessmentCell, type AssessmentReport, type ScoreMode,
 } from "./assessmentReport";
-import { MODULE_SECTIONS, spanText, type ModuleLine, type ModuleReport, type ModuleSection, type Span } from "./moduleReport";
+import { spanText, type ModuleLine, type ModuleReport, type ModuleSection, type Span } from "./moduleReport";
 
 type Cell = string | number | null;
 
@@ -206,7 +206,11 @@ export async function exportAssessmentWorkbook(input: AssessmentExcelInput) {
     const last = nb + slots.length;
     slots.forEach((s, i) => { ws.getColumn(nb + i + 1).width = s.kind === "score" ? 22 : s.kind === "avg" ? 13 : 18; });
 
-    const subtitle = ["Consolidated Report", `Course : ${input.courseName}`, input.scopeLine, trainerLine].filter(Boolean).join("\n");
+    const when = runDateOf(report.exercises);
+    const subtitle = [
+      "Consolidated Report", `Course : ${input.courseName}`, input.scopeLine, trainerLine,
+      when ? `Date : ${when.text}` : "",
+    ].filter(Boolean).join("\n");
     band(ws, 1, 1, 1, last, input.title, { bold: true, size: 20, fill: FILL_TITLE });
     ws.getRow(1).height = 34;
     band(ws, 2, 1, 2, last, subtitle, { bold: true, size: 14, fill: FILL_SUBTITLE });
@@ -394,22 +398,28 @@ export async function exportModuleWorkbook(input: ModuleExcelInput) {
   const used = new Set<string>();
   const { report } = input;
   const allLines = report.lines.map((l) => l.line);
+  const sections = report.sections;
+  const k = sections.length;
+  const dateLine = (lines: ModuleLine[]) => {
+    const when = runDateOf(lines.flatMap((l) => l.dates));
+    return when ? `Date : ${when.text}` : "";
+  };
 
   // ── Consolidated ──
   {
     const basic = basicColumns(input, { trainer: true });
     const nb = basic.length;
     const heads = [
-      ...MODULE_SECTIONS.map((s) => headText(s.label, report.totalHeads[s.key])),
+      ...sections.map((s) => headText(s.label, report.totalHeads[s.key])),
       `Total No. of Completed (${spanText(report.totalHeads.all)})`,
     ];
     const last = nb + heads.length;
     const ws = wb.addWorksheet(sheetNameFor("Consolidated", used), { views: [{ state: "frozen", ySplit: 2, xSplit: 3 }] });
     basic.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; });
-    heads.forEach((_h, i) => { ws.getColumn(nb + i + 1).width = i === 3 ? 18 : 14; });
+    heads.forEach((_h, i) => { ws.getColumn(nb + i + 1).width = i === k ? 18 : 14; });
 
     const trainers = trainersOf(allLines, input);
-    const title = [input.title, "Module Tracker", trainers.length ? `Trainers - ${trainers.join(" / ")}` : "", input.scopeLine]
+    const title = [input.title, "Module Tracker", trainers.length ? `Trainers - ${trainers.join(" / ")}` : "", input.scopeLine, dateLine(report.lines)]
       .filter(Boolean).join("\n");
     band(ws, 1, 1, 1, last, title, { bold: true, size: 13, fill: FILL_TRACKER_TITLE });
     ws.getRow(1).height = lineCount(title) * 19 + 8;
@@ -419,8 +429,8 @@ export async function exportModuleWorkbook(input: ModuleExcelInput) {
 
     writeBasic(ws, basic, allLines, 3);
     report.lines.forEach((l, i) => {
-      MODULE_SECTIONS.forEach((s, si) => style(ws, 3 + i, nb + si + 1, doneCell(l.totals[s.key])));
-      style(ws, 3 + i, nb + 4, l.done, { bold: true });
+      sections.forEach((s, si) => style(ws, 3 + i, nb + si + 1, doneCell(l.totals[s.key])));
+      style(ws, 3 + i, nb + k + 1, l.done, { bold: true });
     });
   }
 
@@ -438,10 +448,10 @@ export async function exportModuleWorkbook(input: ModuleExcelInput) {
     const basic = basicColumns(input, { trainer: true });
     const nb = basic.length;
     const modules = report.modules.filter((m) =>
-      g.lines.some((l) => MODULE_SECTIONS.some((s) => (l.by.get(m.id)?.[s.key].total || 0) > 0)));
+      g.lines.some((l) => sections.some((s) => (l.by.get(m.id)?.[s.key].total || 0) > 0)));
     const sectionSpan = (moduleId: string, key: ModuleSection) => spanOf(g.lines.map((l) => l.by.get(moduleId)?.[key].total || 0));
     const totalSpan = (key: ModuleSection) => spanOf(g.lines.map((l) => l.totals[key].total));
-    const last = nb + modules.length * 3 + 4;
+    const last = nb + modules.length * k + k + 1;
 
     const name = [input.showPhase ? first0.phase : "", batchName(first0, input)].filter(Boolean).join(" · ");
     const ws = wb.addWorksheet(sheetNameFor(name || "Students", used), { views: [{ state: "frozen", ySplit: 3, xSplit: 3 }] });
@@ -450,20 +460,20 @@ export async function exportModuleWorkbook(input: ModuleExcelInput) {
     ws.getColumn(last).width = 16;
 
     const trainers = trainersOf(lines, input);
-    const title = [input.title, `Module Tracker — ${name || "Students"}`, trainers.length ? `Trainer - ${trainers.join(" / ")}` : ""]
+    const title = [input.title, `Module Tracker — ${name || "Students"}`, trainers.length ? `Trainer - ${trainers.join(" / ")}` : "", dateLine(g.lines)]
       .filter(Boolean).join("\n");
     band(ws, 1, 1, 1, last, title, { bold: true, size: 13, fill: FILL_TRACKER_TITLE });
     ws.getRow(1).height = lineCount(title) * 19 + 8;
     basic.forEach((c, i) => band(ws, 2, i + 1, 3, i + 1, c.text, { bold: true, size: 12, fill: FILL_TRACKER_HEAD }));
     modules.forEach((m, mi) => {
-      const c0 = nb + mi * 3 + 1;
-      band(ws, 2, c0, 2, c0 + 2, m.phase && input.showPhase ? `${m.title}\n(${m.phase})` : m.title, { bold: true, size: 12, fill: FILL_TRACKER_HEAD });
-      MODULE_SECTIONS.forEach((s, si) => style(ws, 3, c0 + si, headText(s.label, sectionSpan(m.id, s.key)), { bold: true, fill: FILL_TRACKER_HEAD }));
+      const c0 = nb + mi * k + 1;
+      band(ws, 2, c0, 2, c0 + k - 1, m.phase && input.showPhase ? `${m.title}\n(${m.phase})` : m.title, { bold: true, size: 12, fill: FILL_TRACKER_HEAD });
+      sections.forEach((s, si) => style(ws, 3, c0 + si, headText(s.label, sectionSpan(m.id, s.key)), { bold: true, fill: FILL_TRACKER_HEAD }));
     });
-    const cons = nb + modules.length * 3 + 1;
-    band(ws, 2, cons, 2, cons + 3, "Consolidated", { bold: true, size: 12, fill: FILL_TRACKER_HEAD });
-    MODULE_SECTIONS.forEach((s, si) => style(ws, 3, cons + si, headText(s.label, totalSpan(s.key)), { bold: true, fill: FILL_TRACKER_HEAD }));
-    style(ws, 3, cons + 3, `Total No. of Completed (${spanText(spanOf(g.lines.map((l) => l.set)))})`, { bold: true, fill: FILL_TRACKER_HEAD });
+    const cons = nb + modules.length * k + 1;
+    band(ws, 2, cons, 2, cons + k, "Consolidated", { bold: true, size: 12, fill: FILL_TRACKER_HEAD });
+    sections.forEach((s, si) => style(ws, 3, cons + si, headText(s.label, totalSpan(s.key)), { bold: true, fill: FILL_TRACKER_HEAD }));
+    style(ws, 3, cons + k, `Total No. of Completed (${spanText(spanOf(g.lines.map((l) => l.set)))})`, { bold: true, fill: FILL_TRACKER_HEAD });
     const longest = Math.max(1, ...modules.map((m) => Math.ceil(m.title.length / 30)));
     ws.getRow(2).height = Math.min(longest + (input.showPhase ? 1 : 0), 4) * 17 + 10;
     ws.getRow(3).height = 32;
@@ -473,10 +483,10 @@ export async function exportModuleWorkbook(input: ModuleExcelInput) {
       const r = 4 + i;
       modules.forEach((m, mi) => {
         const f = l.by.get(m.id)!;
-        MODULE_SECTIONS.forEach((s, si) => style(ws, r, nb + mi * 3 + si + 1, doneCell(f[s.key])));
+        sections.forEach((s, si) => style(ws, r, nb + mi * k + si + 1, doneCell(f[s.key])));
       });
-      MODULE_SECTIONS.forEach((s, si) => style(ws, r, cons + si, doneCell(l.totals[s.key]), { bold: true }));
-      style(ws, r, cons + 3, l.done, { bold: true });
+      sections.forEach((s, si) => style(ws, r, cons + si, doneCell(l.totals[s.key]), { bold: true }));
+      style(ws, r, cons + k, l.done, { bold: true });
     });
   }
 

@@ -180,6 +180,11 @@ export const humanize = (key: string): string =>
 
 export const round1 = (n: number): number => Math.round(n * 10) / 10;
 
+/** A module's assessment: You Do › Assessment, whose key is stored misspelt
+ *  ("assesment") and, on older courses, spelt right. */
+export const isAssessment = (ex: { subcategoryKey: string }): boolean =>
+  /^assess?ments?$/i.test((ex.subcategoryKey || "").trim());
+
 export const formatPercent = (pct: number | null): string =>
   pct == null ? "—" : `${round1(pct)}%`;
 
@@ -215,6 +220,21 @@ export const startDateTime = (iso: string | null | undefined): string => {
   const d = new Date(t);
   return `${dayText(d)}, ${timeText(d)}`;
 };
+
+/** When an exercise is scheduled: "09-Dec-2026, 03:40 PM – 04:40 PM" (one
+ *  day), "09-Dec-2026, 03:40 PM – 10-Dec-2026, 09:00 AM", or the start alone;
+ *  "" without a start. */
+export function scheduleText(start: string | null | undefined, end?: string | null): string {
+  const s = start ? Date.parse(start) : NaN;
+  if (Number.isNaN(s)) return "";
+  const a = new Date(s);
+  const e = end ? Date.parse(end) : NaN;
+  if (Number.isNaN(e)) return `${dayText(a)}, ${timeText(a)}`;
+  const b = new Date(e);
+  return dayText(a) === dayText(b)
+    ? `${dayText(a)}, ${timeText(a)} – ${timeText(b)}`
+    : `${dayText(a)}, ${timeText(a)} – ${dayText(b)}, ${timeText(b)}`;
+}
 
 export interface RunDate {
   /** "09-Dec-2026, 10:00 AM", "09-Dec-2026, 10:00 AM – 02:00 PM" (one day)

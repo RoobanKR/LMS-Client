@@ -12,7 +12,7 @@ import { round1 } from "./reportData";
 import {
   ABSENT, assessmentDates, type AssessmentCell, type AssessmentReport, type ScoreMode,
 } from "./assessmentReport";
-import { MODULE_SECTIONS, spanText, type Figure, type ModuleReport } from "./moduleReport";
+import { spanText, type Figure, type ModuleReport } from "./moduleReport";
 
 const TH = "px-2.5 py-2 text-2xs font-semibold uppercase tracking-wide text-subtle whitespace-nowrap border-b border-hairline";
 const TH_GROUP = "px-2.5 py-1.5 text-2xs font-bold uppercase tracking-wider text-heading border-b border-l border-hairline bg-[#fbf3ea]";
@@ -165,7 +165,8 @@ export function AssessmentReportView({
       <table className="w-full min-w-max border-separate border-spacing-0 text-left">
         <thead className="sticky top-0 z-[2] bg-canvas">
           <tr>
-            <th colSpan={basicSpan} className={`${TH_GROUP} sticky left-0 border-l-0 text-left`}>Basic Details</th>
+            <th colSpan={2} className={`${TH_GROUP} sticky left-0 z-[1] border-l-0 text-left`}>Basic Details</th>
+            {basicSpan > 2 && <th colSpan={basicSpan - 2} className={`${TH_GROUP} border-l-0`} />}
             {report.groups.map((g) => (
               <th key={g.key} colSpan={g.exercises.length + 2} className={`${TH_GROUP} text-center`}>Scores — {g.label}</th>
             ))}
@@ -296,7 +297,7 @@ export function ModuleReportView({
     return (
       <Empty
         title="Nothing to count for these filters"
-        body="No module has I Do questions, We Do or You Do exercises set for the students listed. Try another Phase, Batch or Module."
+        body="No module has I Do questions, We Do, You Do exercises or assessments set for the students listed. Try another Phase, Batch or Module."
       />
     );
   }
@@ -315,7 +316,8 @@ export function ModuleReportView({
             <Info size={11} className="mt-px shrink-0" />
             <span>
               Header = how many the module holds; cell = how many the student did. I Do counts each slide quiz question and
-              slide program answered; We Do / You Do count exercises completed.
+              slide program answered; We Do / You Do count exercises completed
+              {report.sections.some((x) => x.key === "assessment") ? "; Assessment counts the module's assessments completed (You Do leaves them out)." : "."}
               {!slideExercisesRead && " Slide programs could not be read, so I Do counts slide quizzes only."}
             </span>
           </p>
@@ -325,14 +327,15 @@ export function ModuleReportView({
       <table className="w-full min-w-max border-separate border-spacing-0 text-left">
         <thead className="sticky top-0 z-[2] bg-canvas">
           <tr>
-            <th colSpan={basicSpan} className={`${TH_GROUP} sticky left-0 border-l-0 text-left`}>Student Details</th>
+            <th colSpan={2} className={`${TH_GROUP} sticky left-0 z-[1] border-l-0 text-left`}>Student Details</th>
+            {basicSpan > 2 && <th colSpan={basicSpan - 2} className={`${TH_GROUP} border-l-0`} />}
             {report.modules.map((m) => (
-              <th key={m.id} colSpan={3} className={`${TH_GROUP} max-w-[260px] whitespace-normal text-center normal-case tracking-normal`} title={m.title}>
+              <th key={m.id} colSpan={report.sections.length} className={`${TH_GROUP} max-w-[260px] whitespace-normal text-center normal-case tracking-normal`} title={m.title}>
                 <span className="line-clamp-2">{m.title}</span>
                 {showPhase && m.phase && <span className="block text-[10px] font-medium text-subtle">{m.phase}</span>}
               </th>
             ))}
-            <th colSpan={4} className={`${TH_GROUP} text-center`}>Consolidated</th>
+            <th colSpan={report.sections.length + 1} className={`${TH_GROUP} text-center`}>Consolidated</th>
           </tr>
           <tr>
             <th className={`${TH} ${STICKY_NO} bg-canvas text-center`}>S.No</th>
@@ -340,13 +343,13 @@ export function ModuleReportView({
             {heads.map((h) => <th key={h} className={TH}>{h}</th>)}
             {report.modules.map((m) => {
               const head = report.heads.get(m.id)!;
-              return MODULE_SECTIONS.map((s, si) => (
+              return report.sections.map((s, si) => (
                 <th key={`${m.id}-${s.key}`} className={`${TH} text-center normal-case ${si === 0 ? "border-l border-hairline" : ""}`}>
                   {s.label} ({spanText(head[s.key])})
                 </th>
               ));
             })}
-            {MODULE_SECTIONS.map((s, si) => (
+            {report.sections.map((s, si) => (
               <th key={`t-${s.key}`} className={`${TH} text-center normal-case ${si === 0 ? "border-l border-hairline" : ""}`}>
                 {s.label} ({spanText(report.totalHeads[s.key])})
               </th>
@@ -370,9 +373,9 @@ export function ModuleReportView({
               />
               {report.modules.map((m) => {
                 const f = l.by.get(m.id)!;
-                return MODULE_SECTIONS.map((s, si) => <CountCell key={`${m.id}-${s.key}`} f={f[s.key]} first={si === 0} />);
+                return report.sections.map((s, si) => <CountCell key={`${m.id}-${s.key}`} f={f[s.key]} first={si === 0} />);
               })}
-              {MODULE_SECTIONS.map((s, si) => <CountCell key={`t-${s.key}`} f={l.totals[s.key]} strong first={si === 0} />)}
+              {report.sections.map((s, si) => <CountCell key={`t-${s.key}`} f={l.totals[s.key]} strong first={si === 0} />)}
               <td className={`${TD_NUM} font-bold text-heading`} title={`${l.done} of ${l.set} done`}>{l.done}</td>
             </tr>
           ))}
