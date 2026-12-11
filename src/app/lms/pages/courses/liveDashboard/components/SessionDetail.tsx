@@ -22,6 +22,8 @@ import MessageStudentModal from "./MessageStudentModal";
 import LearnerDetailModal from "./LearnerDetailModal";
 import ReportGenerateModal from "./ReportGenerateModal";
 import { useLiveDashboard } from "../hooks/useLiveDashboard";
+import { getSocket } from "@/apiServices/socketClient";
+import { withoutTrial } from "@/lib/trialParticipants";
 import { useHasPassed } from "../hooks/useHasPassed";
 import {
   findExercise, deriveAssessmentMeta, deriveAssessmentDetails, windowCloseTime,
@@ -224,7 +226,38 @@ export default function SessionDetail() {
     gcTime: 10 * 60 * 1000,
   });
 
-  const courseDataFull = (courseDataResponse as any)?.data ?? null;
+  // Marks, percentage and scale are read off the course data above, which is
+  // kept for 5 minutes. When a learner submits (or the timer ends them, or a
+  // trainer unlocks them) re-read it, so their row's result shows without a
+  // refresh. Debounced: a class finishing together costs one read, not 50.
+  useEffect(() => {
+    if (!courseId || !assessmentId) return;
+    const socket = getSocket();
+    const key = courseDataApi.getById(courseId).queryKey;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refreshMarks = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { void queryClient.invalidateQueries({ queryKey: key }); }, 2000);
+    };
+    const onUpdate = (p: { submitted?: boolean; attemptStatus?: string } | undefined) => {
+      if (p?.submitted || p?.attemptStatus === "submitted" || p?.attemptStatus === "terminated") refreshMarks();
+    };
+    socket.on("dashboard:student_update", onUpdate);
+    socket.on("dashboard:student_reset", refreshMarks);
+    return () => {
+      clearTimeout(timer);
+      socket.off("dashboard:student_update", onUpdate);
+      socket.off("dashboard:student_reset", refreshMarks);
+    };
+  }, [courseId, assessmentId, queryClient]);
+
+  // Trial participants are left out of this report — its counts, question
+  // analysis, exports and prints (lib/trialParticipants); the server already
+  // leaves them out of the live list.
+  const courseDataFull = useMemo(
+    () => withoutTrial((courseDataResponse as any)?.data ?? null),
+    [courseDataResponse],
+  );
   // A trainer's list is their batches only (server-side). The course payload
   // still carries every batch, so narrow it to the same learners — otherwise
   // the header counts, question analysis and reports would count everyone.

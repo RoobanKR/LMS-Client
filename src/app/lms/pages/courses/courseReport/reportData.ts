@@ -19,6 +19,7 @@ import {
   type GradeBand,
 } from "@/app/lms/pages/courses/liveDashboard/utils/computeStudentMarks";
 import type { ExerciseView } from "./reportApi";
+import { withoutTrial } from "@/lib/trialParticipants";
 
 type Loose = Record<string, any>;
 
@@ -369,10 +370,11 @@ const isStudent = (user: Loose | null | undefined): boolean => {
 export const batchLabel = (batch: Loose | null | undefined): string =>
   [text(batch?.phase), text(batch?.batchName)].filter(Boolean).join(" · ");
 
-/** Enrolled students, one entry each even when enrolled in several batches. */
+/** Enrolled students, one entry each even when enrolled in several batches.
+ *  Trial participants are left out (see lib/trialParticipants). */
 export function collectStudents(courseData: Loose | null | undefined): ReportStudent[] {
   const byId = new Map<string, ReportStudent>();
-  for (const batch of (courseData?.batchAndParticipants || []) as Loose[]) {
+  for (const batch of (withoutTrial(courseData)?.batchAndParticipants || []) as Loose[]) {
     const batchName = batchLabel(batch);
     const batchId = idOf(batch?._id);
     for (const participant of (batch?.users || []) as Loose[]) {

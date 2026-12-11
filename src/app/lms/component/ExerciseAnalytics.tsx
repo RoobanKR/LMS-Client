@@ -100,6 +100,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { withoutTrial } from "@/lib/trialParticipants";
 
 interface ExerciseQuestion {
   _id: string;
@@ -310,8 +311,9 @@ export default function ExerciseAnalytics() {
 
       if (result.success && result.data) {
         setCourseData(result.data);
+        // Trial participants stay out of the analytics (lib/trialParticipants).
         setParticipants(
-          (result.data.batchAndParticipants || []).flatMap((b: any) => b?.users || [])
+          (withoutTrial(result.data).batchAndParticipants || []).flatMap((b: any) => b?.users || [])
         );
 
         const allExercises: Exercise[] = [];

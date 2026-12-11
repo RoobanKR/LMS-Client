@@ -15,6 +15,7 @@ import { useLiveDashboard } from "./hooks/useLiveDashboard";
 import { deriveTestStatus } from "./utils/helpers";
 import ReportRow from "./components/ReportRow";
 import ReportExportModal from "./components/ReportExportModal";
+import { withoutTrial } from "@/lib/trialParticipants";
 import type { StudentProgress, TestStatus } from "./types/reports.types";
 import {
   computeStudentMarks, getStudentQuestionsBreakdown, getExerciseGradeBands,
@@ -108,9 +109,15 @@ function ManageUsersReportsInner() {
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
   });
+  // Trial participants are left out of this report and its exports
+  // (lib/trialParticipants); the server already leaves them out of the list.
+  const courseDataNoTrial = useMemo(
+    () => withoutTrial((courseDataResponse as any)?.data ?? null),
+    [courseDataResponse],
+  );
 
   const studentsWithMarks: StudentProgress[] = useMemo(() => {
-    const courseData = (courseDataResponse as any)?.data;
+    const courseData = courseDataNoTrial;
     if (!courseData || !assessmentId) return students;
     const participants = (courseData.batchAndParticipants || []).flatMap((b: any) => b?.users || []);
     // Only students — drop staff/coordinators/observers if role info is present.
@@ -149,7 +156,7 @@ function ManageUsersReportsInner() {
           submitted: s.submitted || parentSubmitted,
         };
       });
-  }, [students, courseDataResponse, assessmentId, courseId]);
+  }, [students, courseDataNoTrial, assessmentId, courseId]);
 
   // Filters
   const [page, setPage] = useState(1);
@@ -206,7 +213,7 @@ function ManageUsersReportsInner() {
 
   const expandedBreakdown: QuestionBreakdownRow[] | null = useMemo(() => {
     if (!expandedRowId || !assessmentId) return null;
-    const courseData = (courseDataResponse as any)?.data;
+    const courseData = courseDataNoTrial;
     if (!courseData) return null;
     const participants = (courseData.batchAndParticipants || []).flatMap((b: any) => b?.users || []);
     const participant = participants.find(
@@ -230,7 +237,7 @@ function ManageUsersReportsInner() {
       studentSubmitted: !!expandedStudent?.submitted,
       timeTakenByQuestionId,
     });
-  }, [expandedRowId, courseDataResponse, assessmentId, courseId, students, expandedStudentDetails]);
+  }, [expandedRowId, courseDataNoTrial, assessmentId, courseId, students, expandedStudentDetails]);
 
   // Stats strip
   const total = studentsWithMarks.length || totalStudents || students.length;
@@ -611,7 +618,7 @@ function ManageUsersReportsInner() {
         onClose={() => setExportModalOpen(false)}
         students={studentsWithMarks}
         assessmentName={assessmentName || assessmentNameParam || "Assessment"}
-        courseData={(courseDataResponse as any)?.data ?? null}
+        courseData={courseDataNoTrial}
         courseId={courseId || ""}
         exerciseId={assessmentId || ""}
         courseName={courseName}

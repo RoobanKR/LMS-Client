@@ -83,6 +83,8 @@ export interface EnrolledStudent {
   status?: string;
   /** The course batches the student is in (course roster). */
   batches?: string[];
+  /** Trial (test) participant: listed and unlockable, left out of reports. */
+  isTrial?: boolean;
   attempt?: AttemptFacts | null;
   exerciseProgress?: {
     status: string;

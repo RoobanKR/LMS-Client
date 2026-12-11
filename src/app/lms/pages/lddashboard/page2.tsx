@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import LDLayout, { LDView, CourseOpt } from "../../component/ldshell/LDLayout";
 import ApprovalHierarchyModal from "../approvals/components/ApprovalHierarchyModal";
+import { withoutTrial } from "@/lib/trialParticipants";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com";
 const getToken = () =>
@@ -1209,7 +1210,8 @@ function useCourseAttendance(courseId: string) {
     (async () => {
       try {
         const [rc, rec] = await Promise.all([authGet(`/getAll/courses-data/${courseId}`), authGet(`/attendance/get/${courseId}`)]);
-        const cd = rc?.data ?? rc ?? {};
+        // Trial participants stay out of attendance (lib/trialParticipants).
+        const cd = withoutTrial(rc?.data ?? rc ?? {});
         const seen = new Set<string>(); const students: any[] = [];
         (cd.batchAndParticipants || []).forEach((b: any) => (b.users || []).forEach((u: any) => {
           const su = u.user || u; const id = String(su._id || u._id || "");

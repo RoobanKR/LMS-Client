@@ -93,6 +93,8 @@ export interface LiveDashboardResponse {
   batchScoped?: boolean;
   /** Those batches' names (empty when not narrowed). */
   batches?: string[];
+  /** Trial participants left out of `students` (their live events are ignored). */
+  excludedIds?: string[];
 }
 
 // ─── Student details (per-student question view) ─────────────────────────────

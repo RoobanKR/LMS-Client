@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/queryKeys'
-import { fetchUsers, addUser, addParticipantsToCourse, removeParticipantFromCourse, removeMultipleParticipantsFromCourse, updateParticipantEnrollment } from '@/app/lms/pages/usermanagement/api/userService'
+import { fetchUsers, addUser, addParticipantsToCourse, removeParticipantFromCourse, removeMultipleParticipantsFromCourse, updateParticipantEnrollment, setTrialParticipants } from '@/app/lms/pages/usermanagement/api/userService'
 import { fetchRoles } from '@/apiServices/rolesApi'
 import { userPermission } from '@/apiServices/tokenVerify'
 import { UserModals } from '@/app/lms/pages/usermanagement/components/UserModals'
@@ -937,6 +937,27 @@ export default function EnrollmentTab({
     }
   })
 
+  // Trial participants: take every activity, left out of every report and
+  // attendance list. Set course-wide (all their batches) — see the server's
+  // utils/trialUsers.
+  const trialMutation = useMutation({
+    mutationFn: async ({ userIds, isTrial }: { userIds: string[], isTrial: boolean }) => {
+      if (!token || !institutionId || !courseId) {
+        throw new Error('Missing required data')
+      }
+      return await setTrialParticipants(courseId, userIds, isTrial, institutionId, token)
+    },
+    onSuccess: (data) => {
+      showSuccessToast(data.message || 'Trial updated')
+      setSelectedUsersToRemove([])
+      refetchCourseData()
+      queryClient.invalidateQueries({ queryKey: ['courseData', courseId] })
+    },
+    onError: (error: Error) => {
+      showErrorToast(error.message || 'Failed to update trial participants. Please try again.')
+    }
+  })
+
   const removeParticipantsMutation = useMutation({
     mutationFn: async (participantIds: string[]) => {
       if (!token || !institutionId || !courseId) {
@@ -1399,6 +1420,8 @@ function calculateDuration(startDate: string, endDate: string): string {
         onToggleStatus={(userId, status) =>
           updateEnrollmentMutation.mutate({ userId, enrollmentData: { status } })}
         isTogglingStatus={updateEnrollmentMutation.isPending}
+        onSetTrial={(userIds, isTrial) => trialMutation.mutate({ userIds, isTrial })}
+        isSettingTrial={trialMutation.isPending}
         onRemoveUser={(userId) => {
           const user = allParticipants.find((u: { id: string; _id: string }) => u.id === userId || u._id === userId)
           if (user) {

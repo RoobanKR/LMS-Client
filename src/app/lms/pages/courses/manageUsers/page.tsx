@@ -24,11 +24,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useSectionHref } from "@/lib/sectionRoute";
 import ReactDOM from "react-dom";
 import { toast } from "react-hot-toast";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   ArrowLeft, Users, ClipboardList, MoreVertical, Lock, X, AlertTriangle,
   Search, RefreshCw, CheckCircle, Send, MonitorPlay, ClipboardCheck,
-  MessageSquare, Filter, Info, Loader2, FileText, RotateCcw, SearchX,
+  MessageSquare, Info, Loader2, FileText, RotateCcw, SearchX,
 } from "lucide-react";
 import { retestApi, type RetestRequestRecord, type EnrolledStudent } from "@/app/lms/pages/courses/coursesdetailedview/api/retest";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -321,7 +321,9 @@ const STATUS_FILTER_OPTIONS: { value: StatusFilterValue; label: string }[] = [
 const NO_BATCH = "__no_batch__";
 
 const FILTER_SELECT =
-  "w-full h-9 px-3 rounded-control border border-hairline-strong bg-surface text-sm text-body focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150";
+  "h-9 w-auto min-w-[140px] max-w-[200px] pl-3 pr-8 rounded-control border border-hairline-strong bg-surface text-sm text-body focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150";
+// A dropdown with a filter set reads as on, like the old Filter button did.
+const FILTER_ON = "border-brand text-brand-strong bg-brand-wash";
 
 // The Live Dashboard's socket events that can move a row (see the effect in
 // ManageUsersInner). `dashboard:student_reset` comes from Unlock.
@@ -433,10 +435,8 @@ function ManageUsersInner() {
   const loadingRequests = requestsQuery.isPending;
   const error = studentsQuery.error?.message ?? null;
 
-  // Toolbar state — mirrors User Management's compact search + Filter toggle
-  // + expanding filter panel + chip strip pattern exactly.
+  // Toolbar state — search plus the always-shown Status and Batch dropdowns
   const [search, setSearch] = useState("");
-  const [showFilters, setShowFilters] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilterValue>("all");
   // "all", a batch name, or NO_BATCH for students on no batch of the course.
   const [batchFilter, setBatchFilter] = useState<string>("all");
@@ -656,14 +656,6 @@ function ManageUsersInner() {
   const hasActiveFilters = activeFilterCount > 0 || !!search.trim();
   const resetFilters = () => { setStatusFilter("all"); setBatchFilter("all"); };
   const clearAllFilters = () => { resetFilters(); setSearch(""); };
-  const filterChips: { key: string; label: string; clear: () => void }[] = [
-    ...(statusFilter === "all" ? [] : [{ key: "status", label: STATUS_PILL[statusFilter].label, clear: () => setStatusFilter("all") }]),
-    ...(batchFilter === "all" ? [] : [{
-      key: "batch",
-      label: batchFilter === NO_BATCH ? "No batch" : `Batch: ${batchFilter}`,
-      clear: () => setBatchFilter("all"),
-    }]),
-  ];
 
   // ─── Header actions (Message All / Live Screens / Reports) + Check Answer ──
   const buildDashboardParams = useCallback(() => {
@@ -785,12 +777,11 @@ function ManageUsersInner() {
           </div>
         </div>
 
-        {/* One toolbar — search left, Refresh + Filter + Reports + Message All +
-            Live Screens right. Mirrors User Management's toolbar composition,
-            including the brand-strong primary button on the right for the
-            "start a live operation" action (Live Screens here). */}
+        {/* One toolbar — search, then the Status and Batch filters (always
+            shown, like the Live Dashboard's), then Refresh + Reports + Message
+            All + Live Screens on the right. */}
         <div className="mt-3 flex items-center gap-2 flex-wrap min-w-0">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-faint pointer-events-none" />
             <input
               type="text"
@@ -811,6 +802,43 @@ function ManageUsersInner() {
             )}
           </div>
 
+          {tab === "users" && (
+            <>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as StatusFilterValue)}
+                aria-label="Filter by status"
+                className={`${FILTER_SELECT} ${statusFilter !== "all" ? FILTER_ON : ""}`}
+              >
+                {STATUS_FILTER_OPTIONS.map(o => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+              <select
+                value={batchFilter}
+                onChange={(e) => setBatchFilter(e.target.value)}
+                disabled={batchOptions.length === 0}
+                aria-label="Filter by batch"
+                className={`${FILTER_SELECT} ${batchFilter !== "all" ? FILTER_ON : ""} disabled:opacity-60 disabled:cursor-not-allowed`}
+              >
+                <option value="all">{batchOptions.length ? "All batches" : "No batches"}</option>
+                {batchOptions.map(o => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 h-9 px-2 rounded-control text-xs font-medium text-subtle hover:text-heading hover:bg-row-hover transition-colors duration-150"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Clear
+                </button>
+              )}
+            </>
+          )}
+
           <div className="ml-auto flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
@@ -821,26 +849,6 @@ function ManageUsersInner() {
               <RefreshCw size={14} className={loadingStudents || loadingRequests ? "animate-spin" : ""} />
             </button>
 
-            {tab === "users" && (
-              <button
-                type="button"
-                onClick={() => setShowFilters(v => !v)}
-                aria-expanded={showFilters}
-                className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-control border text-sm font-medium transition-colors duration-150 relative ${
-                  activeFilterCount > 0 || showFilters
-                    ? "border-brand text-brand-strong bg-brand-wash"
-                    : "border-hairline-strong bg-surface text-body hover:bg-row-hover hover:text-heading"
-                }`}
-              >
-                <Filter className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Filter</span>
-                {activeFilterCount > 0 && (
-                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-strong px-1 text-2xs font-bold text-white tabular-nums">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
-            )}
 
             {tab === "users" && (
               <>
@@ -875,108 +883,7 @@ function ManageUsersInner() {
           </div>
         </div>
 
-        {/* Inline filter panel — expands under the toolbar exactly like User
-            Management's UserFilterPanel. Only Status matters for this list, so
-            the panel is a single dropdown; the shell (rounded-xl border
-            hairline shadow-xs card, header row with Reset + close) matches. */}
-        <AnimatePresence initial={false}>
-          {tab === "users" && showFilters && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
-              className="overflow-hidden"
-            >
-              <div className="mt-3 rounded-xl border border-hairline bg-surface shadow-xs p-4 sm:p-5">
-                <div className="flex items-center justify-between gap-3 mb-4">
-                  <h3 className="text-sm font-semibold text-heading">Filters</h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={resetFilters}
-                      disabled={activeFilterCount === 0}
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control text-xs font-medium text-subtle hover:text-heading hover:bg-row-hover disabled:opacity-40 disabled:hover:bg-transparent transition-colors duration-150"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Reset
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowFilters(false)}
-                      aria-label="Close filters"
-                      className="inline-flex size-8 items-center justify-center rounded-control text-faint hover:bg-row-hover hover:text-heading transition-colors duration-150"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                </div>
-                {/* Same grid of labelled dropdowns as User Management's panel. */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div>
-                    <span className="block text-2xs font-semibold uppercase tracking-wider text-subtle mb-1.5">
-                      Status
-                    </span>
-                    <select
-                      value={statusFilter}
-                      onChange={(e) => setStatusFilter(e.target.value as StatusFilterValue)}
-                      className={FILTER_SELECT}
-                    >
-                      {STATUS_FILTER_OPTIONS.map(o => (
-                        <option key={o.value} value={o.value}>{o.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <span className="block text-2xs font-semibold uppercase tracking-wider text-subtle mb-1.5">
-                      Batch
-                    </span>
-                    <select
-                      value={batchFilter}
-                      onChange={(e) => setBatchFilter(e.target.value)}
-                      disabled={batchOptions.length === 0}
-                      className={`${FILTER_SELECT} disabled:opacity-60 disabled:cursor-not-allowed`}
-                    >
-                      <option value="all">{batchOptions.length ? "All batches" : "No batches in this course"}</option>
-                      {batchOptions.map(o => (
-                        <option key={o.value} value={o.value}>{o.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
-        {/* Active-filter chips (visible only when filters are on) */}
-        {tab === "users" && activeFilterCount > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {filterChips.map(chip => (
-              <span
-                key={chip.key}
-                className="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-1.5 rounded-full border border-brand-500/30 bg-brand-wash text-xs font-medium text-brand-strong"
-              >
-                {chip.label}
-                <button
-                  type="button"
-                  aria-label={`Remove ${chip.label} filter`}
-                  onClick={chip.clear}
-                  className="inline-flex size-4 items-center justify-center rounded-full hover:bg-brand-500/20 transition-colors duration-150"
-                >
-                  <X size={11} />
-                </button>
-              </span>
-            ))}
-            <button
-              type="button"
-              onClick={clearAllFilters}
-              className="text-xs font-medium text-subtle hover:text-heading transition-colors duration-150 ml-0.5"
-            >
-              Clear all
-            </button>
-          </div>
-        )}
 
         {/* Tabs — same underline strip as before but retuned to the brand
             palette: idle = text-subtle, active = text-brand-strong with a
@@ -1054,7 +961,10 @@ function ManageUsersInner() {
                           <td className={`${USERS_COL.user} ${BODY_CELL} text-sm font-medium text-heading`}>
                             <div className="flex items-center gap-2.5 min-w-0">
                               <UserAvatar name={s.name} size="xs" />
-                              <span className="truncate" title={s.name || undefined}>{s.name || "—"}</span>
+                              <span className="truncate" title={s.isTrial ? `${s.name || ""} (Trial) — left out of reports and attendance` : s.name || undefined}>
+                                {s.name || "—"}
+                                {s.isTrial && <span className="ml-1 font-semibold text-amber-700">(Trial)</span>}
+                              </span>
                             </div>
                           </td>
                           <td className={`${USERS_COL.email} ${BODY_CELL}`}>

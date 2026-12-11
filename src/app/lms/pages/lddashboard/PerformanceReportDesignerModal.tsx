@@ -35,6 +35,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { courseDataApi } from "@/app/lms/pages/courses/api/coursesData";
+import { withoutTrial } from "@/lib/trialParticipants";
 import {
     computeStudentMarks,
     getExerciseGradeBands,
@@ -236,7 +237,8 @@ export default function PerformanceReportDesignerModal({
             : { queryKey: ["course-detail-skip"], queryFn: async () => null as any }),
         enabled: !!courseId && open,
     });
-    const courseData = (courseDataQuery.data as any)?.data ?? null;
+    // Trial participants stay out of the report (lib/trialParticipants).
+    const courseData = withoutTrial((courseDataQuery.data as any)?.data ?? null);
 
     // Catalogue of picked-able assignments/assessments (empty when multi-course scope).
     const catalogue = useMemo(() => walkCatalogue(courseData), [courseData]);

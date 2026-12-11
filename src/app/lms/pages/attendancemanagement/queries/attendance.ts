@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/queryKeys";
 import { attendanceApi, type AttendanceRecord, type AttendanceSummary } from "@/app/lms/pages/attendancemanagement/api/attendanceApi";
 import { courseRosterQuery, type CourseRoster } from "@/queries/courseRoster";
+import { withoutTrial } from "@/lib/trialParticipants";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Attendance shared queries.
@@ -86,8 +87,9 @@ const isStudent = (user: any): boolean => {
  * fetched here: the feedback screens and the enrollment tab read the same
  * request, so a private key would re-fragment exactly what unifying it fixed.
  */
+// Trial participants are left out of attendance (lib/trialParticipants).
 const toBatchGroups = (roster: CourseRoster): BatchGroup[] =>
-  (roster?.batchAndParticipants || []).map((b) => ({
+  (withoutTrial(roster)?.batchAndParticipants || []).map((b) => ({
     id: String(b?._id || b?.batchName || Math.random()),
     name: String(b?.batchName || "Batch"),
     phase: String((b as { phase?: unknown })?.phase || "").trim(),

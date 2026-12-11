@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "react-hot-toast";
 import { getUserId, getSessionItem, isPocSession, SESSION_KEYS } from "@/lib/session";
 import { useCourseRosterQuery } from "@/queries/courseRoster";
+import { withoutTrial } from "@/lib/trialParticipants";
 import { useInvalidateAttendance } from "@/app/lms/pages/attendancemanagement/queries/attendance";
 import {
   attendanceApi,
@@ -172,7 +173,8 @@ export function useAttendanceTab(courseId: string) {
 
     // Keep the batch structure: each batch carries its own roster, and
     // memberIds (staff included) decide who may mark it.
-    const groups: BatchGroup[] = ((roster as any)?.batchAndParticipants || []).map((b: any) => {
+    // Trial participants are left out of attendance (lib/trialParticipants).
+    const groups: BatchGroup[] = ((withoutTrial(roster) as any)?.batchAndParticipants || []).map((b: any) => {
       const entries = (b?.users || []).map((e: any) => ({ enrollment: e, user: e?.user || e }));
       return {
         _id: String(b?._id || ""),
