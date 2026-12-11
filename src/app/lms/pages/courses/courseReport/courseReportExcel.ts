@@ -59,7 +59,7 @@ const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
 const solid = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
 
 /** A Performance Level's tint, the way the hand-made sheet colours it. */
-function levelFill(level: string): { fill: string; font: string } {
+export function levelFill(level: string): { fill: string; font: string } {
   const l = level.toLowerCase();
   if (l.includes("excellent")) return { fill: "FFC6EFCE", font: "FF006100" };
   if (l.includes("very good")) return { fill: "FFD9EAD3", font: "FF1E5631" };
@@ -80,7 +80,7 @@ const levelRank = (level: string) => {
 };
 
 /** Excel sheet names: 31 characters, none of []:*?/\ , unique in the book. */
-function sheetNameFor(name: string, used: Set<string>): string {
+export function sheetNameFor(name: string, used: Set<string>): string {
   const base = (name.replace(/[[\]:*?/\\]/g, " ").replace(/\s+/g, " ").trim() || "Sheet").slice(0, 31);
   let out = base;
   for (let n = 2; used.has(out.toLowerCase()); n++) {
@@ -291,7 +291,7 @@ const batchLine = (lines: StudentLine[], base: CourseExcelBase) => {
   ].filter(Boolean);
 };
 
-const saveBook = async (wb: { xlsx: { writeBuffer: () => Promise<ArrayBuffer> } }, filename: string) => {
+export const saveBook = async (wb: { xlsx: { writeBuffer: () => Promise<ArrayBuffer> } }, filename: string) => {
   const buffer = await wb.xlsx.writeBuffer();
   saveAs(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${filename}.xlsx`);
 };

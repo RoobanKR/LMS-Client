@@ -80,6 +80,10 @@ export interface DailyItem {
   /** The course's activity name ("Practical"), or where on the file ("Slide 2"). */
   detail: string;
   location: string;
+  /** The module it sits under, and that module's id (its title when it has
+   *  none) — what the Course Report's Module report groups by. */
+  module?: string;
+  moduleId?: string;
   questions: number;
   /** When a We Do / You Do exercise opens (ms); null when it has no schedule. */
   scheduledAt: number | null;
@@ -182,7 +186,7 @@ const hidden = (x: Loose | null | undefined) => x?.fileSettings?.showToStudents 
 
 /** An exercise held back by an approval workflow, or hidden from students by
  *  the trainer (assessment card ⋮ Hide), is not shown to students. */
-const visibleToStudents = (exercise: Loose) => {
+export const visibleToStudents = (exercise: Loose) => {
   if (exercise?.hiddenFromStudents === true || exercise?.hiddenFromStudents === "true") return false;
   const wf = exercise?.approvalWorkflow;
   return !wf?.steps?.length || !!wf.studentVisible;
@@ -190,9 +194,9 @@ const visibleToStudents = (exercise: Loose) => {
 
 // ─── Reads ──────────────────────────────────────────────────────────────────
 
-interface SlideReport { exercises: Loose[]; attempts: Loose[] }
+export interface SlideReport { exercises: Loose[]; attempts: Loose[] }
 
-async function fetchSlideReport(courseId: string): Promise<SlideReport | null> {
+export async function fetchSlideReport(courseId: string): Promise<SlideReport | null> {
   try {
     const res = await axios.get(`${API_ORIGIN}/slide-exercises/course/${courseId}/report`, { headers: authHeaders() });
     const d = res.data?.data;
@@ -288,21 +292,7 @@ export async function loadDailyModel(courseId: string): Promise<DailyModel> {
     ...slideQuizItems(courseId, course, views, students),
     ...exerciseItems(courseId, views, students),
   ];
-
-  // Phases: a module of Phase II is the work of Phase II's batches — once
-  // the course files its modules under phases (a module without one sits
-  // under the first phase, as the sidebars show it). A phase no batch runs
-  // in scopes nothing: its items stay everyone's rather than vanish.
-  const modulePhases = views.flatMap((v) => ((v.data?.modules || []) as Loose[]).map((m) => text(m?.phase)));
-  const allBatches = ((course?.batchAndParticipants || []) as Loose[]).filter(Boolean);
-  const phases = phaseList((course?.phaseNames || []) as unknown[], allBatches.map((b) => b?.phase), modulePhases);
-  const phaseByBatch = new Map(allBatches.map((b) => [idOf(b._id), phaseOfBatch(b, phases).toLowerCase()]));
-  const batchPhases = new Set([...phaseByBatch.values()].filter(Boolean));
-  const modulesPhased = modulePhases.some(Boolean);
-  for (const item of items) {
-    const p = modulesPhased ? (item.phase || phases[0] || "").toLowerCase() : "";
-    item.phase = batchPhases.has(p) ? p : "";
-  }
+  const { phaseByBatch, modulePhases } = settlePhases(course, views, items);
 
   return {
     courseId,
@@ -314,6 +304,30 @@ export async function loadDailyModel(courseId: string): Promise<DailyModel> {
     slideExercisesRead: slide !== null,
     loadedAt: Date.now(),
   };
+}
+
+/** Phases: a module of Phase II is the work of Phase II's batches — once
+ *  the course files its modules under phases (a module without one sits
+ *  under the first phase, as the sidebars show it). A phase no batch runs
+ *  in scopes nothing: its items stay everyone's rather than vanish. Sets
+ *  each item's `phase` to that (lower-cased) and returns every batch's
+ *  phase, lower-cased, by batch id. */
+export function settlePhases(
+  course: Loose,
+  views: ExerciseView[],
+  items: { phase: string }[],
+): { phaseByBatch: Map<string, string>; modulePhases: string[] } {
+  const modulePhases = views.flatMap((v) => ((v.data?.modules || []) as Loose[]).map((m) => text(m?.phase)));
+  const allBatches = ((course?.batchAndParticipants || []) as Loose[]).filter(Boolean);
+  const phases = phaseList((course?.phaseNames || []) as unknown[], allBatches.map((b) => b?.phase), modulePhases);
+  const phaseByBatch = new Map(allBatches.map((b) => [idOf(b._id), phaseOfBatch(b, phases).toLowerCase()]));
+  const batchPhases = new Set([...phaseByBatch.values()].filter(Boolean));
+  const modulesPhased = modulePhases.some(Boolean);
+  for (const item of items) {
+    const p = modulesPhased ? (item.phase || phases[0] || "").toLowerCase() : "";
+    item.phase = batchPhases.has(p) ? p : "";
+  }
+  return { phaseByBatch, modulePhases };
 }
 
 // ─── We Do / You Do ─────────────────────────────────────────────────────────
@@ -347,6 +361,8 @@ function exerciseItems(courseId: string, views: ExerciseView[], students: Report
         name: ex.name,
         detail: ex.activity,
         location: ex.location,
+        module: ex.module,
+        moduleId: ex.moduleId,
         questions: ex.questionCount,
         scheduledAt: timeOf(ex.startDate),
         batchIds: ex.batchIds,
@@ -365,6 +381,8 @@ interface FileHit {
   tab: string;
   kind: FileKind;
   location: string;
+  module: string;
+  moduleId: string;
   batchIds: Set<string> | null;
   /** The module's phase ("" = none). */
   phase: string;
@@ -388,7 +406,7 @@ function collectFiles(views: ExerciseView[]): Map<string, FileHit> {
         }
       }
     };
-    const take = (pedagogy: Loose | undefined, location: string, phase: string) => {
+    const take = (pedagogy: Loose | undefined, location: string, phase: string, module: { title: string; id: string }) => {
       nodeSeq += 1;
       if (!pedagogy) return;
       let pos = 0;
@@ -413,6 +431,8 @@ function collectFiles(views: ExerciseView[]): Map<string, FileHit> {
               tab,
               kind: kindOf(file),
               location,
+              module: module.title,
+              moduleId: module.id,
               batchIds: view.batchIds ? new Set(view.batchIds) : null,
               phase,
               order: nodeSeq * 1e5 + pos,
@@ -424,20 +444,21 @@ function collectFiles(views: ExerciseView[]): Map<string, FileHit> {
     for (const mod of data.modules as Loose[]) {
       const module = text(mod?.title);
       const phase = text(mod?.phase);
-      take(mod?.pedagogy, module, phase);
+      const own = { title: module, id: idOf(mod?._id) || module };
+      take(mod?.pedagogy, module, phase, own);
       const topicsUnder = (topics: Loose[] | undefined, subModule: string) => {
         for (const topic of topics || []) {
           const topicName = text(topic?.title);
-          take(topic?.pedagogy, [module, subModule, topicName].filter(Boolean).join(" › "), phase);
+          take(topic?.pedagogy, [module, subModule, topicName].filter(Boolean).join(" › "), phase, own);
           for (const st of topic?.subTopics || []) {
-            take(st?.pedagogy, [module, subModule, topicName, text(st?.title)].filter(Boolean).join(" › "), phase);
+            take(st?.pedagogy, [module, subModule, topicName, text(st?.title)].filter(Boolean).join(" › "), phase, own);
           }
         }
       };
       topicsUnder(mod?.topics, "");
       for (const sub of mod?.subModules || []) {
         const subModule = text(sub?.title);
-        take(sub?.pedagogy, [module, subModule].filter(Boolean).join(" › "), phase);
+        take(sub?.pedagogy, [module, subModule].filter(Boolean).join(" › "), phase, own);
         topicsUnder(sub?.topics, subModule);
       }
     }
@@ -453,7 +474,7 @@ const courseRecord = (st: ReportStudent, courseId: string): Loose | undefined =>
   ((st.participant?.user?.courses || []) as Loose[]).find((c) => idOf(c?.courseId) === courseId);
 
 /** Slide quizzes: one item per slide / page / moment that has quiz questions. */
-function slideQuizItems(courseId: string, course: Loose, views: ExerciseView[], students: ReportStudent[]): DailyItem[] {
+export function slideQuizItems(courseId: string, course: Loose, views: ExerciseView[], students: ReportStudent[]): DailyItem[] {
   const files = [...collectFiles(views).values()].sort((a, b) => a.order - b.order);
   const records = new Map(students.map((st) => [st.id, courseRecord(st, courseId)]));
   const items: DailyItem[] = [];
@@ -503,6 +524,8 @@ function slideQuizItems(courseId: string, course: Loose, views: ExerciseView[], 
         name: fileName(hit),
         detail: placeLabel(hit.kind, at),
         location: hit.location,
+        module: hit.module,
+        moduleId: hit.moduleId,
         questions: ids.size,
         scheduledAt: null,
         batchIds: hit.batchIds,
@@ -517,7 +540,7 @@ function slideQuizItems(courseId: string, course: Loose, views: ExerciseView[], 
 
 /** Slide exercises: one item per slide exercise still on a file students can
  *  open, in a course whose Course Setup turns exercises on for that file type. */
-function slideExerciseItems(course: Loose, views: ExerciseView[], students: ReportStudent[], slide: SlideReport | null): DailyItem[] {
+export function slideExerciseItems(course: Loose, views: ExerciseView[], students: ReportStudent[], slide: SlideReport | null): DailyItem[] {
   if (!slide || !slide.exercises.length) return [];
   const files = collectFiles(views);
   // attempts: exercise → student → question → { passed, times }
@@ -566,6 +589,8 @@ function slideExerciseItems(course: Loose, views: ExerciseView[], students: Repo
       name: fileName(hit, text(ex?.fileName)),
       detail: text(ex?.place) || placeLabel(kind, position),
       location: hit.location,
+      module: hit.module,
+      moduleId: hit.moduleId,
       questions: qids.size,
       scheduledAt: null,
       batchIds: hit.batchIds,

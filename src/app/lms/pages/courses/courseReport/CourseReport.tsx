@@ -4,11 +4,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
+import { toast } from "react-toastify";
 import {
-  ArrowLeft, BookOpen, CalendarDays, CheckCircle2, ChevronRight, CircleDashed, ClipboardList, Clock, Eye, FileText, Info, Loader2, RotateCcw,
+  ArrowLeft, BookOpen, CalendarDays, CheckCircle2, ChevronRight, CircleDashed, ClipboardList, Clock, Download, Eye, FileText, Info, Loader2, RotateCcw,
   Search, SearchX, TrendingUp, UsersRound, X,
 } from "lucide-react";
-import { MappingMultiFilter } from "@/app/lms/pages/servicemapping/components/MappingReportFilters";
+import { MappingMultiFilter, MappingSingleFilter } from "@/app/lms/pages/servicemapping/components/MappingReportFilters";
 import {
   NextStepGlow, REPORT_FIELD, REPORT_PRIMARY_BTN, ReportEmptyState, useNextStepNudge,
 } from "@/app/lms/shared/report/reportKit";
@@ -32,6 +33,10 @@ import { exportExerciseWorkbook, exportTotalsWorkbook, type CourseExcelBase, typ
 import {
   Checkbox, Dash, PrintMenu, QuestionTable, SelectField, Stat, StatusChip, TD, TD_NUM, TH, TypeChip,
 } from "./ReportUi";
+import { assessmentExercises, buildAssessmentReport, type ScoreMode } from "./assessmentReport";
+import { buildModuleReport, courseModules, loadModuleModel } from "./moduleReport";
+import { AssessmentReportView, ModuleReportView } from "./ConsolidatedReports";
+import { exportAssessmentWorkbook, exportModuleWorkbook } from "./consolidatedReportExcel";
 
 // ─── Course Report ──────────────────────────────────────────────────────────
 //
@@ -50,17 +55,29 @@ import {
 
 type Tab = "exercise" | "student";
 
+/** Report Type: "" = the By Exercise / By Student lists; "assessment" =
+ *  the consolidated assessment sheet; "module" = the module-wise I Do / We Do
+ *  / You Do tracker (see assessmentReport.ts, moduleReport.ts). */
+type ReportType = "" | "assessment" | "module";
+const REPORT_TYPE_OPTIONS: { value: ReportType; label: string }[] = [
+  { value: "assessment", label: "Assessment Report" },
+  { value: "module", label: "Module Report" },
+];
+
 // The report's picks. Like Business Reports, they are a draft until
 // Generate Report applies them; empty means "all".
 interface Draft {
+  reportType: ReportType;
   phases: string[];
   batches: string[];
   /** Activity keys (`ReportExercise.activityKey`) — the course's own names. */
   activities: string[];
   exerciseIds: string[];
+  /** Module ids — the Module report's own pick. */
+  modules: string[];
 }
-const EMPTY_DRAFT: Draft = { phases: [], batches: [], activities: [], exerciseIds: [] };
-type ChipKey = keyof Draft;
+const EMPTY_DRAFT: Draft = { reportType: "", phases: [], batches: [], activities: [], exerciseIds: [], modules: [] };
+type ChipKey = Exclude<keyof Draft, "reportType">;
 
 const EMPTY_RESULT: StudentResult = {
   status: "not-started", scored: 0, total: 0, percent: null, scale: "", attempted: 0, totalQuestions: 0,
@@ -471,6 +488,92 @@ export default function CourseReport() {
 
   const visibleExercises = filteredExercises.filter((ex) => matches(q, ex.name, ex.location, ex.activity));
   const visibleStudents = roster.filter((s) => matches(q, s.name, s.regNo, s.email));
+
+  // ── Report Type: the Assessment and Module reports ──
+  const appliedType: ReportType = applied?.draft.reportType || "";
+  const [scoreMode, setScoreMode] = useState<ScoreMode>("percent");
+  const [exporting, setExporting] = useState(false);
+  /** One line per student per batch (phase → batch → name), only the
+   *  picked batches' lines when batches were picked. */
+  const reportLines = useMemo(() => {
+    if (!appliedType) return [];
+    const lines = studentLines(visibleStudents, batchOptions, batchMeta);
+    return appliedBatches.length ? lines.filter((l) => appliedBatches.includes(l.batchId)) : lines;
+  }, [appliedType, visibleStudents, batchOptions, batchMeta, appliedBatches]);
+  const lineBatch = useCallback((l: StudentLine) => l.batch, []);
+  const lineTrainer = useCallback((l: StudentLine) => (batchMeta.get(l.batchId)?.trainers || []).join(" & "), [batchMeta]);
+
+  const assessmentPicked = Boolean(applied && (applied.draft.activities.length || applied.draft.exerciseIds.length));
+  const assessmentReport = useMemo(
+    () => (appliedType === "assessment"
+      ? buildAssessmentReport(assessmentExercises(filteredExercises, assessmentPicked), reportLines, resultOf)
+      : null),
+    [appliedType, filteredExercises, assessmentPicked, reportLines, resultOf],
+  );
+
+  // The Module report reads the I Do material too (slide quizzes and slide
+  // programs), so it loads on its own — once the type is picked.
+  const moduleQuery = useQuery({
+    queryKey: ["courseReport", "modules", courseId],
+    queryFn: () => loadModuleModel(courseId),
+    enabled: Boolean(courseId) && (draft.reportType === "module" || appliedType === "module"),
+    staleTime: 60_000,
+  });
+  const moduleReport = useMemo(
+    () => (appliedType === "module" && moduleQuery.data
+      ? buildModuleReport(moduleQuery.data, reportLines, applied?.draft.modules || [])
+      : null),
+    [appliedType, moduleQuery.data, reportLines, applied],
+  );
+  // The Modules filter: the course's modules, narrowed by the Phase pick (a
+  // module without a phase sits under the first phase).
+  const moduleOptions = useMemo(
+    () => courseModules(courseData)
+      .filter((m) => !draft.phases.length || draft.phases.includes(m.phase || phaseNames[0] || ""))
+      .map((m) => ({ value: m.id, label: m.phase && phaseNames.length > 1 ? `${m.title} (${m.phase})` : m.title })),
+    [courseData, draft.phases, phaseNames],
+  );
+
+  /** "Phase : Phase I   |   Batch : Batch A" — what the sheet was run for. */
+  const scopeLineOf = (d: Draft) => {
+    const parts: string[] = [];
+    if (d.phases.length) parts.push(`Phase : ${d.phases.join(", ")}`);
+    if (d.batches.length) parts.push(`Batch : ${d.batches.map((id) => batchMeta.get(id)?.name || batchNameById.get(id) || "Batch").join(", ")}`);
+    if (d.reportType === "assessment" && d.activities.length) parts.push(`Activity : ${d.activities.map(activityName).join(", ")}`);
+    if (d.reportType === "module" && d.modules.length) {
+      const names = d.modules.map((id) => moduleOptions.find((o) => o.value === id)?.label || "Module");
+      parts.push(`Module : ${names.length > 3 ? `${names.length} modules` : names.join(", ")}`);
+    }
+    return parts.join("   |   ");
+  };
+  const specialReady = appliedType === "assessment" ? Boolean(assessmentReport?.exercises.length && assessmentReport.rows.length)
+    : appliedType === "module" ? Boolean(moduleReport?.modules.length && moduleReport.lines.length)
+      : false;
+  const downloadExcel = async () => {
+    if (!applied || !specialReady) return;
+    setExporting(true);
+    try {
+      const kind = appliedType === "assessment" ? "Assessment-Report" : "Module-Report";
+      const base = {
+        title: excelTitle,
+        courseName,
+        showPhase: phaseNames.length > 0,
+        batchInfo: (id: string) => batchMeta.get(id),
+        scopeLine: scopeLineOf(applied.draft),
+        filename: `${fileSafe(`${courseName}-${kind}`)}-${new Date().toISOString().slice(0, 10)}`,
+      };
+      if (appliedType === "assessment" && assessmentReport) {
+        await exportAssessmentWorkbook({ ...base, report: assessmentReport, scoreMode, questionsOf });
+      } else if (appliedType === "module" && moduleReport) {
+        await exportModuleWorkbook({ ...base, report: moduleReport });
+      }
+    } catch (err) {
+      console.error("Course Report Excel export failed", err);
+      toast.error("Couldn't build the Excel file. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  };
   /** Preview & Print of the generated list (the action row's button). */
   const printList = (layout: PrintLayout) => {
     if (tab === "exercise") {
@@ -522,6 +625,12 @@ export default function CourseReport() {
     else router.back();
   };
   const switchTab = (next: Tab) => {
+    // The By Exercise / By Student lists are the standard report: picking one
+    // leaves the Assessment / Module report, keeping the other picks.
+    if (appliedType || draft.reportType) {
+      setDraft((d) => ({ ...d, reportType: "" }));
+      setApplied((a) => (a ? { ...a, draft: { ...a.draft, reportType: "" } } : a));
+    }
     if (next === tab) return;
     setTab(next);
     setDrawer(null);
@@ -541,6 +650,9 @@ export default function CourseReport() {
       <Centered icon={<BookOpen size={20} />} title="No course selected" body="Open the Report from a course's Course Actions." />
     );
   }
+
+  // While an Assessment / Module report is on screen neither list is.
+  const activeTab: Tab | null = appliedType && !currentExercise && !currentStudent ? null : tab;
 
   const batchesOf = (ex: ReportExercise) =>
     ex.batchIds && batchOptions.length > 1
@@ -580,10 +692,10 @@ export default function CourseReport() {
                 key={t.key}
                 type="button"
                 role="tab"
-                aria-selected={tab === t.key}
+                aria-selected={activeTab === t.key}
                 onClick={() => switchTab(t.key)}
                 className={`inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium transition-colors ${
-                  tab === t.key ? "bg-brand-strong text-white" : "text-body hover:bg-row-hover"
+                  activeTab === t.key ? "bg-brand-strong text-white" : "text-body hover:bg-row-hover"
                 }`}
               >
                 {t.icon} {t.label}
@@ -631,13 +743,23 @@ export default function CourseReport() {
         <div className="shrink-0 rounded-xl border border-hairline bg-surface px-3 pb-2.5 pt-3.5 shadow-xs">
           {/* One row of fields, each named on its border. */}
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-3.5">
+            <BorderLabel label="Report Type" className={`${REPORT_FIELD} flex-[1_1_170px] sm:max-w-[220px]`}>
+              <MappingSingleFilter
+                label="Report Type"
+                options={REPORT_TYPE_OPTIONS}
+                value={draft.reportType}
+                onChange={(v) => setDraft((d) => ({ ...d, reportType: (v as ReportType) || "" }))}
+                placeholder="Exercise / Student"
+                anyLabel="Exercise / Student (lists)"
+              />
+            </BorderLabel>
             <BorderLabel label="Search" className="min-w-[220px] flex-[2_1_240px]">
               <span className="relative block">
                 <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={tab === "exercise" ? "Search exercises in the report…" : "Search students in the report…"}
+                  placeholder={tab === "exercise" && !draft.reportType && !appliedType ? "Search exercises in the report…" : "Search students in the report…"}
                   className="h-9 w-full rounded-[10px] border border-[#e7ddd1] bg-surface pl-8 pr-8 text-xs text-body shadow-xs focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
                 />
                 {search && (
@@ -664,31 +786,57 @@ export default function CourseReport() {
                 />
               </BorderLabel>
             )}
-            <BorderLabel label="Activity" className={`${REPORT_FIELD} flex-[1_1_150px] sm:max-w-[220px]`}>
-              <MappingMultiFilter
-                label="Activities"
-                options={activityOptions}
-                value={draft.activities.filter((a) => activityOptions.some((o) => o.value === a))}
-                onChange={(v) => setPick("activities", v)}
-                placeholder="All activities"
-              />
-            </BorderLabel>
-            <BorderLabel label="Exercises" className={`${REPORT_FIELD} flex-[1_1_160px] sm:max-w-[240px]`}>
-              <MappingMultiFilter
-                label="Exercises"
-                options={exerciseOptions}
-                value={draft.exerciseIds.filter((id) => exerciseOptions.some((o) => o.value === id))}
-                onChange={(v) => setPick("exerciseIds", v)}
-                placeholder="All exercises"
-                emptyLabel="No exercises for these filters"
-              />
-            </BorderLabel>
+            {draft.reportType === "module" ? (
+              <BorderLabel label="Modules" className={`${REPORT_FIELD} flex-[1_1_180px] sm:max-w-[260px]`}>
+                <MappingMultiFilter
+                  label="Modules"
+                  options={moduleOptions}
+                  value={draft.modules.filter((id) => moduleOptions.some((o) => o.value === id))}
+                  onChange={(v) => setPick("modules", v)}
+                  placeholder="All modules"
+                  emptyLabel="No modules in the selected phases"
+                />
+              </BorderLabel>
+            ) : (
+              <>
+                <BorderLabel label="Activity" className={`${REPORT_FIELD} flex-[1_1_150px] sm:max-w-[220px]`}>
+                  <MappingMultiFilter
+                    label="Activities"
+                    options={activityOptions}
+                    value={draft.activities.filter((a) => activityOptions.some((o) => o.value === a))}
+                    onChange={(v) => setPick("activities", v)}
+                    placeholder={draft.reportType === "assessment" ? "Assessments (You Do)" : "All activities"}
+                  />
+                </BorderLabel>
+                <BorderLabel label="Exercises" className={`${REPORT_FIELD} flex-[1_1_160px] sm:max-w-[240px]`}>
+                  <MappingMultiFilter
+                    label="Exercises"
+                    options={exerciseOptions}
+                    value={draft.exerciseIds.filter((id) => exerciseOptions.some((o) => o.value === id))}
+                    onChange={(v) => setPick("exerciseIds", v)}
+                    placeholder="All exercises"
+                    emptyLabel="No exercises for these filters"
+                  />
+                </BorderLabel>
+              </>
+            )}
           </div>
 
           {/* What the report shows (once generated) and its actions — one line. */}
           <div className="mt-2.5 flex flex-wrap items-center gap-2.5 border-t border-[#ece3d8] pt-2.5">
             <div className="min-w-0 flex-1">
-              {!applied && (
+              {draft.reportType === "assessment" && appliedType !== "assessment" ? (
+                <p className="text-xs text-subtle">
+                  <span className="font-semibold text-heading">Assessment Report</span> — every student&apos;s marks in each assessment
+                  (the graded You Do work, unless you pick Activities or Exercises), with the average and performance level.
+                  Then <span className="font-semibold text-heading">Generate Report</span>.
+                </p>
+              ) : draft.reportType === "module" && appliedType !== "module" ? (
+                <p className="text-xs text-subtle">
+                  <span className="font-semibold text-heading">Module Report</span> — for each module, how many I Do, We Do and You Do
+                  each student completed. Then <span className="font-semibold text-heading">Generate Report</span>.
+                </p>
+              ) : !applied && (
                 <p className="text-xs text-subtle">
                   Pick what you need, then <span className="font-semibold text-heading">Generate Report</span>
                   {tab === "student" ? " — e.g. Phase III to list that phase's students." : "."}
@@ -704,6 +852,19 @@ export default function CourseReport() {
               >
                 <RotateCcw size={14} className="text-subtle" /> Reset
               </button>
+              {draft.reportType || appliedType ? (
+                <NextStepGlow active={nudge.isFresh && !nudge.seen}>
+                  <button
+                    type="button"
+                    onClick={() => { nudge.markSeen(); void downloadExcel(); }}
+                    disabled={!specialReady || exporting}
+                    title={!appliedType ? "Generate the report first" : undefined}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-brand-300 bg-surface px-3.5 text-xs font-semibold text-brand-strong transition-colors hover:border-brand-400 hover:bg-brand-wash disabled:cursor-not-allowed disabled:border-[#e2dbd3] disabled:text-faint"
+                  >
+                    {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Download Excel
+                  </button>
+                </NextStepGlow>
+              ) : (
               <NextStepGlow active={nudge.isFresh && !nudge.seen}>
                 <PrintMenu
                   outline
@@ -715,6 +876,7 @@ export default function CourseReport() {
                   onPick={(layout) => { nudge.markSeen(); printList(layout); }}
                 />
               </NextStepGlow>
+              )}
               <button type="button" className={REPORT_PRIMARY_BTN} onClick={() => generate()} disabled={isLoading || !courseData}>
                 <FileText className="size-4" strokeWidth={2.25} /> Generate Report
               </button>
@@ -732,6 +894,34 @@ export default function CourseReport() {
         <Centered icon={<SearchX size={20} />} title="Couldn't load this course" body="Check the connection and reload the page." />
       ) : !applied && !currentExercise && !currentStudent ? (
         <ReportEmptyState />
+      ) : appliedType === "assessment" && assessmentReport && !currentExercise && !currentStudent ? (
+        <AssessmentReportView
+          report={assessmentReport}
+          showPhase={phaseNames.length > 0}
+          batchName={lineBatch}
+          scoreMode={scoreMode}
+          onScoreMode={setScoreMode}
+          onOpenExercise={(id) => { setTab("exercise"); setExerciseId(id); }}
+          onOpenStudent={(id) => { setTab("student"); setStudentId(id); }}
+          coverage={assessmentPicked ? "Graded exercises in your Activity / Exercise picks." : "The course's graded You Do assessments."}
+        />
+      ) : appliedType === "module" && !currentExercise && !currentStudent ? (
+        moduleQuery.isError ? (
+          <Centered icon={<SearchX size={20} />} title="Couldn't load the modules" body="Check the connection and Generate Report again." />
+        ) : !moduleReport ? (
+          <div className="flex flex-1 items-center justify-center gap-2 py-16 text-xs text-subtle">
+            <Loader2 size={16} className="animate-spin" /> Counting I Do, We Do and You Do by module…
+          </div>
+        ) : (
+          <ModuleReportView
+            report={moduleReport}
+            showPhase={phaseNames.length > 0}
+            batchName={lineBatch}
+            trainerOf={lineTrainer}
+            onOpenStudent={(id) => { setTab("student"); setStudentId(id); }}
+            slideExercisesRead={moduleQuery.data?.slideExercisesRead !== false}
+          />
+        )
       ) : tab === "exercise" && !currentExercise ? (
         <ExerciseList
           rows={visibleExercises}
