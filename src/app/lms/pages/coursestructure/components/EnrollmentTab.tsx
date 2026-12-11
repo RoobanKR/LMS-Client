@@ -641,6 +641,10 @@ export default function EnrollmentTab({
       return {
         user: userData,
         status: enrollment.status || 'active',
+        // Trial (test) participant: the table tags and tints the row, offers
+        // Remove Trial, and filters on it. Dropping it here left every row
+        // reading as not-trial, so "Mark as Trial" was all it ever offered.
+        isTrial: enrollment.isTrial === true,
         batchId: enrollment.batchId || '',
         batchName: enrollment.batchName || '',
         enableEnrolmentDates: false,

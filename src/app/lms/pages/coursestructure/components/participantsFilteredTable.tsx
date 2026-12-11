@@ -179,6 +179,8 @@ export default function FilteredTable({
   const [selectedYear, setSelectedYear] = useState<string>('all')
   const [selectedBatch, setSelectedBatch] = useState<string>('all')
   const [selectedRoles, setSelectedRoles] = useState<string[]>([])
+  // Trial (test) participants: everyone, only the trial ones, or only the rest.
+  const [selectedTrial, setSelectedTrial] = useState<'all' | 'trial' | 'regular'>('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [showBulkRemoveDialog, setShowBulkRemoveDialog] = useState(false)
   const [localSelectedUserIds, setLocalSelectedUserIds] = useState<string[]>([])
@@ -197,7 +199,7 @@ export default function FilteredTable({
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [debouncedSearchTerm, selectedStatus, selectedDegree, selectedDepartment, selectedYear, selectedBatch, selectedRoles, roleTabFilter])
+  }, [debouncedSearchTerm, selectedStatus, selectedDegree, selectedDepartment, selectedYear, selectedBatch, selectedRoles, selectedTrial, roleTabFilter])
 
   const availableRoles = useMemo(() => {
     const rolesMap = new Map<string, Role>();
@@ -292,6 +294,7 @@ export default function FilteredTable({
       const matchesDepartment = !selectedDepartment || selectedDepartment === "all" || user.department === selectedDepartment
       const matchesYear = !selectedYear || selectedYear === "all" || user.year === selectedYear
       const matchesBatch = !selectedBatch || selectedBatch === "all" || user.batch === selectedBatch
+      const matchesTrial = selectedTrial === 'all' || (selectedTrial === 'trial') === !!enrollment?.isTrial
 
       const matchesRoleTab = !showRoleTabs || roleTabFilter === 'all' || (
         roleTabFilter === 'student'
@@ -299,9 +302,12 @@ export default function FilteredTable({
           : (user.role || '').toLowerCase() !== 'student'
       )
 
-      return matchesSearch && matchesRoles && matchesStatus && matchesDegree && matchesDepartment && matchesYear && matchesBatch && matchesRoleTab
+      return matchesSearch && matchesRoles && matchesStatus && matchesDegree && matchesDepartment && matchesYear && matchesBatch && matchesTrial && matchesRoleTab
     });
-  }, [users, enrollments, debouncedSearchTerm, selectedStatus, selectedDegree, selectedDepartment, selectedYear, selectedBatch, selectedRoles, basedOn, showRoleTabs, roleTabFilter])
+  }, [users, enrollments, debouncedSearchTerm, selectedStatus, selectedDegree, selectedDepartment, selectedYear, selectedBatch, selectedRoles, selectedTrial, basedOn, showRoleTabs, roleTabFilter])
+
+  // The Trial filter is offered where trial can be set, or anyone already is.
+  const showTrialFilter = !!onSetTrial || enrollments.some(e => e.isTrial)
 
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
@@ -316,6 +322,7 @@ export default function FilteredTable({
     setSelectedYear('all')
     setSelectedBatch('all')
     setSelectedRoles([])
+    setSelectedTrial('all')
     setSearchTerm('')
     setCurrentPage(1)
   }
@@ -328,6 +335,7 @@ export default function FilteredTable({
       selectedYear !== 'all' ||
       selectedBatch !== 'all' ||
       selectedRoles.length > 0 ||
+      selectedTrial !== 'all' ||
       searchTerm !== ''
     )
   }
@@ -384,6 +392,14 @@ export default function FilteredTable({
         label: `Roles: ${selectedRoleNames.join(', ')}`,
         value: totalUsers || 0,
         type: 'role'
+      })
+    }
+
+    if (selectedTrial !== 'all') {
+      badges.push({
+        label: selectedTrial === 'trial' ? 'Trial only' : 'Not trial',
+        value: totalUsers || 0,
+        type: 'trial'
       })
     }
     
@@ -730,6 +746,8 @@ export default function FilteredTable({
                         setSelectedStatus("all")
                       } else if (badge.type === 'role') {
                         setSelectedRoles([])
+                      } else if (badge.type === 'trial') {
+                        setSelectedTrial('all')
                       }
                     }}
                     className="ml-1 hover:text-red-600"
@@ -808,6 +826,23 @@ export default function FilteredTable({
                   <option value="inactive">Suspended</option>
                 </select>
               </div>
+
+              {/* Trial Filter */}
+              {showTrialFilter && (
+                <div className="w-full">
+                  <span className="block text-2xs font-semibold uppercase tracking-wider text-subtle mb-1.5">Trial</span>
+                  <select
+                    value={selectedTrial}
+                    onChange={(e) => setSelectedTrial(e.target.value as 'all' | 'trial' | 'regular')}
+                    aria-label="Trial participants"
+                    className="w-full h-9 px-3 rounded-control border border-hairline-strong bg-surface text-sm text-body focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150 cursor-pointer"
+                  >
+                    <option value="all">Everyone</option>
+                    <option value="trial">Trial only</option>
+                    <option value="regular">Not trial</option>
+                  </select>
+                </div>
+              )}
 
               {/* Role Filter - Multi-select */}
               <div className="w-full">
@@ -1053,7 +1088,7 @@ export default function FilteredTable({
                 return (
                   <TableRow
                     key={user.id}
-                    className={disabledUserIds[user.id] ? 'opacity-60' : compactSelection && localSelectedUserIds.includes(user.id) ? 'bg-brand-50/60 hover:bg-brand-50' : 'hover:bg-gray-50'}
+                    className={disabledUserIds[user.id] ? 'opacity-60' : compactSelection && localSelectedUserIds.includes(user.id) ? 'bg-brand-50/60 hover:bg-brand-50' : enrollment?.isTrial ? 'bg-amber-50/70 hover:bg-amber-50' : 'hover:bg-gray-50'}
                   >
                     {showSelection && (
                       <TableCell>
@@ -1073,17 +1108,41 @@ export default function FilteredTable({
                     </TableCell>
                     <TableCell className="font-medium">
                       <div className="flex items-center">
-                        <div className="flex-shrink-0 h-6 w-6 rounded-full bg-indigo-100 flex items-center justify-center">
-                          <span className="text-indigo-600 text-[11px] font-medium">
+                        <div className={`flex-shrink-0 h-6 w-6 rounded-full flex items-center justify-center ${enrollment?.isTrial ? 'bg-amber-100' : 'bg-indigo-100'}`}>
+                          <span className={`text-[11px] font-medium ${enrollment?.isTrial ? 'text-amber-700' : 'text-indigo-600'}`}>
                             {user.firstName?.charAt(0).toUpperCase() || '?'}
                           </span>
                         </div>
                         <div className={`ml-2 text-[12px] font-medium text-gray-900 truncate ${compactSelection ? 'max-w-[260px]' : 'max-w-[160px]'}`} title={`${user.firstName} ${user.lastName}${enrollment?.isTrial ? ' (Trial) — left out of reports and attendance' : ''}`}>
                           {user.firstName} {user.lastName}
-                          {enrollment?.isTrial && (
-                            <span className="ml-1 font-semibold text-amber-700">(Trial)</span>
-                          )}
                         </div>
+                        {/* Its own element after the (truncated) name, so a long
+                            name can't push it out of view. Where trial can be
+                            changed, its × takes this one person off trial. */}
+                        {enrollment?.isTrial && (
+                          onSetTrial ? (
+                            <button
+                              type="button"
+                              onClick={() => onSetTrial([user.id], false)}
+                              disabled={isSettingTrial}
+                              title="Trial participant: left out of reports and attendance. Click to remove trial."
+                              aria-label={`Remove trial for ${user.firstName} ${user.lastName}`}
+                              className="group ml-1.5 inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full border border-amber-300 bg-amber-100 pl-1.5 pr-1 text-[10px] font-semibold text-amber-800 transition-colors hover:border-amber-400 hover:bg-amber-200 disabled:opacity-50"
+                            >
+                              <FlaskConical className="h-3 w-3" />
+                              Trial
+                              <X className="h-3 w-3 text-amber-600 group-hover:text-amber-900" />
+                            </button>
+                          ) : (
+                            <span
+                              title="Trial participant: left out of reports and attendance"
+                              className="ml-1.5 inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full border border-amber-300 bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800"
+                            >
+                              <FlaskConical className="h-3 w-3" />
+                              Trial
+                            </span>
+                          )
+                        )}
                       </div>
                     </TableCell>
                     <TableCell>
