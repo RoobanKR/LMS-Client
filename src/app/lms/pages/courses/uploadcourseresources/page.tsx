@@ -92,6 +92,7 @@ import {
   buildAllowedRules, partitionFiles, fmtLimit, TYPE_FILE_RULES, UPLOADABLE_TYPE_KEYS,
 } from "./components/resourceFileFormats";
 import { PlainBreadcrumb, type PlainCrumb } from "./components/PlainBreadcrumb";
+import FolderBuilderDialog, { type FbExistingItem, type FbProgress } from "./components/FolderBuilderDialog";
 import { NotificationBell } from "@/app/lms/component/NotificationBell";
 
 import {
@@ -1084,7 +1085,6 @@ export default function DynamicLMSCoordinator() {
   };
   const [fbNavPath, setFbNavPath] = useState<FbNavEntry[]>([]);
   const [fbRootFiles, setFbRootFiles] = useState<VirtualFolderFile[]>([]);
-  const [fbDragOverRoot, setFbDragOverRoot] = useState(false);
 
   // Virtual additions keyed by their parent path (the existing-folder path the
   // user is currently navigated into). Lets the user add new folders / files
@@ -1098,7 +1098,6 @@ export default function DynamicLMSCoordinator() {
   // is just the segments joined by "/".
   type FbAdditions = { folders: VirtualFolderItem[]; files: VirtualFolderFile[] };
   const [fbVirtualByPath, setFbVirtualByPath] = useState<Record<string, FbAdditions>>({});
-  const fbFileInputRef = useRef<HTMLInputElement>(null);
   const [accessLevel, setAccessLevel] = useState("private");
   const [hideStudentSettings, setHideStudentSettings] = useState<Record<string, boolean>>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -5552,53 +5551,22 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         </div>
       )}
 
-      {/* ── Folder Builder unsaved-changes warning ──────────────────────────────── */}
-      {showFolderUnsavedWarning && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center" style={{ background: 'rgba(15,15,30,0.60)', backdropFilter: 'blur(5px)' }} onClick={() => setShowFolderUnsavedWarning(false)}>
-          <div className="flex flex-col gap-4 p-5 rounded-2xl mx-4" style={{ background: T.bg, border: `1.5px solid ${T.border}`, boxShadow: '0 20px 50px rgba(0,0,0,0.22)', maxWidth: 360, width: '100%' }} onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(245,158,11,0.10)', border: '1.5px solid rgba(245,158,11,0.25)' }}>
-                <AlertCircle size={20} style={{ color: '#d97706' }} />
-              </div>
-              <div>
-                <p className="text-[13.5px] font-bold" style={{ color: T.textMain }}>Unsaved folders</p>
-                <p className="text-[11px] mt-0.5" style={{ color: T.textMuted }}>
-                  <strong style={{ color: '#d97706' }}>{virtualFolders.length}</strong> folder{virtualFolders.length !== 1 ? 's' : ''} · <strong style={{ color: '#d97706' }}>{virtualFolders.reduce((s, vf) => s + vf.files.length, 0)}</strong> file{virtualFolders.reduce((s, vf) => s + vf.files.length, 0) !== 1 ? 's' : ''} not yet uploaded.
-                </p>
-              </div>
-            </div>
-            <p className="text-[11.5px] leading-relaxed" style={{ color: T.textSub }}>Closing will discard all virtual folders and their files.</p>
-            <div className="flex gap-2">
-              <button className="flex-1 py-2 rounded-xl text-[12px] font-bold transition-all" style={{ background: 'rgba(239,68,68,0.08)', color: '#dc2626', border: '1.5px solid rgba(239,68,68,0.20)' }} onClick={closeFolderBuilder}>Discard &amp; Close</button>
-              <button className="flex-1 py-2 rounded-xl text-[12px] font-bold text-white transition-all" style={{ background: T.orange, boxShadow: `0 3px 10px ${T.orangeGlow}` }} onClick={() => setShowFolderUnsavedWarning(false)}>Keep Editing</button>
-            </div>
-            {fbHasWork() && (
-              <button className="w-full py-1.5 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 transition-all" style={{ background: T.pageBg, color: T.textSub, border: `1.5px solid ${T.border}` }}
-                onClick={() => { setShowFolderUnsavedWarning(false); uploadVirtualFolders(); }}>
-                <Upload size={12} /> Create Now &amp; Close
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── Folder Builder Modal ──────────────────────────────────────────────────── */}
+      {/* ── Folder Builder ("Create folders" — components/FolderBuilderDialog) ───
+          The page keeps all the state and does the saving; the dialog draws it,
+          Kalvi-style, and asks "Discard what you added?" itself. */}
       {showFolderBuilderModal && (() => {
         const { folders: lvFolders, files: lvFiles } = fbGetCurrentLevel();
-        // Phase 1: existing content at this nav level (server-side state).
-        // Renders as additional rows alongside the virtual content, so the
-        // user can see what's already there and navigate into it.
+        // Existing content at this nav level (server-side state), listed under
+        // what was added, so the user sees what is already there and can open it.
         const { folders: exFolders, files: exFiles, pages: exPages, groups: exGroups } = fbGetExistingAtCurrentLevel();
-        const { folders: totalFolders, files: totalFiles } = fbCountAll();
-        const extColorMap: Record<string, string> = { pdf: '#ef4444', ppt: '#f97316', pptx: '#f97316', doc: '#3b82f6', docx: '#3b82f6', xls: '#10b981', xlsx: '#10b981', mp4: '#06b6d4', mov: '#06b6d4', avi: '#06b6d4', mkv: '#06b6d4', webm: '#06b6d4', zip: '#a855f7', rar: '#a855f7', png: '#ec4899', jpg: '#ec4899', jpeg: '#ec4899' };
-        const fmtSz = (sz: number) => sz < 1024 ? `${sz} B` : sz < 1048576 ? `${(sz / 1024).toFixed(1)} KB` : `${(sz / 1048576).toFixed(1)} MB`;
+        const totals = fbCountAll();
         // Windows-Explorer-style date, e.g. "7/25/2025 10:50 AM". Tolerates raw
         // strings, epoch numbers, and Mongo extended-JSON ({ $date }).
-        const fmtDate = (d: any): string => {
-          if (!d) return '—';
+        const fmtDate = (d: any): string | undefined => {
+          if (!d) return undefined;
           const raw = (typeof d === 'object' && d !== null) ? (d.$date ?? d.date ?? d) : d;
           const dt = new Date(raw);
-          if (isNaN(dt.getTime())) return '—';
+          if (isNaN(dt.getTime())) return undefined;
           return dt.toLocaleString('en-US', { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(',', '');
         };
         // Best-effort byte size off a raw server file object (size may be string).
@@ -5607,445 +5575,83 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           const n = typeof s === 'string' ? parseInt(s, 10) : Number(s);
           return Number.isFinite(n) ? n : 0;
         };
+        const extOf = (name: string) => name.includes('.') ? name.split('.').pop()?.toLowerCase() ?? '' : '';
         const currentPageFolderPath = getCurrentNavState().currentFolderPath;
+        const hi = buildFullHierarchyInfo();
+        const place = [hi?.courseName, hi?.moduleName, hi?.subModuleName, hi?.topicName, hi?.subTopicName, hi?.tabType?.replace(/_/g, ' '), hi?.subcategory, ...currentPageFolderPath]
+          .filter((c): c is string => !!c);
+        const lastNav = fbNavPath[fbNavPath.length - 1];
+        const existingParent = lastNav && lastNav.kind === "existing" ? (lastNav.existingPath ?? []) : [];
+        const existing: FbExistingItem[] = [
+          ...exGroups.map(g => ({ key: `exg-${g.groupId}`, kind: 'group' as const, name: g.groupName, onOpen: () => fbNavigateIntoGroup(g.groupId, g.groupName) })),
+          ...exFolders.map((ef: any) => ({ key: `exf-${ef._id ?? ef.name}`, kind: 'folder' as const, name: ef.name, date: fmtDate(ef.updatedAt ?? ef.createdAt ?? ef.uploadedAt), onOpen: () => fbNavigateIntoExisting(ef.name, [...existingParent, ef.name]) })),
+          ...exFiles.map((ef: any) => {
+            const name = ef.name || ef.fileName || 'Untitled';
+            return { key: `exfile-${ef._id ?? name}`, kind: 'file' as const, name, ext: extOf(name), size: rawSize(ef), date: fmtDate(ef.uploadedAt ?? ef.updatedAt ?? ef.createdAt) };
+          }),
+          ...exPages.map((ep: any) => ({ key: `expage-${ep._id?.$oid ?? ep._id ?? ep.title}`, kind: 'page' as const, name: ep.title || 'Untitled page', date: fmtDate(ep.updatedAt ?? ep.createdAt) })),
+        ];
+        // While saving: one bar for each step uploadVirtualFolders reports (same keys).
+        const progress: FbProgress[] = [];
+        if (folderBuilderUploading) {
+          const pct = (k: string) => folderBuilderProgress[k] ?? 0;
+          const filesIn = (n: number, where: string) => `${n} file${n !== 1 ? 's' : ''} in ${where}`;
+          const top = place[place.length - 1] || 'this level';
+          if (fbRootFiles.length) progress.push({ key: '__root__', label: filesIn(fbRootFiles.length, top), pct: pct('__root__') });
+          fbFlattenTree(virtualFolders, currentPageFolderPath).forEach((entry, i) =>
+            progress.push({ key: `flat-${i}`, label: entry.serverPath.join(' / '), pct: pct(`flat-${i}`) }));
+          Object.entries(fbVirtualByPath).forEach(([pathKey, add]) => {
+            if (!add) return;
+            const hashIdx = pathKey.indexOf('#');
+            const segs = (hashIdx >= 0 ? pathKey.slice(hashIdx + 1) : pathKey).split('/').filter(Boolean);
+            const base = [...currentPageFolderPath, ...segs];
+            if (add.files.length) progress.push({ key: `byPath-${pathKey}-files`, label: filesIn(add.files.length, base[base.length - 1] || (hashIdx >= 0 ? pathKey.slice(0, hashIdx) : top)), pct: pct(`byPath-${pathKey}-files`) });
+            fbFlattenTree(add.folders, base).forEach((entry, i) =>
+              progress.push({ key: `byPath-${pathKey}-flat-${i}`, label: entry.serverPath.join(' / '), pct: pct(`byPath-${pathKey}-flat-${i}`) }));
+          });
+        }
 
         return (
-          <div className="fixed inset-0 z-[90] flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.52)', backdropFilter: 'blur(4px)' }}>
-            <div className="relative flex flex-col mx-4 overflow-hidden" style={{ background: T.bg, borderRadius: '20px', border: `1.5px solid ${T.border}`, width: 924, maxWidth: 'calc(100vw - 32px)', height: '92.4dvh', maxHeight: '92.4dvh', boxShadow: '0 24px 60px rgba(0,0,0,0.20)', fontFamily: "'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" }} onClick={e => e.stopPropagation()}>
-
-              {/* ── Upload overlay ─────────────────────────────────────────── */}
-              {folderBuilderUploading && (
-                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 rounded-[20px]" style={{ background: 'rgba(255,255,255,0.94)', backdropFilter: 'blur(4px)' }}>
-                  <div className="w-10 h-10 rounded-full animate-spin" style={{ border: `3px solid ${T.orangeLight}`, borderTopColor: T.orange }} />
-                  <p className="text-[13px] font-bold" style={{ color: T.textMain }}>Creating folders &amp; uploading files…</p>
-                  <div className="w-full max-w-xs flex flex-col gap-2.5 px-4 max-h-48 overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
-                    {fbFlattenTree(virtualFolders, currentPageFolderPath).map((entry, i) => (
-                      <div key={i}>
-                        <div className="flex justify-between mb-1">
-                          <span className="text-[11px] font-semibold truncate" style={{ color: T.textSub }}>{entry.serverPath.join(' / ')}</span>
-                          <span className="text-[11px] font-bold ml-2 flex-shrink-0" style={{ color: T.orange }}>{folderBuilderProgress[`flat-${i}`] ?? 0}%</span>
-                        </div>
-                        <div style={{ height: 3, background: T.border, borderRadius: 99, overflow: 'hidden' }}>
-                          <div style={{ height: 3, width: `${folderBuilderProgress[`flat-${i}`] ?? 0}%`, background: `linear-gradient(90deg,${T.orange},${T.orangeDark})`, borderRadius: 99, transition: 'width 0.3s' }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* ── Header ────────────────────────────────────────────────── */}
-              <div className="relative overflow-hidden flex-shrink-0" style={{ background: '#F97316', padding: '12px 16px 14px', borderRadius: '18px 18px 0 0' }}>
-                <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 0 }} viewBox="0 0 560 70" fill="none"><circle cx="530" cy="-8" r="65" stroke="rgba(255,255,255,0.15)" strokeWidth="1" /><circle cx="30" cy="80" r="50" stroke="rgba(255,255,255,0.10)" strokeWidth="1" /></svg>
-                <div className="flex items-center justify-between" style={{ position: 'relative', zIndex: 1 }}>
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.30)' }}>
-                      <FolderPlus size={16} color="#fff" />
-                    </div>
-                    <div>
-                      <h3 className="text-[14px] font-bold text-white leading-tight">Create Folders</h3>
-                    </div>
-                  </div>
-                  <button onClick={() => fbHasWork() ? setShowFolderUnsavedWarning(true) : closeFolderBuilder()}
-                    className="flex items-center justify-center w-8 h-8 rounded-full transition-all flex-shrink-0"
-                    style={{ background: '#fff', border: 'none', color: '#F97316', boxShadow: '0 2px 6px rgba(0,0,0,0.18)' }}
-                    onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#fee2e2'; (e.currentTarget as HTMLElement).style.color = '#dc2626'; }}
-                    onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#fff'; (e.currentTarget as HTMLElement).style.color = '#F97316'; }}
-                    title="Close">
-                    <X size={17} strokeWidth={2.5} />
-                  </button>
-                </div>
-              </div>
-
-              {/* ── Page location breadcrumb ───────────────────────────────── */}
-              <div className="flex-shrink-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 px-4 py-2" style={{ background: '#faf8ff', borderBottom: `1px solid ${T.border}` }}>
-                <Home size={11} style={{ color: T.textMuted, flexShrink: 0 }} />
-                <span className="text-[10.5px] font-medium flex-shrink-0" style={{ color: T.textMuted }}>Location:</span>
-                {(() => {
-                  const hi = buildFullHierarchyInfo();
-                  const crumbs = [hi?.courseName, hi?.moduleName, hi?.subModuleName, hi?.topicName, hi?.subTopicName, hi?.tabType, hi?.subcategory, ...currentPageFolderPath].filter(Boolean);
-                  return crumbs.map((c, i) => (
-                    <React.Fragment key={i}>
-                      {i > 0 && <ChevronRight size={10} style={{ color: T.textHint, flexShrink: 0 }} />}
-                      <span className={`text-[10.5px] font-semibold ${i === crumbs.length - 1 ? 'flex-shrink-0' : 'truncate max-w-[150px]'}`} style={{ color: i === crumbs.length - 1 ? T.orange : T.textSub }} title={c}>{c}</span>
-                    </React.Fragment>
-                  ));
-                })()}
-              </div>
-
-              {/* ── Internal navigable breadcrumb (Root > group? > folders) ──
-                 Plain, no pill style. Rules:
-                   • Root          → clickable (jumps back to FolderBuilder root)
-                   • each nav entry → clickable (truncates the nav path);
-                                      includes group anchors and existing
-                                      folders. Group anchors look like regular
-                                      folders in the path.
-                   • last segment  → never clickable (current location);
-                                     PlainBreadcrumb enforces this. */}
-              {(() => {
-                const crumbs: PlainCrumb[] = [
-                  { label: "Root", onClick: () => fbNavigateTo(0) },
-                ];
-                fbNavPath.forEach((crumb, i) => {
-                  crumbs.push({ label: crumb.name, onClick: () => fbNavigateTo(i + 1) });
-                });
-                return (
-                  <PlainBreadcrumb
-                    crumbs={crumbs}
-                    prefix="Folder will be saved in:"
-                  />
-                );
-              })()}
-
-              {/* ── Body ──────────────────────────────────────────────────── */}
-              <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: 'thin', scrollbarColor: `${T.border} transparent` }}>
-                <div className="p-4 flex flex-col gap-3">
-
-                  {/* ── Action row: new folder + upload files ──────────── */}
-                  <div className="flex gap-2 items-center flex-wrap">
-                    <input type="text" value={folderBuilderNewName}
-                      onChange={e => setFolderBuilderNewName(e.target.value)}
-                      placeholder={fbNavPath.length ? `New sub-folder inside "${fbNavPath[fbNavPath.length - 1].name}"…` : 'New folder name…'}
-                      onKeyDown={e => { if (e.key === 'Enter' && folderBuilderNewName.trim()) addVirtualFolder(); }}
-                      className="flex-1 min-w-[160px] px-3 py-2 text-[12.5px] outline-none transition-all"
-                      style={{ background: T.bg, border: `1.5px solid ${T.border}`, borderRadius: '10px', color: T.textMain }}
-                      onFocus={e => { e.currentTarget.style.borderColor = T.orange; e.currentTarget.style.boxShadow = `0 0 0 2px ${T.orangeLight}`; }}
-                      onBlur={e => { e.currentTarget.style.borderColor = T.border; e.currentTarget.style.boxShadow = 'none'; }}
-                    />
-                    <button onClick={addVirtualFolder} disabled={!folderBuilderNewName.trim() || folderBuilderUploading}
-                      className="flex items-center gap-1.5 px-3 py-2 text-[12px] font-bold text-white rounded-xl transition-all disabled:opacity-40 flex-shrink-0"
-                      style={{ background: T.orange, boxShadow: `0 3px 10px ${T.orangeGlow}` }}
-                      onMouseEnter={e => { if (folderBuilderNewName.trim()) (e.currentTarget as HTMLElement).style.background = T.orangeDark; }}
-                      onMouseLeave={e => { if (folderBuilderNewName.trim()) (e.currentTarget as HTMLElement).style.background = T.orange; }}>
-                      <FolderPlus size={13} /> Add Folder
-                    </button>
-                    <button onClick={() => fbFileInputRef.current?.click()} disabled={folderBuilderUploading}
-                      className="flex items-center gap-1.5 px-3 py-2 text-[12px] font-bold rounded-xl transition-all flex-shrink-0"
-                      style={{ background: T.bg, border: `1.5px solid ${T.border}`, color: T.textSub }}
-                      onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = '#fb923c'; (e.currentTarget as HTMLElement).style.color = '#fb923c'; }}
-                      onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = T.border; (e.currentTarget as HTMLElement).style.color = T.textSub; }}>
-                      <Upload size={13} /> Upload Files Here
-                    </button>
-                    <input ref={fbFileInputRef} type="file" multiple className="hidden"
-                      accept={uploadFileRules.accept}
-                      onChange={e => { fbAddFilesHere(Array.from(e.target.files || [])); e.target.value = ''; }} />
-                  </div>
-
-                  {/* ── Drop zone ─────────────────────────────────────────── */}
-                  <div
-                    className="rounded-xl flex flex-col items-center justify-center py-5 gap-1.5 cursor-pointer transition-all"
-                    style={{
-                      border: `2px dashed ${fbDragOverRoot ? '#F97316' : 'rgba(249,115,22,0.45)'}`,
-                      background: fbDragOverRoot ? 'rgba(249,115,22,0.14)' : 'rgba(249,115,22,0.06)',
-                      boxShadow: fbDragOverRoot ? '0 0 0 3px rgba(249,115,22,0.20)' : 'none',
-                      transform: fbDragOverRoot ? 'scale(1.01)' : 'scale(1)',
-                    }}
-                    onDragOver={e => { e.preventDefault(); setFbDragOverRoot(true); }}
-                    onDragLeave={() => setFbDragOverRoot(false)}
-                    onDrop={e => { e.preventDefault(); setFbDragOverRoot(false); fbAddFilesHere(Array.from(e.dataTransfer.files)); }}
-                    onClick={() => fbFileInputRef.current?.click()}>
-                    <div className="w-9 h-9 rounded-xl flex items-center justify-center mb-0.5" style={{ background: fbDragOverRoot ? '#F97316' : 'rgba(249,115,22,0.14)', transition: 'background 0.15s' }}>
-                      <Upload size={17} style={{ color: fbDragOverRoot ? '#fff' : '#F97316' }} strokeWidth={2} />
-                    </div>
-                    <span className="text-[12px] font-bold" style={{ color: '#F97316' }}>
-                      {fbDragOverRoot
-                        ? 'Drop to add files here'
-                        : uploadFileRules.chips.length === 0
-                          ? 'No file types are enabled for this course'
-                          : fbNavPath.length
-                            ? `Drop files into "${fbNavPath[fbNavPath.length - 1].name}"`
-                            : 'Drag & drop files to Root · or click to browse'}
-                    </span>
-                    {/* Accepted types + each type's own size ceiling — the same
-                        chips the Upload Files modal shows, since this drop zone
-                        enforces the same rules. */}
-                    {uploadFileRules.chips.length > 0 ? (
-                      <div className="flex items-center justify-center gap-1.5 flex-wrap mt-0.5">
-                        {uploadFileRules.chips.map(({ label, color, limit }) => (
-                          <span key={label} style={{
-                            fontSize: 10, fontWeight: 600, padding: '2px 7px', borderRadius: 4,
-                            background: `${color}10`, color, border: `1px solid ${color}20`,
-                            letterSpacing: '0.02em',
-                          }}>
-                            {label}
-                            {limit ? <span style={{ fontWeight: 500, opacity: 0.75 }}> · {fmtLimit(limit)}</span> : null}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-[10.5px]" style={{ color: T.textMuted }}>
-                        Enable one in Course Setup › Resource Type to upload files here
-                      </span>
-                    )}
-                  </div>
-
-                  {/* ── Current level contents (virtual / newly-added — shown FIRST so user sees their additions on top) ─────────────────────────── */}
-                  {(lvFolders.length > 0 || lvFiles.length > 0) ? (
-                    <div className="rounded-2xl overflow-hidden" style={{ border: `1.5px solid ${T.border}` }}>
-
-                      {/* Folder rows */}
-                      {lvFolders.map((vf, fi) => {
-                        const deepCount = fbFlattenTree([vf], []).length - 1;
-                        return (
-                          <div key={vf.id}
-                            className="group/frow"
-                            style={{ borderBottom: fi < lvFolders.length - 1 || lvFiles.length > 0 ? `1px solid ${T.border}` : 'none', background: T.bg, cursor: vf.isEditingName ? 'default' : 'pointer', transition: 'background 0.13s' }}
-                            onClick={() => !vf.isEditingName && fbNavigateInto(vf)}
-                            onMouseEnter={e => { if (!vf.isEditingName) (e.currentTarget as HTMLElement).style.background = 'rgba(232,100,12,0.04)'; }}
-                            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = T.bg; }}>
-                            <div className="flex items-center gap-2.5 px-3 py-2.5">
-                              {/* Folder icon */}
-                              <div className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: T.orangeLight, border: `1px solid rgba(232,100,12,0.22)` }}>
-                                <FolderOpen size={15} style={{ color: T.orange }} />
-                              </div>
-                              {/* Name */}
-                              <div className="flex-1 min-w-0">
-                                {vf.isEditingName ? (
-                                  <input type="text" value={vf.editNameValue} autoFocus
-                                    onChange={e => fbUpdateFolderName(vf.id, e.target.value)}
-                                    onBlur={() => fbCommitFolderName(vf.id)}
-                                    onKeyDown={e => { if (e.key === 'Enter') fbCommitFolderName(vf.id); if (e.key === 'Escape') fbCancelFolderName(vf.id); }}
-                                    onClick={e => e.stopPropagation()}
-                                    className="w-full text-[12.5px] font-bold px-1.5 py-0.5 outline-none rounded"
-                                    style={{ border: `1.5px solid ${T.orange}`, color: T.textMain, background: T.pageBg }}
-                                  />
-                                ) : (
-                                  <p className="truncate text-[12.5px] font-bold" style={{ color: T.textMain }}>
-                                    {vf.name}
-                                  </p>
-                                )}
-                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                  <span className="text-[10px] font-semibold" style={{ color: T.textMuted }}>
-                                    {vf.files.length} file{vf.files.length !== 1 ? 's' : ''}
-                                    {deepCount > 0 && ` · ${deepCount} sub-folder${deepCount !== 1 ? 's' : ''}`}
-                                  </span>
-                                  <span className="text-[10px] font-bold" style={{ color: '#d97706' }}>· yet to save</span>
-                                </div>
-                              </div>
-                              {/* Arrow indicator */}
-                              <ChevronRight size={15} style={{ color: T.orange, flexShrink: 0 }} />
-                              {/* Rename */}
-                              {!vf.isEditingName && (
-                                <button className="flex-shrink-0 p-1.5 rounded-lg transition-all" style={{ color: T.textHint }}
-                                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = T.blueLight; (e.currentTarget as HTMLElement).style.color = T.blue; }}
-                                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent'; (e.currentTarget as HTMLElement).style.color = T.textHint; }}
-                                  onClick={e => { e.stopPropagation(); fbStartRenameFolder(vf.id); }} title="Rename">
-                                  <FilePlus2 size={13} />
-                                </button>
-                              )}
-                              {/* Delete */}
-                              <button className="flex-shrink-0 p-1.5 rounded-lg transition-all" style={{ color: T.textHint }}
-                                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(239,68,68,0.08)'; (e.currentTarget as HTMLElement).style.color = '#ef4444'; }}
-                                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent'; (e.currentTarget as HTMLElement).style.color = T.textHint; }}
-                                onClick={e => { e.stopPropagation(); removeVirtualFolder(vf.id); }} title="Remove">
-                                <X size={13} />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {/* File rows */}
-                      {lvFiles.map((vff, fi) => {
-                        const ext = vff.file.name.includes('.') ? vff.file.name.split('.').pop()?.toLowerCase() ?? '' : '';
-                        const extColor = extColorMap[ext] ?? T.orange;
-                        return (
-                          <div key={vff.id} style={{ borderBottom: fi < lvFiles.length - 1 ? `1px solid ${T.border}` : 'none', background: T.bg }}>
-                            <div className="flex items-center gap-2.5 px-3 py-2">
-                              <div className="flex-shrink-0 w-7 h-7 rounded-md flex items-center justify-center" style={{ background: `${extColor}14`, border: `1px solid ${extColor}28`, color: extColor }}>
-                                {['mp4', 'mov', 'avi', 'mkv', 'webm'].includes(ext) ? <Video size={13} /> : <FileIcon size={13} />}
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                {vff.isEditingName ? (
-                                  <input type="text" value={vff.editNameValue} autoFocus
-                                    onChange={e => fbUpdateFileName(vff.id, e.target.value)}
-                                    onBlur={() => fbCommitFileName(vff.id)}
-                                    onKeyDown={e => { if (e.key === 'Enter') fbCommitFileName(vff.id); if (e.key === 'Escape') fbCancelFileName(vff.id); }}
-                                    className="w-full text-[12px] font-semibold px-1 py-0.5 outline-none rounded"
-                                    style={{ border: `1.5px solid ${T.orange}`, color: T.textMain, background: T.pageBg }}
-                                  />
-                                ) : (
-                                  <p className="truncate text-[12px] font-semibold cursor-text" style={{ color: T.textMain }}
-                                    title="Double-click to rename" onDoubleClick={() => fbStartRenameFile(vff.id)}>
-                                    {vff.displayName || vff.file.name}
-                                  </p>
-                                )}
-                                <p className="text-[10.5px]" style={{ color: T.textMuted }}>{fmtSz(vff.file.size)}</p>
-                              </div>
-                              <span className="flex-shrink-0 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded"
-                                style={{ background: `${extColor}14`, color: extColor, border: `1px solid ${extColor}28`, letterSpacing: '0.05em' }}>{ext || 'file'}</span>
-                              <button onClick={() => fbRemoveFile(vff.id)} className="flex-shrink-0 p-1 rounded transition-all" style={{ color: T.textHint }}
-                                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(239,68,68,0.08)'; (e.currentTarget as HTMLElement).style.color = '#ef4444'; }}
-                                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent'; (e.currentTarget as HTMLElement).style.color = T.textHint; }}>
-                                <X size={12} />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    // Only show the empty state when there's truly nothing —
-                    // no virtual content AND no existing content at this level.
-                    (exGroups.length === 0 && exFolders.length === 0 && exFiles.length === 0 && exPages.length === 0) && (
-                      <div className="flex flex-col items-center justify-center py-10 gap-2.5 rounded-2xl" style={{ border: `1.5px dashed ${T.border}`, background: T.pageBg }}>
-                        <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: T.orangeLight }}>
-                          {fbNavPath.length > 0 ? <FolderOpen size={22} style={{ color: T.orange }} /> : <Folder size={22} style={{ color: T.orange }} />}
-                        </div>
-                        <p className="text-[13px] font-bold" style={{ color: T.textMain }}>
-                          {fbNavPath.length > 0 ? `"${fbNavPath[fbNavPath.length - 1].name}" is empty` : 'No folders or files yet'}
-                        </p>
-                        <p className="text-[11px]" style={{ color: T.textMuted }}>
-                          {fbNavPath.length > 0 ? 'Add a sub-folder or upload files using the buttons above' : 'Type a folder name and click Add Folder, or drag files to root'}
-                        </p>
-                      </div>
-                    )
-                  )}
-
-                  {/* ── Existing content at this nav level (Phase 1) ───────
-                      Surfaces what's already on the server so the user can
-                      see context and click into existing folders / groups.
-                      Read-only for now — delete/rename come in Phase 2/3. */}
-                  {(exGroups.length > 0 || exFolders.length > 0 || exFiles.length > 0 || exPages.length > 0) && (
-                    <div className="rounded-2xl overflow-hidden" style={{ border: `1.5px solid ${T.border}`, background: T.bg }}>
-                      {/* Section label */}
-                      <div className="px-3 py-1.5" style={{ background: T.pageBg, borderBottom: `1px solid ${T.border}` }}>
-                        <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: T.textMuted, letterSpacing: '0.08em' }}>
-                          Already here
-                        </span>
-                      </div>
-
-                      {/* Explorer-style column headers */}
-                      <div className="flex items-center gap-2 px-3 py-1.5" style={{ background: '#fbfbfd', borderBottom: `1px solid ${T.border}` }}>
-                        <span className="flex-1 min-w-0 text-[10.5px] font-bold" style={{ color: T.textSub }}>Name</span>
-                        <span className="hidden md:block w-[140px] flex-shrink-0 text-[10.5px] font-bold" style={{ color: T.textSub }}>Date modified</span>
-                        <span className="hidden sm:block w-[96px] flex-shrink-0 text-[10.5px] font-bold" style={{ color: T.textSub }}>Type</span>
-                        <span className="w-[72px] flex-shrink-0 text-[10.5px] font-bold text-right" style={{ color: T.textSub }}>Size</span>
-                      </div>
-
-                      {/* Group rows (clickable — only ever at activity root) */}
-                      {exGroups.map((g) => (
-                        <div key={`exg-${g.groupId}`}
-                          className="flex items-center gap-2 px-3 py-2 cursor-pointer"
-                          style={{ borderBottom: `1px solid ${T.border}`, background: T.bg, transition: 'background 0.13s' }}
-                          onClick={() => fbNavigateIntoGroup(g.groupId, g.groupName)}
-                          onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'rgba(249,115,22,0.06)'}
-                          onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = T.bg}
-                          title="Open">
-                          <div className="flex-1 min-w-0 flex items-center gap-2">
-                            <Folder size={16} style={{ color: '#F97316', flexShrink: 0 }} fill="rgba(249,115,22,0.18)" />
-                            <span className="truncate text-[12.5px] font-semibold" style={{ color: T.textMain }}>{g.groupName}</span>
-                          </div>
-                          <span className="hidden md:block w-[140px] flex-shrink-0 text-[11px]" style={{ color: T.textMuted }}>—</span>
-                          <span className="hidden sm:block w-[96px] flex-shrink-0 text-[11px]" style={{ color: T.textMuted }}>Folder group</span>
-                          <span className="w-[72px] flex-shrink-0 text-[11px] text-right" style={{ color: T.textMuted }} />
-                        </div>
-                      ))}
-
-                      {/* Folder rows (clickable) */}
-                      {exFolders.map((ef: any) => {
-                        const last = fbNavPath[fbNavPath.length - 1];
-                        const parentPath = last && last.kind === "existing" ? (last.existingPath ?? []) : [];
-                        const folderPath = [...parentPath, ef.name];
-                        return (
-                          <div key={`exf-${ef._id ?? ef.name}`}
-                            className="flex items-center gap-2 px-3 py-2 cursor-pointer"
-                            style={{ borderBottom: `1px solid ${T.border}`, background: T.bg, transition: 'background 0.13s' }}
-                            onClick={() => fbNavigateIntoExisting(ef.name, folderPath)}
-                            onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'rgba(249,115,22,0.06)'}
-                            onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = T.bg}
-                            title="Open">
-                            <div className="flex-1 min-w-0 flex items-center gap-2">
-                              <Folder size={16} style={{ color: '#F97316', flexShrink: 0 }} fill="rgba(249,115,22,0.18)" />
-                              <span className="truncate text-[12.5px] font-semibold" style={{ color: T.textMain }}>{ef.name}</span>
-                            </div>
-                            <span className="hidden md:block w-[140px] flex-shrink-0 text-[11px]" style={{ color: T.textMuted }}>{fmtDate(ef.updatedAt ?? ef.createdAt ?? ef.uploadedAt)}</span>
-                            <span className="hidden sm:block w-[96px] flex-shrink-0 text-[11px]" style={{ color: T.textMuted }}>File folder</span>
-                            <span className="w-[72px] flex-shrink-0 text-[11px] text-right" style={{ color: T.textMuted }} />
-                          </div>
-                        );
-                      })}
-
-                      {/* File rows (read-only) */}
-                      {exFiles.map((ef: any) => {
-                        const name = ef.name || ef.fileName || 'Untitled';
-                        const ext = name.includes('.') ? name.split('.').pop()?.toLowerCase() ?? '' : '';
-                        const extColor = extColorMap[ext] ?? '#64748b';
-                        const sz = rawSize(ef);
-                        return (
-                          <div key={`exfile-${ef._id ?? name}`}
-                            className="flex items-center gap-2 px-3 py-2"
-                            style={{ borderBottom: `1px solid ${T.border}`, background: T.bg }}>
-                            <div className="flex-1 min-w-0 flex items-center gap-2">
-                              <FileIcon size={15} style={{ color: extColor, flexShrink: 0 }} />
-                              <span className="truncate text-[12px] font-medium" style={{ color: T.textMain }}>{name}</span>
-                            </div>
-                            <span className="hidden md:block w-[140px] flex-shrink-0 text-[11px]" style={{ color: T.textMuted }}>{fmtDate(ef.uploadedAt ?? ef.updatedAt ?? ef.createdAt)}</span>
-                            <span className="hidden sm:block w-[96px] flex-shrink-0 text-[11px] uppercase" style={{ color: T.textMuted }}>{ext ? `${ext} file` : 'File'}</span>
-                            <span className="w-[72px] flex-shrink-0 text-[11px] text-right" style={{ color: T.textMuted }}>{sz > 0 ? fmtSz(sz) : ''}</span>
-                          </div>
-                        );
-                      })}
-
-                      {/* Page rows (read-only) */}
-                      {exPages.map((ep: any) => {
-                        const title = ep.title || 'Untitled page';
-                        return (
-                          <div key={`expage-${ep._id?.$oid ?? ep._id ?? title}`}
-                            className="flex items-center gap-2 px-3 py-2"
-                            style={{ borderBottom: `1px solid ${T.border}`, background: T.bg }}>
-                            <div className="flex-1 min-w-0 flex items-center gap-2">
-                              <FileText size={15} style={{ color: '#6366f1', flexShrink: 0 }} />
-                              <span className="truncate text-[12px] font-medium" style={{ color: T.textMain }}>{title}</span>
-                            </div>
-                            <span className="hidden md:block w-[140px] flex-shrink-0 text-[11px]" style={{ color: T.textMuted }}>{fmtDate(ep.updatedAt ?? ep.createdAt)}</span>
-                            <span className="hidden sm:block w-[96px] flex-shrink-0 text-[11px]" style={{ color: T.textMuted }}>Page</span>
-                            <span className="w-[72px] flex-shrink-0 text-[11px] text-right" style={{ color: T.textMuted }} />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                </div>
-              </div>
-
-              {/* ── Footer ─────────────────────────────────────────────────── */}
-              <div className="flex-shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-3" style={{ borderTop: `1px solid ${T.border}`, background: T.pageBg }}>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px]" style={{ color: T.textMuted }}>
-                    <strong style={{ color: T.orange }}>{totalFolders}</strong> folder{totalFolders !== 1 ? 's' : ''} &nbsp;·&nbsp;
-                    <strong style={{ color: T.orange }}>{totalFiles}</strong> file{totalFiles !== 1 ? 's' : ''} total
-                  </span>
-                  {fbNavPath.length > 0 && (
-                    <button className="text-[10.5px] font-bold px-2 py-0.5 rounded-lg transition-all" style={{ color: T.textSub, background: T.bg, border: `1px solid ${T.border}` }}
-                      onClick={() => fbNavigateTo(0)}>
-                      ↩ Back to Root
-                    </button>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={() => fbHasWork() ? setShowFolderUnsavedWarning(true) : closeFolderBuilder()}
-                    disabled={folderBuilderUploading}
-                    className="px-3.5 py-1.5 rounded-xl text-[12px] font-bold transition-all"
-                    style={{ background: T.bg, border: `1.5px solid ${T.border}`, color: T.textSub, opacity: folderBuilderUploading ? 0.5 : 1 }}>
-                    Cancel
-                  </button>
-                  <button onClick={uploadVirtualFolders}
-                    disabled={!fbHasWork() || folderBuilderUploading}
-                    className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-[12px] font-bold text-white transition-all disabled:opacity-40"
-                    style={{ background: T.orange, boxShadow: `0 3px 10px ${T.orangeGlow}` }}
-                    onMouseEnter={e => { if (fbHasWork() && !folderBuilderUploading) (e.currentTarget as HTMLElement).style.background = T.orangeDark; }}
-                    onMouseLeave={e => { if (fbHasWork() && !folderBuilderUploading) (e.currentTarget as HTMLElement).style.background = T.orange; }}>
-                    {folderBuilderUploading
-                      ? <><div className="w-3 h-3 rounded-full animate-spin border-2 border-white/30 border-t-white" /> Creating…</>
-                      : <><Upload size={13} /> Create</>
-                    }
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+          <FolderBuilderDialog
+            place={place}
+            path={fbNavPath.map(e => e.name)}
+            onGoTo={fbNavigateTo}
+            newName={folderBuilderNewName}
+            onNewNameChange={setFolderBuilderNewName}
+            onAddFolder={addVirtualFolder}
+            accept={uploadFileRules.accept}
+            types={uploadFileRules.chips.map(c => ({ label: c.label, limit: c.limit }))}
+            onAddFiles={fbAddFilesHere}
+            folders={lvFolders.map(vf => ({
+              id: vf.id, name: vf.name, editing: vf.isEditingName, editValue: vf.editNameValue,
+              files: vf.files.length, subFolders: fbFlattenTree([vf], []).length - 1,
+            }))}
+            files={lvFiles.map(vff => ({
+              id: vff.id,
+              name: vff.displayName || vff.file.name.replace(/\.[^.]+$/, ''),
+              ext: extOf(vff.file.name), size: vff.file.size,
+              editing: vff.isEditingName, editValue: vff.editNameValue,
+            }))}
+            folderActions={{
+              open: id => { const vf = lvFolders.find(f => f.id === id); if (vf) fbNavigateInto(vf); },
+              startRename: fbStartRenameFolder, changeName: fbUpdateFolderName,
+              commitName: fbCommitFolderName, cancelName: fbCancelFolderName, remove: removeVirtualFolder,
+            }}
+            fileActions={{
+              startRename: fbStartRenameFile, changeName: fbUpdateFileName,
+              commitName: fbCommitFileName, cancelName: fbCancelFileName, remove: fbRemoveFile,
+            }}
+            existing={existing}
+            totals={totals}
+            saving={folderBuilderUploading}
+            progress={progress}
+            onClose={() => fbHasWork() ? setShowFolderUnsavedWarning(true) : closeFolderBuilder()}
+            onCreate={() => { void uploadVirtualFolders(); }}
+            confirm={showFolderUnsavedWarning}
+            onKeepEditing={() => setShowFolderUnsavedWarning(false)}
+            onDiscard={() => closeFolderBuilder()}
+            onCreateFromConfirm={() => { setShowFolderUnsavedWarning(false); void uploadVirtualFolders(); }}
+          />
         );
       })()}
 
