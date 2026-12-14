@@ -19,8 +19,9 @@ export type ReportLine = { band?: string; cells?: (SpanCell | null)[]; grid?: Re
 
 /** A row of an appendix table (see `ReportTable.appendix`): its own cells,
  *  laid across the table's full width at `widths` percent each, not on the
- *  main table's columns. `head` styles it as a header row; `fill` / `color`
- *  tint the first cell, or the whole row with `fillAll`. */
+ *  main table's columns. `head` styles it as a header row (in `fill` /
+ *  `color` when given); otherwise `fill` / `color` tint the first cell, or
+ *  the whole row with `fillAll`. */
 export type ReportGridRow = {
     cells: string[]
     widths: number[]
@@ -29,7 +30,18 @@ export type ReportGridRow = {
     color?: string
     fillAll?: boolean
     bold?: boolean
+    /** Columns, besides the first, whose text reads left-aligned. */
+    left?: number[]
 }
+
+/** A page holding only appendix tables (each student's answers, a Grade
+ *  Scale that ran over): it has its own headers, so the main table's header
+ *  row is left off it. */
+export const appendixOnlyPage = (lines: ReportLine[]) => lines.length > 0 && lines.every((line) => !line.cells)
+
+/** Is an appendix cell centred? Only its first column and the `left` ones
+ *  are not. */
+const gridCentred = (g: ReportGridRow, i: number) => i > 0 && !g.left?.includes(i)
 
 /** An appendix's column widths in percent: a wide label column, the rest
  *  shared equally. */
@@ -41,14 +53,19 @@ export function appendixWidths(columns: number): number[] {
     return [label, ...Array.from({ length: values }, () => each)]
 }
 
-/** An appendix as the lines it prints: title band, header row, its rows. */
+/** An appendix as the lines it prints: title band, its note (when it has
+ *  one), header row, its rows. */
 export function appendixLines(extra: ReportAppendix): ReportLine[] {
-    const widths = appendixWidths(extra.headers.length)
+    const widths = extra.widths?.length === extra.headers.length ? extra.widths : appendixWidths(extra.headers.length)
+    const left = extra.leftAligned
     return [
         { band: extra.title },
-        { grid: { cells: extra.headers, widths, head: true } },
+        ...(extra.note
+            ? [{ grid: { cells: [extra.note], widths: [100], fill: '#F2F2F2', color: '#000000', fillAll: true, bold: true } }]
+            : []),
+        { grid: { cells: extra.headers, widths, head: true, fill: extra.headFill, color: extra.headColor, left } },
         ...extra.rows.map((r) => ({
-            grid: { cells: r.cells, widths, fill: r.fill, color: r.color, fillAll: r.fillAll, bold: r.bold },
+            grid: { cells: r.cells, widths, fill: r.fill, color: r.color, fillAll: r.fillAll, bold: r.bold, left },
         })),
     ]
 }
@@ -129,6 +146,32 @@ function estimateRowMm(cellTexts: string[], widthsPct: number[], tableWidthMm: n
         const linesNeeded = Math.max(1, Math.ceil((cellTexts[i] || '').length / charsPerLine))
         if (linesNeeded > maxLines) maxLines = linesNeeded
     }
+    return REPORT_ROW_MM + (maxLines - 1) * REPORT_WRAP_LINE_MM
+}
+
+// Width of a character at 8.5 pt Arial, a little generous: code is mostly
+// spaces, brackets and punctuation, which take about half a letter.
+const NARROW_CHARS = new Set(' .,;:\'"`()[]{}|!iIljtfr1-')
+const WIDE_CHARS = new Set('mwMW@%')
+const charMm = (ch: string) => (NARROW_CHARS.has(ch) ? 0.95 : WIDE_CHARS.has(ch) ? 2.3 : REPORT_CHAR_MM)
+
+/** estimateRowMm for an appendix row, whose cells keep their line breaks
+ *  (an answer's code): every line wraps on its own, measured by its
+ *  characters' widths. */
+function estimateGridMm(cellTexts: string[], widthsPct: number[], tableWidthMm: number): number {
+    let maxLines = 1
+    cellTexts.forEach((text, i) => {
+        const width = widthsPct[i]
+        if (!width) return
+        // Lines break between words, so a little short of the full width.
+        const colWidthMm = Math.max(1, ((width / 100) * tableWidthMm - 2) * 0.92)
+        const lines = String(text || '').split('\n').reduce((n, part) => {
+            let mm = 0
+            for (const ch of part) mm += charMm(ch)
+            return n + Math.max(1, Math.ceil(mm / colWidthMm))
+        }, 0)
+        if (lines > maxLines) maxLines = lines
+    })
     return REPORT_ROW_MM + (maxLines - 1) * REPORT_WRAP_LINE_MM
 }
 
@@ -612,8 +655,10 @@ export function paginateReport(format: ReportFormat, table: ReportTable): Pagina
         for (const extra of table.appendix ?? []) {
             const lines = appendixLines(extra)
             const heights = lines.map((line) => (line.grid
-                ? estimateRowMm(line.grid.cells, line.grid.widths, layout.width)
+                ? estimateGridMm(line.grid.cells, line.grid.widths, layout.width)
                 : REPORT_ROW_MM))
+            // Title, note and header: what a split repeats on the next page.
+            const headCount = Math.max(1, lines.findIndex((line) => line.grid?.head) + 1)
             const totalMm = heights.reduce((a, b) => a + b, 0)
             const breakPage = () => {
                 pages.push(current)
@@ -621,13 +666,17 @@ export function paginateReport(format: ReportFormat, table: ReportTable): Pagina
                 current = []
                 currentHeightMm = 0
             }
-            if (current.length && currentHeightMm + totalMm > availableMm && totalMm <= availableMm) breakPage()
+            // One that cannot fit a page anyway starts where it is, as long as
+            // its title, note, header and first row fit there together — so a
+            // title is never left alone at the foot of a page.
+            const leadMm = heights.slice(0, headCount + 1).reduce((a, b) => a + b, 0)
+            if (current.length && currentHeightMm + (totalMm <= availableMm ? totalMm : leadMm) > availableMm) breakPage()
             lines.forEach((line, i) => {
                 if (current.length && currentHeightMm + heights[i] > availableMm) {
                     breakPage()
-                    if (i > 1) {
-                        current.push(lines[0], lines[1])
-                        currentHeightMm += heights[0] + heights[1]
+                    if (i >= headCount) {
+                        current.push(...lines.slice(0, headCount))
+                        currentHeightMm += heights.slice(0, headCount).reduce((a, b) => a + b, 0)
                     }
                 }
                 current.push(line)
@@ -989,8 +1038,10 @@ export async function exportDesignedPdf(
                     return [{ content: pdfSafe(line.band), colSpan: table.headers.length, styles: { fillColor: [52, 75, 99], textColor: 255, fontStyle: 'bold' } }]
                 }
                 if (line.grid) {
-                    // Tall enough for its most-wrapped cell.
+                    // Tall enough for its most-wrapped cell, measured in the
+                    // weight it is drawn in (bold wraps sooner).
                     const g = line.grid
+                    doc.setFont('helvetica', g.head || g.bold ? 'bold' : 'normal')
                     doc.setFontSize(8)
                     const lines = Math.max(1, ...g.cells.map((text, i) =>
                         doc.splitTextToSize(pdfSafe(text), Math.max(4, (g.widths[i] / 100) * contentWidth - 8)).length))
@@ -1020,7 +1071,7 @@ export async function exportDesignedPdf(
                     .filter(Boolean)
             })
             autoTable(doc, {
-                head: [table.headers.map(pdfSafe)],
+                head: appendixOnlyPage(lines) ? [] : [table.headers.map(pdfSafe)],
                 body: pageBody as never,
                 margin,
                 startY: margin.top,
@@ -1118,7 +1169,7 @@ function drawGridRowPdf(doc: PdfDoc, g: ReportGridRow, at: { x: number; y: numbe
     g.cells.forEach((raw, i) => {
         const w = (g.widths[i] / 100) * at.width
         const tinted = !g.head && (g.fillAll || i === 0)
-        const fill = g.head ? ([90, 118, 144] as [number, number, number]) : tinted ? rgbOf(g.fill) : undefined
+        const fill = g.head ? (rgbOf(g.fill) ?? ([90, 118, 144] as [number, number, number])) : tinted ? rgbOf(g.fill) : undefined
         doc.setDrawColor(166, 180, 197)
         doc.setLineWidth(0.4)
         if (fill) {
@@ -1128,14 +1179,15 @@ function drawGridRowPdf(doc: PdfDoc, g: ReportGridRow, at: { x: number; y: numbe
             doc.setFillColor(255, 255, 255)
             doc.rect(x, at.y, w, at.height, 'FD')
         }
-        const colour = g.head ? ([255, 255, 255] as [number, number, number]) : (tinted && rgbOf(g.color)) || [23, 32, 51]
+        const colour = g.head ? (rgbOf(g.color) ?? ([255, 255, 255] as [number, number, number])) : (tinted && rgbOf(g.color)) || [23, 32, 51]
         doc.setTextColor(colour[0], colour[1], colour[2])
         doc.setFont('helvetica', g.head || g.bold ? 'bold' : 'normal')
         doc.setFontSize(fontSize)
         const lines = doc.splitTextToSize(pdfSafe(raw), Math.max(4, w - 8))
         const top = at.y + (at.height - lines.length * lineHeight) / 2 + fontSize * 0.82
         lines.forEach((text, li) => {
-            doc.text(text, i > 0 ? x + w / 2 : x + 4, top + li * lineHeight, { align: i > 0 ? 'center' : 'left' })
+            const centred = gridCentred(g, i)
+            doc.text(text, centred ? x + w / 2 : x + 4, top + li * lineHeight, { align: centred ? 'center' : 'left' })
         })
         x += w
     })
@@ -1212,7 +1264,7 @@ function drawRotatedTable(doc: PdfDoc, options: {
     }
 
     // Header row occupies the first band of the layout; data rows follow.
-    headers.forEach((header, columnIndex) => {
+    if (!appendixOnlyPage(lines)) headers.forEach((header, columnIndex) => {
         const role = reportColumnRole(header, columnIndex)
         drawCell(
             colOffsets[columnIndex], 0, colWidths[columnIndex], rowHeight,
@@ -1243,12 +1295,12 @@ function drawRotatedTable(doc: PdfDoc, options: {
                 const w = (g.widths[i] / 100) * layout.width
                 const tinted = g.fillAll || i === 0
                 drawCell(x, ly, w, rowHeight, text, g.head
-                    ? { fill: HEAD_FILL, textColor: [255, 255, 255], bold: true, center: i > 0 }
+                    ? { fill: rgbOf(g.fill) ?? HEAD_FILL, textColor: rgbOf(g.color) ?? [255, 255, 255], bold: true, center: gridCentred(g, i) }
                     : {
                         fill: tinted ? rgbOf(g.fill) : undefined,
                         textColor: tinted ? rgbOf(g.color) : undefined,
                         bold: g.bold || false,
-                        center: i > 0,
+                        center: gridCentred(g, i),
                     })
                 x += w
             })
@@ -1439,10 +1491,10 @@ export function printDesignedReport(format: ReportFormat, table: ReportTable, me
                 const tds = g.cells.map((text, i) => {
                     const tinted = !g.head && (g.fillAll || i === 0)
                     const style = [
-                        tinted && g.fill ? `background:${g.fill}` : '',
-                        tinted && g.color ? `color:${g.color}` : '',
+                        (tinted || g.head) && g.fill ? `background:${g.fill}` : '',
+                        (tinted || g.head) && g.color ? `color:${g.color}` : '',
                         g.bold ? 'font-weight:700' : '',
-                        i > 0 ? 'text-align:center' : '',
+                        gridCentred(g, i) ? 'text-align:center' : '',
                     ].filter(Boolean).join(';')
                     const tag = g.head ? 'th' : 'td'
                     return `<${tag}${style ? ` style="${style}"` : ''}>${escapeHtml(text)}</${tag}>`
@@ -1483,7 +1535,7 @@ export function printDesignedReport(format: ReportFormat, table: ReportTable, me
             <div class="chrome">${format.elements.map((element) => piece(element, pageNo)).join('')}</div>
             <div class="data" style="top:${mm(box.top)};left:${mm(box.left)};width:${mm(box.width)};height:${mm(box.height)}">
                 <div class="data-inner" style="width:${mm(layout.width)};height:${mm(layout.height)};${tableTransform}">
-                    <table>${colgroup}<thead>${headHtml}</thead><tbody>${rows}${emptyRows}</tbody></table>
+                    <table>${colgroup}${appendixOnlyPage(page) ? '' : `<thead>${headHtml}</thead>`}<tbody>${rows}${emptyRows}</tbody></table>
                 </div>
             </div>
         </section>`
@@ -1579,6 +1631,7 @@ export function printDesignedReport(format: ReportFormat, table: ReportTable, me
       tr.band td { background:#344b63; color:#fff; font-weight:700; text-align:left; }
       tr.grid > td { padding:0; border:none; }
       table.sub { width:100%; border-collapse:collapse; table-layout:fixed; }
+      table.sub td { white-space:pre-wrap; line-height:1.15; }
 
       /* Column-specific styling. Every column can wrap, but the ones
          carrying tabular data (S. No., Year, Status) stay center-aligned
@@ -1729,12 +1782,22 @@ export async function exportDesignedExcel(
         titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF344B63' } }
         titleCell.alignment = { horizontal: 'center', vertical: 'middle' }
         row++
+        if (extra.note) {
+            if (n > 1) ws.mergeCells(row, 1, row, n)
+            const noteCell = ws.getCell(row, 1)
+            noteCell.value = extra.note
+            noteCell.font = { bold: true, color: { argb: 'FF000000' } }
+            noteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } }
+            noteCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true }
+            row++
+        }
+        const centred = (i: number) => i > 0 && !extra.leftAligned?.includes(i)
         extra.headers.forEach((label, i) => {
             const cell = ws.getCell(row, i + 1)
             cell.value = label
-            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }
-            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF5A7690' } }
-            cell.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle', wrapText: true }
+            cell.font = { bold: true, color: { argb: argb(extra.headColor) ?? 'FFFFFFFF' } }
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: argb(extra.headFill) ?? 'FF5A7690' } }
+            cell.alignment = { horizontal: centred(i) ? 'center' : 'left', vertical: 'middle', wrapText: true }
             cell.border = box
         })
         row++
@@ -1747,7 +1810,7 @@ export async function exportDesignedExcel(
                 const fill = tinted ? argb(r.fill) : undefined
                 if (fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } }
                 cell.font = { bold: Boolean(r.bold), color: tinted && argb(r.color) ? { argb: argb(r.color)! } : undefined }
-                cell.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle' }
+                cell.alignment = { horizontal: centred(i) ? 'center' : 'left', vertical: 'middle', wrapText: true }
                 cell.border = box
             })
             row++

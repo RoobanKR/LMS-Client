@@ -623,6 +623,10 @@ export interface QuestionBreakdownRow {
   /** Fully right: every test case passed, a correct MCQ choice, a solved
    *  answer, or full marks from the grader. */
   correct: boolean;
+  /** The question as the exercise stores it, and the student's stored answer
+   *  to it (null when none) — what an answer printout reads. */
+  question?: Loose;
+  answer?: Loose | null;
 }
 
 /** The test cases a stored answer ran, from its evaluation breakdown. */
@@ -830,6 +834,8 @@ export const getStudentQuestionsBreakdown = (args: {
       testsPassed: tests ? tests.passed : null,
       testsTotal: tests ? tests.total : null,
       correct: isAnswerCorrect(q, sub, tests, totalMark),
+      question: q,
+      answer: sub ?? null,
     };
   });
 };

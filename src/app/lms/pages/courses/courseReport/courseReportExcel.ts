@@ -21,6 +21,7 @@ import {
 } from "./reportData";
 import { activityFieldKey, type StudentLine } from "./courseReportPrint";
 import { buildGradeScale, type GradeScale } from "./gradeScale";
+import { answerCells, answerHeaders, answerSections } from "./answerDetails";
 
 type Cell = string | number | null;
 
@@ -59,15 +60,46 @@ const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
 
 const solid = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
 
-/** A Performance Level's tint, the way the hand-made sheet colours it. */
-export function levelFill(level: string): { fill: string; font: string } {
-  const l = level.toLowerCase();
-  if (l.includes("excellent")) return { fill: "FFC6EFCE", font: "FF006100" };
-  if (l.includes("very good")) return { fill: "FFD9EAD3", font: "FF1E5631" };
-  if (l.includes("good")) return { fill: "FFE2EFDA", font: "FF375623" };
-  if (l.includes("average") || l.includes("fair")) return { fill: "FFFFEB9C", font: "FF7F6000" };
-  if (l.includes("poor") || l.includes("absent")) return { fill: "FFFFC7CE", font: "FF9C0006" };
-  return { fill: FILL_LEVEL, font: "FF374151" };
+// Performance Level colours, as the team's own Performance Level sheet has
+// them: the best band light green, then light yellow and light blue, the
+// lowest band light grey (FILL_LEVEL), Absent red — every one with black text.
+// A fourth and fifth band above the lowest (rare) get peach and lavender.
+const BAND_FILLS = ["FFCCFFCC", "FFFFFFCC", "FFB7DEE8", "FFFCE4D6", "FFE4DFEC"];
+const ABSENT_FILL = "FFFF0000";
+const NO_LEVEL_FILL = "FFFFFFFF";
+const LEVEL_TEXT = "FF000000";
+/** The Grade Scale's header row: the light blue of the sheet's headers. */
+export const SCALE_HEAD_FILL = FILL_HEAD;
+
+/** The grade bands of these exercises, best first (by where each starts) —
+ *  the order a level's colour is read from. */
+export function bandLadder(exercises: ReportExercise[]): string[] {
+  const rank = new Map<string, number>();
+  for (const ex of exercises) {
+    for (const b of ex.bands) rank.set(b.label, Math.max(rank.get(b.label) ?? -1, b.fromPercent));
+  }
+  return [...rank.keys()].sort((a, b) => rank.get(b)! - rank.get(a)!);
+}
+
+/** A Performance Level's tint: by its place among the exercise's bands
+ *  (`ladder`, from bandLadder) — so four bands always read light green,
+ *  light yellow, light blue, light grey, whatever they are called — or, with
+ *  no ladder, by the sheet's own names. */
+export function levelFill(level: string, ladder?: string[]): { fill: string; font: string } {
+  const l = level.trim().toLowerCase();
+  const tone = (fill: string) => ({ fill, font: LEVEL_TEXT });
+  if (l.startsWith("absent")) return tone(ABSENT_FILL);
+  const at = ladder ? ladder.findIndex((b) => b.trim().toLowerCase() === l) : -1;
+  if (at >= 0) {
+    if (ladder!.length > 1 && at === ladder!.length - 1) return tone(FILL_LEVEL);
+    return tone(BAND_FILLS[Math.min(at, BAND_FILLS.length - 1)]);
+  }
+  if (l.includes("excellent")) return tone(BAND_FILLS[0]);
+  if (l.includes("very good")) return tone(BAND_FILLS[1]);
+  if (l.includes("good")) return tone(BAND_FILLS[2]);
+  if (l.includes("average") || l.includes("fair") || l.includes("poor")) return tone(FILL_LEVEL);
+  // In Progress, Yet to Attempt, no level: untinted.
+  return tone(NO_LEVEL_FILL);
 }
 
 const LEVEL_ORDER = ["excellent", "very good", "good", "average", "fair", "poor"];
@@ -189,24 +221,24 @@ export function writeGradeScale(ws: any, scale: GradeScale, top: number, labelCo
   headCells.forEach((text, i) => {
     const cell = ws.getCell(head, labelCol + i);
     cell.value = text;
-    cell.font = { name: font, size: 11, bold: true, color: { argb: "FFC00000" } };
-    cell.fill = solid("FFFFE699");
+    cell.font = { name: font, size: 11, bold: true, color: { argb: LEVEL_TEXT } };
+    cell.fill = solid(SCALE_HEAD_FILL);
     cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     cell.border = BORDER;
   });
   const longest = Math.max(1, ...headCells.slice(1).map((t) => Math.ceil(t.length / 14)));
   ws.getRow(head).height = Math.min(longest, 5) * 15 + 6;
 
+  // The label cell takes the level's colour; the counts stay white. All black text.
+  const ladder = bandLadder(scale.exercises);
   scale.rows.forEach((r, i) => {
     const row = head + 1 + i;
-    const tone = r.kind === "total" ? null : levelFill(r.level);
-    const whole = r.level === "Absent";
+    const tone = r.kind === "total" ? null : levelFill(r.level, ladder);
     [r.label, ...r.values].forEach((v, c) => {
       const cell = ws.getCell(row, labelCol + c);
       cell.value = v;
-      const tinted = tone && (c === 0 || whole);
-      cell.font = { name: font, size: 11, bold: r.kind !== "band", color: tinted ? { argb: tone!.font } : undefined };
-      if (tinted) cell.fill = solid(tone!.fill);
+      cell.font = { name: font, size: 11, bold: r.kind !== "band", color: { argb: LEVEL_TEXT } };
+      if (tone && c === 0) cell.fill = solid(tone.fill);
       cell.alignment = { horizontal: c === 0 ? "left" : "center", vertical: "middle", wrapText: true };
       cell.border = BORDER;
     });
@@ -286,6 +318,7 @@ function writeSheet(wb: any, spec: SheetSpec, base: CourseExcelBase, used: Set<s
 
   // Students — names and emails read left-aligned, everything else centred.
   const first = 5;
+  const ladder = spec.gradeScale ? bandLadder(spec.gradeScale.exercises) : undefined;
   spec.rows.forEach((r, i) => {
     const row = ws.getRow(first + i);
     r.cells.forEach((v, c) => {
@@ -299,7 +332,7 @@ function writeSheet(wb: any, spec: SheetSpec, base: CourseExcelBase, used: Set<s
       };
     });
     if (levelCol >= 0) {
-      const tone = levelFill(String(r.cells[levelCol] ?? ""));
+      const tone = levelFill(String(r.cells[levelCol] ?? ""), ladder);
       const levelCell = row.getCell(levelCol + 1);
       levelCell.fill = solid(tone.fill);
       levelCell.font = { name: FONT, size: 11, bold: true, color: { argb: tone.font } };
@@ -401,6 +434,97 @@ const QUESTION_LINE_KEYS = new Set(["qNo", "question", "qType", "difficulty", "q
 const wantsQuestions = (fields: ExcelField[]) =>
   fields.some((f) => f.key.startsWith("q_") || QUESTION_LINE_KEYS.has(f.key));
 
+// ── Answers sheet ("With question & answer details") ───────────────────────
+// Each student in turn: their name on a dark band, their details under it,
+// then a row per question — the question, their answer, the right answer,
+// marks and result. The same sections the PDF prints (answerDetails.ts).
+const ANSWER_WIDTHS_GRADED = [8, 38, 14, 70, 32, 10, 24];
+const ANSWER_WIDTHS = [8, 40, 14, 74, 34, 24];
+const FILL_STUDENT = "FF344B63";
+const FILL_NOTE = "FFF2F2F2";
+/** Question, the student's answer and the right answer read left-aligned. */
+const ANSWER_LEFT = new Set([1, 3, 4]);
+const ANSWER_COL = 3;
+
+function writeAnswerSheet(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  wb: any,
+  ex: ReportExercise,
+  lines: StudentLine[],
+  input: CourseExcelBase & {
+    resultOf: (exerciseId: string, studentId: string) => StudentResult;
+    questionsOf: (exercise: ReportExercise, student: ReportStudent) => QuestionRow[];
+  },
+  used: Set<string>,
+) {
+  const graded = ex.graded;
+  const headers = answerHeaders(graded);
+  const widths = graded ? ANSWER_WIDTHS_GRADED : ANSWER_WIDTHS;
+  const cols = headers.length;
+  const tableWidth = widths.reduce((a, b) => a + b, 0);
+  // "Answers" first: a sheet name stops at 31 characters, which a long
+  // exercise name would fill.
+  const ws = wb.addWorksheet(sheetNameFor(`Answers - ${ex.name}`, used), { views: [{ state: "frozen", ySplit: 2 }] });
+  widths.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+
+  // Lines a text takes in a column `width` characters wide.
+  const linesIn = (text: string, width: number) =>
+    String(text ?? "").split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * 1.1) / Math.max(1, width - 1))), 0);
+  const band = (row: number, text: string, opts: { size: number; fill?: string; color?: string; left?: boolean }) => {
+    if (cols > 1) ws.mergeCells(row, 1, row, cols);
+    const cell = ws.getCell(row, 1);
+    cell.value = text;
+    cell.font = { name: FONT, size: opts.size, bold: true, color: { argb: opts.color ?? "FF000000" } };
+    cell.alignment = { horizontal: opts.left ? "left" : "center", vertical: "middle", wrapText: true };
+    if (opts.fill) cell.fill = solid(opts.fill);
+    cell.border = BORDER;
+    ws.getRow(row).height = Math.max(20, linesIn(text, tableWidth) * (opts.size + 5) + 6);
+  };
+
+  band(1, input.title, { size: 16 });
+  band(2, [
+    `Course : ${input.courseName}`,
+    ...batchLine(lines, input),
+    `${ex.activity} : ${ex.name}`,
+    ex.location ? `Module : ${ex.location}` : "",
+    startDateTime(ex.startDate) ? `Date : ${startDateTime(ex.startDate)}` : "",
+    graded ? `Total Marks : ${round1(ex.totalMarks)}` : "Non-graded",
+    "Questions & Answers",
+  ].filter(Boolean).join("   |   "), { size: 12, fill: FILL_COURSE });
+
+  let row = 4;
+  for (const s of answerSections(ex, lines, input.resultOf, input.questionsOf, { showPhase: input.showPhase })) {
+    band(row++, s.title, { size: 12, fill: FILL_STUDENT, color: "FFFFFFFF", left: true });
+    band(row++, s.note, { size: 10, fill: FILL_NOTE, left: true });
+    headers.forEach((text, i) => {
+      const cell = ws.getCell(row, i + 1);
+      cell.value = text;
+      cell.font = { name: FONT, size: 11, bold: true, color: { argb: "FF000000" } };
+      cell.fill = solid(FILL_HEAD);
+      cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+      cell.border = BORDER;
+    });
+    ws.getRow(row).height = 20;
+    row++;
+    for (const r of s.rows) {
+      const cells = answerCells(r, graded);
+      cells.forEach((value, i) => {
+        const cell = ws.getCell(row, i + 1);
+        cell.value = value;
+        const code = i === ANSWER_COL && r.code;
+        cell.font = { name: code ? "Consolas" : FONT, size: code ? 10 : 11, color: { argb: "FF000000" } };
+        cell.alignment = { horizontal: ANSWER_LEFT.has(i) ? "left" : "center", vertical: "top", wrapText: true };
+        cell.border = BORDER;
+      });
+      const tallest = Math.max(1, ...cells.map((value, i) => linesIn(value, widths[i])));
+      // 409 points is the tallest row Excel keeps.
+      ws.getRow(row).height = Math.min(409, Math.max(18, tallest * 14 + 4));
+      row++;
+    }
+    row++;
+  }
+}
+
 /** The ticked columns of one exercise's sheet. */
 function exerciseColumns(
   input: CourseExcelBase & { totalsOf: (student: ReportStudent) => StudentTotals },
@@ -475,6 +599,9 @@ export async function exportExerciseWorkbook(input: CourseExcelBase & {
   questionsOf: (exercise: ReportExercise, student: ReportStudent) => QuestionRow[];
   /** For the Overall Marks / Overall % columns. */
   totalsOf: (student: ReportStudent) => StudentTotals;
+  /** "With question & answer details": an Answers sheet after each
+   *  exercise's sheet. */
+  answers?: boolean;
 }) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
@@ -535,6 +662,7 @@ export async function exportExerciseWorkbook(input: CourseExcelBase & {
       summaryTitle: ex.name,
       gradeScale: buildGradeScale([ex], lines, input.resultOf, now),
     }, input, used);
+    if (input.answers) writeAnswerSheet(wb, ex, lines, input, used);
   }
 
   if (!input.exercises.length) wb.addWorksheet("Report");

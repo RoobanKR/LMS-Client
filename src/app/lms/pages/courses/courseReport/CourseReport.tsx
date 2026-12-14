@@ -16,7 +16,7 @@ import {
 import { phaseOrdinal } from "@/lib/phaseGroups";
 import { PrintPreviewModal, type FieldRow } from "@/app/lms/pages/businessreports/components/PrintPreviewModal";
 import type { ServiceMapping } from "@/app/lms/pages/servicemapping/api/serviceMappingService";
-import type { ReportClientBlock } from "@/app/lms/pages/servicemapping/components/serviceReport";
+import type { ReportAppendix, ReportClientBlock } from "@/app/lms/pages/servicemapping/components/serviceReport";
 import {
   activityColumns, appliesTo, batchLabel, collectExercises, collectStudents, formatMarks, formatPercent,
   questionsFor, resultFor, round1, runDateOf, startDateTime, STATUS_LABEL, totalsFor,
@@ -32,6 +32,7 @@ import {
 import { usePrintSetup } from "./usePrintSetup";
 import { exportExerciseWorkbook, exportTotalsWorkbook, type CourseExcelBase, type ExcelField } from "./courseReportExcel";
 import { buildGradeScale, gradeScaleAppendix, type GradeScale } from "./gradeScale";
+import { answerAppendix, answerSections } from "./answerDetails";
 import {
   Checkbox, Dash, PrintMenu, QuestionTable, SelectField, Stat, StatusChip, TD, TD_NUM, TH, TypeChip,
 } from "./ReportUi";
@@ -110,6 +111,9 @@ interface PrintJob {
    *  under the table (PDF / print; the Excel builds its own). Absent for a
    *  single student's sheet. */
   gradeScale?: GradeScale | null;
+  /** "With question & answer details": each student's questions and answers,
+   *  printed after the table and the Grade Scale. */
+  answers?: ReportAppendix[];
   /** The sheet's columns when they depend on the exercise — "With question
    *  details" has one per question. Absent = the layout's own LAYOUT_FIELDS. */
   fields?: { fields: FieldRow[]; defaults: Set<string> };
@@ -420,7 +424,10 @@ export default function CourseReport() {
 
   // ── Print ──
   const { letterhead, initialFormat } = usePrintSetup();
-  const printAppendix = useMemo(() => gradeScaleAppendix(printJob?.gradeScale ?? null), [printJob]);
+  const printAppendix = useMemo(
+    () => [...gradeScaleAppendix(printJob?.gradeScale ?? null), ...(printJob?.answers ?? [])],
+    [printJob],
+  );
   const printDated = Boolean(printJob?.when);
   const printFormat = useMemo(
     () => (printDated ? withoutGeneratedWord(initialFormat) : initialFormat),
@@ -524,6 +531,18 @@ export default function CourseReport() {
    *  printout list them (see exerciseSheetLines). */
   const exerciseLines = (ex: ReportExercise, list: ReportStudent[]) =>
     exerciseSheetLines(linesOf(list), ex, phaseOfExercise(ex), appliedBatches);
+  /** Each student's questions and answers in one exercise, in the order of
+   *  `list` (the table above them), each under the batch the exercise's
+   *  sheet lists them in. */
+  const answerTables = (ex: ReportExercise, list: ReportStudent[]) => {
+    const lineOf = new Map(exerciseLines(ex, list).map((l) => [l.student.id, l]));
+    const entries = list.map((s) => {
+      const l = lineOf.get(s.id);
+      const place = placeOf(s);
+      return { student: s, phase: l?.phase || place.phase, batch: l?.batch || place.batch };
+    });
+    return answerAppendix(answerSections(ex, entries, resultOf, questionsOf, { showPhase: phaseNames.length > 0 }), ex.graded);
+  };
 
   const visibleExercises = filteredExercises.filter((ex) => matches(q, ex.name, ex.location, ex.activity));
   const visibleStudents = roster.filter((s) => matches(q, s.name, s.regNo, s.email));
@@ -990,9 +1009,10 @@ export default function CourseReport() {
           onView={(sid) => setDrawer({ exerciseId: currentExercise.id, studentId: sid })}
           onPrint={(layout, visible) => {
             const chosen = pickedOr(visible);
+            const withAnswers = layout === "exercise-answers";
             setPrintJob({
               layout,
-              blocks: exerciseBlocks(layout as "exercise-summary" | "exercise-questions", currentExercise, chosen, printSources),
+              blocks: exerciseBlocks(layout === "exercise-questions" ? layout : "exercise-summary", currentExercise, chosen, printSources),
               // A non-graded exercise prints without its marks columns.
               fields: layout === "exercise-questions"
                 ? exerciseQuestionFields(exerciseQuestionColumns(currentExercise, chosen, printSources), currentExercise.graded)
@@ -1004,9 +1024,11 @@ export default function CourseReport() {
                 resultOf,
                 questionsOf,
                 totalsOf,
+                answers: withAnswers,
               }),
               title: `${currentExercise.activity} Report`,
-              subject: `Exercise: ${currentExercise.name}`,
+              subject: `Exercise: ${currentExercise.name}${withAnswers ? "   |   Questions & Answers" : ""}`,
+              answers: withAnswers ? answerTables(currentExercise, chosen) : undefined,
               byExercise: true,
               fileBase: `${courseName}-${currentExercise.name}`,
               when: runDateOf([currentExercise]),
@@ -1068,12 +1090,15 @@ export default function CourseReport() {
         resultOf={resultOf}
         questionsOf={questionsOf}
         onClose={() => setDrawer(null)}
-        onPrint={(exercise, student) => {
+        onPrint={(exercise, student, layout) => {
           setDrawer(null);
+          const withAnswers = layout === "exercise-answers";
           setPrintJob({
-            layout: "exercise-questions",
-            blocks: exerciseBlocks("exercise-questions", exercise, [student], printSources),
-            fields: exerciseQuestionFields(exerciseQuestionColumns(exercise, [student], printSources), exercise.graded),
+            layout,
+            blocks: exerciseBlocks(withAnswers ? "exercise-summary" : "exercise-questions", exercise, [student], printSources),
+            fields: withAnswers
+              ? exerciseSummaryFields(exercise.graded)
+              : exerciseQuestionFields(exerciseQuestionColumns(exercise, [student], printSources), exercise.graded),
             excel: (filename, fields) => exportExerciseWorkbook({
               ...excelBase(filename, fields),
               exercises: [exercise],
@@ -1081,9 +1106,11 @@ export default function CourseReport() {
               resultOf,
               questionsOf,
               totalsOf,
+              answers: withAnswers,
             }),
             title: `${exercise.activity} Report`,
-            subject: `Exercise: ${exercise.name}   |   Student: ${student.name}`,
+            subject: `Exercise: ${exercise.name}   |   Student: ${student.name}${withAnswers ? "   |   Questions & Answers" : ""}`,
+            answers: withAnswers ? answerTables(exercise, [student]) : undefined,
             byExercise: true,
             fileBase: `${courseName}-${exercise.name}-${student.name}`,
             when: runDateOf([exercise]),
@@ -1464,7 +1491,7 @@ function ExerciseResults({
                     : `${rows.length}${filtered ? ` of ${roster.length}` : ""} student${(filtered ? roster.length : rows.length) === 1 ? "" : "s"}`}
                 </span>
                 <PrintMenu
-                layouts={["exercise-summary", "exercise-questions"]}
+                layouts={["exercise-summary", "exercise-questions", "exercise-answers"]}
                 scopeLabel={sel.picked ? `${sel.picked} selected` : `all ${rows.length}`}
                 disabled={rows.length === 0}
                 onPick={(layout) => onPrint(layout, rows)}
@@ -1789,7 +1816,7 @@ function StudentDrawer({
   resultOf: (exId: string, stId: string) => StudentResult;
   questionsOf: (ex: ReportExercise, s: ReportStudent) => QuestionRow[];
   onClose: () => void;
-  onPrint: (exercise: ReportExercise, student: ReportStudent) => void;
+  onPrint: (exercise: ReportExercise, student: ReportStudent, layout: "exercise-questions" | "exercise-answers") => void;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -1848,7 +1875,11 @@ function StudentDrawer({
               <button type="button" onClick={onClose} className="inline-flex h-9 items-center rounded-control border border-hairline-strong bg-surface px-3.5 text-xs font-medium text-body hover:bg-row-hover">
                 Close
               </button>
-              <PrintMenu layouts={["exercise-questions"]} scopeLabel={student.name} onPick={() => onPrint(exercise, student)} />
+              <PrintMenu
+                layouts={["exercise-questions", "exercise-answers"]}
+                scopeLabel={student.name}
+                onPick={(layout) => onPrint(exercise, student, layout === "exercise-answers" ? layout : "exercise-questions")}
+              />
             </div>
           </motion.aside>
         </motion.div>

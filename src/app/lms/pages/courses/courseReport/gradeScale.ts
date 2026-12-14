@@ -17,7 +17,7 @@
 // listed under two batches counts once.
 
 import { ABSENT, buildAssessmentReport, IN_PROGRESS, YET_TO_ATTEMPT, type AssessmentReport } from "./assessmentReport";
-import { levelFill } from "./courseReportExcel";
+import { bandLadder, levelFill, SCALE_HEAD_FILL } from "./courseReportExcel";
 import type { StudentLine } from "./courseReportPrint";
 import type { ReportExercise, StudentResult } from "./reportData";
 import type { ReportAppendix } from "@/app/lms/pages/servicemapping/components/serviceReport";
@@ -114,6 +114,9 @@ const hex = (argb: string) => `#${argb.slice(-6)}`;
 export function gradeScaleAppendix(scale: GradeScale | null, perTable = 6): ReportAppendix[] {
   if (!scale) return [];
   const out: ReportAppendix[] = [];
+  // As in the Excel: light-blue header, the label cell in the level's
+  // colour, the counts white, all text black.
+  const ladder = bandLadder(scale.exercises);
   for (let i = 0; i < scale.exercises.length; i += perTable) {
     const slice = scale.exercises.slice(i, i + perTable);
     const part = scale.exercises.length > perTable
@@ -122,14 +125,15 @@ export function gradeScaleAppendix(scale: GradeScale | null, perTable = 6): Repo
     out.push({
       title: `${scale.title}${part}`,
       headers: ["Grade Scale", ...slice.map((ex) => `${ex.name} (100)`)],
+      headFill: hex(SCALE_HEAD_FILL),
+      headColor: "#000000",
       rows: scale.rows.map((r) => {
-        const tone = r.kind === "total" ? null : levelFill(r.level);
+        const tone = r.kind === "total" ? null : levelFill(r.level, ladder);
         return {
           cells: [r.label, ...r.values.slice(i, i + perTable).map(String)],
           fill: tone ? hex(tone.fill) : undefined,
-          color: tone ? hex(tone.font) : undefined,
+          color: "#000000",
           bold: r.kind !== "band",
-          fillAll: r.level === ABSENT,
         };
       }),
     });
