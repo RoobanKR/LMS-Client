@@ -300,8 +300,8 @@ export default function SessionDetail() {
     [courseData, assessmentId],
   );
 
-  // When this assessment's window shuts for good (end, or cut-off when late
-  // submission is on). We Do / Practice assignments keep taking work after
+  // When this assessment is over: its end time, the moment the header's date
+  // card turns Completed. We Do / Practice assignments keep taking work after
   // their dates, so they are never closed here — null.
   const assignmentStyle = isAssignmentStyle(
     rerunLocation?.category || tabType,
@@ -310,7 +310,7 @@ export default function SessionDetail() {
   const closesAt = useMemo(
     () => (assignmentStyle
       ? null
-      : windowCloseTime(endDate || (exercise as any)?.availabilityPeriod?.endDate, (exercise as any)?.availabilityPeriod)),
+      : windowCloseTime(endDate || (exercise as any)?.availabilityPeriod?.endDate)),
     [assignmentStyle, endDate, exercise],
   );
   const windowClosed = useHasPassed(closesAt);
@@ -337,8 +337,8 @@ export default function SessionDetail() {
     });
   }, [students, courseData, courseId, assessmentId]);
 
-  // After the window closes, a started-but-unsubmitted attempt reads as
-  // Completed; never-started stays Not Started. Every view below — table,
+  // After the end time, a started-but-unsubmitted attempt reads as Completed
+  // (unless the learner is writing right now); never-started stays Not Started. Every view below — table,
   // header counts, status filter, Generate Report, Export — reads this list.
   const studentsWithMarks: StudentProgress[] = useMemo(
     () => (windowClosed ? closeUnfinishedAttempts(studentsMarked) : studentsMarked),
