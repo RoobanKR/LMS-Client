@@ -16,7 +16,13 @@
 //
 // Violations and time-up auto-submit with the reason recorded, as the MCQ
 // test does. The test is covered and frozen the moment that happens (no more
-// typing, no more counted switches) while the answer is handed in. A Final
+// typing, no more counted switches) while the answer is handed in. A hand-in
+// that does not reach the server (offline, login ran out) keeps the cover up,
+// says so and tries again — every 15 s, when the connection is back, after a
+// fresh login, or from "Try again now" — and the test only ends once the
+// server has it or turns it down for good. Each question's code is also kept
+// in this browser while it is typed (the editor's exam.localBackupKey), so
+// code typed offline survives a closed page. A Final
 // test is over once handed in, and one ended by a proctoring limit is also
 // terminated and locked, as the You Do code editor did (POST /exercise/lock).
 // A Mock test (`mock`) never locks: the student takes it again from Retest on
@@ -29,7 +35,8 @@ import toast from "react-hot-toast";
 import { AlertTriangle, Clock, Loader2, Lock, Monitor, ShieldCheck } from "lucide-react";
 import { getToken } from "@/lib/session";
 import { API_ORIGIN } from "@/lib/apiBase";
-import MultiFileCodeEditor, { type MultiFileExamHooks } from "../multi-file-code-editor";
+import MultiFileCodeEditor, { type FinalSubmitOutcome, type MultiFileExamHooks } from "../multi-file-code-editor";
+import { AUTH_LOST_EVENT } from "@/lib/tokenKeeper";
 import { useAttemptSession } from "./useAttemptSession";
 import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLED } from "./useAssessmentSecurity";
 import { useScreenRecording } from "./useScreenRecording";
@@ -102,7 +109,15 @@ export default function MockMultiFileTest({
   const autoReasonRef = useRef<string | null>(null);
   const endingRef = useRef(false);
   const finishedRef = useRef(false);
-  const finalSubmitRef = useRef<((reason: string) => Promise<boolean | null>) | null>(null);
+  const finalSubmitRef = useRef<((reason: string) => Promise<FinalSubmitOutcome>) | null>(null);
+  // The hand-in behind the cover: "sending", or why the last try did not
+  // reach the server ("retry" — offline / server trouble, "auth" — login ran out).
+  const [handIn, setHandIn] = useState<"sending" | "retry" | "auth">("sending");
+  // The code is stored (or there is nothing more to store): only the attempt
+  // close is left.
+  const codeDoneRef = useRef(false);
+  const closingRef = useRef(false);
+  const handInBusyRef = useRef(false);
 
   // ── Attempt session (server-held clock, resume gate, offline queue) ──────
   const attempt = useAttemptSession({
@@ -120,6 +135,20 @@ export default function MockMultiFileTest({
   // Tab switches used in THIS attempt, kept across a reload so reloading the
   // page never resets the budget (a Mock retest is a new attempt: fresh count).
   const tabKey = attempt.attempt?.id ? `yd_tabs_${exerciseId}_${attempt.attempt.id}` : "";
+
+  // This browser's copy of the code, per attempt and question (the editor
+  // writes it). Copies from this test's earlier attempts are dropped.
+  const codeKeyBase = `yd_code_${exerciseId}_`;
+  const codeKey = attempt.attempt?.id ? `${codeKeyBase}${attempt.attempt.id}` : "";
+  const dropCodeCopies = useCallback((keep: string) => {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(codeKeyBase) && !(keep && k.startsWith(`${keep}_`))) localStorage.removeItem(k);
+      }
+    } catch { /* ignore */ }
+  }, [codeKeyBase]);
+  useEffect(() => { if (codeKey) dropCodeCopies(codeKey); }, [codeKey, dropCodeCopies]);
 
   const live = useExamLiveEmitter(exerciseId, questions.length);
   const { startRecording, stopRecording } = useScreenRecording();
@@ -214,23 +243,43 @@ export default function MockMultiFileTest({
     }
   }, [courseId, exerciseId, subcategory]);
 
-  // Handed in — by Finish, or by an auto-submit. Closes the attempt, stops
-  // recording and returns to the list.
+  // Handed in — by Finish, or by an auto-submit, once the code is stored.
+  // Closes the attempt, stops recording and returns to the list. A close that
+  // does not reach the server keeps the test covered and is tried again
+  // (handIn) — the page never says "submitted" before the server has it.
   const finish = useCallback(async () => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
+    if (finishedRef.current || closingRef.current) return;
+    closingRef.current = true;
+    codeDoneRef.current = true;
+    // The test is over: security and the clock stop watching it.
     setPhase("ended");
-    const reason = autoReasonRef.current;
     try {
-      await attempt.submit(reason ? { submitType: "AUTO", autoSubmitReason: reason } : { submitType: "USER" });
-    } catch (e) { console.warn("attempt.submit failed:", e); }
-    // Time-up is an ordinary auto-submit; Mock tests never lock.
-    if (reason && reason !== TIME_UP && !mock) await lockTerminated(reason);
-    if (tabKey) { try { localStorage.removeItem(tabKey); } catch { /* ignore */ } }
-    try { live.submitted(); } catch { /* ignore */ }
-    teardown();
-    onExit({ submitted: true });
-  }, [attempt, live, teardown, onExit, mock, lockTerminated, tabKey]);
+      const reason = autoReasonRef.current;
+      let closed: Awaited<ReturnType<typeof attempt.submit>> = { ok: false, reason: "error" };
+      try {
+        closed = await attempt.submit(reason ? { submitType: "AUTO", autoSubmitReason: reason } : { submitType: "USER" });
+      } catch (e) { console.warn("attempt.submit failed:", e); }
+      // The server answered "nothing to close" (4xx): final, nothing to wait for.
+      const st = closed.status;
+      const gone = !closed.ok && st != null && st >= 400 && st < 500 && st !== 401 && st !== 408 && st !== 425 && st !== 429;
+      if (!closed.ok && !gone) {
+        endingRef.current = true;
+        setEnding((e) => e || "You finished the test");
+        setHandIn(closed.reason === "auth" ? "auth" : "retry");
+        return;
+      }
+      finishedRef.current = true;
+      // Time-up is an ordinary auto-submit; Mock tests never lock.
+      if (reason && reason !== TIME_UP && !mock) await lockTerminated(reason);
+      if (tabKey) { try { localStorage.removeItem(tabKey); } catch { /* ignore */ } }
+      dropCodeCopies("");
+      try { live.submitted(); } catch { /* ignore */ }
+      teardown();
+      onExit({ submitted: true });
+    } finally {
+      closingRef.current = false;
+    }
+  }, [attempt, live, teardown, onExit, mock, lockTerminated, tabKey, dropCodeCopies]);
 
   // Left without handing in — the attempt stays open and resumes from Start.
   const leave = useCallback(() => {
@@ -241,9 +290,45 @@ export default function MockMultiFileTest({
     onExit({ submitted: false });
   }, [teardown, onExit]);
 
+  // One hand-in try behind the cover: store the code (the editor's final
+  // submit), then close the attempt (finish). One at a time — the first try,
+  // the 15 s retry, the connection coming back, a fresh login, the button.
+  const handInOnce = useCallback(async () => {
+    if (finishedRef.current || handInBusyRef.current) return;
+    handInBusyRef.current = true;
+    try {
+      if (codeDoneRef.current) { await finish(); return; }
+      const reason = autoReasonRef.current || TIME_UP;
+      // A request that never answers must not hold the try: stop waiting
+      // after 75 s (nginx cuts a request at 60 s anyway); the next try waits
+      // while it is still in flight ("busy").
+      const outcome: FinalSubmitOutcome = finalSubmitRef.current
+        ? await Promise.race([
+            finalSubmitRef.current(reason),
+            new Promise<FinalSubmitOutcome>((r) => setTimeout(() => r("retry"), 75000)),
+          ])
+        : "refused";
+      // stored  — finish() runs through onCloseExercise.
+      // busy    — the student's own Finish (or an earlier try) is in flight and
+      //           ends the test; if it fails, the next try submits again.
+      // refused — the server turned it down for good: close the attempt here.
+      if (outcome === "stored" || outcome === "busy" || finishedRef.current) return;
+      if (outcome === "refused") { codeDoneRef.current = true; await finish(); return; }
+      if (outcome === "auth") {
+        // The login ran out: the test asks the student to log in again.
+        try { window.dispatchEvent(new Event(AUTH_LOST_EVENT)); } catch { /* ignore */ }
+      }
+      setHandIn(outcome === "auth" ? "auth" : "retry");
+    } finally {
+      handInBusyRef.current = false;
+    }
+  }, [finish]);
+  const handInOnceRef = useRef(handInOnce);
+  handInOnceRef.current = handInOnce;
+
   // Time-up or a proctoring limit: submit what the student has, with the reason.
   const autoSubmit = useCallback(async (reason: string) => {
-    if (endingRef.current || finishedRef.current) return;
+    if (endingRef.current || finishedRef.current || codeDoneRef.current) return;
     if (ASSESSMENT_LOCK_DISABLED && reason !== TIME_UP) {
       // One toast, replaced in place — never a growing stack.
       toast(`${reason} — ignored (test mode).`, { icon: "⚠️", id: "mock-test-mode", duration: 4000 });
@@ -256,26 +341,8 @@ export default function MockMultiFileTest({
     setEnding(reason);
     try { (document.activeElement as HTMLElement | null)?.blur?.(); } catch { /* ignore */ }
     toast.error(`${reason} — submitting your test.`, { id: "mock-auto-submit" });
-    // A request that never answers must not hold the student on the cover:
-    // stop waiting after 75 s (nginx cuts a request at 60 s anyway).
-    const submitOnce = (): Promise<boolean | null> => finalSubmitRef.current
-      ? Promise.race([
-          finalSubmitRef.current(reason),
-          new Promise<boolean>((r) => setTimeout(() => r(false), 75000)),
-        ])
-      : Promise.resolve(false);
-    const ok = await submitOnce();
-    // true  — stored; finish() already ran through onCloseExercise.
-    // null  — the student's own Finish is in flight and ends the test; closing
-    //         the attempt first would make the server refuse that answer.
-    //         Wait for it, and if it failed submit once more with the reason.
-    // false — not stored (offline, server closed the attempt): end it here.
-    if (ok === null) {
-      for (let i = 0; i < 20 && !finishedRef.current; i++) await new Promise((r) => setTimeout(r, 500));
-      if (!finishedRef.current) await submitOnce();
-    }
-    if (!finishedRef.current) await finish();
-  }, [finish]);
+    await handInOnceRef.current();
+  }, []);
 
   // ── Security settings ────────────────────────────────────────────────────
   // Enforced while the test runs; off the moment it is ending.
@@ -386,6 +453,19 @@ export default function MockMultiFileTest({
     void autoSubmit(TIME_UP);
   }, [running, attempt.attempt?.status, autoSubmit]);
 
+  // A hand-in that has not reached the server tries again by itself: every
+  // 15 s, as soon as the connection is back, and right after the student logs
+  // in again (the "log in again" dialog is up while the login is missing).
+  const loginMissing = attempt.netStatus === "unauthorized";
+  useEffect(() => {
+    if (!ending || loginMissing) return;
+    const retry = () => { void handInOnceRef.current(); };
+    const first = window.setTimeout(retry, 1500);
+    const id = window.setInterval(retry, 15000);
+    window.addEventListener("online", retry);
+    return () => { window.clearTimeout(first); window.clearInterval(id); window.removeEventListener("online", retry); };
+  }, [ending, loginMissing]);
+
   // ── The gate's Start: a real click, so fullscreen + screen share can be asked ──
   const startFromGate = async () => {
     setGateError("");
@@ -447,7 +527,7 @@ export default function MockMultiFileTest({
   // hooks the editor subscribes to must not.
   const liveRef = useRef(live);
   liveRef.current = live;
-  const registerFinalSubmit = useCallback((submit: (reason: string) => Promise<boolean | null>) => {
+  const registerFinalSubmit = useCallback((submit: (reason: string) => Promise<FinalSubmitOutcome>) => {
     finalSubmitRef.current = submit;
   }, []);
   // The attempt keeps the question too, so a reopened test opens there.
@@ -463,6 +543,7 @@ export default function MockMultiFileTest({
   const examHooks: MultiFileExamHooks = {
     headerSlot, registerFinalSubmit, onQuestionChange, onAnswerSaved,
     initialQuestionId: attempt.resumeQuestionId,
+    localBackupKey: codeKey || undefined,
   };
 
   // ── Render ───────────────────────────────────────────────────────────────
@@ -598,9 +679,24 @@ export default function MockMultiFileTest({
           <p style={{ fontSize: 13, color: "#B42318", fontWeight: 600, marginTop: 8 }}>
             {ending}{ending === TAB_LIMIT ? ` (${maxTabs}/${maxTabs})` : ""}
           </p>
-          <p style={{ fontSize: 13, color: "#475467", marginTop: 6, lineHeight: 1.6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-            <Loader2 className="animate-spin" size={16} style={{ color: "#F97316" }} /> Submitting your answers…
-          </p>
+          {handIn === "sending" ? (
+            <p style={{ fontSize: 13, color: "#475467", marginTop: 6, lineHeight: 1.6, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              <Loader2 className="animate-spin" size={16} style={{ color: "#F97316" }} /> Submitting your answers…
+            </p>
+          ) : (
+            <>
+              <p style={{ fontSize: 12.5, color: "#B42318", fontWeight: 600, marginTop: 10, lineHeight: 1.6 }}>
+                {handIn === "auth"
+                  ? "Your login has expired. Log in again to finish submitting — your code is kept."
+                  : "Your answers have not reached the server yet. Keep this page open — it keeps trying. Check your internet connection."}
+              </p>
+              {handIn === "retry" && (
+                <button type="button" onClick={() => { void handInOnceRef.current(); }} style={{ marginTop: 12, padding: "9px 16px", borderRadius: 6, border: "none", background: "#F97316", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                  Try again now
+                </button>
+              )}
+            </>
+          )}
         </>,
       )}
       {showFsCover && cover(

@@ -124,7 +124,7 @@ export interface UseAttemptSessionResult {
   setCurrentQuestion: (questionId: string) => void;
   /** `requireSynced`: refuse to close the attempt while answers are still
    *  queued (they would be refused once it is closed). */
-  submit: (opts?: { autoSubmitReason?: string; submitType?: "USER" | "AUTO"; requireSynced?: boolean }) => Promise<{ ok: boolean; alreadyFinal?: boolean; reason?: DeliveryFailure }>;
+  submit: (opts?: { autoSubmitReason?: string; submitType?: "USER" | "AUTO"; requireSynced?: boolean }) => Promise<{ ok: boolean; alreadyFinal?: boolean; reason?: DeliveryFailure; status?: number }>;
   /** Send every queued answer now. ok = nothing left on this device. */
   flushPending: () => Promise<{ ok: boolean; reason?: DeliveryFailure }>;
   refresh: () => Promise<void>;
@@ -561,7 +561,7 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   }, []);
 
   // ── Public: submit ──────────────────────────────────────────────────────
-  const submit = useCallback(async (submitOpts?: { autoSubmitReason?: string; submitType?: "USER" | "AUTO"; requireSynced?: boolean }): Promise<{ ok: boolean; alreadyFinal?: boolean; reason?: DeliveryFailure }> => {
+  const submit = useCallback(async (submitOpts?: { autoSubmitReason?: string; submitType?: "USER" | "AUTO"; requireSynced?: boolean }): Promise<{ ok: boolean; alreadyFinal?: boolean; reason?: DeliveryFailure; status?: number }> => {
     const a = attemptRef.current;
     if (!a) return { ok: false, reason: "error" };
     // Flush queued answers FIRST so no local edit is dropped on the way out.
@@ -594,7 +594,8 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
         return { ok: false, reason: "auth" };
       }
       console.error("[useAttemptSession] submit failed:", err);
-      return { ok: false, reason: "error" };
+      // `status`: the server's answer, if one came (none = offline).
+      return { ok: false, reason: "error", status: typeof err?.status === "number" ? err.status : undefined };
     }
   }, [tryFlush, refreshQueueCount, setAuthLost]);
 

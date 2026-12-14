@@ -30,7 +30,7 @@ export type AsmtStatus = "draft" | "upcoming" | "in_progress" | "completed" | "c
 export type StudentAction =
   | { kind: "locked"; hint?: string }          // not open yet
   | { kind: "start"; label?: string }          // label: e.g. "Start Retest"
-  | { kind: "resume" }
+  | { kind: "resume"; hint?: string }         // a test under way: time left, until when
   | { kind: "submitted"; hint?: string; again?: string }
   | { kind: "result"; hint?: string; again?: string }
   | { kind: "missed"; hint?: string }          // window closed, never attended
@@ -293,7 +293,7 @@ function StudentButton({ item, onAction, busy }: { item: ModuleAssessmentCardDat
     case "start":
       return <button className="ma-act ma-act-solid" disabled={busy} onClick={go}><PlayCircle size={15} />{busy ? "Opening…" : a.label || "Start Assessment"}</button>
     case "resume":
-      return <button className="ma-act ma-act-solid" disabled={busy} onClick={go}><RotateCcw size={15} />{busy ? "Opening…" : "Resume Assessment"}</button>
+      return <><button className="ma-act ma-act-solid" disabled={busy} onClick={go}><RotateCcw size={15} />{busy ? "Opening…" : "Resume Assessment"}</button>{a.hint && <div className="ma-act-hint">{a.hint}</div>}</>
     case "result":
       // Submitted, with its result to open. A test with attempts left (Re
       // Submit / Retake / Retest) gets that button on a row of its own.

@@ -27,6 +27,7 @@ import type {
 import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
+import { resumeDeadlineMs, studentCloseMs, timeLeftLabel, useOpenAttempts, whenLabel, type OpenAttempt } from "./YouDo/resumeWindow"
 
 // ─── Interfaces ────────────────────────────────────────────────────────────────
 
@@ -1231,6 +1232,26 @@ export default function Assessments({
     return base
   }
 
+  // Tests this student has under way on the server (any computer): their card
+  // says "Resume Assessment" with the time left. A You Do list only.
+  const isYouDoList = (method || '').toLowerCase().replace(/[-_\s]/g, '').includes('youdo')
+  const openIds = useMemo(() => (exercises || []).map(ex => ex?._id).filter(Boolean) as string[], [exercises])
+  const { loaded: openLoaded, attempts: openAttempts } = useOpenAttempts(openIds, isYouDoList)
+
+  // A test under way that can still be reopened: inside its window, or after
+  // it closed for one test-length more (YouDo/resumeWindow.ts; the server
+  // refuses later reopens the same way). `until` = when that ends, null while
+  // the window itself is open.
+  const resumeOf = (exercise: Exercise, availability: { canStart: boolean; status: string }, now: Date): { open: OpenAttempt; until: number | null } | null => {
+    const open = openAttempts.get(exercise._id)
+    if (!open) return null
+    if (availability.canStart) return { open, until: null }
+    if (availability.status !== 'expired') return null
+    const win = effectiveRetestWindow(exercise)
+    const until = resumeDeadlineMs(studentCloseMs(exercise.availabilityPeriod as any, win?.end ?? null), open.totalDurationSeconds)
+    return until != null && now.getTime() <= until ? { open, until } : null
+  }
+
   const showToast = (message: string, type: 'error' | 'warning' | 'success' = 'error') => {
     setToast({ message, type })
     setTimeout(() => setToast(null), 3500)
@@ -1256,13 +1277,13 @@ export default function Assessments({
       const testSubs = getTestSubmissions(ex, studentAnswers, method, subcategory)
       const isCompleted = testSubs >= 1
       if (isCompleted) submitted++
-      else if (avail.canStart) active++
+      else if (avail.canStart || resumeOf(ex, avail, serverNow())) active++
       else if (avail.status === 'expired') missed++   // shown as "Missed" in the Status column
       else pending++
     }
     return { all: scoped.length, submitted, active, pending, missed }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exercises, searchQuery, studentAnswers, method, subcategory, approvedRetestWindows, clockOffsetMs, clockTick])
+  }, [exercises, searchQuery, studentAnswers, method, subcategory, approvedRetestWindows, clockOffsetMs, clockTick, openAttempts])
 
   type ChipKey = 'all' | 'active' | 'submitted' | 'pending' | 'missed'
   const activeChip: ChipKey =
@@ -1342,13 +1363,15 @@ export default function Assessments({
           const limitReached = testSubmissions >= submissionAttempts
 
           if (filterStatus.length > 0) {
+            // A test under way that can still be reopened counts as active.
+            const resumable = !isCompleted && !!resumeOf(ex, availability, serverNow())
             const checks: boolean[] = []
-            if (filterStatus.includes("active")) checks.push(availability.canStart)
-            if (filterStatus.includes("inactive")) checks.push(!availability.canStart)
+            if (filterStatus.includes("active")) checks.push(availability.canStart || resumable)
+            if (filterStatus.includes("inactive")) checks.push(!availability.canStart && !resumable)
             if (filterStatus.includes("submitted")) checks.push(isCompleted)
             if (filterStatus.includes("not-submitted")) checks.push(!isCompleted)
             if (filterStatus.includes("pending")) checks.push(!isCompleted && !availability.canStart && availability.status !== 'expired')
-            if (filterStatus.includes("missed")) checks.push(!isCompleted && availability.status === 'expired')
+            if (filterStatus.includes("missed")) checks.push(!isCompleted && availability.status === 'expired' && !resumable)
             return checks.some(Boolean)
           }
           return true
@@ -1380,7 +1403,7 @@ export default function Assessments({
         return sortDir === 'asc' ? cmp : -cmp
       })
     },
-    [exercises, searchQuery, filterLevel, filterStatus, filterDue, dueFrom, dueTo, studentAnswers, method, subcategory, sortColumn, sortDir, approvedRetestWindows, clockOffsetMs, clockTick]
+    [exercises, searchQuery, filterLevel, filterStatus, filterDue, dueFrom, dueTo, studentAnswers, method, subcategory, sortColumn, sortDir, approvedRetestWindows, clockOffsetMs, clockTick, openAttempts]
   )
 
   // Reset to page 1 when filters change
@@ -1674,9 +1697,19 @@ export default function Assessments({
     // A topic's list also holds tests with no schedule yet: not missed, just not open.
     const scheduled = !!(exercise.availabilityPeriod?.startDate || exercise.availabilityPeriod?.endDate)
 
+    // Under way on the server (any computer): Resume, with the time left —
+    // and after the end time, until when it can still be reopened.
+    const resume = !isCompleted && !submittedEarlier ? resumeOf(exercise, { canStart: startable, status: availability.status }, now) : null
+    const resumeHint = resume
+      ? [timeLeftLabel(resume.open.remainingSeconds), resume.until != null ? `open until ${whenLabel(resume.until, now.getTime())}` : ''].filter(Boolean).join(' · ')
+      : ''
+
     let student: StudentAction
     if (isCompleted || submittedEarlier) student = { kind: 'result', again: isCompleted && startable ? againLabel : undefined }
-    else if (startable) student = getExerciseAttemptData(exercise._id).inProgress ? { kind: 'resume' } : { kind: 'start', label: againLabel }
+    else if (resume) student = { kind: 'resume', hint: resumeHint || undefined }
+    // Before the server's list has loaded (or on a server without it), what
+    // this browser remembers.
+    else if (startable) student = !openLoaded && getExerciseAttemptData(exercise._id).inProgress ? { kind: 'resume' } : { kind: 'start', label: againLabel }
     else if (!scheduled) student = { kind: 'locked', hint: 'Not scheduled yet' }
     else if (availability.status === 'expired') student = { kind: 'missed', hint: availability.message }
     else student = { kind: 'locked', hint: availability.message }

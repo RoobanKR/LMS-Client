@@ -29,6 +29,7 @@ import {
 import { captureSharedScreen } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/screenStreamStore";
 import { isMockAssessment } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/mockTest";
 import { attemptsAllowedOf } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat";
+import { resumeDeadlineMs, studentCloseMs, timeLeftLabel, whenLabel } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/resumeWindow";
 import {
   Home, ChevronRight, ArrowLeft, CalendarDays, Clock, ClipboardList, Award,
   RotateCcw, Trophy, Code2, Gauge, ListChecks, SlidersHorizontal, Play,
@@ -770,6 +771,11 @@ function InstructionsContent() {
   const [clockReady, setClockReady] = useState(false);
   // Same call: this user's own unlock window, if a trainer gave them one.
   const [retest, setRetest] = useState<RetestWindow>(null);
+  // Same call: a test this student already started and left (network gone,
+  // browser closed) — Start then continues it, at its question, with the time
+  // it had left; after the end time it can still be reopened for one
+  // test-length (components/YouDo/resumeWindow.ts, as the server decides).
+  const [underWay, setUnderWay] = useState<{ remainingSeconds: number | null; totalDurationSeconds: number | null } | null>(null);
   useEffect(() => {
     if (!exerciseId) { setClockReady(true); return; }
     let cancelled = false;
@@ -791,6 +797,15 @@ function InstructionsContent() {
         if (!cancelled && res.ok && w && (w.startDate || w.endDate)) {
           setRetest({ startDate: w.startDate || null, endDate: w.endDate || null });
         }
+        const a = data?.attempt;
+        if (!cancelled && res.ok && a && a.status === "active") {
+          const left = Number(a.remainingSeconds);
+          const total = Number(a.totalDurationSeconds);
+          setUnderWay({
+            remainingSeconds: a.remainingSeconds == null || !Number.isFinite(left) ? null : left,
+            totalDurationSeconds: Number.isFinite(total) && total > 0 ? total : null,
+          });
+        }
       } catch { /* this computer's clock */ }
       finally {
         window.clearTimeout(timer);
@@ -807,15 +822,28 @@ function InstructionsContent() {
   const waitingForStart = (!Number.isNaN(startMs) && nowMs + clockOffsetMs < startMs)
     || (!Number.isNaN(retestStartMs) && nowMs + clockOffsetMs < retestStartMs);
   useEffect(() => {
-    if (!waitingForStart) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    if (!waitingForStart && !underWay) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), waitingForStart ? 1000 : 15000);
     return () => window.clearInterval(id);
-  }, [waitingForStart]);
+  }, [waitingForStart, underWay]);
 
-  const availability = useMemo(
-    () => (exercise ? computeAvailability(exercise, nowMs + clockOffsetMs, retest) : null),
-    [exercise, nowMs, clockOffsetMs, retest],
-  );
+  const availability = useMemo(() => {
+    if (!exercise) return null;
+    const now = nowMs + clockOffsetMs;
+    const base = computeAvailability(exercise, now, retest);
+    if (base.canStart || !underWay) return base;
+    // Closed, but this student's test is under way: it can be reopened for
+    // one test-length after the close (the server refuses later reopens).
+    const close = studentCloseMs(exercise?.availabilityPeriod, retest?.endDate ?? null);
+    if (close == null || now <= close) return base;
+    const until = resumeDeadlineMs(close, underWay.totalDurationSeconds);
+    if (until == null || now > until) return base;
+    return {
+      canStart: true,
+      message: `The test has ended, but yours is still open: you can come back to it until ${whenLabel(until, now)}.`,
+      tone: "warn" as const,
+    };
+  }, [exercise, nowMs, clockOffsetMs, retest, underWay]);
   const totalQuestions = useMemo(() => getTotalQuestions(exercise), [exercise]);
   const totalMarks = useMemo(() => getTotalMarks(exercise), [exercise]);
   const passMark = useMemo(() => getPassMark(exercise), [exercise]);
@@ -1077,6 +1105,8 @@ function InstructionsContent() {
   }
 
   const canStart = acknowledged && clockReady && !!availability?.canStart && !starting;
+  // A test under way that can still be reopened: the page says "Resume".
+  const resume = availability?.canStart ? underWay : null;
   const metaBits = [
     assignedBy ? `Assigned by ${assignedBy}` : "",
     info.exerciseLevel ? titleCase(info.exerciseLevel) : "",
@@ -1242,7 +1272,11 @@ function InstructionsContent() {
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 700, color: C.orange, marginBottom: 3 }}>Important</div>
                   <div style={{ fontSize: 13.5, color: C.sub, lineHeight: 1.55 }}>
-                    {duration > 0
+                    {resume
+                      ? (resume.remainingSeconds != null
+                        ? `All answers must be submitted before the time runs out. Your timer goes on from where it stopped when you click "Resume assessment" at the end of this page.`
+                        : `All answers must be submitted before you finish. Click "Resume assessment" at the end of this page to continue.`)
+                      : duration > 0
                       ? `All answers must be submitted before the time runs out. The timer starts when you click "Start assessment" at the end of this page.`
                       : `All answers must be submitted before you finish. Your attempt starts when you click "Start assessment" at the end of this page.`}
                   </div>
@@ -1451,16 +1485,26 @@ function InstructionsContent() {
           <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
             <IconTile><CheckCircle2 size={17} /></IconTile>
             <div style={{ minWidth: 0 }}>
-              <h2 style={{ fontSize: 19, fontWeight: 700, color: C.text, margin: 0, lineHeight: 1.3 }}>Ready to begin?</h2>
+              <h2 style={{ fontSize: 19, fontWeight: 700, color: C.text, margin: 0, lineHeight: 1.3 }}>{resume ? "Continue your test" : "Ready to begin?"}</h2>
               <p style={{ fontSize: 13.5, color: C.sub, margin: "3px 0 0", lineHeight: 1.5 }}>
-                {duration > 0 ? "The timer starts when you click Start." : "Your attempt starts when you click Start."}
-                {" "}If the test closes by accident, open it again to continue from the same question
-                {duration > 0 ? " with the time you had left" : ""}.
+                {resume ? (
+                  <>
+                    You started this test earlier. Resume opens it at the question you were on
+                    {resume.remainingSeconds != null ? " with the time you had left" : ""}; the time you were away is not counted.
+                  </>
+                ) : (
+                  <>
+                    {duration > 0 ? "The timer starts when you click Start." : "Your attempt starts when you click Start."}
+                    {" "}If the test closes by accident, open it again to continue from the same question
+                    {duration > 0 ? " with the time you had left" : ""}.
+                  </>
+                )}
               </p>
             </div>
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+            {resume && resume.remainingSeconds != null ? <Chip key="left" icon={<Clock size={14} />} text={timeLeftLabel(resume.remainingSeconds)} /> : null}
             {readyChips.map((c) => <Chip key={c.key} icon={c.icon} text={c.text} />)}
           </div>
 
@@ -1531,8 +1575,10 @@ function InstructionsContent() {
               onMouseLeave={(e) => { if (canStart) e.currentTarget.style.background = C.orange; }}
             >
               {starting
-                ? <><Loader2 size={17} className="animate-spin" /> Starting…</>
-                : <><Play size={16} /> Start assessment</>}
+                ? <><Loader2 size={17} className="animate-spin" /> {resume ? "Opening…" : "Starting…"}</>
+                : resume
+                  ? <><RotateCcw size={16} /> Resume assessment</>
+                  : <><Play size={16} /> Start assessment</>}
             </button>
           </div>
         </section>

@@ -139,10 +139,13 @@ export interface MultiFileExamHooks {
    *  (the attempt's timer, the trainer-message bell). */
   headerSlot?: ReactNode
   /** Hands the page the final submit so it can auto-submit on time-up or a
-   *  proctoring limit. Resolves true once the submission is stored, false if
-   *  it failed, null if a submit is already in flight (that one ends the
-   *  test). While `exam` is set the editor runs no countdown of its own. */
-  registerFinalSubmit?: (submit: (reason: string) => Promise<boolean | null>) => void
+   *  proctoring limit (see FinalSubmitOutcome). While `exam` is set the
+   *  editor runs no countdown of its own. */
+  registerFinalSubmit?: (submit: (reason: string) => Promise<FinalSubmitOutcome>) => void
+  /** This browser's copy of the code: the key prefix for this attempt. Each
+   *  question's code is also kept here as it is typed (`<prefix>_<questionId>`),
+   *  so code typed while the server can't be reached survives a closed page. */
+  localBackupKey?: string
   /** Live Dashboard hooks. */
   onQuestionChange?: (fromQuestionId: string | null, toQuestionId: string | null) => void
   onAnswerSaved?: (questionId: string) => void
@@ -150,6 +153,14 @@ export interface MultiFileExamHooks {
    *  the editor opens there instead of at question 1. */
   initialQuestionId?: string | null
 }
+
+/** How an exam final submit ended. "stored": the server has it (the editor
+ *  then ends the test through onCloseExercise); "busy": a submit is already
+ *  in flight — that one ends the test; "retry": it did not reach the server,
+ *  or the server failed — try again; "auth": the login ran out — try again
+ *  after logging in; "refused": the server turned it down for good (the
+ *  attempt is already closed). */
+export type FinalSubmitOutcome = "stored" | "busy" | "retry" | "auth" | "refused"
 
 /** Slide exercises (a PPT slide / PDF page): the editor runs in `preview`
  *  mode (nothing goes to the exercise answers), but Run tests / Submit are
@@ -270,6 +281,30 @@ const codeSignature = (fs: { path: string; content: string }[]): string =>
     .map((f) => `${f.path}\u0000${String(f.content ?? "").replace(/\r\n?/g, "\n").replace(/\s+$/, "")}`)
     .sort()
     .join("\u0001")
+
+// This browser's copy of a question's code in a test (exam.localBackupKey).
+// `sig` is the code's codeSignature, `syncedSig` that of the code the server
+// last confirmed: they differ while the server is missing edits.
+type CodeBackup = {
+  files: { path: string; content: string }[]
+  folders: { path: string }[]
+  language: string
+  savedAt: number
+  sig: string
+  syncedSig: string | null
+}
+const readCodeBackup = (key: string): CodeBackup | null => {
+  if (!key || typeof window === "undefined") return null
+  try {
+    const raw = window.localStorage.getItem(key)
+    const b = raw ? JSON.parse(raw) : null
+    return b && Array.isArray(b.files) ? (b as CodeBackup) : null
+  } catch { return null }
+}
+const writeCodeBackup = (key: string, b: CodeBackup) => {
+  if (!key || typeof window === "undefined") return
+  try { window.localStorage.setItem(key, JSON.stringify(b)) } catch { /* full or unavailable */ }
+}
 
 // The author's Starter Code for a question (newer field, then the older
 // `solutions.startedCode` / misspelled `staetedCode`), or "".
@@ -834,6 +869,15 @@ export default function MultiFileCodeEditor({
   // solution follows me to the next question" bug the user reported.
   const loadedForRef = useRef<{ exerciseId: string | null; questionId: string | null }>({ exerciseId: null, questionId: null })
 
+  // A test (exam mode): each question's code is also kept in this browser, so
+  // code typed while the server can't be reached survives a closed page —
+  // written as it is typed, marked as on the server once a draft save
+  // answers. On load it wins over the server's draft while it holds edits
+  // the server never got, and when the server can't be reached.
+  const backupPrefix = !preview && examMode ? String(exam?.localBackupKey || "") : ""
+  // Per question: the codeSignature of the code the server last confirmed.
+  const serverSigRef = useRef<Map<string, string | null>>(new Map())
+
   useEffect(() => {
     let cancelled = false
     const primary = availableLanguages[0] || "python"
@@ -926,18 +970,39 @@ export default function MultiFileCodeEditor({
         if (authoredStarter && body === authoredStarter) return true
         return Object.values(STARTER_CODE).some((tpl) => tpl === body)
       }
+      const langOf = (l: unknown): SupportedLanguage => {
+        const n = normalizeLanguage(String(l || ""))
+        return n && availableLanguages.includes(n) ? n : primary
+      }
+      // This browser's copy (a test only) — see backupPrefix.
+      const local = backupPrefix && questionId ? readCodeBackup(`${backupPrefix}_${questionId}`) : null
+      const localUsable = !!local && local.files.length > 0 && !isPristineStarter(local.files)
+      const localUnsynced = localUsable && local!.sig !== local!.syncedSig
+      const fromLocal = () => {
+        serverSigRef.current.set(String(questionId), local!.syncedSig)
+        hydrate(local!.files, local!.folders || [], langOf(local!.language))
+        // The next draft save sends it to the server.
+      }
       if (exerciseId && questionId) {
         try {
           const r = await fetch(`${API}/draft/load?exerciseId=${exerciseId}&questionId=${questionId}`, { headers: authHeaders(), cache: "no-store" })
+          if (backupPrefix && !r.ok) throw new Error(`draft load ${r.status}`)
           const data = await r.json()
           const d = data?.draft
-          if (d && Array.isArray(d.files) && d.files.length > 0 && !isPristineStarter(d.files)) {
-            const lang = (normalizeLanguage(d.language) && availableLanguages.includes(normalizeLanguage(d.language)!))
-              ? normalizeLanguage(d.language)! : primary
-            hydrate(d.files, d.folders || [], lang)
+          const serverHas = !!d && Array.isArray(d.files) && d.files.length > 0 && !isPristineStarter(d.files)
+          // Edits this browser kept that the server never got — unless the
+          // server's draft is newer (the test went on on another computer).
+          const serverAt = serverHas ? Date.parse(d.updatedAt) : NaN
+          if (localUnsynced && !(serverAt > local!.savedAt)) { fromLocal(); return }
+          if (serverHas) {
+            if (backupPrefix) serverSigRef.current.set(String(questionId), codeSignature(d.files))
+            hydrate(d.files, d.folders || [], langOf(d.language))
             return
           }
-        } catch { /* fall through */ }
+        } catch {
+          // The server can't be reached: this browser's copy, if any.
+          if (localUsable) { fromLocal(); return }
+        }
       }
 
       // 2) previous submission
@@ -1093,14 +1158,23 @@ export default function MultiFileCodeEditor({
       return
     }
     try {
-      await fetch(`${API}/draft/save`, {
+      const r = await fetch(`${API}/draft/save`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify(payload),
         keepalive,
       })
+      // A test: the server has this code now — this browser's copy is in step.
+      if (r.ok && backupPrefix) {
+        const qid = String(payload.questionId)
+        const sig = codeSignature(payload.files)
+        serverSigRef.current.set(qid, sig)
+        const key = `${backupPrefix}_${qid}`
+        const b = readCodeBackup(key)
+        if (b && b.syncedSig !== sig) writeCodeBackup(key, { ...b, syncedSig: sig })
+      }
     } catch { /* best-effort */ }
-  }, [ready, preview])
+  }, [ready, preview, backupPrefix])
 
   // Retain edits immediately between question switches without touching drafts.
   useEffect(() => {
@@ -1122,6 +1196,28 @@ export default function MultiFileCodeEditor({
     const id = setInterval(() => { void saveDraft(false) }, 15000)
     return () => { clearInterval(id); void saveDraft(true) }
   }, [ready, saveDraft])
+
+  // A test: this browser's copy of the code, written as it is typed (see
+  // backupPrefix). Only once the files on screen are this question's.
+  useEffect(() => {
+    if (!backupPrefix || !ready) return
+    const qid = currentQuestion?._id ? String(currentQuestion._id) : ""
+    const loaded = loadedForRef.current
+    if (!qid || loaded.exerciseId !== (exercise?._id || null) || loaded.questionId !== currentQuestion?._id) return
+    const t = setTimeout(() => {
+      const recFiles = files.map((f) => ({ path: f.path, content: f.content }))
+      const sig = codeSignature(recFiles)
+      const key = `${backupPrefix}_${qid}`
+      const prev = readCodeBackup(key)
+      if (prev && prev.sig === sig) return
+      const known = serverSigRef.current.has(qid) ? serverSigRef.current.get(qid)! : prev?.syncedSig ?? null
+      writeCodeBackup(key, {
+        files: recFiles, folders: folders.map((f) => ({ path: f.path })), language: selectedLanguage,
+        savedAt: Date.now(), sig, syncedSig: known,
+      })
+    }, 300)
+    return () => clearTimeout(t)
+  }, [backupPrefix, ready, files, folders, selectedLanguage, currentQuestion?._id, exercise?._id])
 
   // ═════════════════════════════════════════════════════════════════════════════
   // File / folder operations
@@ -1872,7 +1968,7 @@ export default function MultiFileCodeEditor({
     // `meta` (exam mode only): how the attempt ended — a manual Finish, or an
     // auto-submit on time-up / a proctoring limit, with its reason.
     opts?: { dryRun?: boolean; meta?: { submitType: "USER" | "AUTO"; autoSubmitReason?: string } },
-  ): Promise<{ ok: boolean; message?: string; result?: TestResultState }> => {
+  ): Promise<{ ok: boolean; message?: string; result?: TestResultState; status?: number; network?: boolean }> => {
     const dryRun = !!opts?.dryRun
     lastEvaluationWasPreview.current = dryRun
     const exerciseId = exercise?._id
@@ -2163,7 +2259,11 @@ export default function MultiFileCodeEditor({
         message: 'Submission failed',
         errorDetail: serverMsg || netErr?.message || 'Network error — your answer was not evaluated.',
       })
-      return { ok: false, message: serverMsg || netErr?.message || "network error" }
+      return {
+        ok: false, message: serverMsg || netErr?.message || "network error",
+        status: typeof netErr?.response?.status === "number" ? netErr.response.status : undefined,
+        network: !netErr?.response,
+      }
     }
 
     // Build the TestResult state from the server-authored breakdown. The
@@ -2350,6 +2450,8 @@ export default function MultiFileCodeEditor({
     }
   }
 
+  // Why the last submit did not store the answer (exam final submit).
+  const lastSubmitFailRef = useRef<Exclude<FinalSubmitOutcome, "stored" | "busy">>("retry")
   // `reason` (exam mode): why an auto-submit fired. Resolves true once the
   // submission is stored.
   const submitExercise = async (opts?: { auto?: boolean; reason?: string }): Promise<boolean> => {
@@ -2395,15 +2497,23 @@ export default function MultiFileCodeEditor({
         return true
       } else {
         log("error", `Submission failed: ${result.message}`)
-        toast.error(`Submission failed: ${result.message || "unknown error"}`)
+        // A test's hand-in is tried again by the page: one toast, replaced in place.
+        toast.error(`Submission failed: ${result.message || "unknown error"}`, examMode ? { id: "mf-submit-failed" } : undefined)
         // Exam mode: the test page ends the attempt itself — no "submit manually".
         if (opts?.auto && !examMode) toast.error("Auto-submit failed. Please submit manually.")
+        const st = result.status
+        lastSubmitFailRef.current = result.network ? "retry"
+          : st === 401 ? "auth"
+          : st != null && (st >= 500 || st === 408 || st === 425 || st === 429) ? "retry"
+          : "refused"
         isSubmitGuardRef.current = false
         return false
       }
     } catch (e: any) {
       log("error", `Submission error: ${e?.message || e}`)
-      toast.error(`Submission error: ${e?.message || e}`)
+      toast.error(`Submission error: ${e?.message || e}`, examMode ? { id: "mf-submit-failed" } : undefined)
+      // Offline: worth trying again; anything else would fail the same way.
+      lastSubmitFailRef.current = typeof navigator !== "undefined" && navigator.onLine === false ? "retry" : "refused"
       // Exam mode: the test page ends the attempt itself — no "submit manually".
       if (opts?.auto && !examMode) toast.error("Auto-submit failed. Please submit manually.")
       isSubmitGuardRef.current = false
@@ -2425,11 +2535,12 @@ export default function MultiFileCodeEditor({
   // Exam mode: the page auto-submits (time-up, proctoring limits) through
   // this — always the latest submitExercise, so the registered callback
   // never closes over stale files.
-  const finalSubmitRef = useRef<(reason: string) => Promise<boolean | null>>(async () => false)
+  const finalSubmitRef = useRef<(reason: string) => Promise<FinalSubmitOutcome>>(async () => "refused")
   useEffect(() => {
-    finalSubmitRef.current = async (reason: string) => {
-      if (isSubmitGuardRef.current) return null
-      return submitExercise({ auto: true, reason })
+    finalSubmitRef.current = async (reason: string): Promise<FinalSubmitOutcome> => {
+      if (isSubmitGuardRef.current) return "busy"
+      lastSubmitFailRef.current = "retry"
+      return (await submitExercise({ auto: true, reason })) ? "stored" : lastSubmitFailRef.current
     }
   })
   useEffect(() => {
