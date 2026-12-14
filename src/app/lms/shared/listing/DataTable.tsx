@@ -76,6 +76,7 @@ export function DataTable<T>({
     mobileMinWidthClass = 'min-w-[640px]',
     maxHeight = 'calc(100vh * var(--ui-scale-inv, 1) - 360px)',
     fillHeight = false,
+    bodyMinHeightClass = 'min-h-[220px]',
     loading,
     emptyState,
     selectedKeys,
@@ -130,6 +131,10 @@ export function DataTable<T>({
     // if every ancestor up to a definite-height container is
     // `flex flex-col min-h-0` — otherwise it collapses to min-h-[220px].
     fillHeight?: boolean
+    // The scroll region's minimum height (a literal Tailwind class). The
+    // default leaves room for the empty state; a caller that never shows it
+    // empty passes 'min-h-0' so a short list doesn't sit on blank space.
+    bodyMinHeightClass?: string
     // Additive alias for isLoading, so newer call sites can use the shared
     // { loading, emptyState } convention without touching the old contract.
     loading?: boolean
@@ -207,8 +212,8 @@ export function DataTable<T>({
             // the X axis scrolls there instead of clipping. lg+ is unchanged.
             className={
                 fillHeight
-                    ? `flex-1 min-h-[220px] ${fixedLayout && !columnWidths && !floorScroll ? 'overflow-x-auto lg:overflow-x-hidden overflow-y-auto' : 'overflow-auto'}`
-                    : `min-h-[220px] ${fixedLayout && !columnWidths && !floorScroll ? 'overflow-x-auto lg:overflow-x-hidden overflow-y-auto' : 'overflow-auto'}`
+                    ? `flex-1 ${bodyMinHeightClass} ${fixedLayout && !columnWidths && !floorScroll ? 'overflow-x-auto lg:overflow-x-hidden overflow-y-auto' : 'overflow-auto'}`
+                    : `${bodyMinHeightClass} ${fixedLayout && !columnWidths && !floorScroll ? 'overflow-x-auto lg:overflow-x-hidden overflow-y-auto' : 'overflow-auto'}`
             }
             style={fillHeight ? undefined : { maxHeight }}
         >

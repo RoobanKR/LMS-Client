@@ -37,6 +37,10 @@ const SIZE = {
 type CourseStatus = { id: string; moduleCount: number; participantCount: number; exerciseCount?: number; courseCode: string; hasModuleHours?: boolean; hasProgramCalendar?: boolean; hasSubmissions?: boolean } | null
 type ViewMode = 'tree' | 'table'
 
+/** One Table-view row: a course group, or (Placement Training) one course with
+ *  every phase it runs in folded into it, the way the Hierarchy view shows it. */
+type CourseTableRow = { key: string; course: CourseGroup; phases?: PhaseFirstNode[] }
+
 // "Degree : B.E" — naming the level means the tree reads without the reader
 // having to infer depth from indentation alone.
 function LevelLabel({ label, value, className }: { label: string; value: string; className: string }) {
@@ -535,6 +539,11 @@ function MappingSection({
         })
         return [...byCourse.values()]
     }, [phaseTree])
+    // Each phase is its own setup record, so a folded course speaks for the one
+    // that exists; a course not set up anywhere falls back to the first phase,
+    // which is the record the setup will create. Both views ask this.
+    const primaryOf = (entry: { phases: PhaseFirstNode[] }): CourseGroup =>
+        (entry.phases.find((p) => statusFor(p.course.courseName, p.course.path)) || entry.phases[0]).course
     // A mapping with phases switched off has no phase level at all; its course
     // still renders directly.
     const unphasedCourses = useMemo(() => phaseTree.filter((n) => !n.phase), [phaseTree])
@@ -769,22 +778,45 @@ function MappingSection({
         )
     }
 
-    // Flat view — column widths as percentages summing to 100 so `fixedLayout`
-    // fills the container with no horizontal scrollbar; long values truncate
-    // with the full text in the tooltip.
-    const tableColumns: Column<CourseGroup>[] = [
+    // Table view — the same courses as the Hierarchy view, in the same shape.
+    // Placement Training runs ONE course across several phases, so its phases
+    // fold into one row: Runs In lists each phase with its batches, and Status
+    // and Actions show once for the whole course. One row per phase used to
+    // show the course Ready in one phase and "Not set up" with a second
+    // "Set up course" in the next. Every other shape lists its course groups,
+    // in the same order as before.
+    const phaseCourseKeys = new Set(phaseTree.filter((n) => n.phase).map((n) => n.course.key))
+    const tableRows: CourseTableRow[] = []
+    const foldedCourses = new Set<string>()
+    groups.forEach((course) => {
+        const entry = phaseCourseKeys.has(course.key)
+            ? phaseCourses.find((e) => e.phases.some((p) => p.course.key === course.key))
+            : undefined
+        if (!entry) {
+            tableRows.push({ key: course.key, course })
+            return
+        }
+        if (foldedCourses.has(entry.name)) return
+        foldedCourses.add(entry.name)
+        tableRows.push({ key: `phases:${entry.name}`, course: primaryOf(entry), phases: entry.phases })
+    })
+
+    // Column widths as percentages summing to 100 so `fixedLayout` fills the
+    // container with no horizontal scrollbar; long values truncate with the
+    // full text in the tooltip.
+    const tableColumns: Column<CourseTableRow>[] = [
         {
             key: 'sno',
             label: '#',
             className: 'w-[4%] pl-4 sm:pl-5 pr-2 text-left',
             skeletonWidth: '20px',
-            render: (_c, i) => <span className="text-xs text-faint tabular-nums">{i + 1}</span>,
+            render: (_r, i) => <span className="text-xs text-faint tabular-nums">{i + 1}</span>,
         },
         {
             key: 'course',
             label: 'Course Name',
             className: 'w-[30%] px-3 text-left',
-            render: (c) => {
+            render: ({ course: c }) => {
                 const code = statusFor(c.courseName, c.path)?.courseCode
                 return (
                     <span
@@ -801,7 +833,7 @@ function MappingSection({
             key: 'category',
             label: 'Category',
             className: 'w-[16%] px-3 text-left',
-            render: (c) => (
+            render: ({ course: c }) => (
                 c.category
                     ? <span className="block truncate text-[12px] text-body" title={c.category}>{c.category}</span>
                     : <span className="text-xs text-line-muted">—</span>
@@ -811,23 +843,47 @@ function MappingSection({
             key: 'runs',
             label: 'Runs In',
             className: 'w-[26%] px-3 text-left',
-            render: (c) => {
-                const text = runsInLabel(c, batchTree, phaseTree)
-                return <span className="text-[12px] text-body truncate block" title={text}>{text}</span>
+            render: ({ course, phases }) => {
+                if (!phases?.length) {
+                    const text = runsInLabel(course, batchTree, phaseTree)
+                    return <span className="text-[12px] text-body truncate block" title={text}>{text}</span>
+                }
+                // One line per phase, its batches beside it — as in the Hierarchy
+                // view. A two-column grid so every phase's batches start at the
+                // same x however long the phase names are.
+                return (
+                    <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-2 gap-y-1 py-2">
+                        {phases.map((p, i) => (
+                            <React.Fragment key={`${p.phase}-${i}`}>
+                                <span className="text-[12px] font-medium text-body">{p.phase}</span>
+                                <span className="flex min-w-0 flex-wrap items-center gap-1">
+                                    {p.batches.map((b) => (
+                                        <span
+                                            key={b}
+                                            className="inline-flex items-center h-[18px] px-1.5 rounded-chip bg-ink-50 border border-hairline text-ink-700 text-2xs font-medium"
+                                        >
+                                            {b}
+                                        </span>
+                                    ))}
+                                </span>
+                            </React.Fragment>
+                        ))}
+                    </div>
+                )
             },
         },
         {
             key: 'status',
             label: 'Status',
             className: 'w-[10%] px-3 text-left',
-            render: (c) => <StatusPill status={statusFor(c.courseName, c.path)} />,
+            render: ({ course: c }) => <StatusPill status={statusFor(c.courseName, c.path)} />,
         },
         {
             key: 'actions',
             label: 'Actions',
             className: 'w-[14%] pl-3 pr-4 sm:pr-5 text-right whitespace-nowrap',
             skeletonWidth: '90px',
-            render: (c) => actionsFor(c),
+            render: ({ course, phases }) => actionsFor(course, phases?.map((p) => String(p.phase))),
         },
     ]
 
@@ -854,10 +910,10 @@ function MappingSection({
             {groups.length === 0 ? null : view === 'table' ? (
                 // Flat listing — no card border, matching Client Management.
                 <div>
-                    <DataTable<CourseGroup>
-                        rows={groups}
+                    <DataTable<CourseTableRow>
+                        rows={tableRows}
                         columns={tableColumns}
-                        rowKey={(c) => c.key}
+                        rowKey={(r) => r.key}
                         sortKey={null}
                         sortDir="asc"
                         onSort={() => { /* the list is short and already ordered by the hierarchy */ }}
@@ -869,6 +925,7 @@ function MappingSection({
                         onEmptyAction={onBack}
                         fixedLayout
                         maxHeight="calc(100vh - 300px)"
+                        bodyMinHeightClass="min-h-0"
                     />
                 </div>
             ) : (
@@ -982,12 +1039,7 @@ function MappingSection({
                         One row means one "Setup Course" — setting the course up
                         covers every phase it runs in. */}
                     {phaseCourses.map((entry) => {
-                        // Each phase is its own setup record, so the row speaks
-                        // for the one that exists; a course not set up anywhere
-                        // falls back to the first phase, which is the record the
-                        // setup will create.
-                        const setUp = entry.phases.find((p) => statusFor(p.course.courseName, p.course.path))
-                        const primary = (setUp || entry.phases[0]).course
+                        const primary = primaryOf(entry)
                         return (
                             // Folds like the batch-tree rows do — the phases used
                             // to be pinned open while every other course on the
