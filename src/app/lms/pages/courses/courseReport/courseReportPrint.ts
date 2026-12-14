@@ -24,6 +24,7 @@ export type PrintLayout =
   | "exercise-list"
   | "exercise-summary"
   | "exercise-questions"
+  | "exercise-answers"
   | "student-totals"
   | "student-exercises"
   | "student-questions";
@@ -32,6 +33,7 @@ export const LAYOUT_LABEL: Record<PrintLayout, { label: string; hint: string }> 
   "exercise-list": { label: "Exercise list", hint: "One row per exercise, with how the students did" },
   "exercise-summary": { label: "Summary", hint: "One row per student" },
   "exercise-questions": { label: "With question details", hint: "One row per student, a column per question" },
+  "exercise-answers": { label: "With question & answer details", hint: "Each student, then every question with their answer" },
   "student-totals": { label: "Totals only", hint: "One row per student, all exercises summed" },
   "student-exercises": { label: "Exercise-wise", hint: "Each student's result in every exercise" },
   "student-questions": { label: "With question details", hint: "Every question of every exercise" },
@@ -142,6 +144,18 @@ export function exerciseQuestionFields(questions: QuestionColumn[], graded = tru
   };
 }
 
+const EXERCISE_SUMMARY: { fields: FieldRow[]; defaults: Set<string> } = {
+  fields: [
+    ...STUDENT_FIELDS,
+    { key: "status", label: "Test Status", scope: "service", column: "Status", dataKey: "status" },
+    { key: "attempted", label: "Attempted", scope: "service", column: "Attempted", dataKey: "attempted" },
+    { key: "marks", label: "Marks", scope: "service", column: "Marks", dataKey: "marks" },
+    { key: "percent", label: "Marks (100)", scope: "service", column: "Marks (100)", dataKey: "percent" },
+    { key: "scale", label: "Performance Level", scope: "service", column: "Performance Level", dataKey: "scale" },
+  ],
+  defaults: new Set(["student", "regNo", "status", "marks", "percent", "scale"]),
+};
+
 export const LAYOUT_FIELDS: Record<PrintLayout, { fields: FieldRow[]; defaults: Set<string> }> = {
   "exercise-list": {
     fields: [
@@ -157,17 +171,10 @@ export const LAYOUT_FIELDS: Record<PrintLayout, { fields: FieldRow[]; defaults: 
     ],
     defaults: new Set(["exercise", "type", "location", "questions", "totalMarks", "attempted", "completed", "avg"]),
   },
-  "exercise-summary": {
-    fields: [
-      ...STUDENT_FIELDS,
-      { key: "status", label: "Test Status", scope: "service", column: "Status", dataKey: "status" },
-      { key: "attempted", label: "Attempted", scope: "service", column: "Attempted", dataKey: "attempted" },
-      { key: "marks", label: "Marks", scope: "service", column: "Marks", dataKey: "marks" },
-      { key: "percent", label: "Marks (100)", scope: "service", column: "Marks (100)", dataKey: "percent" },
-      { key: "scale", label: "Performance Level", scope: "service", column: "Performance Level", dataKey: "scale" },
-    ],
-    defaults: new Set(["student", "regNo", "status", "marks", "percent", "scale"]),
-  },
+  "exercise-summary": EXERCISE_SUMMARY,
+  // The Summary's table first; each student's questions and answers follow
+  // it (answerDetails.ts), so its columns are the Summary's.
+  "exercise-answers": EXERCISE_SUMMARY,
   // One row per student; the per-question columns depend on the exercise, so
   // the printed sheet takes its fields from exerciseQuestionFields() — this
   // entry is the question-less base.

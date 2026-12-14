@@ -15,7 +15,7 @@
 
 import { PAPER_MM, type ReportElement, type ReportFormat } from '../../reportsettings/api/reportSettingsService'
 import {
-    fillTokens, REPORT_ROW_MM, reportColumnCentered, reportColumnRole, reportColumnWidths,
+    appendixOnlyPage, fillTokens, REPORT_ROW_MM, reportColumnCentered, reportColumnRole, reportColumnWidths,
     type ReportLine, type ReportMeta,
 } from '../designedExport'
 
@@ -291,7 +291,7 @@ export function PreviewPage({
                                 <col key={i} style={{ width: `${w}%` }} />
                             ))}
                         </colgroup>
-                        <thead>
+                        {!appendixOnlyPage(lines) && <thead>
                             <tr>
                                 {headers.map((header, index) => {
                                     const role = reportColumnRole(header, index)
@@ -323,7 +323,7 @@ export function PreviewPage({
                                     )
                                 })}
                             </tr>
-                        </thead>
+                        </thead>}
                         <tbody>
                             {lines.map((line, rowIndex) => {
                                 if (line.band) {
@@ -369,10 +369,13 @@ export function PreviewPage({
                                                                             padding: '1px 4px',
                                                                             minHeight: `${REPORT_ROW_MM}mm`,
                                                                             height: `${REPORT_ROW_MM}mm`,
-                                                                            background: g.head ? '#5a7690' : tinted && g.fill ? g.fill : undefined,
-                                                                            color: g.head ? '#fff' : tinted && g.color ? g.color : undefined,
+                                                                            background: g.head ? (g.fill || '#5a7690') : tinted && g.fill ? g.fill : undefined,
+                                                                            color: g.head ? (g.color || '#fff') : tinted && g.color ? g.color : undefined,
                                                                             fontWeight: g.head || g.bold ? 700 : undefined,
-                                                                            textAlign: i > 0 ? 'center' : 'left',
+                                                                            textAlign: i > 0 && !g.left?.includes(i) ? 'center' : 'left',
+                                                                            whiteSpace: 'pre-wrap',
+                                                                            // The line the paginator budgets for (3.5 mm), as the PDF draws it.
+                                                                            lineHeight: 1.15,
                                                                             wordBreak: 'break-word',
                                                                             overflowWrap: 'anywhere',
                                                                             verticalAlign: 'middle',

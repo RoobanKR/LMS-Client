@@ -38,25 +38,29 @@ export function deriveTestStatus(s: StudentProgress): TestStatus {
 }
 
 /**
- * Once an assessment's window has closed, an attempt that was started and
+ * Once an assessment's end time has passed, an attempt that was started and
  * never submitted is over: it reads as Completed (`attemptStatus: "submitted"`,
  * so both deriveTestStatus versions — this one and StudentRow's, used by the
  * exports — agree). A learner who never clicked Start stays Not Started.
  *
  * Display only — nothing is written. Move the end date later and these rows
- * read as Started again. Two exceptions keep "Started":
- *   • already submitted rows are left exactly as they are;
- *   • a learner still inside the test right now (a timer allowed to run past
- *     the window) is truthfully Started until they leave — the server marks
- *     them offline within a minute of their last activity.
+ * read as Started again. Already submitted rows are left exactly as they are.
+ *
+ * One exception keeps "Started": a learner writing right now — their test
+ * clock is running (`clockRunning`, which the server reads off the test page's
+ * heartbeat, so it goes false within minutes of the page closing). The server
+ * lets an attempt under way be reopened for a while after the end, and an
+ * unlocked learner take a retest. The stored `inProgress` / `isOnline` flags
+ * are not trusted here: `isOnline` can stay true long after the learner left,
+ * which kept a paused attempt at "Started" days after the test.
  */
 export function closeUnfinishedAttempts(students: StudentProgress[]): StudentProgress[] {
   return students.map((s) => {
     if (s.attemptStatus === "submitted") return s;
-    if (s.inProgress || (s.attemptStatus === "active" && s.isOnline === true)) return s;
+    if (s.clockRunning) return s;
     // Clicked Start = an exam session exists (attemptStatus), or answers exist.
     const began = Boolean(s.attemptStatus) || (s.completed || 0) > 0 || s.submitted || s.parentSubmitted;
     if (!began) return s;
-    return { ...s, attemptStatus: "submitted", isOnline: false, closedByWindow: true };
+    return { ...s, attemptStatus: "submitted", inProgress: false, isOnline: false, closedByWindow: true };
   });
 }

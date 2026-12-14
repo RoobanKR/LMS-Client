@@ -18,7 +18,7 @@
 //                       then the Consolidated block
 
 import type { Workbook, Worksheet } from "exceljs";
-import { levelFill, saveBook, sheetNameFor, type ExcelBatchInfo } from "./courseReportExcel";
+import { bandLadder, levelFill, saveBook, SCALE_HEAD_FILL, sheetNameFor, type ExcelBatchInfo } from "./courseReportExcel";
 import { round1, runDateOf, startDateTime, type QuestionRow, type ReportExercise, type ReportStudent } from "./reportData";
 import { gradeScaleFrom } from "./gradeScale";
 import type { StudentLine } from "./courseReportPrint";
@@ -168,8 +168,8 @@ function paintScore(ws: Worksheet, row: number, col: number, c: AssessmentCell, 
   if (c.kind === "score" && !c.completed) cell.note = "In progress — not submitted yet";
 }
 
-function paintLevel(ws: Worksheet, row: number, col: number, level: string) {
-  const tone = level ? levelFill(level) : null;
+function paintLevel(ws: Worksheet, row: number, col: number, level: string, ladder?: string[]) {
+  const tone = level ? levelFill(level, ladder) : null;
   style(ws, row, col, level || "-", { bold: Boolean(level), fill: tone?.fill, color: tone?.font ?? "FF808080" });
 }
 
@@ -236,6 +236,7 @@ export async function exportAssessmentWorkbook(input: AssessmentExcelInput) {
 
     const first = 6;
     writeBasic(ws, basic, lines, first);
+    const ladder = bandLadder(report.exercises);
     report.rows.forEach((row, i) => {
       const r = first + i;
       slots.forEach((s, si) => {
@@ -243,7 +244,7 @@ export async function exportAssessmentWorkbook(input: AssessmentExcelInput) {
         if (s.kind === "score") { paintScore(ws, r, col, row.cells.get(s.ex.id)!, scoreMode); return; }
         const st = s.group ? row.groups.get(s.group)! : row.overall;
         if (s.kind === "avg") style(ws, r, col, st.average == null ? "-" : round1(st.average), { color: st.average == null ? "FF808080" : "FF000000" });
-        else paintLevel(ws, r, col, st.level);
+        else paintLevel(ws, r, col, st.level, ladder);
       });
     });
 
@@ -255,23 +256,20 @@ export async function exportAssessmentWorkbook(input: AssessmentExcelInput) {
     if (scale) {
       const at = new Map(scale.exercises.map((ex, i) => [ex.id, i]));
       style(ws, top, labelCol, scale.title, { bold: true, fill: "FF344B63", color: "FFFFFFFF" });
-      style(ws, top + 1, labelCol, "Grade Scale", { bold: true, fill: FILL_HEAD });
+      style(ws, top + 1, labelCol, "Grade Scale", { bold: true, fill: SCALE_HEAD_FILL });
       slots.forEach((s, si) => {
-        if (s.kind === "score") style(ws, top + 1, nb + si + 1, `${s.ex.name} (100)`, { bold: true, fill: FILL_NAME });
+        if (s.kind === "score") style(ws, top + 1, nb + si + 1, `${s.ex.name} (100)`, { bold: true, fill: SCALE_HEAD_FILL });
       });
       ws.getRow(top + 1).height = Math.min(nameLines, 6) * 16;
+      // The label cell takes the level's colour; the counts stay white. All black text.
+      const scaleLadder = bandLadder(scale.exercises);
       scale.rows.forEach((row, li) => {
         const r = top + 2 + li;
-        const tone = row.kind === "total" ? null : levelFill(row.level);
-        const whole = row.level === ABSENT;
+        const tone = row.kind === "total" ? null : levelFill(row.level, scaleLadder);
         style(ws, r, labelCol, row.label, { bold: true, fill: tone?.fill, color: tone?.font, align: "left" });
         slots.forEach((s, si) => {
           if (s.kind !== "score") return;
-          style(ws, r, nb + si + 1, row.values[at.get(s.ex.id) ?? -1] ?? 0, {
-            bold: row.kind !== "band",
-            fill: whole ? tone?.fill : undefined,
-            color: whole ? tone?.font : undefined,
-          });
+          style(ws, r, nb + si + 1, row.values[at.get(s.ex.id) ?? -1] ?? 0, { bold: row.kind !== "band" });
         });
       });
     }
@@ -370,12 +368,13 @@ export async function exportAssessmentWorkbook(input: AssessmentExcelInput) {
 
     const first = 5;
     writeBasic(ws, basic, exLines, first);
+    const exLadder = bandLadder([ex]);
     rows.forEach((row, i) => {
       const r = first + i;
       const c = row.cells.get(ex.id)!;
       const status = c.kind === "absent" ? ABSENT : c.kind === "open" ? YET_TO_ATTEMPT : c.completed ? "Completed" : IN_PROGRESS;
       style(ws, r, nb + 1, status, { color: c.kind === "absent" ? "FFC00000" : "FF000000" });
-      paintLevel(ws, r, nb + 2, c.kind === "score" && c.completed ? c.level : c.kind === "absent" ? ABSENT : "");
+      paintLevel(ws, r, nb + 2, c.kind === "score" && c.completed ? c.level : c.kind === "absent" ? ABSENT : "", exLadder);
       style(ws, r, nb + 3, c.kind === "score" ? round1(c.percent ?? 0) : c.kind === "absent" ? "A" : "-");
       style(ws, r, nb + 4, c.kind === "score" ? round1(c.marks ?? 0) : c.kind === "absent" ? "A" : "-");
       const qs = qOf.get(row.line.student.id) || [];

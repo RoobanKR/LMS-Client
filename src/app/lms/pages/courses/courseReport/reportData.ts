@@ -137,6 +137,10 @@ export interface QuestionRow {
   testsTotal: number | null;
   /** The answer is fully right (see getStudentQuestionsBreakdown). */
   correct: boolean;
+  /** The stored question and the student's stored answer (null when none),
+   *  for the question-and-answer printout. */
+  question?: Loose;
+  answer?: Loose | null;
 }
 
 export const QUESTION_STATUS_LABEL: Record<BreakdownStatus, string> = {
@@ -555,6 +559,8 @@ export function questionsFor(
     testsPassed: r.testsPassed,
     testsTotal: r.testsTotal,
     correct: r.correct,
+    question: r.question,
+    answer: r.answer ?? null,
   }));
 }
 

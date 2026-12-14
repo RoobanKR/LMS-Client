@@ -41,6 +41,16 @@ export type ReportColumn = {
 export type ReportAppendix = {
     title: string
     headers: string[]
+    /** CSS colours for the header row; the report's own header look without. */
+    headFill?: string
+    headColor?: string
+    /** A full-width line under the title (a student's details). */
+    note?: string
+    /** Column widths in percent, one per header; without, a wide label
+     *  column and the rest shared equally. */
+    widths?: number[]
+    /** Columns, besides the first, whose text reads left-aligned. */
+    leftAligned?: number[]
     rows: {
         cells: string[]
         /** CSS colours for the first (label) cell — or the whole row with
