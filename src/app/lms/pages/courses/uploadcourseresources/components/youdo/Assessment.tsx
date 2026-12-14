@@ -1669,8 +1669,8 @@ export default function Assessment({
       { key: "info", label: "View details", icon: <Info size={15} />, onSelect: () => setDetailsAsm(asm) },
       { key: "edit", label: "Edit", icon: <Edit2 size={15} />, onSelect: () => openSlotEditor(asm) },
       { key: "reschedule", label: "Reschedule", icon: <CalendarClock size={15} />, onSelect: () => openSlotEditor(asm, "Schedule") },
-      // The Live Dashboard — named "report" so it can't be mistaken for View details above.
-      { key: "details", label: "View report", icon: <Eye size={15} />, onSelect: () => openAssessmentReport(asm) },
+      // The Live Dashboard — named "dashboard" so it can't be mistaken for View details above.
+      { key: "details", label: "View dashboard", icon: <Eye size={15} />, onSelect: () => openAssessmentReport(asm) },
     ];
     if (asm.hasParticipants) {
       items.push({
