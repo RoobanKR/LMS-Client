@@ -3048,8 +3048,9 @@ const FrontendQuestionForm: React.FC<FrontendQuestionFormProps> = ({
     }
     return { manual: true, bank: true, ai: true, thirdParty: true, upload: true };
   })();
-  // selectionLevel is always non-graded; general/levelBased respect the stored flag.
-  const exerciseIsGraded = cfgType !== 'selectionLevel' && exerciseData.fullExerciseData?.isGraded !== false;
+  // Graded = the exercise's own Graded / Non-graded setting, for every question
+  // setup (General, Level Based, Selection Level), as the judge and the cards use it.
+  const exerciseIsGraded = exerciseData.fullExerciseData?.isGraded !== false;
 const [showAddDropdown, setShowAddDropdown] = useState(false);
 const addDropdownRef = useRef<HTMLDivElement>(null);
 const [showBankSelector, setShowBankSelector] = useState(false);

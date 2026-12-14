@@ -272,9 +272,9 @@ useEffect(() => {
     if (s === 'custom') return customSourcesRaw.includes('scratch');
     return false;
   })();
-  // isGraded: selectionLevel is always non-graded; general/levelBased respect the stored flag
-  const isSelectionLevelType = cfgType === 'selectionLevel';
-  const exerciseIsGraded = !isSelectionLevelType && (exerciseData.fullExerciseData?.isGraded !== false);
+  // Graded = the exercise's own Graded / Non-graded setting, for every question
+  // setup (General, Level Based, Selection Level), as the judge and the cards use it.
+  const exerciseIsGraded = exerciseData.fullExerciseData?.isGraded !== false;
 
   const generalQuestionCount: number = progCfg?.generalQuestionCount || 0;
   const generalTotalMarks: number =
