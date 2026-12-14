@@ -92,7 +92,7 @@ import {
   buildAllowedRules, partitionFiles, fmtLimit, TYPE_FILE_RULES, UPLOADABLE_TYPE_KEYS,
 } from "./components/resourceFileFormats";
 import { PlainBreadcrumb, type PlainCrumb } from "./components/PlainBreadcrumb";
-import FolderBuilderDialog, { type FbExistingItem, type FbProgress } from "./components/FolderBuilderDialog";
+import FolderBuilderDialog, { type FbExistingItem, type FbProgress, type FbTreeNode } from "./components/FolderBuilderDialog";
 import { NotificationBell } from "@/app/lms/component/NotificationBell";
 
 import {
@@ -2272,18 +2272,19 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
    *  This is the case whenever the nav path contains ANY existing folder
    *  or group anchor — even if the deepest segment is a virtual folder
    *  the user descended into from that existing context. */
-  const fbAtPathKeyedLevel = (): boolean =>
-    fbNavPath.some(e => e.kind === "existing" || e.kind === "group");
+  const fbIsKeyed = (nav: FbNavEntry[]): boolean =>
+    nav.some(e => e.kind === "existing" || e.kind === "group");
+  const fbAtPathKeyedLevel = (): boolean => fbIsKeyed(fbNavPath);
 
   /** Build the key into `fbVirtualByPath` for the user's current location.
    *  Virtual segments contribute their name too, so e.g. "muthu#sem I/Notes"
    *  is the key for "inside a virtual folder Notes added inside existing
    *  folder sem I under the muthu group". */
-  const fbCurrentPathKey = (): string => {
-    if (fbNavPath.length === 0) return "";
+  const fbKeyFor = (nav: FbNavEntry[]): string => {
+    if (nav.length === 0) return "";
     let groupPrefix = "";
     const segments: string[] = [];
-    for (const entry of fbNavPath) {
+    for (const entry of nav) {
       if (entry.kind === "group" && entry.groupId) {
         groupPrefix = entry.name;
       } else {
@@ -2293,6 +2294,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     }
     return groupPrefix ? `${groupPrefix}#${segments.join("/")}` : segments.join("/");
   };
+  const fbCurrentPathKey = (): string => fbKeyFor(fbNavPath);
 
   /** Read existing folders/files/pages from the live pedagogy state at a
    *  folder path within the active tab + subcategory. Used to merge "what's
@@ -2361,12 +2363,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
    *    • At an existing or group anchor       → fbVirtualByPath[key]
    *    • Inside a virtual folder added at root → traverse virtualFolders tree
    */
-  const fbGetCurrentLevel = (): { folders: VirtualFolderItem[]; files: VirtualFolderFile[] } => {
-    if (fbNavPath.length === 0) {
+  const fbLevelFor = (nav: FbNavEntry[]): { folders: VirtualFolderItem[]; files: VirtualFolderFile[] } => {
+    if (nav.length === 0) {
       return { folders: virtualFolders, files: fbRootFiles };
     }
-    if (fbAtPathKeyedLevel()) {
-      const key = fbCurrentPathKey();
+    if (fbIsKeyed(nav)) {
+      const key = fbKeyFor(nav);
       const additions = fbVirtualByPath[key];
       return {
         folders: additions?.folders ?? [],
@@ -2376,13 +2378,14 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     // Inside a virtual folder added at root — traverse virtualFolders tree.
     let nodes = virtualFolders;
     let found: VirtualFolderItem | undefined;
-    for (const id of fbIdPath) {
+    for (const { id } of nav) {
       found = nodes.find(n => n.id === id);
       if (!found) return { folders: [], files: [] };
       nodes = found.children;
     }
     return { folders: found!.children, files: found!.files };
   };
+  const fbGetCurrentLevel = () => fbLevelFor(fbNavPath);
 
   /** Return existing (server-side) content visible at the FolderBuilder's
    *  current navigation level. This is in addition to the virtual content
@@ -2396,13 +2399,13 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
    *    • At root + opened from a group's "+ Add resource" button (group anchor
    *      pre-pushed onto fbNavPath) → show folders/files tagged with that group.
    *    • Inside an existing folder → show that folder's subfolders + files. */
-  const fbGetExistingAtCurrentLevel = (): {
+  const fbExistingFor = (nav: FbNavEntry[]): {
     folders: any[];
     files: any[];
     pages: any[];
     groups: Array<{ groupId: string; groupName: string }>;
   } => {
-    if (fbNavPath.length === 0) {
+    if (nav.length === 0) {
       const { folders, files, pages } = fbReadPedagogyAt([]);
       // Hide grouped items at the bare-root view; surface groups as their own rows.
       const ungroupedFolders = folders.filter((f: any) => !f.parentGroupId);
@@ -2411,7 +2414,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       const groups = fbReadGroupsAtRoot();
       return { folders: ungroupedFolders, files: ungroupedFiles, pages: ungroupedPages, groups };
     }
-    const last = fbNavPath[fbNavPath.length - 1];
+    const last = nav[nav.length - 1];
 
     // Inside a group anchor — list every activity-root folder/file/page
     // tagged with that group as if they were children of the group.
@@ -2430,6 +2433,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     // server here yet.
     return { folders: [], files: [], pages: [], groups: [] };
   };
+  const fbGetExistingAtCurrentLevel = () => fbExistingFor(fbNavPath);
 
   /** Add files at current nav level. Same routing rules as addVirtualFolder. */
   const fbAddFilesHere = (incoming: File[]) => {
@@ -3382,9 +3386,29 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         editPendingFolderDeletionsRef.current.length > 0;
       await processPendingDeletions(modalBasePath);
       if (incomingFiles.length === 0) {
-        if (hadDeletions) {
+        // A renamed group. The modal sends the new name in this last call,
+        // after its uploads, so the files just added are renamed too.
+        const newGroupName = groupName.trim();
+        const renameGroup = !!uploadGroupId && !!newGroupName && newGroupName !== (uploadGroupName ?? "").trim();
+        if (renameGroup) {
+          try {
+            await entityApi.updateGroup(selectedNode.type as any, selectedNode.id, {
+              tabType: toBackendTab(activeTab),
+              subcategory: activeSubcategory,
+              groupId: uploadGroupId!,
+              groupName: newGroupName,
+              courses: selectedNode.originalData?.courses,
+              topicId: selectedNode.originalData?.topicId,
+              index: selectedNode.originalData?.index,
+              title: selectedNode.originalData?.title,
+            });
+          } catch (err: any) {
+            throw new Error(getUploadErrorMessage(err));
+          }
+        }
+        if (hadDeletions || renameGroup) {
           await fetchAndRefresh(selectedNode);
-          showSuccessToast("Saved!");
+          showSuccessToast(renameGroup ? "Group renamed!" : "Saved!");
         }
         clearUploadModalEditState();
         return;
@@ -3401,9 +3425,11 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     // the files are NOT part of any group (e.g. nested files inside a folder, or single-file uploads).
     const groupId = options?.parentGroupId;
 
-    // Rename each file to carry the user-typed name (single file only)
+    // Rename each file to carry the user-typed name (single file only). Not in
+    // an edit: there the name is the folder's or group's, and a file added
+    // while editing keeps its own (it used to be renamed to the folder's name).
     const renamed = incomingFiles.map((f) => {
-      if (!isGroup && groupName) {
+      if (!isGroup && groupName && !uploadModalEditMode) {
         const ext = f.name.includes(".") ? "." + f.name.split(".").pop() : "";
         // Strip the extension only when the user actually typed it (e.g.
         // "file.docx" + ".docx"). Any other dot is part of the name:
@@ -3489,6 +3515,17 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       groupName: uploadGroupName,
     };
   }, [selectedNode, courseData, courseStructureResponse, activeTab, activeSubcategory, getCurrentNavState, uploadGroupId, uploadGroupName]);
+
+  // Course › module › … › tab › element — where the Upload files and Create
+  // folders windows save, before any folder (each adds its own folders).
+  const resourcePlaceTrail = (): string[] => {
+    const hi = buildFullHierarchyInfo();
+    const subLabel = activeTab
+      ? (subcategories as Record<string, { key: string; label: string }[] | undefined>)[activeTab]?.find(sc => sc.key === activeSubcategory)?.label
+      : undefined;
+    return [hi?.courseName, hi?.moduleName, hi?.subModuleName, hi?.topicName, hi?.subTopicName, hi?.tabType?.replace(/_/g, ' '), subLabel || hi?.subcategory]
+      .filter((c): c is string => !!c);
+  };
 
   /**
    * Build a plain top-to-bottom display breadcrumb for the resource-creation
@@ -4931,6 +4968,9 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         currentFolderPath={uploadModalForcedPath ?? getCurrentNavState().currentFolderPath}
         parentGroupId={uploadGroupId}
         parentGroupName={uploadGroupName}
+        // "Saving in" line: course › … › element; the window adds the group and folders.
+        placeTrail={showFileUploadModal ? resourcePlaceTrail() : undefined}
+        editKind={uploadModalEditMode ? (updateFileId ? "file" : editingFolder ? "folder" : "group") : undefined}
         editMode={uploadModalEditMode}
         initialFileName={uploadModalInitialName}
         initialDescription={uploadModalInitialDesc}
@@ -5577,9 +5617,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         };
         const extOf = (name: string) => name.includes('.') ? name.split('.').pop()?.toLowerCase() ?? '' : '';
         const currentPageFolderPath = getCurrentNavState().currentFolderPath;
-        const hi = buildFullHierarchyInfo();
-        const place = [hi?.courseName, hi?.moduleName, hi?.subModuleName, hi?.topicName, hi?.subTopicName, hi?.tabType?.replace(/_/g, ' '), hi?.subcategory, ...currentPageFolderPath]
-          .filter((c): c is string => !!c);
+        const place = [...resourcePlaceTrail(), ...currentPageFolderPath].filter((c): c is string => !!c);
         const lastNav = fbNavPath[fbNavPath.length - 1];
         const existingParent = lastNav && lastNav.kind === "existing" ? (lastNav.existingPath ?? []) : [];
         const existing: FbExistingItem[] = [
@@ -5591,6 +5629,31 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           }),
           ...exPages.map((ep: any) => ({ key: `expage-${ep._id?.$oid ?? ep._id ?? ep.title}`, kind: 'page' as const, name: ep.title || 'Untitled page', date: fmtDate(ep.updatedAt ?? ep.createdAt) })),
         ];
+        // Every folder for the window's left side, from its top level down: what
+        // the server has (groups, folders) and what was added in here (New). Each
+        // node carries the nav path that opens it, built the way the fbNavigate*
+        // helpers build it, so the same additions show and save the same way.
+        const locId = (nav: FbNavEntry[]) => nav.map(e =>
+          e.kind === "group" ? `g:${e.groupId}` : e.kind === "existing" ? `e:${(e.existingPath ?? []).join("/")}` : `v:${e.id}`).join(">") || "root";
+        const treeKids = (nav: FbNavEntry[], depth: number): FbTreeNode[] => {
+          if (depth > 24) return [];
+          const ex = fbExistingFor(nav);
+          const lv = fbLevelFor(nav);
+          const tail = nav[nav.length - 1];
+          const exBase = tail && tail.kind === "existing" ? (tail.existingPath ?? []) : [];
+          const node = (to: FbNavEntry[], name: string, kind: FbTreeNode["kind"]): FbTreeNode =>
+            ({ id: locId(to), name, kind, open: () => setFbNavPath(to), children: treeKids(to, depth + 1) });
+          return [
+            ...ex.groups.map(g => node([...nav, { id: `grp-${g.groupId}`, name: g.groupName, kind: "group", groupId: g.groupId }], g.groupName, "group")),
+            ...ex.folders.map((f: any) => {
+              const full = [...exBase, f.name];
+              return node([...nav, { id: `ex-${full.join("/")}`, name: f.name, kind: "existing", existingPath: full }], f.name, "folder");
+            }),
+            ...lv.folders.map(vf => node([...nav, { id: vf.id, name: vf.name }], vf.name, "new")),
+          ];
+        };
+        const tree: FbTreeNode = { id: "root", name: place[place.length - 1] || "Top level", kind: "root", open: () => setFbNavPath([]), children: treeKids([], 0) };
+
         // While saving: one bar for each step uploadVirtualFolders reports (same keys).
         const progress: FbProgress[] = [];
         if (folderBuilderUploading) {
@@ -5616,16 +5679,21 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
             place={place}
             path={fbNavPath.map(e => e.name)}
             onGoTo={fbNavigateTo}
+            tree={tree}
+            currentId={locId(fbNavPath)}
             newName={folderBuilderNewName}
             onNewNameChange={setFolderBuilderNewName}
             onAddFolder={addVirtualFolder}
             accept={uploadFileRules.accept}
             types={uploadFileRules.chips.map(c => ({ label: c.label, limit: c.limit }))}
             onAddFiles={fbAddFilesHere}
-            folders={lvFolders.map(vf => ({
-              id: vf.id, name: vf.name, editing: vf.isEditingName, editValue: vf.editNameValue,
-              files: vf.files.length, subFolders: fbFlattenTree([vf], []).length - 1,
-            }))}
+            folders={lvFolders.map(vf => {
+              const inner = fbLevelFor([...fbNavPath, { id: vf.id, name: vf.name }]);
+              return {
+                id: vf.id, name: vf.name, editing: vf.isEditingName, editValue: vf.editNameValue,
+                files: inner.files.length, subFolders: inner.folders.length,
+              };
+            })}
             files={lvFiles.map(vff => ({
               id: vff.id,
               name: vff.displayName || vff.file.name.replace(/\.[^.]+$/, ''),

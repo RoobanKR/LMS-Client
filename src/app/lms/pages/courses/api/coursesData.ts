@@ -221,6 +221,48 @@ updateFolder: async (
   return response.data;
 },
 
+  // Rename a group: the server sets the new name on every file, page and
+  // folder of the group in this tab (a sub-group keeps its own name).
+  updateGroup: async (
+    entityType: "module" | "submodule" | "topic" | "subtopic",
+    entityId: string,
+    groupData: {
+      tabType: "I_Do" | "We_Do" | "You_Do";
+      subcategory: string;
+      groupId: string;
+      groupName: string;
+      courses?: string;
+      topicId?: string;
+      index?: number;
+      title?: string;
+    }
+  ) => {
+    const token = getToken();
+    const formData = new FormData();
+    if (groupData.courses) formData.append("courses", groupData.courses);
+    if (groupData.topicId) formData.append("topicId", groupData.topicId);
+    if (groupData.index !== undefined) formData.append("index", groupData.index.toString());
+    if (groupData.title) formData.append("title", groupData.title);
+    formData.append("tabType", groupData.tabType);
+    formData.append("subcategory", groupData.subcategory);
+    formData.append("groupId", groupData.groupId);
+    formData.append("groupName", groupData.groupName);
+    formData.append("action", "updateGroup");
+
+    const response = await axios.put(
+      `${BASE_URL}/uploadResourses/${modelMap[entityType].path}/${entityId}`,
+      stampBatch(formData),
+      {
+        headers: {
+          "Content-Type": "multipart/form-data",
+          ...(token && { 'Authorization': `Bearer ${token}` })
+        },
+      }
+    );
+
+    return response.data;
+  },
+
   deleteFolder: async (
     entityType: "module" | "submodule" | "topic" | "subtopic",
     entityId: string,

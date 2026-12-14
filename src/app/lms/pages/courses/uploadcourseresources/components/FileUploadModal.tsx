@@ -1,11 +1,29 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+// The "Upload files" window of the resource page (uploadcourseresources/page.tsx).
+// The same window edits a file, a folder or a group.
+//
+//   Upload files                                                                  ✕
+//   (1) Add files  (2) Name them and choose who can see them  (3) Press Upload
+//   Saving in  Course › Module › Topic › I Do › Theory › [Week 1]
+//   ┌─────────────────────────────────────────────────┬────────────────────────────┐
+//   │ ← Back  [Week 1]  2 items added                 │ How should these show?     │
+//   │ ┌ ⤒ Drop more files here, or [Choose files] ──┐ │ (•) Together, as one group │
+//   │ └─────────────────────────────────────────────┘ │ ( ) Separately, in Theory  │
+//   │ In Week 1 · 2 items                [New folder] │ Group name *               │
+//   │  [PDF] notes.pdf        PDF · 2.3 MB      ✎ 🗑   │ Description (optional)     │
+//   │  [PPT] lab.pptx         PPTX · 793 KB     ✎ 🗑   │ For students: Show, Download│
+//   └─────────────────────────────────────────────────┴────────────────────────────┘
+//   2 files as one group, Week 1 notes                       [Cancel] [Upload 2 files]
+//
+// Several files (or any folder) no longer turn into a group by themselves. The
+// window asks whether they go together as one group or each on its own, and
+// Upload waits for that answer. Orange marks only where you are, the chosen
+// answer and the button that uploads.
+import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  X, FolderPlus, File as FileIcon, Upload,
-  ChevronRight, CheckCircle2, AlertCircle, Home,
-  Pencil, Trash2, Eye, Download, ChevronDown,
-  FolderOpen, Plus,
+  AlertCircle, ArrowLeft, Check, CheckCircle2, ChevronRight, Download, Eye, FileText,
+  Files, Folder, FolderOpen, FolderPlus, Layers, Pencil, Plus, Trash2, Upload, X,
 } from "lucide-react";
 import type { HierarchyInfo } from "./Pagecreationmodal";
 import { getUploadErrorMessage } from "./uploadError";
@@ -14,33 +32,6 @@ import {
   buildAllowedRules, getFileExt, partitionFiles, fmtLimit,
   LEGACY_ALLOWED_TYPES, type MaxSizeByType,
 } from "./resourceFileFormats";
-
-/* ─── Design tokens — exact match with CourseSidebar ─────────────────────── */
-const T = {
-  bg: "#ffffff",
-  surface: "#ffffff",
-  surfaceEl: "#f8fafc",
-  surfaceHov: "#f4f5f7",
-  surfaceAct: "rgba(232,100,12,0.07)",
-  border: "#eef0f4",
-  borderSub: "#e5e7eb",
-  borderAcc: "rgba(232,100,12,0.22)",
-  acc: "#E8640C",
-  accDark: "#C8520A",
-  accLight: "rgba(232,100,12,0.09)",
-  accGlow: "rgba(232,100,12,0.18)",
-  accGrad: "linear-gradient(135deg,#F08243 0%,#E8640C 100%)",
-  text: "#0F172A",
-  textSub: "#334155",
-  textFaint: "#64748B",
-  textGhost: "#94A3B8",
-  green: "#059669",
-  greenLight: "rgba(5,150,105,0.09)",
-  red: "#DC2626",
-  redLight: "rgba(220,38,38,0.09)",
-  blue: "#2563EB",
-  font: "'Poppins','DM Sans','Segoe UI',sans-serif",
-};
 
 /* ─── Types ───────────────────────────────────────────────────────────────── */
 // `isExisting` flags folders that were seeded from the server (edit mode).
@@ -60,24 +51,32 @@ interface AssignedFile {
 
 interface ModalToast { msg: string; ok: boolean }
 
+/** How several new things are added: together as one group, or each on its own. */
+type Arrange = "group" | "separate";
+
 /* ─── Helpers ─────────────────────────────────────────────────────────────── */
 function fmtSize(bytes: number) {
-  if (!bytes) return "—";
+  if (!bytes) return "";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1048576).toFixed(1)} MB`;
 }
 
-function getExtColor(name: string) {
-  const ext = getFileExt(name);
-  const map: Record<string, string> = {
-    pdf: "#EF4444", ppt: "#F97316", pptx: "#F97316",
-    doc: "#2563EB", docx: "#2563EB",
-    mp4: "#0891B2", mov: "#0891B2", avi: "#0891B2",
-    png: "#7C3AED", jpg: "#7C3AED", jpeg: "#7C3AED",
-    txt: "#64748B", mp3: "#D97706", wav: "#D97706",
-  };
-  return { ext: ext || "file", color: map[ext] ?? T.acc };
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** "2 folders and 3 files", "1 file", "" */
+const countText = (folders: number, files: number) =>
+  [folders ? plural(folders, "folder") : "", files ? plural(files, "file") : ""].filter(Boolean).join(" and ");
+
+/** The real extension with its dot and case (".PDF"), or "". */
+function realExt(name: string) {
+  const i = name.lastIndexOf(".");
+  return i > 0 ? name.slice(i) : "";
+}
+
+/** `name` without `ext` at its end (any case). "1.ModifiedBinarySearch" keeps its dot. */
+function withoutExt(name: string, ext: string) {
+  return ext && name.toLowerCase().endsWith(ext.toLowerCase()) ? name.slice(0, -ext.length) : name;
 }
 
 function collectAllFolderPaths(folders: SessionFolder[], prefix: string[]): string[][] {
@@ -100,59 +99,265 @@ function getFoldersAtPath(folders: SessionFolder[], path: string[]): SessionFold
   return getFoldersAtPath(node.children, path.slice(1));
 }
 
-/* ─── Folder icon (minimal, matches sidebar tone) ────────────────────────── */
-const FolderIcon: React.FC<{ size?: number; color?: string }> = ({
-  size = 16, color = "#D97706",
-}) => (
-  <svg width={size} height={size * 0.85} viewBox="0 0 20 17" fill="none">
-    <path d="M1 3C1 1.9 1.9 1 3 1H8L10 3.5H17C18.1 3.5 19 4.4 19 5.5V14C19 15.1 18.1 16 17 16H3C1.9 16 1 15.1 1 14V3Z"
-      fill={color} opacity="0.90" />
-    <path d="M1 6H19V14C19 15.1 18.1 16 17 16H3C1.9 16 1 15.1 1 14V6Z"
-      fill={color} />
-    <path d="M1 6H19V8.5C19 8.5 13 10 10 10C7 10 1 8.5 1 8.5V6Z"
-      fill="rgba(255,255,255,0.15)" />
-  </svg>
-);
+/** "PDF, PPTX up to 90 MB · Images up to 20 MB" — types with the same limit share it. */
+function typesLine(types: { label: string; limit?: number }[]) {
+  const groups: { limit?: number; labels: string[] }[] = [];
+  for (const t of types) {
+    const g = groups.find(x => x.limit === t.limit);
+    if (g) g.labels.push(t.label);
+    else groups.push({ limit: t.limit, labels: [t.label] });
+  }
+  return groups.map(g => (g.limit ? `${g.labels.join(", ")} up to ${fmtLimit(g.limit)}` : g.labels.join(", "))).join(" · ");
+}
 
-/* ─── Toggle ──────────────────────────────────────────────────────────────── */
-const Toggle: React.FC<{
-  checked: boolean; onChange: (v: boolean) => void;
-  label: string; icon?: React.ReactNode; disabled?: boolean;
-}> = ({ checked, onChange, label, icon, disabled }) => (
-  <button
-    type="button"
-    onClick={() => !disabled && onChange(!checked)}
-    disabled={disabled}
-    style={{
-      display: "flex", alignItems: "center", gap: 8,
-      cursor: disabled ? "not-allowed" : "pointer",
-      opacity: disabled ? 0.45 : 1,
-      background: "none", border: "none", padding: 0, textAlign: "left",
-    }}
-  >
-    <div style={{
-      width: 32, height: 17, borderRadius: 9, flexShrink: 0, position: "relative",
-      background: checked ? T.acc : T.borderSub,
-      transition: "background 0.18s",
-      boxShadow: checked ? `0 0 0 2px ${T.accLight}` : "none",
-    }}>
-      <div style={{
-        position: "absolute", top: 2, left: checked ? 16 : 2,
-        width: 13, height: 13, borderRadius: 7,
-        background: "#fff", transition: "left 0.18s",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.22)",
-      }} />
-    </div>
-    <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-      {icon && <span style={{ color: checked ? T.acc : T.textGhost, display: "flex" }}>{icon}</span>}
-      <span style={{
-        fontFamily: T.font, fontSize: 11.5, fontWeight: 500,
-        color: checked ? T.textSub : T.textFaint,
-        userSelect: "none",
-      }}>{label}</span>
-    </div>
-  </button>
-);
+// A file's tile: its kind in plain letters, in one quiet colour.
+const KINDS: { exts: string[]; text: string }[] = [
+  { exts: ["mp4", "mov", "avi", "mkv", "webm"], text: "MP4" },
+  { exts: ["ppt", "pptx"], text: "PPT" },
+  { exts: ["pdf"], text: "PDF" },
+  { exts: ["png", "jpg", "jpeg", "gif", "webp", "svg"], text: "IMG" },
+  { exts: ["zip", "rar", "7z", "tar", "gz"], text: "ZIP" },
+  { exts: ["doc", "docx", "odt", "rtf", "txt"], text: "DOC" },
+  { exts: ["xls", "xlsx", "csv"], text: "XLS" },
+  { exts: ["mp3", "wav", "aac", "m4a", "ogg"], text: "MP3" },
+];
+
+function FileBadge({ ext }: { ext: string }) {
+  const k = KINDS.find(x => x.exts.includes(ext));
+  return <span className="fum-tile">{k?.text ?? (ext ? ext.slice(0, 4).toUpperCase() : <FileText size={16} />)}</span>;
+}
+
+function Spinner({ size = 14 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} className="fum-spin" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="2.5" />
+      <path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** An on/off row: what it does in plain words, then the switch. */
+function Switch({ checked, onChange, label, hint, icon, disabled }: {
+  checked: boolean; onChange: (v: boolean) => void; label: string; hint: string; icon: React.ReactNode; disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button" role="switch" aria-checked={checked} disabled={disabled}
+      className={`fum-switch${checked ? " fum-on" : ""}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="fum-switch-icon" aria-hidden="true">{icon}</span>
+      <span className="fum-switch-text"><b>{label}</b><span>{hint}</span></span>
+      <span className="fum-track" aria-hidden="true"><i /></span>
+    </button>
+  );
+}
+
+/* ─── Look ────────────────────────────────────────────────────────────────── */
+// Kalvi's quiet neutrals with the LMS orange kept for the few places that need
+// it — the same look as the "Create folders" window (FolderBuilderDialog).
+const CSS = `
+  .fum-root { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 24px; color: #17181b; font-family: inherit; }
+  .fum-root.fum-top { z-index: 202; }
+  .fum-root *, .fum-root *::before, .fum-root *::after { box-sizing: border-box; }
+  .fum-back { position: fixed; inset: 0; background: rgba(23,24,27,.38); backdrop-filter: blur(2px); }
+  .fum-panel { position: relative; display: flex; flex-direction: column; width: 100%; max-width: 1140px; height: min(780px, calc(100dvh - 48px)); background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 24px 80px rgba(23,24,27,.32), 0 0 0 1px rgba(23,24,27,.06); animation: fum-pop .16s ease-out; }
+  .fum-panel.fum-small { max-width: 520px; height: auto; }
+  @keyframes fum-pop { from { opacity: 0; transform: translateY(-6px) scale(.985); } to { opacity: 1; transform: none; } }
+
+  .fum-head { display: flex; align-items: flex-start; gap: 16px; padding: 20px 24px 16px; flex-shrink: 0; }
+  .fum-head > div { flex: 1; min-width: 0; }
+  .fum-head h2 { margin: 0; font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: -.01em; color: #17181b; overflow-wrap: anywhere; }
+  .fum-head p { margin: 4px 0 0; font-size: 14px; line-height: 21px; color: #45484f; }
+  .fum-head p b { font-weight: 600; color: #17181b; }
+  .fum-steps { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 9px 0 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 20px; color: #45484f; }
+  .fum-steps li { display: flex; align-items: center; gap: 8px; }
+  .fum-steps i { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex-shrink: 0; border-radius: 50%; background: #f2f1ee; font-style: normal; font-size: 11.5px; font-weight: 600; color: #45484f; }
+  .fum-steps b { font-weight: 600; color: #17181b; }
+  .fum-x { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex-shrink: 0; margin: -4px -6px 0 0; border: none; border-radius: 9px; background: transparent; color: #6b6f76; cursor: pointer; transition: background .1s, color .1s; }
+  .fum-x:hover:not(:disabled) { background: #f2f1ee; color: #17181b; }
+  .fum-x:disabled { opacity: .45; cursor: not-allowed; }
+
+  /* Where it is saved: the page's place, then the folders opened in here. */
+  .fum-where { display: flex; align-items: flex-start; gap: 12px; padding: 10px 24px; flex-shrink: 0; border-top: 1px solid #efeeea; border-bottom: 1px solid #efeeea; background: #fafaf8; }
+  .fum-where-label { flex-shrink: 0; font-size: 13px; line-height: 30px; font-weight: 500; color: #6b6f76; }
+  .fum-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; flex: 1; min-width: 0; font-size: 14px; line-height: 30px; color: #45484f; }
+  .fum-crumbs > svg { flex-shrink: 0; color: #a3a6ac; }
+  .fum-crumbs > span { display: inline-block; max-width: 100%; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fum-crumbs > span svg { margin-right: 5px; vertical-align: -2px; color: #6b6f76; }
+  .fum-crumbs > button { max-width: 280px; height: 30px; padding: 0 8px; border: none; border-radius: 7px; background: none; font: inherit; font-weight: 500; color: #17181b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; transition: background .1s; }
+  .fum-crumbs > button:hover:not(:disabled) { background: #efeeea; }
+  .fum-crumbs > b { display: inline-flex; align-items: center; gap: 6px; max-width: 320px; height: 30px; padding: 0 12px; border-radius: 999px; background: #fff3ea; font-weight: 600; color: #b84d08; }
+  .fum-crumbs > b svg { flex-shrink: 0; }
+  .fum-crumbs > b span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .fum-main { display: flex; flex: 1; min-height: 0; }
+
+  /* Left: the files. */
+  .fum-pane { display: flex; flex-direction: column; gap: 16px; flex: 1; min-width: 0; padding: 20px 24px 24px; overflow-y: auto; scrollbar-width: thin; }
+  .fum-title { display: flex; align-items: center; gap: 12px; min-height: 42px; }
+  .fum-title-icon { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; flex-shrink: 0; border-radius: 11px; background: #f2f1ee; color: #45484f; }
+  .fum-title-text { display: flex; flex-direction: column; min-width: 0; }
+  .fum-title-text h3 { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; color: #17181b; }
+  .fum-title-text h3 > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fum-title-text p { margin: 2px 0 0; font-size: 13px; color: #6b6f76; }
+
+  .fum-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 84px; padding: 14px; border: 2px dashed #e2e0db; border-radius: 12px; text-align: center; cursor: pointer; transition: border-color .1s, background .1s; }
+  .fum-drop:hover { border-color: #d3d1cb; background: #fafaf8; }
+  .fum-drop.fum-big { min-height: 240px; gap: 10px; padding: 28px 20px; }
+  .fum-drop.fum-on { border-color: #e8640c; background: #fff7f0; }
+  .fum-drop.fum-off { cursor: default; background: #fafaf8; }
+  .fum-drop-icon { display: flex; align-items: center; justify-content: center; width: 54px; height: 54px; border-radius: 50%; background: #f2f1ee; color: #45484f; }
+  .fum-drop.fum-on .fum-drop-icon { background: #ffe4d0; color: #e8640c; }
+  .fum-drop h4 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: #17181b; }
+  .fum-drop.fum-on h4 { color: #b84d08; }
+  .fum-drop-line { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; font-size: 14px; color: #45484f; }
+  .fum-drop-line > svg { color: #6b6f76; }
+  .fum-drop.fum-on .fum-drop-line { color: #b84d08; font-weight: 500; }
+  .fum-drop.fum-on .fum-drop-line > svg { color: #e8640c; }
+  .fum-drop-hint { font-size: 12.5px; line-height: 18px; color: #6b6f76; }
+  .fum-drop-where { font-size: 13px; color: #6b6f76; }
+  .fum-drop-where b { font-weight: 600; color: #17181b; }
+
+  .fum-cta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13.5px; color: #6b6f76; }
+  .fum-newfolder { display: flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid #e4e2dd; border-radius: 12px; background: #fff; }
+  .fum-newfolder .fum-tile { width: 36px; height: 36px; }
+
+  .fum-list-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 8px; }
+  .fum-list-head h4 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: #17181b; }
+  .fum-list-head > span { flex-shrink: 0; font-size: 13px; color: #8a8e95; }
+  .fum-list-head .fum-btn { margin-left: auto; }
+  .fum-list { margin: 0; padding: 0; list-style: none; border: 1px solid #e4e2dd; border-radius: 12px; overflow: hidden; }
+  .fum-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 10px 8px 14px; background: #fff; }
+  .fum-row + .fum-row { border-top: 1px solid #efeeea; }
+  .fum-row.fum-open { cursor: pointer; transition: background .1s; }
+  .fum-row.fum-open:hover { background: #f7f6f4; }
+  .fum-tile { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; flex-shrink: 0; border-radius: 9px; background: #f2f1ee; color: #45484f; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; }
+  .fum-info { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .fum-name-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .fum-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 21px; font-weight: 500; color: #17181b; }
+  .fum-name i { font-style: normal; font-weight: 400; color: #8a8e95; }
+  .fum-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 18px; color: #6b6f76; }
+  .fum-acts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .fum-rename { display: flex; align-items: center; gap: 6px; }
+  .fum-rename .fum-input { height: 34px; }
+  .fum-rename span { flex-shrink: 0; font-size: 14px; color: #8a8e95; }
+  .fum-new { display: inline-flex; align-items: center; flex-shrink: 0; height: 19px; padding: 0 8px; border-radius: 999px; background: #fff3ea; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: #b84d08; }
+  .fum-new.fum-old { background: #f2f1ee; color: #6b6f76; }
+
+  /* Right: the details. */
+  .fum-side { display: flex; flex-direction: column; width: 380px; flex-shrink: 0; border-left: 1px solid #efeeea; background: #fafaf8; overflow-y: auto; scrollbar-width: thin; }
+  .fum-sec { display: flex; flex-direction: column; gap: 8px; padding: 18px 20px; }
+  .fum-sec + .fum-sec { border-top: 1px solid #efeeea; }
+  .fum-sec h4, .fum-label { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #17181b; }
+  .fum-label span { font-weight: 400; color: #8a8e95; }
+  .fum-label em { font-style: normal; color: #b42318; }
+  .fum-hint { margin: 0; font-size: 12.5px; line-height: 18px; color: #6b6f76; }
+  .fum-error { margin: 0; font-size: 12.5px; line-height: 18px; font-weight: 500; color: #b42318; }
+  .fum-wait p { margin: 0; font-size: 13.5px; line-height: 20px; color: #6b6f76; }
+
+  .fum-options { display: flex; flex-direction: column; gap: 8px; }
+  .fum-opt { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid #e2e0db; border-radius: 12px; background: #fff; font: inherit; color: #17181b; text-align: left; cursor: pointer; transition: border-color .1s, box-shadow .1s; }
+  .fum-opt:hover:not(:disabled) { border-color: #c9c7c1; }
+  .fum-opt.fum-on { border-color: #e8640c; box-shadow: 0 0 0 3px rgba(232,100,12,.12); }
+  .fum-opt:disabled { opacity: .5; cursor: not-allowed; }
+  .fum-choice.fum-ask .fum-opt:not(.fum-on) { border-color: #e9a27a; }
+  .fum-radio { display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-top: 8px; flex-shrink: 0; border: 1.5px solid #c9c7c1; border-radius: 50%; background: #fff; }
+  .fum-opt.fum-on .fum-radio { border-color: #e8640c; }
+  .fum-radio i { width: 8px; height: 8px; border-radius: 50%; background: #e8640c; }
+  .fum-opt-icon { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; background: #f2f1ee; color: #45484f; }
+  .fum-opt-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .fum-opt-text b { font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+  .fum-opt-text span { font-size: 12.5px; line-height: 18px; color: #6b6f76; }
+
+  .fum-note { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid #e4e2dd; border-radius: 10px; background: #fff; font-size: 13px; line-height: 19px; color: #45484f; }
+  .fum-note > svg { flex-shrink: 0; margin-top: 2px; color: #6b6f76; }
+  .fum-note span svg, .fum-crumbs > span svg { display: inline-block; vertical-align: -2px; }
+  .fum-more { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; height: 34px; padding: 0 10px; margin-left: -10px; border: none; border-radius: 8px; background: none; font: inherit; font-size: 14px; font-weight: 500; color: #17181b; white-space: nowrap; cursor: pointer; }
+  .fum-more:hover:not(:disabled) { background: #efeeea; }
+  .fum-more:disabled { opacity: .45; cursor: not-allowed; }
+  .fum-more span { font-weight: 400; color: #8a8e95; }
+  .fum-more:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(232,100,12,.28); }
+
+  .fum-input { height: 40px; width: 100%; min-width: 0; padding: 0 12px; border: 1px solid #e2e0db; border-radius: 8px; background: #fff; font: inherit; font-size: 14px; color: #17181b; outline: none; transition: border-color .1s, box-shadow .1s; }
+  .fum-input::placeholder { color: #8a8e95; }
+  .fum-input:focus { border-color: #e8640c; box-shadow: 0 0 0 3px rgba(232,100,12,.15); }
+  .fum-input:disabled { background: #fafaf8; color: #6b6f76; }
+  .fum-input.fum-bad { border-color: #b42318; }
+  .fum-input.fum-bad:focus { box-shadow: 0 0 0 3px rgba(180,35,24,.14); }
+  .fum-editor { border: 1px solid #e2e0db; border-radius: 8px; background: #fff; overflow: hidden; transition: border-color .1s, box-shadow .1s; }
+  .fum-editor:focus-within { border-color: #e8640c; box-shadow: 0 0 0 3px rgba(232,100,12,.15); }
+
+  .fum-switch { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 1px solid #e4e2dd; border-radius: 10px; background: #fff; font: inherit; color: #17181b; text-align: left; cursor: pointer; transition: border-color .1s; }
+  .fum-switch:hover:not(:disabled) { border-color: #c9c7c1; }
+  .fum-switch:disabled { opacity: .5; cursor: not-allowed; }
+  .fum-switch-icon { display: flex; flex-shrink: 0; color: #6b6f76; }
+  .fum-switch-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .fum-switch-text b { font-size: 14px; line-height: 20px; font-weight: 500; }
+  .fum-switch-text span { font-size: 12.5px; line-height: 18px; color: #6b6f76; }
+  .fum-track { position: relative; width: 36px; height: 20px; flex-shrink: 0; border-radius: 99px; background: #d6d4ce; transition: background .15s; }
+  .fum-track i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+  .fum-switch.fum-on .fum-track { background: #e8640c; }
+  .fum-switch.fum-on .fum-track i { transform: translateX(16px); }
+
+  .fum-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 14px 24px; flex-shrink: 0; border-top: 1px solid #efeeea; background: #fafaf8; }
+  .fum-sum { margin-right: auto; min-width: 0; font-size: 14px; color: #6b6f76; overflow-wrap: anywhere; }
+  .fum-sum b { font-weight: 600; color: #17181b; }
+  .fum-foot .fum-left { margin-right: auto; }
+
+  .fum-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 14px; flex-shrink: 0; border: 1px solid #e2e0db; border-radius: 8px; background: #fff; font: inherit; font-size: 14px; font-weight: 500; color: #17181b; white-space: nowrap; cursor: pointer; user-select: none; transition: background .1s, border-color .1s, color .1s; }
+  .fum-btn:hover:not(:disabled) { background: #f7f6f4; border-color: #d3d1cb; }
+  .fum-btn:disabled { opacity: .45; cursor: not-allowed; }
+  .fum-btn:focus-visible, .fum-x:focus-visible, .fum-crumbs > button:focus-visible, .fum-opt:focus-visible, .fum-switch:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(232,100,12,.28); }
+  .fum-btn.fum-tall { height: 40px; }
+  .fum-btn.fum-lg { height: 40px; padding: 0 18px; }
+  .fum-btn.fum-sm { height: 32px; padding: 0 10px; font-size: 13px; }
+  .fum-btn.fum-primary { border-color: #e8640c; background: #e8640c; font-weight: 600; color: #fff; }
+  .fum-btn.fum-primary:hover:not(:disabled) { border-color: #cf570a; background: #cf570a; }
+  .fum-btn.fum-danger { color: #b42318; }
+  .fum-btn.fum-danger:hover:not(:disabled) { background: #fdf0ee; border-color: rgba(180,35,24,.35); }
+  .fum-btn.fum-danger-solid { border-color: #b42318; background: #b42318; font-weight: 600; color: #fff; }
+  .fum-btn.fum-danger-solid:hover:not(:disabled) { border-color: #96190f; background: #96190f; }
+  .fum-btn.fum-icon { width: 32px; height: 32px; padding: 0; border-color: transparent; background: transparent; color: #6b6f76; }
+  .fum-btn.fum-icon:hover:not(:disabled) { background: #f2f1ee; border-color: transparent; color: #17181b; }
+  .fum-btn.fum-icon.fum-bin:hover:not(:disabled) { background: #fdf0ee; color: #b42318; }
+
+  .fum-busy { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; background: rgba(255,255,255,.96); text-align: center; }
+  .fum-busy > svg { color: #e8640c; }
+  .fum-busy > svg.fum-ok { color: #15803d; }
+  .fum-busy h3 { margin: 8px 0 0; font-size: 15px; font-weight: 600; color: #17181b; overflow-wrap: anywhere; }
+  .fum-busy p { margin: 0; font-size: 13.5px; color: #6b6f76; }
+  .fum-prog { width: 100%; max-width: 420px; margin-top: 14px; text-align: left; }
+  .fum-prog-top { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: #45484f; }
+  .fum-prog-top span:last-child { color: #6b6f76; font-variant-numeric: tabular-nums; }
+  .fum-bar { height: 6px; margin-top: 6px; border-radius: 99px; background: #f2f1ee; overflow: hidden; }
+  .fum-bar i { display: block; height: 100%; border-radius: 99px; background: #e8640c; transition: width .3s; }
+  .fum-bar.fum-done i { background: #15803d; }
+  .fum-spin { animation: fum-spin .8s linear infinite; }
+  @keyframes fum-spin { to { transform: rotate(360deg); } }
+
+  .fum-toast { position: absolute; left: 50%; bottom: 84px; z-index: 6; display: flex; align-items: center; gap: 9px; width: max-content; max-width: calc(100% - 32px); padding: 10px 14px; border-radius: 10px; background: #17181b; font-size: 13.5px; line-height: 19px; color: #fff; box-shadow: 0 10px 30px rgba(23,24,27,.25); transform: translateX(-50%); animation: fum-pop .16s ease-out; }
+  .fum-toast svg { flex-shrink: 0; color: #4ade80; }
+  .fum-toast.fum-bad svg { color: #fca5a5; }
+
+  /* No room for two columns: the details follow the files. */
+  @media (max-width: 900px) {
+    .fum-main { flex-direction: column; overflow-y: auto; }
+    .fum-pane { flex: none; overflow: visible; }
+    .fum-side { width: auto; border-left: none; border-top: 1px solid #efeeea; overflow: visible; }
+  }
+  @media (max-width: 600px) {
+    .fum-root { padding: 0; }
+    .fum-panel:not(.fum-small) { height: 100dvh; max-width: none; border-radius: 0; }
+    .fum-root.fum-top { padding: 12px; }
+    .fum-head, .fum-where, .fum-pane, .fum-foot, .fum-sec { padding-left: 14px; padding-right: 14px; }
+    .fum-steps { gap: 4px 14px; font-size: 13px; }
+    .fum-crumbs > .fum-far { display: none; }
+    .fum-sum { flex-basis: 100%; }
+    .fum-toast { bottom: 128px; }
+    .fum-list-head { flex-wrap: wrap; }
+  }
+`;
 
 /* ─── Props ───────────────────────────────────────────────────────────────── */
 export interface UploadOptions {
@@ -175,9 +380,9 @@ export interface FileUploadModalProps {
   onSuccess?: () => void;
 
   // When the modal is opened via "Add files to this group", parentGroupName
-  // carries the existing group's display name so the breadcrumb can show
-  // "Root › <Group Name>" instead of just "Root", and so newly-uploaded files
-  // can be stamped with the SAME groupName as the rest of the group.
+  // carries the existing group's display name so the path line can show the
+  // group, and so newly-uploaded files can be stamped with the SAME groupName
+  // as the rest of the group.
   parentGroupName?: string;
   isLoading?: boolean;
   hierarchyInfo?: HierarchyInfo;
@@ -192,7 +397,7 @@ export interface FileUploadModalProps {
   //   `path` is the parent folder path (relative to the modal root); omit for root.
   // initialFolders: flat list of folders that already exist on the server,
   //   reconstructed into a nested tree on open.
-  // onDeleteFile: fired when the user removes an existing file row/chip.
+  // onDeleteFile: fired when the user removes an existing file row.
   initialFiles?: Array<{ name: string; size?: string | number; path?: string[] }>;
   initialFolders?: Array<{ name: string; path: string[] }>;
   onDeleteFile?: (name: string, path: string[]) => void;
@@ -202,10 +407,9 @@ export interface FileUploadModalProps {
   onDeleteFolder?: (name: string, path: string[]) => void;
   /**
    * Course Setup config keys this course enabled — e.g. `["ppt", "pdf"]`.
-   * Drives the accepted-type chips, the browse dialog's filter and the
-   * drag & drop validation, so a type the course didn't enable cannot be
-   * added by any route. Omitted (legacy course with no saved config) →
-   * LEGACY_ALLOWED_TYPES.
+   * Drives the accepted types, the browse dialog's filter and the drag & drop
+   * validation, so a type the course didn't enable cannot be added by any
+   * route. Omitted (legacy course with no saved config) → LEGACY_ALLOWED_TYPES.
    */
   allowedTypes?: string[];
   /**
@@ -215,6 +419,14 @@ export interface FileUploadModalProps {
    * the map are unlimited.
    */
   maxSizeByType?: MaxSizeByType;
+  /**
+   * Where the window saves, before any folder: course › module › … › tab ›
+   * element. A target group and the page's folders (currentFolderPath) follow
+   * it in the "Saving in" line.
+   */
+  placeTrail?: string[];
+  /** What an edit is of: sets the window's title and the name's label. */
+  editKind?: "file" | "folder" | "group";
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -229,6 +441,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
   initialShowToStudent, initialAllowDownload,
   initialFiles, initialFolders, onDeleteFile, onDeleteFolder, onSuccess,
   allowedTypes, maxSizeByType,
+  placeTrail, editKind,
 }) => {
 
   // The single gate every entry route checks: the <input accept>, the browse
@@ -252,6 +465,8 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
   const [selectedFolderPath, setSelectedFolderPath] = useState<string[]>([]);
   const [showFolderInput, setShowFolderInput] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+  const [folderError, setFolderError] = useState("");
+  const [renamingFolder, setRenamingFolder] = useState<{ name: string; value: string } | null>(null);
   const [assignedFiles, setAssignedFiles] = useState<AssignedFile[]>([]);
   const [showCloseWarning, setShowCloseWarning] = useState(false);
   const [modalToast, setModalToast] = useState<ModalToast | null>(null);
@@ -259,7 +474,15 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
   const [allowDownload, setAllowDownload] = useState(false);
   const [progressStep, setProgressStep] = useState("");
   const [creationDone, setCreationDone] = useState(false);
-  // Pending X-click awaiting Yes/No confirmation. Captures everything needed
+  // Several new things at once: together as one group, or each on its own.
+  // Nothing is picked for the trainer — Upload waits until they answer.
+  const [arrange, setArrange] = useState<Arrange | null>(null);
+  const [arrangeError, setArrangeError] = useState(false);
+  // The description's editor (with its big toolbar) opens on request.
+  const [descOpen, setDescOpen] = useState(false);
+  // Saved items removed in this edit (deleted on Save changes).
+  const [removedSaved, setRemovedSaved] = useState(0);
+  // Pending remove awaiting Yes/No confirmation. Captures everything needed
   // to perform the removal on Yes — id for files, path+name for folders, plus
   // an isExisting flag so the parent is only notified for server-side items.
   const [confirmRemove, setConfirmRemove] = useState<
@@ -272,30 +495,55 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const dropRef = useRef<HTMLDivElement>(null);
+  const arrangeRef = useRef<HTMLDivElement>(null);
+  const dragDepth = useRef(0);
+  // The name the window filled in from the first file; it follows the first
+  // file until the trainer types a name of their own.
+  const autoNameRef = useRef("");
+  const escRef = useRef<() => void>(() => { });
 
   const showModalToast = useCallback((msg: string, ok: boolean) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setModalToast({ msg, ok });
-    toastTimer.current = setTimeout(() => setModalToast(null), 3000);
+    toastTimer.current = setTimeout(() => setModalToast(null), 3200);
   }, []);
 
   const hasWork = editMode ? !!fileName.trim() : (assignedFiles.length > 0 || sessionFolders.length > 0);
   const hasFolders = sessionFolders.length > 0;
   const busy = isSubmitting || isLoading;
-  const done = uploadProgress === 100;
+  const newFileCount = assignedFiles.filter(af => !af.isExisting).length;
+  const newFolderCount = collectAllFolderPaths(sessionFolders, []).length;
+
+  // What an edit can really save. A folder or a group keeps only its name (the
+  // server stores no description for them); their description and settings
+  // used to be shown and then quietly dropped. In both, the student settings
+  // go with the files added now. Editing one file, a file added is its new
+  // version.
+  const singleFileEdit = editMode && editKind === "file";
+  const holderEdit = editMode && (editKind === "folder" || editKind === "group");
+  // Several new things at once → the trainer says how they show.
+  const several = !editMode && (hasFolders || assignedFiles.length > 1);
+  const separate = several && arrange === "separate";
 
   const lvFolders = getFoldersAtPath(sessionFolders, selectedFolderPath);
   const lvFiles = assignedFiles.filter(af => af.targetPath.join("/") === selectedFolderPath.join("/"));
   const isEmpty = lvFolders.length === 0 && lvFiles.length === 0;
 
-  /* ESC */
+  /* Esc: closes what is on top — a question first, then the window. */
   useEffect(() => {
     if (!isOpen) return;
-    const h = (e: KeyboardEvent) => { if (e.key === "Escape") handleClose(); };
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") escRef.current(); };
     document.addEventListener("keydown", h);
     return () => document.removeEventListener("keydown", h);
-  }, [isOpen, hasWork]);
+  }, [isOpen]);
+
+  /* The page behind does not scroll while the window is open. */
+  useEffect(() => {
+    if (!isOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [isOpen]);
 
   /* Reset / seed */
   useEffect(() => {
@@ -303,11 +551,14 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       setFileName(""); setFileDescription(""); setNameError("");
       setIsDragOver(false); setIsSubmitting(false); setUploadProgress(0);
       setSessionFolders([]); setSelectedFolderPath([]);
-      setShowFolderInput(false); setNewFolderName("");
+      setShowFolderInput(false); setNewFolderName(""); setFolderError(""); setRenamingFolder(null);
       setAssignedFiles([]); setShowCloseWarning(false); setModalToast(null);
       setShowToStudent(true); setAllowDownload(false);
       setProgressStep(""); setCreationDone(false);
       setConfirmRemove(null);
+      setArrange(null); setArrangeError(false); setRemovedSaved(0); setDescOpen(false);
+      dragDepth.current = 0;
+      autoNameRef.current = "";
       if (toastTimer.current) clearTimeout(toastTimer.current);
     } else if (editMode) {
       if (initialFileName !== undefined) setFileName(initialFileName);
@@ -316,10 +567,9 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       if (initialAllowDownload !== undefined) setAllowDownload(initialAllowDownload);
 
       // ── Always pre-populate the explorer with existing data ─────────────────
-      // The explorer should mirror what the user would see after a fresh upload —
+      // The explorer mirrors what the user would see after a fresh upload —
       // folder rows for every existing folder, file rows for every existing file,
-      // regardless of whether the resource is a single file or a group. The
-      // single-file chip above the drop zone is shown IN ADDITION to the row.
+      // regardless of whether the resource is a single file or a group.
 
       // Rebuild SessionFolder tree from the flat [{name,path}] list.
       // Sort by path depth ascending so each parent exists before its child.
@@ -343,7 +593,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
 
       // Seed assignedFiles from initialFiles with isExisting=true.
       // We construct a placeholder File (no bytes) and override `size` so the
-      // row's existing fmtSize(af.file.size) display still works.
+      // row's size display still works.
       if (initialFiles && initialFiles.length) {
         const seeded: AssignedFile[] = initialFiles.map((f, i) => {
           const placeholder = new File([], f.name);
@@ -371,20 +621,25 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
     }
   }, [isOpen]);
 
-  /* Auto-fill name — from the first file, for one file or several. Picking two
-     files one at a time already kept the first one's name as the group name,
-     while picking both at once left it blank and Upload refused; the same
-     files now get the same (editable) name however they were added. */
+  /* The name, filled in from the first file. An edit keeps its own name (and
+     takes the first file's only when it has none, as before); a new upload's
+     name follows the first file until the trainer types one of their own, so
+     removing that file does not leave its name behind. */
   useEffect(() => {
-    if (assignedFiles.length >= 1 && !hasFolders && !fileName) {
-      const n = assignedFiles[0].file.name;
-      setFileName(n.includes(".") ? n.slice(0, n.lastIndexOf(".")) : n);
-    } else if (assignedFiles.length === 0 && !hasFolders && !editMode) {
-      setFileName("");
+    const first = assignedFiles[0]?.file.name ?? "";
+    const base = first.includes(".") ? first.slice(0, first.lastIndexOf(".")) : first;
+    if (editMode) {
+      if (assignedFiles.length >= 1 && !hasFolders && !fileName) setFileName(base);
+      return;
     }
-  }, [assignedFiles.length, hasFolders, editMode]);
+    if (hasFolders) return;
+    if (fileName === "" || fileName === autoNameRef.current) {
+      autoNameRef.current = base;
+      if (fileName !== base) setFileName(base);
+    }
+  }, [assignedFiles, hasFolders, editMode]);
 
-  /* Focus folder input */
+  /* Focus the new folder's name box */
   useEffect(() => {
     if (showFolderInput) setTimeout(() => folderInputRef.current?.focus(), 60);
   }, [showFolderInput]);
@@ -411,6 +666,17 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       };
       return rename(prev, atPath);
     });
+    // The files inside move with their folder. (They used to keep the old
+    // name in their path, dropped out of sight, and their upload failed with
+    // "Folder not found".)
+    const from = [...atPath, oldName].join("/");
+    setAssignedFiles(prev => prev.map(af => {
+      const p = af.targetPath.join("/");
+      if (p !== from && !p.startsWith(from + "/")) return af;
+      const tp = [...af.targetPath];
+      tp[atPath.length] = newName;
+      return { ...af, targetPath: tp };
+    }));
   }, []);
 
   const deleteFolderAtPath = useCallback((atPath: string[], name: string) => {
@@ -433,6 +699,18 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
     const { allowed, blockedMessage } = partitionFiles(incoming, allowedRules);
     if (blockedMessage) showModalToast(blockedMessage, false);
     if (!allowed.length) return;
+    // Editing one file: only one new version — a second pick takes the place of
+    // the first. (The page used only the first of several and dropped the rest.)
+    if (singleFileEdit) {
+      const f = allowed[0];
+      setAssignedFiles(prev => [...prev.filter(af => af.isExisting), {
+        id: `af-${Date.now()}-${Math.random()}`,
+        file: f, targetPath: snap,
+        displayName: f.name, isEditingName: false, editNameValue: f.name,
+      }]);
+      if (allowed.length > 1) showModalToast("Only one file can be the new version, so the first one was kept.", false);
+      return;
+    }
     setAssignedFiles(prev => {
       const existing = new Set(prev.map(af => af.targetPath.join("/") + "::" + af.file.name + af.file.size));
       return [...prev, ...allowed
@@ -443,19 +721,47 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
           displayName: f.name, isEditingName: false, editNameValue: f.name,
         }))];
     });
-  }, [selectedFolderPath, showModalToast, allowedRules]);
+  }, [selectedFolderPath, showModalToast, allowedRules, singleFileEdit]);
 
-  const startEdit = (id: string) => setAssignedFiles(prev => prev.map(af => af.id === id ? { ...af, isEditingName: true, editNameValue: af.displayName } : af));
+  // A file's name is edited without its extension, which stays as it is.
+  const startEdit = (id: string) => setAssignedFiles(prev => prev.map(af => af.id === id
+    ? { ...af, isEditingName: true, editNameValue: withoutExt(af.displayName, realExt(af.file.name)) }
+    : af));
   const updateEdit = (id: string, v: string) => setAssignedFiles(prev => prev.map(af => af.id === id ? { ...af, editNameValue: v } : af));
-  const commitEdit = (id: string) => setAssignedFiles(prev => prev.map(af => af.id === id ? { ...af, isEditingName: false, displayName: af.editNameValue.trim() || af.displayName } : af));
+  const commitEdit = (id: string) => setAssignedFiles(prev => prev.map(af => {
+    if (af.id !== id || !af.isEditingName) return af;
+    const ext = realExt(af.file.name);
+    const base = withoutExt(af.editNameValue.trim(), ext).trim();
+    return { ...af, isEditingName: false, displayName: base ? base + ext : af.displayName };
+  }));
   const cancelEdit = (id: string) => setAssignedFiles(prev => prev.map(af => af.id === id ? { ...af, isEditingName: false } : af));
   const removeFile = (id: string) => setAssignedFiles(prev => prev.filter(af => af.id !== id));
 
-  // Runs the actual removal after the user clicks Yes on the confirmation
-  // dialog. For files: updates assignedFiles + notifies parent for existing
-  // ones. For folders: cascade-removes the SessionFolder subtree + nested
-  // files from local state, then notifies parent for existing ones. Parent
-  // queues the deletion and only persists it when Save Changes is clicked.
+  // A new file goes at once (it is only in this window). Saved items, and new
+  // folders with something in them, ask first.
+  const askRemoveFile = (af: AssignedFile) => {
+    if (busy) return;
+    if (!af.isExisting) { removeFile(af.id); return; }
+    setConfirmRemove({ kind: "file", id: af.id, name: af.displayName, path: af.targetPath, isExisting: true });
+  };
+  const filesUnder = (path: string[]) => {
+    const p = path.join("/");
+    return assignedFiles.filter(af => { const t = af.targetPath.join("/"); return t === p || t.startsWith(p + "/"); }).length;
+  };
+  const askRemoveFolder = (folder: SessionFolder) => {
+    if (busy) return;
+    if (!folder.isExisting && folder.children.length === 0 && filesUnder([...selectedFolderPath, folder.name]) === 0) {
+      deleteFolderAtPath(selectedFolderPath, folder.name);
+      return;
+    }
+    setConfirmRemove({ kind: "folder", name: folder.name, path: selectedFolderPath, isExisting: !!folder.isExisting });
+  };
+
+  // Runs the actual removal after the user confirms. For files: updates
+  // assignedFiles + notifies parent for existing ones. For folders:
+  // cascade-removes the SessionFolder subtree + nested files from local state,
+  // then notifies parent for existing ones. Parent queues the deletion and
+  // only persists it when Save Changes is clicked.
   const performConfirmedRemoval = () => {
     if (!confirmRemove) return;
     if (confirmRemove.kind === "file") {
@@ -470,58 +776,133 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       }
       showModalToast(`"${confirmRemove.name}" removed`, true);
     }
+    if (confirmRemove.isExisting) setRemovedSaved(n => n + 1);
     setConfirmRemove(null);
   };
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault(); setIsDragOver(false);
-    addFiles(Array.from(e.dataTransfer.files));
-  };
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     addFiles(Array.from(e.target.files || []));
     e.target.value = "";
   };
 
+  /* Files dropped anywhere on the window go to the open folder. */
+  const noTypes = allowedRules.chips.length === 0;
+  const isFileDrag = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+  const onDragEnter = (e: React.DragEvent) => {
+    if (!isFileDrag(e) || busy) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setIsDragOver(true);
+  };
+  const onDragOver = (e: React.DragEvent) => {
+    if (!isFileDrag(e) || busy) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = noTypes ? "none" : "copy";
+  };
+  const onDragLeave = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setIsDragOver(false);
+  };
+  const onDrop = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setIsDragOver(false);
+    if (busy || noTypes) return;
+    addFiles(Array.from(e.dataTransfer.files));
+  };
+
+  const closeFolderInput = () => { setShowFolderInput(false); setNewFolderName(""); setFolderError(""); };
+
+  const badFolderName = (name: string, except?: string) => {
+    if (/[\\/]/.test(name)) return "A folder name can't have / or \\ in it.";
+    if (lvFolders.some(f => f.name !== except && f.name.toLowerCase() === name.toLowerCase())) return `There is already a folder named "${name}" here.`;
+    return "";
+  };
+
   const handleCreateFolder = () => {
     const name = newFolderName.trim();
     if (!name) return;
+    const bad = badFolderName(name);
+    if (bad) { setFolderError(bad); return; }
     addFolderToSession(name, selectedFolderPath);
-    setNewFolderName("");
-    setShowFolderInput(false);
-    showModalToast(`"${name}" folder created`, true);
+    closeFolderInput();
+    showModalToast(`Folder "${name}" added — open it to put files inside`, true);
   };
 
-  const navigateInto = (name: string) => setSelectedFolderPath(prev => [...prev, name]);
-  const navigateTo = (i: number) => setSelectedFolderPath(prev => i < 0 ? [] : prev.slice(0, i + 1));
+  const commitFolderRename = () => {
+    if (!renamingFolder) return;
+    const { name, value } = renamingFolder;
+    const next = value.trim();
+    setRenamingFolder(null);
+    if (!next || next === name) return;
+    const bad = badFolderName(next, name);
+    if (bad) { showModalToast(bad, false); return; }
+    renameFolderAtPath(selectedFolderPath, name, next);
+  };
+
+  const navigateInto = (name: string) => {
+    closeFolderInput(); setRenamingFolder(null);
+    setSelectedFolderPath(prev => [...prev, name]);
+  };
+  const navigateTo = (i: number) => {
+    closeFolderInput(); setRenamingFolder(null);
+    setSelectedFolderPath(prev => i < 0 ? [] : prev.slice(0, i + 1));
+  };
+
+  const pickArrange = (value: Arrange) => {
+    setArrange(value);
+    setArrangeError(false);
+    // A group needs a name: put the cursor there, ready to type over.
+    if (value === "group") setTimeout(() => { nameInputRef.current?.focus(); nameInputRef.current?.select(); }, 30);
+  };
+
+  // An edit asks before closing only when something changed.
+  const plainText = (html: string) => html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
+  const editChanged = editMode && (
+    newFileCount > 0 || newFolderCount > 0 || removedSaved > 0
+    || fileName.trim() !== (initialFileName ?? "").trim()
+    || (!holderEdit && (
+      plainText(fileDescription) !== plainText(initialDescription ?? "")
+      || showToStudent !== (initialShowToStudent ?? true)
+      || allowDownload !== (initialAllowDownload ?? false)
+    ))
+  );
 
   const handleClose = () => {
     if (isSubmitting) return;
-    const hasPending = assignedFiles.length > 0 || sessionFolders.length > 0;
+    const hasPending = editMode ? editChanged : (assignedFiles.length > 0 || sessionFolders.length > 0);
     hasPending ? setShowCloseWarning(true) : onClose();
   };
   const handleForceClose = () => { setShowCloseWarning(false); onClose(); };
 
   const handleSubmit = async () => {
-
+    if (busy) return;
     if (!editMode && !assignedFiles.length && !hasFolders) return;
-    if (!fileName.trim()) {
-      const msg = editMode ? "Name is required." : (hasFolders || assignedFiles.length > 1 ? "Group name required." : "File name required.");
+
+    // Several new things: Upload waits until the trainer says how they show.
+    if (several && !arrange) {
+      setArrangeError(true);
+      arrangeRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      showModalToast("First choose how these show to students", false);
+      return;
+    }
+
+    // Separate files keep their own names; everything else needs one.
+    if (!separate && !fileName.trim()) {
+      const msg = editMode ? "Name is required." : (several ? "Group name required." : "File name required.");
       setNameError(msg);
-      // The name field sits at the TOP of the scrolling body, so with a few
-      // files queued it is scrolled out of view and the click looked dead —
-      // bring it back, put the cursor in it, and say why in the footer toast.
+      // The name sits in the details column, which may be scrolled away —
+      // bring it back, put the cursor in it, and say why.
       nameInputRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
       nameInputRef.current?.focus({ preventScroll: true });
-      showModalToast(
-        hasFolders || assignedFiles.length > 1
-          ? "Enter a group name for these files to upload them"
-          : msg,
-        false
-      );
+      showModalToast(several ? "Enter a group name for these files to upload them" : msg, false);
       return;
     }
 
     setNameError("");
+    setArrangeError(false);
     setIsSubmitting(true);
     setUploadProgress(0);
     setProgressStep("Starting…");
@@ -538,14 +919,16 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       setProgressStep("Saving…");
       const metaOpts: UploadOptions = { showToStudent, allowDownload, createdAt: new Date().toISOString() };
       await onSubmit([], fileName.trim(), fileDescription.trim(), [...currentFolderPath], () => { }, metaOpts);
-      // Second one (main upload path):
       setUploadProgress(100); setProgressStep("All done!"); setCreationDone(true);
       setTimeout(() => { setIsSubmitting(false); if (onSuccess) onSuccess(); else onClose(); }, 500);
       return;
     }
 
-    const capturedGroupName = fileName.trim();
-    const capturedDescription = fileDescription.trim();
+    // "Separately": no group name goes out, so the page neither groups nor
+    // renames the files — each keeps the name shown in its row.
+    const capturedGroupName = separate ? "" : fileName.trim();
+    // A folder or group edit shows no description, so none goes with its new files.
+    const capturedDescription = holderEdit ? "" : fileDescription.trim();
     const capturedBasePath = [...currentFolderPath];
     const capturedFolderPaths = collectAllFolderPaths(sessionFolders, []);
 
@@ -568,9 +951,13 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
 
     const validParentGroupId = typeof parentGroupId === "string" && parentGroupId.length > 0 ? parentGroupId : undefined;
     const isAddingToExisting = !!validParentGroupId;
-    const isGroupScenario = hasFolders || assignedFiles.length > 1;
-    // When multiple files/folders are added to an existing group, create a NEW
-    // sub-group instead of dumping them all directly into the parent group.
+    // Grouped only when the trainer chose "Together". An edit adds its new files
+    // where it is — into the folder being edited, or straight into the group
+    // being edited — never into a new group. (It used to wrap them in a new
+    // group named after the folder or group, because the saved files counted.)
+    const isGroupScenario = !editMode && !separate && (hasFolders || assignedFiles.length > 1);
+    // When multiple files/folders are added to an existing group as a group, they
+    // become a NEW sub-group instead of going straight into the parent group.
     const isSubGroupScenario = isAddingToExisting && isGroupScenario && !!capturedGroupName;
     const effectiveGroupId = isSubGroupScenario
       ? crypto.randomUUID()
@@ -578,10 +965,10 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
 
     // groupName resolution:
     //   - isSubGroupScenario: the user-typed name becomes the sub-group name.
-    //   - isAddingToExisting (single file): stamp the EXISTING group's name so
-    //     the new file shares the same groupName as the rest of the group.
+    //   - isAddingToExisting (one file, or "Straight into" the group): stamp the
+    //     EXISTING group's name so the new files share the group's groupName.
     //   - new group scenario: use the user-typed name as the new group's name.
-    //   - single-file standalone: no groupName.
+    //   - standalone (one file, or "Separately"): no groupName.
     const uploadOptions: UploadOptions = {
       showToStudent, allowDownload,
       createdAt: new Date().toISOString(),
@@ -597,6 +984,25 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       outerGroupId: isSubGroupScenario ? validParentGroupId : undefined,
     };
 
+    // The name the page gets with each upload. A folder edit sends the folder's
+    // OLD name while things go up — the page renames the folder with this name,
+    // and renaming first left the uploads aiming at a folder that was gone — and
+    // the new name follows in one last call below. Other edits send their name.
+    const nameChanged = fileName.trim() !== (initialFileName ?? "").trim();
+    // A new version of another type takes the name without the old type:
+    // "notes.pdf" replaced by a .pptx becomes "notes.pptx", not "notes.pdf.pptx".
+    const extOf = (n: string) => n.match(/\.[A-Za-z0-9]{1,8}$/)?.[0] ?? "";
+    const oldExt = extOf((initialFileName ?? "").trim());
+    const newVersion = singleFileEdit ? capturedFileGroups[0]?.files[0] : undefined;
+    const typedName = fileName.trim();
+    const fileEditName = newVersion && oldExt && extOf(newVersion.name).toLowerCase() !== oldExt.toLowerCase()
+      && typedName.toLowerCase().endsWith(oldExt.toLowerCase())
+      ? typedName.slice(0, -oldExt.length) : typedName;
+    const editName = editKind === "file" ? fileEditName : editKind ? typedName : (hasFolders ? "" : capturedGroupName);
+    const uploadNameArg = editMode
+      ? (editKind === "folder" ? (initialFileName ?? fileName).trim() : editName)
+      : (hasFolders ? "" : capturedGroupName);
+
     const totalTasks = capturedFolderPaths.length + capturedFileGroups.length;
     let completedTasks = 0;
     const finishTask = (label: string) => {
@@ -609,12 +1015,12 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       const fn = relPath[relPath.length - 1];
       setProgressStep(`Creating "${fn}"…`);
       const isTop = relPath.length === 1;
-        await onCreateFolder(fn, [...capturedBasePath, ...relPath.slice(0, -1)], {
-          createdAt: uploadOptions.createdAt,
-          parentGroupId: isTop ? effectiveGroupId : undefined,
-          groupName: isTop ? uploadOptions.groupName : undefined,
-          groupDescription: isTop ? uploadOptions.groupDescription : undefined,
-        });
+      await onCreateFolder(fn, [...capturedBasePath, ...relPath.slice(0, -1)], {
+        createdAt: uploadOptions.createdAt,
+        parentGroupId: isTop ? effectiveGroupId : undefined,
+        groupName: isTop ? uploadOptions.groupName : undefined,
+        groupDescription: isTop ? uploadOptions.groupDescription : undefined,
+      });
       finishTask(`"${fn}" created`);
     }
 
@@ -628,8 +1034,13 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
         groupName: filesAtRoot ? uploadOptions.groupName : undefined,
         groupDescription: filesAtRoot ? uploadOptions.groupDescription : undefined,
       };
-        await onSubmit(files, hasFolders ? "" : capturedGroupName, capturedDescription,
-          [...capturedBasePath, ...path], () => { }, perFileOpts);
+      // The bar moves while the bytes go up, not only after each request.
+      const before = completedTasks;
+      const onRequestProgress = (pct: number) => setUploadProgress(
+        Math.min(99, Math.round(((before + Math.max(0, Math.min(100, pct)) / 100) / Math.max(1, totalTasks)) * 100))
+      );
+      await onSubmit(files, uploadNameArg, capturedDescription,
+        [...capturedBasePath, ...path], onRequestProgress, perFileOpts);
       finishTask(files.length === 1 ? `"${files[0].name}" uploaded` : `${files.length} files uploaded`);
     }
 
@@ -647,16 +1058,17 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
     // So: in edit mode, if we reached this point without ever calling
     // onSubmit, fire it once with an empty file array. The parent's deletion
     // queue gets flushed; nothing new is uploaded.
-    if (editMode && capturedFileGroups.length === 0) {
+    // A renamed folder or group gets its new name here too, after its uploads.
+    if (editMode && (capturedFileGroups.length === 0 || (holderEdit && nameChanged))) {
       setProgressStep("Saving changes…");
-        await onSubmit(
-          [],
-          hasFolders ? "" : capturedGroupName,
-          capturedDescription,
-          [...capturedBasePath],
-          () => { },
-          uploadOptions,
-        );
+      await onSubmit(
+        [],
+        editName,
+        capturedDescription,
+        [...capturedBasePath],
+        () => { },
+        uploadOptions,
+      );
     }
 
     setUploadProgress(100); setProgressStep("All done!"); setCreationDone(true);
@@ -670,1148 +1082,603 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
     }
   };
 
+  escRef.current = () => {
+    if (isSubmitting) return;
+    if (confirmRemove) { setConfirmRemove(null); return; }
+    if (showCloseWarning) { setShowCloseWarning(false); return; }
+    handleClose();
+  };
+
   if (!isOpen) return null;
 
-  const totalFolders = collectAllFolderPaths(sessionFolders, []).length;
-  const totalAssigned = assignedFiles.length;
-  const isGroup = hasFolders || totalAssigned > 1;
+  /* ── Words for where things go ─────────────────────────────────────────── */
+  const inGroup = typeof parentGroupId === "string" && parentGroupId.length > 0;
+  const groupLabel = parentGroupName || "this group";
+  // Course › … › element, then the target group, then the page's folders.
+  // The last part is the window's own top level.
+  type Crumb = { label: string; group?: boolean };
+  const base: Crumb[] = [
+    ...(placeTrail ?? []).filter(Boolean).map(label => ({ label })),
+    ...(parentGroupName || inGroup ? [{ label: groupLabel, group: true }] : []),
+    ...currentFolderPath.filter(Boolean).map(label => ({ label })),
+  ];
+  if (!base.length) base.push({ label: "Top level" });
+  const far = base.slice(0, -1);
+  const top = base[base.length - 1];
+  const rootLabel = top.label;
+  const depth = selectedFolderPath.length;
+  const hereLabel = depth ? selectedFolderPath[depth - 1] : rootLabel;
+  const parentLabel = depth > 1 ? selectedFolderPath[depth - 2] : rootLabel;
+  const hereFolder = depth ? getFoldersAtPath(sessionFolders, selectedFolderPath.slice(0, -1)).find(f => f.name === hereLabel) : undefined;
+  const levelCount = lvFolders.length + lvFiles.length;
+  const hereMeta = depth
+    ? `${levelCount ? plural(levelCount, "item") : "Empty"} · inside ${parentLabel}`
+    : levelCount
+      ? (editMode ? plural(levelCount, "item") : `${plural(levelCount, "item")} added`)
+      : (editMode ? "Empty" : "Nothing added yet");
+
+  const work = countText(newFolderCount, newFileCount);
+  const isSingleFileEdit = editKind === "file";
+  const title = editMode
+    ? (editKind === "file" ? "Edit file" : editKind === "folder" ? "Edit folder" : editKind === "group" ? "Edit group" : "Edit")
+    : inGroup ? `Add files to ${groupLabel}` : "Upload files";
+  const stepWord = newFolderCount > 0 ? "Create & upload" : "Upload";
+  const uploadLabel = editMode
+    ? (busy ? "Saving…" : "Save changes")
+    : busy ? "Uploading…"
+      : newFolderCount > 0 && newFileCount > 0 ? "Create & upload"
+        : newFolderCount > 0 ? `Create ${plural(newFolderCount, "folder")}`
+          : newFileCount > 1 ? `Upload ${newFileCount} files` : "Upload";
+
+  const showName = editMode || (hasWork && (!several || arrange === "group"));
+  const hasDesc = !!plainText(fileDescription) || /<img/i.test(fileDescription);
+  const showDesc = editMode ? !holderEdit : (hasWork && (!several || arrange !== null));
+  const nameLabel = editMode
+    ? (editKind === "file" ? "File name" : editKind === "folder" ? "Folder name" : editKind === "group" ? "Group name" : "Name")
+    : several ? "Group name" : "File name";
+  // A new version of another type changes the file's type (see fileEditName).
+  const extOfName = (n: string) => n.match(/\.[A-Za-z0-9]{1,8}$/)?.[0] ?? "";
+  const versionExt = singleFileEdit ? extOfName(assignedFiles.find(af => !af.isExisting)?.file.name ?? "") : "";
+  const typeChanges = !!versionExt && versionExt.toLowerCase() !== extOfName((initialFileName ?? "").trim()).toLowerCase();
+  const nameHint = editMode
+    ? (editKind === "file"
+      ? (typeChanges
+        ? `Students see this name. It becomes a ${versionExt.slice(1).toUpperCase()} file, like the new version.`
+        : "Students see this name. The file type stays as it is.")
+      : "Students see this name.")
+    : several ? "Students see the group under this name." : "Students see this name. The file type stays as it is.";
+
+  let summary: React.ReactNode;
+  if (editMode) {
+    summary = editChanged
+      ? <><b>Not saved yet</b>{newFileCount ? (singleFileEdit ? " · new version added" : ` · ${plural(newFileCount, "new file")}`) : ""}{removedSaved && !(singleFileEdit && newFileCount) ? ` · ${removedSaved} to delete` : ""}</>
+      : "No changes yet";
+  } else if (!hasWork) {
+    summary = "Nothing added yet";
+  } else if (!several) {
+    summary = <><b>{work}</b> · not uploaded yet</>;
+  } else if (!arrange) {
+    summary = <><b>{work}</b> · choose how they show to students</>;
+  } else if (arrange === "group") {
+    summary = <><b>{work}</b> as one group{fileName.trim() ? <>, <b>{fileName.trim()}</b></> : ""}{inGroup ? <> inside <b>{groupLabel}</b></> : ""}</>;
+  } else {
+    summary = <><b>{work}</b>, each on its own, in <b>{rootLabel}</b></>;
+  }
+
+  // The two answers to "How should these show to students?"
+  const optionText = (value: Arrange) => {
+    if (value === "group") {
+      return {
+        icon: <Layers size={18} />,
+        title: inGroup ? `As a new group inside ${groupLabel}` : "Together, as one group",
+        text: inGroup
+          ? "They show as one item inside the group, under the name you give it."
+          : hasFolders
+            ? "Students see one item. It opens to show your folders and files."
+            : `Students see one item. It opens to show these ${newFileCount} files.`,
+      };
+    }
+    return {
+      icon: <Files size={18} />,
+      title: inGroup ? `Straight into ${groupLabel}` : `Separately, in ${rootLabel}`,
+      text: inGroup
+        ? "Each file shows on its own inside the group."
+        : hasFolders
+          ? "Your folders and files show on their own, just as you arranged them here."
+          : `Each of the ${newFileCount} files shows on its own, under its own name.`,
+    };
+  };
+  const renderOption = (value: Arrange) => {
+    const o = optionText(value);
+    const on = arrange === value;
+    return (
+      <button
+        key={value} type="button" role="radio" aria-checked={on} disabled={busy}
+        className={`fum-opt${on ? " fum-on" : ""}`} onClick={() => pickArrange(value)}
+      >
+        <span className="fum-radio" aria-hidden="true">{on && <i />}</span>
+        <span className="fum-opt-icon" aria-hidden="true">{o.icon}</span>
+        <span className="fum-opt-text"><b>{o.title}</b><span>{o.text}</span></span>
+      </button>
+    );
+  };
+
+  const folderMeta = (folder: SessionFolder) => {
+    const p = [...selectedFolderPath, folder.name].join("/");
+    const direct = assignedFiles.filter(af => af.targetPath.join("/") === p).length;
+    const parts = [folder.children.length ? plural(folder.children.length, "folder") : "", direct ? plural(direct, "file") : ""].filter(Boolean);
+    return parts.length ? parts.join(" · ") : "Empty";
+  };
+
+  // The remove question's words.
+  let removeTitle = "";
+  let removeText = "";
+  if (confirmRemove) {
+    if (confirmRemove.isExisting) {
+      removeTitle = `Delete "${confirmRemove.name}"?`;
+      removeText = confirmRemove.kind === "folder"
+        ? "The folder and everything in it are deleted when you press Save changes."
+        : "It is deleted when you press Save changes. Until then you can still close without saving.";
+    } else {
+      const n = filesUnder([...confirmRemove.path, confirmRemove.name]);
+      removeTitle = `Remove "${confirmRemove.name}"?`;
+      removeText = n
+        ? `It is taken out of this upload, with the ${plural(n, "file")} in it.`
+        : "It is taken out of this upload, with the folders in it.";
+    }
+  }
 
   return (
     <>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-        .fum * { box-sizing:border-box; font-family:'Poppins','DM Sans','Segoe UI',sans-serif; }
-        .fum-input { outline:none; transition:border-color .15s,box-shadow .15s; }
-        .fum-input:focus { border-color:rgba(232,100,12,.45) !important; box-shadow:0 0 0 3px rgba(232,100,12,.09) !important; }
-        .fum-row { transition:background .13s; }
-        .fum-row:hover { background:#f6f7f9 !important; }
-        .fum-btn { transition:background .14s,border-color .14s,color .14s; cursor:pointer; }
-        .fum-btn:hover:not(:disabled) { border-color:rgba(232,100,12,.35) !important; color:${T.acc} !important; background:#fdf5f0 !important; }
-        .fum-scroll { scrollbar-width:thin; scrollbar-color:#d4d8df transparent; }
-        .fum-scroll::-webkit-scrollbar { width:4px; }
-        .fum-scroll::-webkit-scrollbar-thumb { background:#d4d8df; border-radius:4px; }
-        @keyframes fumIn  { from{opacity:0;transform:scale(.97) translateY(8px)} to{opacity:1;transform:scale(1) translateY(0)} }
-        @keyframes fumBg  { from{opacity:0} to{opacity:1} }
-        @keyframes fumSpin{ from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
-        @keyframes fumPop { from{opacity:0;transform:translateY(-4px)} to{opacity:1;transform:translateY(0)} }
-      `}</style>
+      <style>{CSS}</style>
 
-      {/* Remove confirmation — fires for every X click on any file/folder/chip.
-          Yes runs performConfirmedRemoval which removes from local state and
-          (for existing items) tells the parent to queue a server delete. No
-          dismisses the dialog and keeps the item in place. */}
-      {confirmRemove && (
-        <div className="fum" style={{
-          position: "fixed", inset: 0, zIndex: 202,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          background: "rgba(15,23,42,0.55)", backdropFilter: "blur(5px)",
-        }} onClick={() => setConfirmRemove(null)}>
-          <div style={{
-            background: T.bg, borderRadius: 14, border: `1px solid ${T.border}`,
-            boxShadow: "0 20px 48px rgba(0,0,0,0.18)",
-            padding: "20px", maxWidth: 340, width: "calc(100% - 32px)",
-            animation: "fumIn .18s ease both",
-          }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: "flex", gap: 12, alignItems: "flex-start", marginBottom: 16 }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: 9, flexShrink: 0,
-                background: T.redLight, border: `1px solid rgba(220,38,38,0.22)`,
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}>
-                <Trash2 size={17} color={T.red} />
-              </div>
-              <div>
-                <p style={{ fontSize: 13, fontWeight: 600, color: T.text, margin: "0 0 3px", fontFamily: T.font }}>
-                  Remove Item?
+      <div className="fum-root" role="dialog" aria-modal="true" aria-labelledby="fum-title">
+        <div className="fum-back" onClick={isSubmitting ? undefined : handleClose} />
+        <div
+          className="fum-panel"
+          onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
+        >
+          {/* ── Head ── */}
+          <div className="fum-head">
+            <div>
+              <h2 id="fum-title">{title}</h2>
+              {editMode ? (
+                <p>
+                  {editKind === "folder"
+                    ? <>Rename the folder, add files to it or remove what you don&apos;t need. </>
+                    : editKind === "group"
+                      ? <>Rename the group, add files to it or remove what you don&apos;t need. </>
+                      : <>Change the name, the description or who can see it, or put in a new version. </>}
+                  Nothing changes until you press <b>Save changes</b>.
                 </p>
-                <p style={{ fontSize: 11.5, color: T.textFaint, margin: 0, lineHeight: 1.5, fontFamily: T.font }}>
-                  This item will be removed after you save changes.
-                </p>
-              </div>
+              ) : (
+                <ol className="fum-steps" aria-label="How it works">
+                  <li><i>1</i>Add files</li>
+                  <li><i>2</i>Name them and choose who can see them</li>
+                  <li><i>3</i><span>Press <b>{stepWord}</b> — nothing is uploaded before that</span></li>
+                </ol>
+              )}
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="fum-btn" onClick={() => setConfirmRemove(null)} style={{
-                flex: 1, padding: "8px 0", borderRadius: 8, fontSize: 12, fontWeight: 600,
-                background: T.surfaceEl, color: T.textSub, border: `1px solid ${T.border}`,
-                cursor: "pointer", fontFamily: T.font,
-              }}>No</button>
-              <button className="fum-btn" onClick={performConfirmedRemoval} style={{
-                flex: 1, padding: "8px 0", borderRadius: 8, fontSize: 12, fontWeight: 600,
-                background: T.red, color: "#fff", border: `1px solid ${T.red}`,
-                cursor: "pointer", fontFamily: T.font,
-              }}>Yes</button>
-            </div>
+            <button type="button" className="fum-x" onClick={handleClose} disabled={isSubmitting} aria-label="Close" title="Close">
+              <X size={18} />
+            </button>
           </div>
-        </div>
-      )}
 
-      {/* Discard warning */}
-      {showCloseWarning && (
-        <div className="fum" style={{
-          position: "fixed", inset: 0, zIndex: 201,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          background: "rgba(15,23,42,0.55)", backdropFilter: "blur(5px)",
-        }} onClick={() => setShowCloseWarning(false)}>
-          <div style={{
-            background: T.bg, borderRadius: 14, border: `1px solid ${T.border}`,
-            boxShadow: "0 20px 48px rgba(0,0,0,0.18)",
-            padding: "20px", maxWidth: 340, width: "calc(100% - 32px)",
-            animation: "fumIn .18s ease both",
-          }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: "flex", gap: 12, alignItems: "flex-start", marginBottom: 16 }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: 9, flexShrink: 0,
-                background: "rgba(217,119,6,0.09)", border: "1px solid rgba(217,119,6,0.22)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}>
-                <AlertCircle size={17} color="#D97706" />
-              </div>
-              <div>
-                <p style={{ fontSize: 13, fontWeight: 600, color: T.text, margin: "0 0 3px" }}>Discard changes?</p>
-                <p style={{ fontSize: 11.5, color: T.textFaint, margin: 0, lineHeight: 1.5 }}>
-                  {totalFolders > 0 && <><b style={{ color: "#D97706" }}>{totalFolders}</b> folder{totalFolders !== 1 ? "s" : ""}, </>}
-                  <b style={{ color: "#D97706" }}>{totalAssigned}</b> file{totalAssigned !== 1 ? "s" : ""} not uploaded.
-                </p>
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="fum-btn" onClick={handleForceClose} style={{
-                flex: 1, padding: "8px 0", borderRadius: 8, fontSize: 12, fontWeight: 600,
-                background: T.redLight, color: T.red, border: `1px solid rgba(220,38,38,0.2)`,
-                cursor: "pointer",
-              }}>Discard & close</button>
-              <button className="fum-btn" onClick={() => setShowCloseWarning(false)} style={{
-                flex: 1, padding: "8px 0", borderRadius: 8, fontSize: 12, fontWeight: 600,
-                background: T.acc, color: "#fff", border: `1px solid ${T.acc}`,
-                cursor: "pointer",
-              }}>Keep editing</button>
-            </div>
+          {/* ── Saving in ── */}
+          <div className="fum-where">
+            <span className="fum-where-label">Saving in</span>
+            <nav className="fum-crumbs" aria-label="Where it is saved">
+              {far.map((c, i) => (
+                <Fragment key={`f${i}`}>
+                  {/* On a phone only the last step before the window's top level shows. */}
+                  <span title={c.label} className={i < far.length - 1 ? "fum-far" : undefined}>
+                    {c.group && <Layers size={13} aria-label="Group" />}{c.label}
+                  </span>
+                  <ChevronRight size={14} aria-hidden="true" className={i < far.length - 1 ? "fum-far" : undefined} />
+                </Fragment>
+              ))}
+              {depth === 0 ? (
+                <b aria-current="location" title={top.label}>
+                  {top.group ? <Layers size={14} /> : <FolderOpen size={14} />}<span>{top.label}</span>
+                </b>
+              ) : (
+                <button type="button" onClick={() => navigateTo(-1)} disabled={busy} title={`Go to ${top.label}`}>{top.label}</button>
+              )}
+              {selectedFolderPath.map((seg, i) => (
+                <Fragment key={`s${i}`}>
+                  <ChevronRight size={14} aria-hidden="true" />
+                  {i === depth - 1 ? (
+                    <b aria-current="location" title={seg}><FolderOpen size={14} /><span>{seg}</span></b>
+                  ) : (
+                    <button type="button" onClick={() => navigateTo(i)} disabled={busy} title={`Go to ${seg}`}>{seg}</button>
+                  )}
+                </Fragment>
+              ))}
+            </nav>
           </div>
-        </div>
-      )}
 
-      {/* Backdrop */}
-      <div style={{
-        position: "fixed", inset: 0, zIndex: 70,
-        background: "rgba(15,23,42,0.45)", backdropFilter: "blur(3px)",
-        animation: "fumBg .16s ease both",
-        display: "flex", alignItems: "center", justifyContent: "center",
-      }} onClick={isSubmitting ? undefined : handleClose}>
+          <div className="fum-main">
+            {/* ── Files ── */}
+            <section className="fum-pane" aria-label="Files">
+              <div className="fum-title">
+                {depth > 0 && (
+                  <button type="button" className="fum-btn fum-tall" onClick={() => navigateTo(depth - 2)} disabled={busy}>
+                    <ArrowLeft size={16} /> Back
+                  </button>
+                )}
+                <span className="fum-title-icon" aria-hidden="true">
+                  {depth ? <FolderOpen size={20} /> : inGroup ? <Layers size={20} /> : <Upload size={20} />}
+                </span>
+                <div className="fum-title-text">
+                  <h3>
+                    <span title={hereLabel}>{hereLabel}</span>
+                    {editMode && hereFolder && !hereFolder.isExisting && <span className="fum-new">New</span>}
+                  </h3>
+                  <p>{hereMeta}</p>
+                </div>
+              </div>
 
-        {/* Modal */}
-        <div className="fum" style={{
-          position: "relative",
-          width: 1160, maxWidth: "calc(100vw - 24px)",
-          height: "90dvh", maxHeight: "90dvh",
-          background: T.bg, borderRadius: 16,
-          border: `1px solid ${T.border}`,
-          boxShadow: "0 24px 60px rgba(0,0,0,0.18)",
-          display: "flex", flexDirection: "column",
-          overflow: "hidden",
-          animation: "fumIn .20s cubic-bezier(0.16,1,0.3,1) both",
-        }} onClick={e => e.stopPropagation()}>
+              <input ref={fileInputRef} type="file" multiple={!singleFileEdit} accept={allowedRules.accept} hidden onChange={handleFileInput} />
 
-          {/* Progress overlay */}
-          {isSubmitting && (
-            <div style={{
-              position: "absolute", inset: 0, zIndex: 40,
-              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-              gap: 20, padding: "32px 40px",
-              background: "rgba(255,255,255,0.96)", backdropFilter: "blur(4px)",
-              borderRadius: 16,
-            }}>
-              <div style={{ position: "relative" }}>
-                {creationDone ? (
-                  <div style={{
-                    width: 56, height: 56, borderRadius: 14,
-                    background: T.greenLight, border: `1.5px solid ${T.green}`,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                  }}>
-                    <CheckCircle2 size={26} color={T.green} strokeWidth={1.8} />
-                  </div>
-                ) : (
-                  <div style={{ position: "relative", width: 56, height: 56 }}>
-                    <div style={{
-                      width: 56, height: 56, borderRadius: 14,
-                      background: T.accLight, border: `1.5px solid ${T.borderAcc}`,
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                    }}>
-                      <Upload size={22} color={T.acc} strokeWidth={1.6} />
+              <div
+                className={`fum-drop${isEmpty ? " fum-big" : ""}${isDragOver && !noTypes ? " fum-on" : ""}${noTypes ? " fum-off" : ""}`}
+                onClick={() => { if (!noTypes && !busy) fileInputRef.current?.click(); }}
+              >
+                {noTypes ? (
+                  <>
+                    <h4>No file types are turned on for this course</h4>
+                    <span className="fum-drop-hint">Turn one on in Course Setup › Resource Type to upload files here.</span>
+                  </>
+                ) : isDragOver ? (
+                  <>
+                    {isEmpty && <span className="fum-drop-icon"><Upload size={24} /></span>}
+                    <div className="fum-drop-line"><Upload size={18} /><span>Let go to add them to <b>{hereLabel}</b></span></div>
+                  </>
+                ) : isEmpty ? (
+                  <>
+                    <span className="fum-drop-icon" aria-hidden="true"><Upload size={24} /></span>
+                    <h4>Drop files here</h4>
+                    <div className="fum-drop-line">
+                      <span>or</span>
+                      <button type="button" className="fum-btn fum-sm" disabled={busy} onClick={e => { e.stopPropagation(); fileInputRef.current?.click(); }}>Choose files</button>
+                      <span>from your computer</span>
                     </div>
-                    <svg style={{ position: "absolute", inset: 0, animation: "fumSpin 1s linear infinite" }} width="56" height="56" viewBox="0 0 56 56">
-                      <circle cx="28" cy="28" r="24" fill="none" stroke={`${T.acc}20`} strokeWidth="3" />
-                      <circle cx="28" cy="28" r="24" fill="none" stroke={T.acc} strokeWidth="3" strokeDasharray="37 113" strokeLinecap="round" />
-                    </svg>
-                  </div>
+                    <span className="fum-drop-hint">{typesLine(allowedRules.chips)}</span>
+                    <span className="fum-drop-where">They go into <b>{hereLabel}</b></span>
+                  </>
+                ) : (
+                  <>
+                    <div className="fum-drop-line">
+                      <Upload size={16} />
+                      <span>{singleFileEdit ? "Drop a new version here, or" : "Drop more files here, or"}</span>
+                      <button type="button" className="fum-btn fum-sm" disabled={busy} onClick={e => { e.stopPropagation(); fileInputRef.current?.click(); }}>{singleFileEdit ? "Choose a file" : "Choose files"}</button>
+                    </div>
+                    <span className="fum-drop-hint">{typesLine(allowedRules.chips)}</span>
+                  </>
                 )}
               </div>
-              <div style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 15, fontWeight: 600, color: creationDone ? T.green : T.text, margin: "0 0 4px", fontFamily: T.font }}>
-                  {progressStep}
-                </p>
-                <p style={{ fontSize: 11.5, color: T.textFaint, margin: 0, fontFamily: T.font }}>
-                  {creationDone ? "Closing…" : "Please wait — do not close this window"}
-                </p>
-              </div>
-              <div style={{ width: "100%", maxWidth: 320 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                  <span style={{ fontSize: 11, color: T.textFaint, fontFamily: T.font }}>Progress</span>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: creationDone ? T.green : T.acc, fontFamily: T.font, fontVariantNumeric: "tabular-nums" }}>
-                    {uploadProgress}%
-                  </span>
-                </div>
-                <div style={{ height: 6, background: T.border, borderRadius: 99, overflow: "hidden" }}>
-                  <div style={{
-                    height: 6, borderRadius: 99, width: `${uploadProgress}%`,
-                    background: creationDone
-                      ? `linear-gradient(90deg,${T.green},#047857)`
-                      : T.accGrad,
-                    transition: "width .45s cubic-bezier(0.4,0,0.2,1)",
-                  }} />
-                </div>
-              </div>
-            </div>
-          )}
 
-          {/* Toast */}
-          {modalToast && (
-            <div style={{
-              position: "absolute", right: 12, top: 52, zIndex: 35,
-              display: "flex", alignItems: "center", gap: 7,
-              padding: "7px 12px", borderRadius: 8,
-              background: modalToast.ok ? "#0c2218" : "#220c0c",
-              border: `1px solid ${modalToast.ok ? T.green : T.red}`,
-              animation: "fumPop .15s ease both",
-              maxWidth: 260,
-            }}>
-              {modalToast.ok
-                ? <CheckCircle2 size={13} color={T.green} />
-                : <AlertCircle size={13} color={T.red} />}
-              <span style={{ fontSize: 11.5, fontWeight: 500, color: modalToast.ok ? T.green : T.red, fontFamily: T.font }}>
-                {modalToast.msg}
-              </span>
-            </div>
-          )}
-
-          {/* ── Header ── */}
-          <div style={{
-            display: "flex", alignItems: "center", justifyContent: "space-between",
-            padding: "11px 20px",
-            borderBottom: `1px solid ${T.border}`,
-            background: T.surface, flexShrink: 0,
-          }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{
-                width: 30, height: 30, borderRadius: 8,
-                background: T.accGrad,
-                display: "flex", alignItems: "center", justifyContent: "center",
-                flexShrink: 0,
-              }}>
-                <Upload size={13} color="#fff" strokeWidth={2} />
-              </div>
-              <div>
-                <p style={{ fontSize: 13.5, fontWeight: 600, color: T.text, margin: 0, fontFamily: T.font }}>
-                  {editMode ? "Edit Resource" : "Upload Files"}
-                </p>
-                <p style={{ fontSize: 11, color: T.textFaint, margin: 0, fontFamily: T.font }}>
-                  {editMode ? "Update metadata or add new files" : "Add files and folders · virtual until submitted"}
-                </p>
-              </div>
-            </div>
-            {!isSubmitting && (
-              <button onClick={handleClose} style={{
-                width: 28, height: 28, borderRadius: 7, flexShrink: 0,
-                display: "flex", alignItems: "center", justifyContent: "center",
-                background: T.surfaceEl, border: `1px solid ${T.border}`,
-                cursor: "pointer", color: T.textFaint,
-              }}
-                className="fum-btn"
-                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = T.red; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = T.textFaint; }}
-              >
-                <X size={13} strokeWidth={2} />
-              </button>
-            )}
-          </div>
-
-          {/* Breadcrumb showing upload destination */}
-          {(() => {
-            // Build the breadcrumb path segments
-            const breadcrumbSegments: Array<{ label: string; isGroup?: boolean; isFolder?: boolean }> = [];
-
-            // Add current folder path segments (from hierarchy)
-            if (currentFolderPath && currentFolderPath.length > 0) {
-              currentFolderPath.forEach(segment => {
-                breadcrumbSegments.push({ label: segment, isFolder: true });
-              });
-            }
-
-            // Add parent group name if it exists
-            if (parentGroupName) {
-              breadcrumbSegments.push({ label: parentGroupName, isGroup: true });
-            }
-
-            // Add selected folder path segments (from modal explorer)
-            selectedFolderPath.forEach(segment => {
-              breadcrumbSegments.push({ label: segment, isFolder: true });
-            });
-
-            // Determine the final destination label
-            const destinationLabel = breadcrumbSegments.length > 0
-              ? breadcrumbSegments[breadcrumbSegments.length - 1].label
-              : "Root";
-
-            // Get folder icon color based on segment type
-            const getSegmentColor = (segment: { isGroup?: boolean; isFolder?: boolean }) => {
-              if (segment.isGroup) return "#2563EB"; // Blue for groups
-              if (segment.isFolder) return "#D97706"; // Orange for folders
-              return T.acc; // Accent for root
-            };
-
-            return (
-              <div style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
-                padding: "8px 20px",
-                borderBottom: `1px solid ${T.border}`,
-                background: T.surfaceEl,
-                flexShrink: 0,
-              }}>
-                {/* Location icon */}
-                <div style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  marginRight: 8,
-                  flexShrink: 0,
-                }}>
-                  <FolderIcon size={14} color={T.acc} />
-                  <span style={{
-                    fontSize: 10.5,
-                    fontWeight: 600,
-                    color: T.textFaint,
-                    fontFamily: T.font,
-                    textTransform: "uppercase" as React.CSSProperties["textTransform"],
-                    letterSpacing: "0.04em",
-                  }}>
-                    Saving to:
-                  </span>
-                </div>
-
-                {/* Breadcrumb segments */}
-                <div style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                  flex: 1,
-                  minWidth: 0,
-                  overflowX: "auto",
-                  overflowY: "hidden",
-                  scrollbarWidth: "none",
-                }}>
-                  {/* Root breadcrumb */}
-                  <div style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 4,
-                    padding: "3px 8px",
-                    borderRadius: 6,
-                    background: breadcrumbSegments.length === 0 ? T.accLight : "transparent",
-                    border: breadcrumbSegments.length === 0 ? `1px solid ${T.borderAcc}` : "1px solid transparent",
-                    cursor: "default",
-                    flexShrink: 0,
-                  }}>
-                    <Home size={10} color={T.acc} />
-                    <span style={{
-                      fontSize: 11,
-                      fontWeight: breadcrumbSegments.length === 0 ? 600 : 500,
-                      color: breadcrumbSegments.length === 0 ? T.acc : T.textSub,
-                      fontFamily: T.font,
-                    }}>
-                      Root
-                    </span>
-                  </div>
-
-                  {/* Path segments */}
-                  {breadcrumbSegments.map((segment, index) => (
-                    <React.Fragment key={index}>
-                      <ChevronRight size={10} color={T.textGhost} style={{ flexShrink: 0 }} />
-                      <div style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "3px 8px",
-                        borderRadius: 6,
-                        background: index === breadcrumbSegments.length - 1 ? T.accLight : "transparent",
-                        border: index === breadcrumbSegments.length - 1 ? `1px solid ${T.borderAcc}` : "1px solid transparent",
-                        cursor: "default",
-                        flexShrink: 0,
-                        maxWidth: 160,
-                        overflow: "hidden",
-                      }}>
-                        {segment.isGroup ? (
-                          <FolderOpen size={11} color={getSegmentColor(segment)} />
-                        ) : (
-                          <FolderIcon size={12} color={getSegmentColor(segment)} />
-                        )}
-                        <span
-                          title={segment.label}
-                          style={{
-                            fontSize: 11,
-                            fontWeight: index === breadcrumbSegments.length - 1 ? 600 : 500,
-                            color: index === breadcrumbSegments.length - 1 ? T.acc : T.textSub,
-                            fontFamily: T.font,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {segment.label}
-                        </span>
-
-                        {/* Badge for segment type */}
-                        <span style={{
-                          fontSize: 8,
-                          fontWeight: 600,
-                          padding: "1px 4px",
-                          borderRadius: 3,
-                          background: segment.isGroup ? "rgba(37,99,235,0.1)" : "rgba(217,119,6,0.08)",
-                          color: segment.isGroup ? "#2563EB" : "#D97706",
-                          border: segment.isGroup ? "1px solid rgba(37,99,235,0.2)" : "1px solid rgba(217,119,6,0.18)",
-                          fontFamily: T.font,
-                          textTransform: "uppercase",
-                          letterSpacing: "0.04em",
-                          flexShrink: 0,
-                        }}>
-                          {segment.isGroup ? "group" : "folder"}
-                        </span>
-                      </div>
-                    </React.Fragment>
-                  ))}
-                </div>
-
-                {/* File count indicator */}
-                <div style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  marginLeft: "auto",
-                  flexShrink: 0,
-                }}>
-                  <span style={{
-                    fontSize: 10.5,
-                    color: T.textGhost,
-                    fontFamily: T.font,
-                  }}>
-                    {totalAssigned > 0 && `${totalAssigned} file${totalAssigned !== 1 ? 's' : ''}`}
-                    {totalAssigned > 0 && totalFolders > 0 && ' · '}
-                    {totalFolders > 0 && `${totalFolders} folder${totalFolders !== 1 ? 's' : ''}`}
-                  </span>
-                </div>
-              </div>
-            );
-          })()}
-          {/* ── Scrollable body ── */}
-          <div className="fum-scroll" style={{ flex: 1, overflowY: "auto", minHeight: 0, display: "flex", flexDirection: "column" }}>
-
-            {/* ① Metadata */}
-            <div style={{
-              padding: "14px 20px",
-              borderBottom: `1px solid ${T.border}`,
-              display: "flex", flexDirection: "column", gap: 10,
-              flexShrink: 0, background: T.surface,
-            }}>
-              {/* Name */}
-              <div>
-                <label style={{ display: "block", fontSize: 10.5, fontWeight: 600, letterSpacing: "0.04em", color: T.textFaint, marginBottom: 5, textTransform: "uppercase" as React.CSSProperties["textTransform"], fontFamily: T.font }}>
-                  {isGroup ? "Group Name" : "File Name"} <span style={{ color: T.red }}>*</span>
-                </label>
-                <input
-                  ref={nameInputRef}
-                  className="fum-input"
-                  type="text" value={fileName}
-                  onChange={e => { setFileName(e.target.value); if (nameError) setNameError(""); }}
-                  placeholder={isGroup ? "Enter group name…" : "Enter file name…"}
-                  disabled={busy}
-                  style={{
-                    width: "100%", padding: "7px 10px", fontSize: 13, fontWeight: 500,
-                    borderRadius: 8, border: `1px solid ${nameError ? T.red : T.border}`,
-                    background: T.surfaceEl, color: T.text, fontFamily: T.font,
-                  }}
-                />
-                {nameError && <p style={{ fontSize: 11, color: T.red, margin: "4px 0 0", fontFamily: T.font }}>{nameError}</p>}
-              </div>
-              {/* Description */}
-              <div>
-                <label style={{ display: "block", fontSize: 10.5, fontWeight: 600, letterSpacing: "0.04em", color: T.textFaint, marginBottom: 5, textTransform: "uppercase" as React.CSSProperties["textTransform"], fontFamily: T.font }}>
-                  Description <span style={{ fontSize: 10, color: T.textGhost, fontWeight: 400, letterSpacing: 0, textTransform: "none" as React.CSSProperties["textTransform"] }}>optional</span>
-                </label>
-                <div style={{ borderRadius: 8, overflow: "hidden", border: `1px solid ${T.border}` }}>
-                  <TipTapEditor
-                    value={fileDescription}
-                    onChange={(html: string) => setFileDescription(html)}
-                    placeholder="Add a description…"
-                    minHeight="52px" maxHeight="96px"
-                    showToolbar={!busy} editable={!busy}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* ② Toolbar */}
-            <div style={{
-              display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, padding: "8px 20px",
-              borderBottom: `1px solid ${T.border}`, background: T.surface, flexShrink: 0,
-            }}>
-              {/* New Folder */}
-              <div style={{ position: "relative" }}>
-                <button
-                  type="button"
-                  className="fum-btn"
-                  onClick={() => { setShowFolderInput(v => !v); setNewFolderName(""); }}
-                  disabled={busy}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 6, padding: "5px 10px",
-                    borderRadius: 7, fontSize: 11.5, fontWeight: 500,
-                    background: showFolderInput ? T.accLight : T.surfaceEl,
-                    border: `1px solid ${showFolderInput ? T.borderAcc : T.border}`,
-                    color: showFolderInput ? T.acc : T.textSub,
-                    cursor: "pointer",
-                  }}
-                >
-                  <FolderIcon size={14} color={showFolderInput ? T.acc : "#D97706"} />
-                  New Folder
-                </button>
-                {showFolderInput && (
-                  <div style={{
-                    position: "absolute", top: "calc(100% + 6px)", left: 0,
-                    width: 220, background: T.bg,
-                    border: `1px solid ${T.border}`, borderRadius: 10,
-                    boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
-                    padding: 12, zIndex: 30, animation: "fumPop .15s ease both",
-                  }}>
-                    {/* Arrow */}
-                    <div style={{ position: "absolute", top: -6, left: 14, width: 10, height: 6, overflow: "hidden" }}>
-                      <div style={{ width: 10, height: 10, background: T.bg, border: `1px solid ${T.border}`, borderRadius: 2, transform: "rotate(45deg) translate(-1px,3px)" }} />
-                    </div>
-                    <p style={{ fontSize: 11.5, fontWeight: 600, color: T.text, margin: "0 0 8px", fontFamily: T.font }}>
-                      New folder {selectedFolderPath.length > 0 && <span style={{ color: T.acc }}>in {selectedFolderPath[selectedFolderPath.length - 1]}</span>}
-                    </p>
+              {showFolderInput ? (
+                <div>
+                  <div className="fum-newfolder">
+                    <span className="fum-tile" aria-hidden="true"><FolderPlus size={17} /></span>
                     <input
-                      ref={folderInputRef}
-                      className="fum-input"
-                      type="text" value={newFolderName}
-                      onChange={e => setNewFolderName(e.target.value)}
-                      onKeyDown={e => { if (e.key === "Enter") handleCreateFolder(); if (e.key === "Escape") setShowFolderInput(false); }}
-                      placeholder="Folder name…"
-                      style={{
-                        width: "100%", padding: "6px 9px", fontSize: 12, borderRadius: 7,
-                        border: `1px solid ${T.border}`, background: T.surfaceEl,
-                        color: T.text, marginBottom: 8, fontFamily: T.font,
+                      ref={folderInputRef} className={`fum-input${folderError ? " fum-bad" : ""}`} type="text"
+                      value={newFolderName} placeholder="Folder name, e.g. Week 1" aria-label="New folder name"
+                      onChange={e => { setNewFolderName(e.target.value); if (folderError) setFolderError(""); }}
+                      onKeyDown={e => {
+                        if (e.key === "Enter") { e.preventDefault(); handleCreateFolder(); }
+                        if (e.key === "Escape") { e.stopPropagation(); closeFolderInput(); }
                       }}
                     />
-                    <button
-                      type="button"
-                      onClick={handleCreateFolder}
-                      disabled={!newFolderName.trim()}
-                      style={{
-                        width: "100%", padding: "6px 0", borderRadius: 7,
-                        fontSize: 12, fontWeight: 600, color: "#fff",
-                        background: T.acc, border: "none", cursor: "pointer",
-                        opacity: newFolderName.trim() ? 1 : 0.4,
-                      }}
-                    >Create</button>
-                  </div>
-                )}
-              </div>
-
-              {/* Browse Files */}
-              <button
-                type="button"
-                className="fum-btn"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={busy}
-                style={{
-                  display: "flex", alignItems: "center", gap: 6, padding: "5px 10px",
-                  borderRadius: 7, fontSize: 11.5, fontWeight: 500,
-                  background: T.surfaceEl, border: `1px solid ${T.border}`,
-                  color: T.textSub, cursor: "pointer",
-                }}
-              >
-                <FileIcon size={13} strokeWidth={1.8} /> Browse Files
-              </button>
-              <input ref={fileInputRef} type="file" multiple accept={allowedRules.accept} style={{ display: "none" }} onChange={handleFileInput} />
-
-              <span style={{ fontSize: 11, color: T.textGhost, fontFamily: T.font }}>or drag &amp; drop below</span>
-
-              {/* Progress chip */}
-              {busy && (
-                <span style={{
-                  marginLeft: "auto", display: "flex", alignItems: "center", gap: 6,
-                  padding: "3px 10px", borderRadius: 6, background: T.accLight,
-                  fontSize: 11, fontWeight: 600, color: T.acc, fontFamily: T.font,
-                }}>
-                  <div style={{ width: 8, height: 8, borderRadius: "50%", border: `2px solid ${T.borderAcc}`, borderTopColor: T.acc, animation: "fumSpin .8s linear infinite" }} />
-                  {done ? "Done ✓" : `${uploadProgress}%`}
-                </span>
-              )}
-            </div>
-
-            {/* ③ Breadcrumb */}
-            {(() => {
-              // When opened via "Add files to this group", we render the group
-              // as the current parent in the breadcrumb so the user can clearly
-              // see where the file will land. The group segment is the
-              // "deepest" parent unless the user has navigated into a session
-              // sub-folder inside the modal.
-              const showGroupSegment = !!(parentGroupId && parentGroupName);
-              const innermostLabel = selectedFolderPath.length > 0
-                ? selectedFolderPath[selectedFolderPath.length - 1]
-                : showGroupSegment
-                  ? parentGroupName!
-                  : ([...currentFolderPath].slice(-1)[0] ?? "Root");
-              return (
-                <div style={{
-                  display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, padding: "6px 20px",
-                  borderBottom: `1px solid ${T.border}`, background: T.surfaceEl, flexShrink: 0,
-                }}>
-                  <button onClick={() => navigateTo(-1)} style={{
-                    display: "flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 500,
-                    color: selectedFolderPath.length || showGroupSegment ? T.blue : T.acc,
-                    background: "none", border: "none", cursor: "pointer", padding: 0, fontFamily: T.font,
-                  }}>
-                    <Home size={11} /> Root
-                  </button>
-                  {showGroupSegment && (
-                    <React.Fragment>
-                      <ChevronRight size={10} color={T.textGhost} />
-                      <span
-                        title={parentGroupName!}
-                        style={{
-                          fontSize: 11,
-                          fontWeight: selectedFolderPath.length ? 500 : 600,
-                          // When no sub-folder is selected, the group IS the
-                          // current parent — highlight it the same way the
-                          // active path segment is normally highlighted.
-                          color: selectedFolderPath.length ? T.blue : T.acc,
-                          fontFamily: T.font,
-                          maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                          // Non-navigable: groups are virtual, you can't drill
-                          // into them inside the modal.
-                          cursor: "default",
-                        }}
-                      >
-                        {parentGroupName}
-                      </span>
-                    </React.Fragment>
-                  )}
-                  {selectedFolderPath.map((seg, i) => (
-                    <React.Fragment key={i}>
-                      <ChevronRight size={10} color={T.blue} />
-                      <button onClick={() => navigateTo(i)} style={{
-                        fontSize: 11, fontWeight: i === selectedFolderPath.length - 1 ? 600 : 500,
-                        color: i === selectedFolderPath.length - 1 ? T.blue : T.blue,
-                        background: "none", border: "none", cursor: "pointer", padding: 0, fontFamily: T.font,
-                        maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                      }}>{seg}</button>
-                    </React.Fragment>
-                  ))}
-                  <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 4 }}>
-                    <span style={{ fontSize: 10.5, color: T.textGhost, fontFamily: T.font }}>Saving to:</span>
-                    <span style={{ fontSize: 10.5, fontWeight: 600, color: T.acc, fontFamily: T.font }}>
-                      {innermostLabel}
-                    </span>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Single-file edit chip — shown above the drop zone when in edit
-                mode with exactly one initialFile and no initialFolders.
-                Visibility is DERIVED from assignedFiles: the chip stays as
-                long as the seeded existing entry is still present. Clicking X
-                removes that entry, which also removes the row in the explorer.
-                Both UIs are always in sync. */}
-            {(() => {
-              const isSingleFileEdit =
-                editMode &&
-                !!initialFiles && initialFiles.length === 1 &&
-                (!initialFolders || initialFolders.length === 0);
-              if (!isSingleFileEdit) return null;
-              const existing = initialFiles![0];
-              // The seeded existing AssignedFile (single-file edit has only one).
-              const matchAf = assignedFiles.find(af => af.isExisting);
-              if (!matchAf) return null;
-              const { color } = getExtColor(existing.name);
-              return (
-                <div style={{
-                  padding: "10px 20px",
-                  borderBottom: `1px solid ${T.border}`,
-                  background: T.surface,
-                  flexShrink: 0,
-                }}>
-                  <div style={{
-                    display: "inline-flex", alignItems: "center", gap: 8,
-                    padding: "6px 10px", borderRadius: 8,
-                    background: T.surfaceEl, border: `1px solid ${T.border}`,
-                    maxWidth: "100%",
-                  }}>
-                    <div style={{
-                      width: 24, height: 24, borderRadius: 6, flexShrink: 0,
-                      background: `${color}10`, border: `1px solid ${color}20`,
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                    }}>
-                      <FileIcon size={12} color={color} strokeWidth={1.8} />
-                    </div>
-                    <span style={{
-                      fontSize: 12, fontWeight: 500, color: T.text, fontFamily: T.font,
-                      maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                    }}>
-                      {existing.name}
-                    </span>
-                    <button
-                      type="button"
-                      className="fum-btn"
-                      onClick={() => {
-                        // Ask for confirmation first; actual removal happens
-                        // in performConfirmedRemoval if the user clicks Yes.
-                        setConfirmRemove({
-                          kind: "file",
-                          id: matchAf.id,
-                          name: existing.name,
-                          path: existing.path ?? [],
-                          isExisting: true,
-                        });
-                      }}
-                      disabled={busy}
-                      style={{
-                        width: 18, height: 18, borderRadius: 4, flexShrink: 0,
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        background: "none", border: "none",
-                        cursor: busy ? "not-allowed" : "pointer", color: T.textGhost,
-                      }}
-                      onMouseEnter={e => { if (!busy) (e.currentTarget as HTMLElement).style.color = T.red; }}
-                      onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = T.textGhost; }}
-                    >
-                      <X size={11} />
+                    <button type="button" className="fum-btn fum-tall" onClick={handleCreateFolder} disabled={!newFolderName.trim()}>
+                      <FolderPlus size={15} /> Add
+                    </button>
+                    <button type="button" className="fum-btn fum-icon" onClick={closeFolderInput} aria-label="Cancel new folder" title="Cancel">
+                      <X size={16} />
                     </button>
                   </div>
+                  {folderError && <p className="fum-error" style={{ marginTop: 6 }}>{folderError}</p>}
                 </div>
-              );
-            })()}
-
-            {/* ④ Explorer / Drop zone */}
-            <div
-              ref={dropRef}
-              style={{
-                flex: 1, minHeight: 200, position: "relative",
-                background: isDragOver ? "rgba(232,100,12,0.03)" : T.bg,
-                transition: "background .14s",
-              }}
-              onDragOver={e => { e.preventDefault(); setIsDragOver(true); }}
-              onDragLeave={e => { if (!dropRef.current?.contains(e.relatedTarget as Node)) setIsDragOver(false); }}
-              onDrop={handleDrop}
-            >
-              {/* Drag overlay */}
-              {isDragOver && (
-                <div style={{
-                  position: "absolute", inset: 0, zIndex: 10,
-                  display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-                  gap: 12, pointerEvents: "none",
-                  background: "rgba(232,100,12,0.04)",
-                  border: `2px dashed ${T.acc}`,
-                  borderRadius: 6,
-                }}>
-                  <div style={{
-                    width: 56, height: 56, borderRadius: 14,
-                    background: T.accLight, border: `2px dashed ${T.acc}`,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                  }}>
-                    <Upload size={24} color={T.acc} strokeWidth={1.5} />
-                  </div>
-                  <div style={{ textAlign: "center" }}>
-                    <p style={{ fontSize: 15, fontWeight: 600, color: T.acc, margin: "0 0 3px", fontFamily: T.font }}>Release to add files</p>
-                    <p style={{ fontSize: 11.5, color: T.textFaint, margin: 0, fontFamily: T.font }}>
-                      Into: <b style={{ color: T.acc }}>{selectedFolderPath.length ? selectedFolderPath[selectedFolderPath.length - 1] : "Root"}</b>
-                    </p>
-                  </div>
+              ) : isEmpty && !noTypes && !singleFileEdit ? (
+                <div className="fum-cta">
+                  <span>Want to sort the files into folders?</span>
+                  <button type="button" className="fum-btn fum-sm" onClick={() => setShowFolderInput(true)} disabled={busy}>
+                    <FolderPlus size={15} /> New folder
+                  </button>
                 </div>
-              )}
+              ) : null}
 
-              {/* Empty state */}
-              {isEmpty && !isDragOver && (
-                <div style={{
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  minHeight: 220, padding: "20px 32px", cursor: "pointer",
-                }} onClick={() => fileInputRef.current?.click()}>
-                  <div style={{
-                    width: "100%", display: "flex", flexDirection: "column", alignItems: "center",
-                    gap: 14, padding: "36px 32px", borderRadius: 12,
-                    border: `1.5px dashed ${T.borderSub}`,
-                    background: T.bg,
-                    transition: "border-color .15s, background .15s",
-                  }}
-                    onMouseEnter={e => {
-                      (e.currentTarget as HTMLElement).style.borderColor = T.borderAcc;
-                      (e.currentTarget as HTMLElement).style.background = T.accLight;
-                    }}
-                    onMouseLeave={e => {
-                      (e.currentTarget as HTMLElement).style.borderColor = T.borderSub;
-                      (e.currentTarget as HTMLElement).style.background = T.bg;
-                    }}
-                  >
-                    {/* Upload icon cluster */}
-                    <div style={{ position: "relative", width: 52, height: 52 }}>
-                      <div style={{
-                        width: 52, height: 52, borderRadius: 13,
-                        background: T.surfaceEl,
-                        border: `1.5px solid ${T.border}`,
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                      }}>
-                        <Upload size={22} color={T.textGhost} strokeWidth={1.5} />
-                      </div>
-                      {/* small file badges */}
-                      <div style={{ position: "absolute", top: -6, right: -8, width: 20, height: 20, borderRadius: 5, background: "#EF4444", border: "2px solid #fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <FileIcon size={9} color="#fff" strokeWidth={2} />
-                      </div>
-                      <div style={{ position: "absolute", bottom: -5, left: -8, width: 18, height: 18, borderRadius: 4, background: "#3B82F6", border: "2px solid #fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <FileIcon size={8} color="#fff" strokeWidth={2} />
-                      </div>
-                    </div>
-                    <div style={{ textAlign: "center" }}>
-                      {/* No accepted formats at all — the course turned every
-                          upload type off. Say so instead of inviting a drop
-                          that can only be rejected. */}
-                      {allowedRules.chips.length === 0 ? (
-                        <p style={{ fontSize: 13, fontWeight: 600, color: T.textFaint, margin: 0, fontFamily: T.font }}>
-                          No file types are enabled for this course
-                          <span style={{ display: "block", fontSize: 11.5, fontWeight: 400, marginTop: 4 }}>
-                            Enable one in Course Setup › Resource Type to upload files here
-                          </span>
-                        </p>
-                      ) : (
-                        <>
-                          <p style={{ fontSize: 14, fontWeight: 600, color: T.text, margin: "0 0 4px", fontFamily: T.font }}>
-                            {selectedFolderPath.length
-                              ? `Drop files into "${selectedFolderPath[selectedFolderPath.length - 1]}"`
-                              : "Drag & drop files here"}
-                          </p>
-                          <p style={{ fontSize: 12, color: T.textFaint, margin: "0 0 10px", fontFamily: T.font }}>
-                            or{" "}
-                            <span style={{ color: T.acc, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 2 }}>
-                              click to browse
-                            </span>
-                            {" "}from your computer
-                          </p>
-                          {/* Accepted types — exactly what Course Setup enabled */}
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, flexWrap: "wrap" }}>
-                            {allowedRules.chips.map(({ label, color, limit }) => (
-                              <span key={label} style={{
-                                fontSize: 10, fontWeight: 600, padding: "2px 7px", borderRadius: 4,
-                                background: `${color}10`, color, border: `1px solid ${color}20`,
-                                fontFamily: T.font, letterSpacing: "0.02em",
-                              }}>
-                                {label}
-                                {/* Each type carries its own ceiling, so the
-                                    limit belongs on the chip, not in one shared
-                                    "max N MB" line that would be wrong for the
-                                    other types. */}
-                                {limit ? (
-                                  <span style={{ fontWeight: 500, opacity: 0.75 }}> · {fmtLimit(limit)}</span>
-                                ) : null}
-                              </span>
-                            ))}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Content list */}
               {!isEmpty && (
-                <div style={{ display: "flex", flexDirection: "column" }}>
-                  {/* Drop hint strip */}
-                  <div
-                    style={{
-                      display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                      padding: "6px 20px", borderBottom: `1px solid ${T.border}`,
-                      background: T.surfaceEl, cursor: "pointer",
-                    }}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload size={11} color={T.textGhost} />
-                    <span style={{ fontSize: 10.5, fontWeight: 500, color: T.textFaint, fontFamily: T.font }}>
-                      Drop more or <span style={{ color: T.acc }}>browse</span>
-                    </span>
+                <div>
+                  <div className="fum-list-head">
+                    <h4 title={hereLabel}>In {hereLabel}</h4>
+                    <span>{plural(levelCount, "item")}</span>
+                    {!showFolderInput && !singleFileEdit && (
+                      <button type="button" className="fum-btn fum-sm" onClick={() => setShowFolderInput(true)} disabled={busy}>
+                        <FolderPlus size={15} /> New folder
+                      </button>
+                    )}
                   </div>
-
-                  {/* Folder rows */}
-                  {lvFolders.map(folder => {
-                    const filesInside = assignedFiles.filter(af =>
-                      af.targetPath.length > selectedFolderPath.length &&
-                      af.targetPath.slice(0, selectedFolderPath.length + 1).join("/") === [...selectedFolderPath, folder.name].join("/")
-                    ).length;
-                    return (
-                      <div
-                        key={folder.name}
-                        className="fum-row"
-                        style={{
-                          display: "flex", alignItems: "center", gap: 10,
-                          padding: "9px 20px", borderBottom: `1px solid ${T.border}`,
-                          background: T.bg, cursor: "pointer",
-                        }}
-                        onClick={() => navigateInto(folder.name)}
-                      >
-                        <FolderIcon size={18} color="#D97706" />
-                        <span style={{ flex: 1, fontSize: 12.5, fontWeight: 500, color: T.text, fontFamily: T.font, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {folder.name}
-                        </span>
-                        {filesInside > 0 && (
-                          <span style={{ fontSize: 10.5, color: T.textFaint, fontFamily: T.font }}>{filesInside} file{filesInside !== 1 ? "s" : ""}</span>
-                        )}
-                        <span style={{
-                          fontSize: 9.5, fontWeight: 600, padding: "1px 6px", borderRadius: 4,
-                          background: "rgba(217,119,6,0.08)", color: "#B45309",
-                          border: "1px solid rgba(217,119,6,0.18)", fontFamily: T.font,
-                        }}>virtual</span>
-                        <div style={{ display: "flex", alignItems: "center", gap: 2 }} onClick={e => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            className="fum-btn"
-                            disabled={busy}
-                            onClick={() => {
-                              const n = window.prompt("Rename:", folder.name);
-                              if (n?.trim() && n.trim() !== folder.name) { renameFolderAtPath(selectedFolderPath, folder.name, n.trim()); showModalToast(`Renamed to "${n.trim()}"`, true); }
-                            }}
-                            style={{ width: 24, height: 24, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: "pointer", color: T.textGhost }}
-                          ><Pencil size={11} /></button>
-                          <button
-                            type="button"
-                            className="fum-btn"
-                            disabled={busy}
-                            onClick={() => setConfirmRemove({
-                              kind: "folder",
-                              name: folder.name,
-                              path: selectedFolderPath,
-                              isExisting: !!folder.isExisting,
-                            })}
-                            style={{ width: 24, height: 24, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: "pointer", color: T.textGhost }}
-                          ><Trash2 size={11} /></button>
-                        </div>
-                        <ChevronRight size={13} color={T.textGhost} />
-                      </div>
-                    );
-                  })}
-
-                  {/* File rows */}
-                  {lvFiles.map(af => {
-                    const { ext, color } = getExtColor(af.file.name);
-                    return (
-                      <div
-                        key={af.id}
-                        className="fum-row"
-                        style={{
-                          display: "flex", alignItems: "center", gap: 10,
-                          padding: "8px 20px", borderBottom: `1px solid ${T.border}`,
-                          background: T.bg,
-                        }}
-                      >
-                        <div style={{
-                          width: 30, height: 30, borderRadius: 7, flexShrink: 0,
-                          display: "flex", alignItems: "center", justifyContent: "center",
-                          background: `${color}10`, border: `1px solid ${color}20`,
-                        }}>
-                          <FileIcon size={13} color={color} strokeWidth={1.8} />
-                        </div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          {af.isEditingName && !af.isExisting ? (
-                            <input
-                              className="fum-input"
-                              type="text" value={af.editNameValue} autoFocus
-                              onChange={e => updateEdit(af.id, e.target.value)}
-                              onBlur={() => commitEdit(af.id)}
-                              onKeyDown={e => { if (e.key === "Enter") commitEdit(af.id); if (e.key === "Escape") cancelEdit(af.id); }}
-                              style={{
-                                width: "100%", padding: "3px 7px", fontSize: 12, fontWeight: 500,
-                                borderRadius: 6, border: `1.5px solid ${T.acc}`,
-                                background: T.surfaceEl, color: T.text, fontFamily: T.font,
-                              }}
-                            />
-                          ) : (
-                            <p style={{ margin: 0, fontSize: 12.5, fontWeight: 500, color: T.text, fontFamily: T.font, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                              {af.displayName}
-                            </p>
-                          )}
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
-                            <span style={{
-                              fontSize: 9, fontWeight: 700, padding: "1px 5px", borderRadius: 3,
-                              background: `${color}12`, color, textTransform: "uppercase",
-                              fontFamily: T.font,
-                            }}>{ext}</span>
-                            <span style={{ fontSize: 10.5, color: T.textFaint, fontFamily: T.font }}>{fmtSize(af.file.size)}</span>
+                  <ul className="fum-list">
+                    {lvFolders.map(folder => {
+                      const renaming = renamingFolder?.name === folder.name ? renamingFolder : null;
+                      return (
+                        <li
+                          key={`d-${folder.name}`}
+                          className={`fum-row${renaming ? "" : " fum-open"}`}
+                          onClick={() => { if (!renaming && !busy) navigateInto(folder.name); }}
+                        >
+                          <span className="fum-tile" aria-hidden="true"><Folder size={18} /></span>
+                          <div className="fum-info">
+                            {renaming ? (
+                              <div className="fum-rename" onClick={e => e.stopPropagation()}>
+                                <input
+                                  className="fum-input" type="text" autoFocus value={renaming.value} aria-label={`New name for ${folder.name}`}
+                                  onChange={e => setRenamingFolder({ name: folder.name, value: e.target.value })}
+                                  onBlur={commitFolderRename}
+                                  onKeyDown={e => {
+                                    if (e.key === "Enter") { e.preventDefault(); commitFolderRename(); }
+                                    if (e.key === "Escape") { e.stopPropagation(); setRenamingFolder(null); }
+                                  }}
+                                />
+                              </div>
+                            ) : (
+                              <div className="fum-name-line">
+                                <span className="fum-name" title={folder.name}>{folder.name}</span>
+                                {editMode && !folder.isExisting && <span className="fum-new">New</span>}
+                              </div>
+                            )}
+                            <span className="fum-meta">{folderMeta(folder)}</span>
                           </div>
-                        </div>
-
-                        {/* "saved" pill — existing rows only, styled like "virtual" but blue */}
-                        {af.isExisting && (
-                          <span style={{
-                            fontSize: 9.5, fontWeight: 600, padding: "1px 6px", borderRadius: 4,
-                            background: "rgba(37,99,235,0.08)", color: "#1D4ED8",
-                            border: "1px solid rgba(37,99,235,0.18)", fontFamily: T.font,
-                            flexShrink: 0,
-                          }}>saved</span>
-                        )}
-
-                        {/* Per-file progress — NEW files only (existing files never show progress) */}
-                        {busy && !af.isExisting && (
-                          <div style={{ flexShrink: 0, minWidth: 48, textAlign: "right" }}>
-                            <span style={{ fontSize: 10, fontWeight: 600, color: done ? T.green : T.acc, fontFamily: T.font }}>
-                              {done ? "✓" : `${uploadProgress}%`}
-                            </span>
-                            <div style={{ height: 3, width: 48, background: T.border, borderRadius: 99, overflow: "hidden", marginTop: 3 }}>
-                              <div style={{ height: 3, width: `${uploadProgress}%`, background: done ? T.green : T.acc, borderRadius: 99, transition: "width .3s" }} />
+                          {!renaming && (
+                            <div className="fum-acts" onClick={e => e.stopPropagation()}>
+                              {/* A saved folder is renamed from the page; here only new ones. */}
+                              {!folder.isExisting && (
+                                <button type="button" className="fum-btn fum-icon" disabled={busy} title="Rename" aria-label={`Rename ${folder.name}`}
+                                  onClick={() => setRenamingFolder({ name: folder.name, value: folder.name })}>
+                                  <Pencil size={15} />
+                                </button>
+                              )}
+                              <button type="button" className="fum-btn fum-icon fum-bin" disabled={busy} title="Remove" aria-label={`Remove ${folder.name}`}
+                                onClick={() => askRemoveFolder(folder)}>
+                                <Trash2 size={15} />
+                              </button>
+                              <button type="button" className="fum-btn fum-sm" disabled={busy} onClick={() => navigateInto(folder.name)}>
+                                Open <ChevronRight size={14} />
+                              </button>
                             </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                    {lvFiles.map(af => {
+                      const ext = realExt(af.file.name);
+                      const kind = getFileExt(af.file.name);
+                      const meta = [kind ? kind.toUpperCase() : "File", fmtSize(af.file.size)].filter(Boolean).join(" · ");
+                      return (
+                        <li key={af.id} className="fum-row">
+                          <FileBadge ext={kind} />
+                          <div className="fum-info">
+                            {af.isEditingName && !af.isExisting ? (
+                              <div className="fum-rename">
+                                <input
+                                  className="fum-input" type="text" autoFocus value={af.editNameValue} aria-label="File name"
+                                  onChange={e => updateEdit(af.id, e.target.value)}
+                                  onBlur={() => commitEdit(af.id)}
+                                  onKeyDown={e => {
+                                    if (e.key === "Enter") { e.preventDefault(); commitEdit(af.id); }
+                                    if (e.key === "Escape") { e.stopPropagation(); cancelEdit(af.id); }
+                                  }}
+                                />
+                                {ext && <span>{ext}</span>}
+                              </div>
+                            ) : (
+                              <div className="fum-name-line">
+                                <span className="fum-name" title={af.displayName}>
+                                  {withoutExt(af.displayName, ext)}<i>{ext && af.displayName.toLowerCase().endsWith(ext.toLowerCase()) ? af.displayName.slice(-ext.length) : ""}</i>
+                                </span>
+                                {editMode && !af.isExisting && <span className="fum-new">{singleFileEdit ? "New version" : "New"}</span>}
+                                {singleFileEdit && af.isExisting && newFileCount > 0 && <span className="fum-new fum-old">Replaced on save</span>}
+                              </div>
+                            )}
+                            <span className="fum-meta">{meta}</span>
                           </div>
-                        )}
-
-                        {/* Existing row: only Trash2 — no pencil, no progress, always visible */}
-                        {af.isExisting ? (
-                          <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
-                            <button
-                              type="button" className="fum-btn"
-                              disabled={busy}
-                              onClick={() => setConfirmRemove({
-                                kind: "file",
-                                id: af.id,
-                                name: af.displayName,
-                                path: af.targetPath,
-                                isExisting: true,
-                              })}
-                              style={{ width: 24, height: 24, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: busy ? "not-allowed" : "pointer", color: T.textGhost }}
-                              onMouseEnter={e => { if (!busy) (e.currentTarget as HTMLElement).style.color = T.red; }}
-                              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = T.textGhost; }}
-                            >
-                              <Trash2 size={11} />
+                          <div className="fum-acts">
+                            {!af.isExisting && !af.isEditingName && !singleFileEdit && (
+                              <button type="button" className="fum-btn fum-icon" disabled={busy} title="Rename" aria-label={`Rename ${af.displayName}`}
+                                onClick={() => startEdit(af.id)}>
+                                <Pencil size={15} />
+                              </button>
+                            )}
+                            <button type="button" className="fum-btn fum-icon fum-bin" disabled={busy}
+                              title={af.isExisting ? "Delete" : "Remove"} aria-label={`${af.isExisting ? "Delete" : "Remove"} ${af.displayName}`}
+                              onClick={() => askRemoveFile(af)}>
+                              <Trash2 size={15} />
                             </button>
                           </div>
-                        ) : (
-                          /* New row: pencil + trash, hidden during upload */
-                          !busy && (
-                            <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
-                              <button type="button" className="fum-btn" onClick={() => startEdit(af.id)}
-                                style={{ width: 24, height: 24, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: "pointer", color: T.textGhost }}>
-                                <Pencil size={11} />
-                              </button>
-                              <button type="button" className="fum-btn"
-                                onClick={() => setConfirmRemove({
-                                  kind: "file",
-                                  id: af.id,
-                                  name: af.displayName,
-                                  path: af.targetPath,
-                                  isExisting: false,
-                                })}
-                                style={{ width: 24, height: 24, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: "pointer", color: T.textGhost }}
-                                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = T.red; }}
-                                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = T.textGhost; }}>
-                                <Trash2 size={11} />
-                              </button>
-                            </div>
-                          )
-                        )}
-                      </div>
-                    );
-                  })}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
               )}
-            </div>
-            {/* ── End scrollable body ── */}
+            </section>
+
+            {/* ── Details ── */}
+            <aside className="fum-side" aria-label="Details">
+              {!editMode && !hasWork && (
+                <div className="fum-sec fum-wait">
+                  <h4>Details</h4>
+                  <p>Add files first. Then name them here and choose who can see them.</p>
+                </div>
+              )}
+
+              {several && (
+                <div ref={arrangeRef} className={`fum-sec fum-choice${arrangeError ? " fum-ask" : ""}`}>
+                  <h4 id="fum-arrange">How should these show to students?</h4>
+                  {arrangeError
+                    ? <p className="fum-error" role="alert">Pick one of these to upload.</p>
+                    : <p className="fum-hint">You are adding {work}.</p>}
+                  <div className="fum-options" role="radiogroup" aria-labelledby="fum-arrange">
+                    {renderOption("group")}
+                    {renderOption("separate")}
+                  </div>
+                </div>
+              )}
+
+              {showName && (
+                <div className="fum-sec">
+                  <label className="fum-label" htmlFor="fum-name">{nameLabel} <em aria-hidden="true">*</em></label>
+                  <input
+                    id="fum-name" ref={nameInputRef}
+                    className={`fum-input${nameError ? " fum-bad" : ""}`}
+                    type="text" value={fileName} disabled={busy}
+                    placeholder={several ? "e.g. Week 1 notes" : nameLabel}
+                    aria-invalid={!!nameError}
+                    onChange={e => { setFileName(e.target.value); if (nameError) setNameError(""); }}
+                    onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleSubmit(); } }}
+                  />
+                  {nameError ? <p className="fum-error" role="alert">{nameError}</p> : <p className="fum-hint">{nameHint}</p>}
+                  {isSingleFileEdit && (
+                    <p className="fum-hint">For a new version, add the new file to the list. It takes this file&apos;s place when you press Save changes.</p>
+                  )}
+                </div>
+              )}
+
+              {separate && (
+                <div className="fum-sec">
+                  <div className="fum-note">
+                    <Check size={16} />
+                    <span>Each file keeps its own name. To change one, use <Pencil size={13} aria-label="Rename" /> next to it.</span>
+                  </div>
+                </div>
+              )}
+
+              {showDesc && (
+                <div className="fum-sec">
+                  {descOpen || hasDesc ? (
+                    <>
+                      <span className="fum-label">Description <span>· optional{separate ? ", added to each file" : ""}</span></span>
+                      <div className="fum-editor">
+                        <TipTapEditor
+                          value={fileDescription}
+                          onChange={(html: string) => setFileDescription(html)}
+                          placeholder="What is this about? (optional)"
+                          minHeight="84px" maxHeight="180px"
+                          showToolbar={!busy} editable={!busy}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" className="fum-more" onClick={() => setDescOpen(true)} disabled={busy}>
+                        <Plus size={16} /> Add a description <span>· optional</span>
+                      </button>
+                      {separate && <p className="fum-hint">It is added to each file.</p>}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {(!holderEdit || newFileCount > 0) && (
+              <div className="fum-sec">
+                <h4>{holderEdit ? "For the new files" : "For students"}</h4>
+                {holderEdit && <p className="fum-hint">Files already saved keep their own settings.</p>}
+                <Switch
+                  checked={showToStudent} onChange={setShowToStudent} disabled={busy}
+                  icon={<Eye size={17} />} label="Show to students"
+                  hint={showToStudent ? "Students can see and open it." : "Hidden — only trainers can see it."}
+                />
+                <Switch
+                  checked={allowDownload} onChange={setAllowDownload} disabled={busy}
+                  icon={<Download size={17} />} label="Allow download"
+                  hint={allowDownload ? "Students can save a copy." : "Students can only view it here."}
+                />
+              </div>
+              )}
+            </aside>
           </div>
 
-          {/* ⑤ Visibility Settings — OUTSIDE scroll area, always visible above footer */}
-          <div style={{
-            display: "flex", flexWrap: "wrap", alignItems: "center", gap: 24, rowGap: 8, padding: "11px 20px",
-            borderTop: `1px solid ${T.border}`, background: T.bg,
-            flexShrink: 0,
-          }}>
-            <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", color: T.textGhost, textTransform: "uppercase" as React.CSSProperties["textTransform"], fontFamily: T.font, flexShrink: 0 }}>
-              Visibility
-            </span>
-            <div style={{ width: 1, height: 16, background: T.border, flexShrink: 0 }} />
-            <Toggle
-              checked={showToStudent}
-              onChange={setShowToStudent}
-              label="Show to Students"
-              icon={<Eye size={11} />}
-              disabled={busy}
-            />
-            <Toggle
-              checked={allowDownload}
-              onChange={setAllowDownload}
-              label="Allow Download"
-              icon={<Download size={11} />}
-              disabled={busy}
-            />
+          {/* ── Foot ── */}
+          <div className="fum-foot">
+            <span className="fum-sum" aria-live="polite">{summary}</span>
+            <button type="button" className="fum-btn fum-lg" onClick={handleClose} disabled={busy}>Cancel</button>
+            <button type="button" className="fum-btn fum-lg fum-primary" onClick={handleSubmit} disabled={!hasWork || busy}>
+              {busy ? <Spinner size={15} /> : <Upload size={16} />}
+              {uploadLabel}
+            </button>
           </div>
 
-          {/* ── Footer ── */}
-          <div style={{
-            display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8,
-            padding: "10px 20px", borderTop: `1px solid ${T.border}`,
-            background: T.surface, flexShrink: 0,
-          }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {hasWork && (
-                <span style={{ fontSize: 11, color: T.textFaint, fontFamily: T.font }}>
-                  {totalFolders > 0 && <><b style={{ color: T.acc }}>{totalFolders}</b> folder{totalFolders !== 1 ? "s" : ""} · </>}
-                  <b style={{ color: T.acc }}>{totalAssigned}</b> file{totalAssigned !== 1 ? "s" : ""}
-                </span>
-              )}
-              {!hasWork && (
-                <span style={{ fontSize: 11, color: T.textGhost, fontFamily: T.font }}>
-                  <kbd style={{ padding: "1px 5px", borderRadius: 4, background: T.surfaceEl, border: `1px solid ${T.border}`, fontSize: 10, fontFamily: "monospace", color: T.textFaint }}>ESC</kbd>{" "}to close
-                </span>
-              )}
+          {modalToast && (
+            <div className={`fum-toast${modalToast.ok ? "" : " fum-bad"}`} role="status">
+              {modalToast.ok ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
+              <span>{modalToast.msg}</span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <button
-                type="button"
-                className="fum-btn"
-                onClick={handleClose}
-                disabled={busy}
-                style={{
-                  padding: "6px 14px", borderRadius: 7, fontSize: 12, fontWeight: 500,
-                  background: T.surfaceEl, border: `1px solid ${T.border}`,
-                  color: T.textSub, cursor: "pointer",
-                  opacity: busy ? 0.4 : 1,
-                }}
-              >Cancel</button>
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={!hasWork || busy}
-                style={{
-                  display: "flex", alignItems: "center", gap: 6,
-                  padding: "6px 16px", borderRadius: 7, fontSize: 12.5, fontWeight: 600,
-                  background: hasWork ? T.acc : T.borderSub,
-                  color: "#fff", border: "none", cursor: hasWork ? "pointer" : "not-allowed",
-                  boxShadow: hasWork ? `0 2px 10px ${T.accGlow}` : "none",
-                  transition: "background .14s, box-shadow .14s",
-                  opacity: !hasWork || busy ? 0.45 : 1,
-                }}
-                onMouseEnter={e => { if (hasWork && !busy) (e.currentTarget as HTMLElement).style.background = T.accDark; }}
-                onMouseLeave={e => { if (hasWork && !busy) (e.currentTarget as HTMLElement).style.background = T.acc; }}
-              >
-                <Upload size={13} strokeWidth={2} />
-                {editMode ? "Save Changes" : "Upload"}
+          )}
+
+          {isSubmitting && (
+            <div className="fum-busy" role="status" aria-live="polite">
+              {creationDone ? <CheckCircle2 size={34} className="fum-ok" /> : <Spinner size={34} />}
+              <h3>{progressStep || "Uploading…"}</h3>
+              <p>{creationDone ? "Done — closing…" : "Please keep this window open until it finishes."}</p>
+              <div className="fum-prog">
+                <div className="fum-prog-top"><span>{creationDone ? "Finished" : "Progress"}</span><span>{uploadProgress}%</span></div>
+                <div className={`fum-bar${creationDone ? " fum-done" : ""}`}><i style={{ width: `${uploadProgress}%` }} /></div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Remove — saved items, and new folders with something in them. */}
+      {confirmRemove && (
+        <div className="fum-root fum-top" role="alertdialog" aria-modal="true" aria-labelledby="fum-rm-title" aria-describedby="fum-rm-text">
+          <div className="fum-back" onClick={() => setConfirmRemove(null)} />
+          <div className="fum-panel fum-small">
+            <div className="fum-head">
+              <div>
+                <h2 id="fum-rm-title">{removeTitle}</h2>
+                <p id="fum-rm-text">{removeText}</p>
+              </div>
+            </div>
+            <div className="fum-foot">
+              <button type="button" className="fum-btn fum-lg" autoFocus onClick={() => setConfirmRemove(null)}>Keep it</button>
+              <button type="button" className="fum-btn fum-lg fum-danger-solid" onClick={performConfirmedRemoval}>
+                <Trash2 size={16} /> {confirmRemove.isExisting ? "Delete" : "Remove"}
               </button>
             </div>
           </div>
-
         </div>
-      </div>
+      )}
+
+      {/* Close with unsaved work */}
+      {showCloseWarning && (
+        <div className="fum-root fum-top" role="alertdialog" aria-modal="true" aria-labelledby="fum-cw-title" aria-describedby="fum-cw-text">
+          <div className="fum-back" onClick={() => setShowCloseWarning(false)} />
+          <div className="fum-panel fum-small">
+            <div className="fum-head">
+              <div>
+                <h2 id="fum-cw-title">{editMode ? "Close without saving?" : "Discard what you added?"}</h2>
+                <p id="fum-cw-text">
+                  {editMode
+                    ? "Your changes aren't saved yet. Closing throws them away."
+                    : <><b>{work || "What you added"}</b> {newFolderCount + newFileCount === 1 ? "isn't" : "aren't"} uploaded yet. Closing throws {newFolderCount + newFileCount === 1 ? "it" : "them"} away.</>}
+                </p>
+              </div>
+            </div>
+            <div className="fum-foot">
+              <button type="button" className="fum-btn fum-lg fum-danger fum-left" onClick={handleForceClose}>
+                <Trash2 size={16} /> {editMode ? "Don't save" : "Discard"}
+              </button>
+              <button type="button" className="fum-btn fum-lg" autoFocus onClick={() => setShowCloseWarning(false)}>Keep editing</button>
+              <button type="button" className="fum-btn fum-lg fum-primary" onClick={() => { setShowCloseWarning(false); handleSubmit(); }}>
+                {editMode ? "Save changes" : uploadLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };
