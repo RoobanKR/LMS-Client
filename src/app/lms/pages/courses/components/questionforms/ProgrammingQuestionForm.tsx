@@ -490,6 +490,10 @@ const getQuotaForDiff = useCallback((d: Diff): number => {
   useEffect(() => { currentIndexRef.current = currentIndex; }, [currentIndex]);
 
   const serverIdMap = useRef<Map<string, string>>(new Map());
+  // Slot of the question the Edit dialog was opened on (the flow starts there).
+  // Only that slot may fall back to initialData._id; a question reached with
+  // Back / Next, or a new one, is saved as itself (14 Dec 2026, Test Day 4).
+  const editedLocalId = isEditing && initialData?._id ? initialFlow.questions[initialFlow.startIndex]?.__localId : undefined;
 
   useEffect(() => {
     initialFlow.questions.forEach(q => {
@@ -1817,7 +1821,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[], sourceTag?: st
 
 const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean): Promise<string | undefined> => {
     const flow = flowQuestionsRef.current; const currentQ = flow.find(q => q.__localId === localId);
-    const serverId = serverIdMap.current.get(localId) || currentQ?._id || (isEditing && initialData?._id ? initialData._id : undefined);
+    const serverId = serverIdMap.current.get(localId) || currentQ?._id || (editedLocalId && localId === editedLocalId ? initialData._id : undefined);
     // Every save funnels through here: send only hints that have text.
     const result = await onSave({ ...payload, ...(Array.isArray(payload.hints) ? { hints: buildQuestionHints('', payload.hints) } : {}), __saveAndNext: isSaveAndNext, __isUpdate: !!serverId, __questionId: serverId, __editLocalId: localId });
     const savedId = result?._id || result?.data?._id || result?.questionId || result?.data?.questionId || serverId;
@@ -1885,7 +1889,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
     const { valid, errors } = validate();
     if (!valid) { scrollToFirstError(errors); return; }
     const localId = ensureCurrentInFlow(); const latestQ = flowQuestionsRef.current[currentIndexRef.current];
-    const serverId = serverIdMap.current.get(localId) || latestQ?._id || (isEditing && initialData?._id ? initialData._id : undefined);
+    const serverId = serverIdMap.current.get(localId) || latestQ?._id || (editedLocalId && localId === editedLocalId ? initialData._id : undefined);
     if (serverId && !hasUnsavedFormChanges) { return; }
     if (!serverId && sourceSliceBlocked(latestQ, localId)) return;
     try { await executeSave(localId, { ...mkPayload(), __preventClose: true }, false); } catch (err) { console.error('handleSave error:', err); return; }
@@ -1967,7 +1971,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
 
     const latestQ = flowQuestionsRef.current[currentIndexRef.current];
     const localId = latestQ?.__localId ?? currentQ.__localId;
-    const serverId = serverIdMap.current.get(localId) || latestQ?._id || (isEditing && initialData?._id ? initialData._id : undefined);
+    const serverId = serverIdMap.current.get(localId) || latestQ?._id || (editedLocalId && localId === editedLocalId ? initialData._id : undefined);
 
     // Case 2: already saved, no changes ("Update & Continue" right after a
     // Save) — skip executeSave but still check quota AND route the next slot

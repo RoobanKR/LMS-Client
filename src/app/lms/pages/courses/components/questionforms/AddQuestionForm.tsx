@@ -652,7 +652,17 @@ const getDiffOptions = useCallback(() => {
     !!questionData.mcqQuestionTitle ||
     getModuleType() === 'mcq';
 
-  const isServerEdit = !!(isEditing || initialData?._id || questionData._id || questionData.__questionId);
+  // The Programming / Frontend / Database forms say which question they save
+  // (__isUpdate + __questionId). Their Edit dialog holds every question of the
+  // test and Back / Next moves between them, so the question on screen is not
+  // always the one the dialog was opened on (initialData). Follow the form:
+  // 14 Dec 2026, ISSD Test Day 4 — Edit on Q1, Next to Q2, Save wrote Q2 over Q1.
+  const formTarget: string | null | undefined = !isFormData && typeof questionData.__isUpdate === 'boolean'
+    ? (questionData.__isUpdate ? (questionData.__questionId || questionData._id || undefined) : null)
+    : undefined;
+  const isServerEdit = formTarget !== undefined
+    ? formTarget !== null
+    : !!(isEditing || initialData?._id || questionData._id || questionData.__questionId);
   
   setIsSaving(true);
   if (!isSaveAndNext) setShowOverlay(true);
@@ -662,7 +672,9 @@ const getDiffOptions = useCallback(() => {
   try {
     setSaveProgress(50);
     let result: any;
-    const questionId = initialData?._id || questionData._id || questionData.__questionId;
+    const questionId = formTarget !== undefined
+      ? formTarget
+      : initialData?._id || questionData._id || questionData.__questionId;
 
     if (isServerEdit && questionId) {
       // UPDATE existing question
