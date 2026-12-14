@@ -14,15 +14,10 @@ import { createQueryClient } from '@/lib/queryClient'
 import { startTokenKeeper } from '@/lib/tokenKeeper'
 import { buildQueryPersister, queryPersistOptions } from '@/lib/queryPersister'
 import { fetchCurrentUser } from '@/queries/auth'
-import { installPayloadEncryption } from '@/lib/payloadEncryption'
 // The gate and the sidebar MUST resolve a permission key to the same route or
 // the rail shows entries that land on Access Restricted.
 import { canonicalPermissionKey, isMirroredSectionRoute, routePrefixesForPermissionKey } from '@/app/lms/shared/navRoutes'
 import { isCourseManagementRoute, usesTrainerShellRole } from '@/lib/dashboardRoutes'
-
-// Every JSON request body to the API leaves the browser encrypted - set up
-// before anything below can send one (lib/payloadEncryption.ts).
-installPayloadEncryption()
 
 interface Permission {
   permissionName: string;

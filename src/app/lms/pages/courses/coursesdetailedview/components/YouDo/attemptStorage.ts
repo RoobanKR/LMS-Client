@@ -29,6 +29,7 @@
 //   the fallback is "no offline recovery" — degradation, not failure.
 
 import { openDB, type IDBPDatabase } from "idb";
+import { isSealed, openText, sealText } from "@/lib/storageEncryption";
 
 const DB_NAME = "lms-attempt-recovery";
 const DB_VERSION = 1;
@@ -48,6 +49,32 @@ export type PendingAnswer = {
 // keeps two different edits of the same question distinguishable so the
 // queue doesn't drop the second edit if the first is still pending.
 type PendingKey = [attemptId: string, questionId: string, clientEventId: string];
+
+// What is stored: the keys in the clear (the key path and the index need
+// them), the answer itself sealed like every other value this app keeps
+// (lib/storageEncryption.ts). A row stored before that has no `sealed`.
+type SealedRow = Pick<PendingAnswer, "clientEventId" | "attemptId" | "questionId" | "createdAt"> & { sealed: string };
+
+function toStored(item: PendingAnswer): SealedRow | PendingAnswer {
+  const { clientEventId, attemptId, questionId, createdAt, ...rest } = item;
+  const sealed = sealText(JSON.stringify(rest));
+  // Where this browser can't seal, the row is kept as it always was.
+  if (!isSealed(sealed)) return item;
+  return { clientEventId, attemptId, questionId, createdAt, sealed };
+}
+
+/** A stored row as the sender needs it; null when it can no longer be opened. */
+function fromStored(row: SealedRow | PendingAnswer): PendingAnswer | null {
+  if (!("sealed" in row)) return row;
+  const text = openText(row.sealed);
+  if (text == null) return null;
+  try {
+    const { clientEventId, attemptId, questionId, createdAt } = row;
+    return { ...JSON.parse(text), clientEventId, attemptId, questionId, createdAt };
+  } catch {
+    return null;
+  }
+}
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 let ioBroken = false; // sticky flag — once opening the DB fails once, stop trying (see failure mode above)
@@ -98,7 +125,7 @@ export async function enqueue(item: PendingAnswer): Promise<void> {
   if (!db) return;
   try {
     const d = await db;
-    await d.put(STORE, item);
+    await d.put(STORE, toStored(item));
   } catch (err) {
     console.warn("[attemptStorage] enqueue failed:", err);
   }
@@ -136,7 +163,13 @@ export async function flush(
     const d = await db;
     // Read ONCE then iterate — avoids holding an IDB cursor open across
     // network awaits, which some browsers auto-close.
-    const rows: PendingAnswer[] = await d.getAllFromIndex(STORE, "byAttempt", attemptId);
+    const stored: (SealedRow | PendingAnswer)[] = await d.getAllFromIndex(STORE, "byAttempt", attemptId);
+    const rows: PendingAnswer[] = [];
+    for (const row of stored) {
+      const opened = fromStored(row);
+      if (opened) rows.push(opened);
+      else failed++;
+    }
     // Oldest first so ordering matches the student's edits.
     rows.sort((a, b) => a.createdAt - b.createdAt);
     for (const row of rows) {

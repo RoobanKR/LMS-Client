@@ -1,30 +1,48 @@
-// Every JSON request body bound for the LMS API leaves the browser sealed
-// (payloadCrypto.ts): login, and every request after it. The Network tab's
-// Payload shows only { v, kid, epk, iv, ct }.
+// Every request to the LMS API is encrypted both ways (payloadCrypto.ts):
+//   • its JSON body leaves the browser sealed — the Network tab's Payload
+//     shows only { v, kid, epk, iv, ct };
+//   • it asks for its JSON reply sealed (X-Payload-Key), and the reply is
+//     opened here before axios or the caller reads it — Preview and Response
+//     show only { v, z, iv, ct }.
 //
-// Installed once, from app/providers.tsx, by wrapping the two ways the page
-// sends requests, so a new call site is covered without anyone remembering to:
+// Installed once, before any app code runs (src/instrumentation-client.ts), by
+// wrapping the two ways the page sends requests, so a new call site is covered
+// without anyone remembering to:
 //   • XMLHttpRequest — what axios uses in the browser (every apiServices file
 //     and every axios.create instance);
 //   • window.fetch — the direct fetch() calls.
 //
-// Sealed: a non-empty string body with a JSON Content-Type, sent to
-// API_ORIGIN. Left as it is: file uploads (FormData / Blob), requests with no
-// body (GET), other hosts, and this app's own routes (the page's own origin).
+// Left as they are: requests to other hosts and to this app's own routes, the
+// socket connection, and sync XHR. A file upload's body (FormData / Blob)
+// goes as it is, but its JSON reply comes back sealed. A reply the caller
+// reads as a blob or array buffer (a download) is not asked for sealed.
 //
 // Never in the way: when the server has no key to give (a server from before
-// this, or the key request failed) the body goes exactly as it used to, and
-// the key is asked for again a minute later. The server reads both, so either
-// side can be deployed first.
+// this, or the key request failed) requests and replies go exactly as they
+// used to, and the key is asked for again a minute later. The server takes
+// both, so either side can be deployed first.
 
 import { API_ORIGIN } from "./apiBase"
-import { ENCRYPTED_CONTENT_TYPE, encryptPayload, fromBase64, type PayloadKey } from "./payloadCrypto"
+import {
+  ENCRYPTED_CONTENT_TYPE,
+  encryptPayload,
+  fromBase64,
+  isSealedType,
+  newResponseChannel,
+  openResponse,
+  type PayloadKey,
+  type ResponseChannel,
+} from "./payloadCrypto"
 
 const KEY_PATH = "/api/payload-key"
 const KEY_RETRY_MS = 60_000
 const KEY_TIMEOUT_MS = 5_000
-/** Set by the server on a body sealed with a key it no longer holds. */
+/** Set by the server when a request used a key it no longer holds. */
 const KEY_ERROR_HEADER = "X-Payload-Error"
+/** Asks the server to seal the reply for this page load. */
+const REPLY_KEY_HEADER = "X-Payload-Key"
+/** What an opened reply says it is. */
+const OPENED_TYPE = "application/json; charset=utf-8"
 
 const JSON_TYPE = /application\/json/i
 
@@ -32,7 +50,7 @@ let apiBase: URL | null = null
 let apiPath = ""
 let plainFetch: typeof fetch = (...args) => fetch(...args)
 
-/** True for a URL on the LMS API, other than the key endpoint itself. */
+/** True for a URL on the LMS API, other than the key endpoint and the socket. */
 function isApiUrl(url: string): boolean {
   if (!apiBase) return false
   let u: URL
@@ -46,12 +64,16 @@ function isApiUrl(url: string): boolean {
   // without one, a same-origin URL is this Next app's own route.
   if (!apiPath && u.origin === window.location.origin) return false
   if (apiPath && u.pathname !== apiPath && !u.pathname.startsWith(`${apiPath}/`)) return false
-  return u.pathname !== `${apiPath}${KEY_PATH}`
+  const path = u.pathname.slice(apiPath.length)
+  // socket.io's long-polling runs outside Express: an extra header there
+  // would only fail its CORS check.
+  return path !== KEY_PATH && !path.startsWith("/socket.io")
 }
 
 // ── The server's public key — asked for once per page load ──────────────────
 let keyPromise: Promise<PayloadKey | null> | null = null
 let keyFailedAt = 0
+let channel: ResponseChannel | null = null
 
 function getKey(): Promise<PayloadKey | null> {
   if (keyPromise) return keyPromise
@@ -86,6 +108,19 @@ function getKey(): Promise<PayloadKey | null> {
 function dropKey() {
   keyPromise = null
   keyFailedAt = 0
+  channel = null
+}
+
+/** This page load's reply channel for the server's current key. */
+function channelFor(key: PayloadKey | null): ResponseChannel | null {
+  if (!key) return null
+  if (channel?.kid === key.kid) return channel
+  try {
+    channel = newResponseChannel(key)
+  } catch {
+    channel = null
+  }
+  return channel
 }
 
 function seal(body: string, key: PayloadKey | null): string | null {
@@ -98,26 +133,56 @@ function seal(body: string, key: PayloadKey | null): string | null {
 }
 
 // ── fetch ───────────────────────────────────────────────────────────────────
+const NULL_BODY_STATUS = new Set([101, 103, 204, 205, 304])
+
+/** The reply as the caller expects it: opened, typed as JSON. Rejects when it can't be opened. */
+async function openFetchReply(res: Response, ch: ResponseChannel | null): Promise<Response> {
+  if (!ch || NULL_BODY_STATUS.has(res.status) || !isSealedType(res.headers.get("content-type"))) return res
+  let text: string
+  try {
+    text = openResponse(await res.text(), ch.key)
+  } catch (err) {
+    console.error("[payloadEncryption] reply could not be opened:", err)
+    // What fetch itself rejects with when a reply never arrives.
+    throw new TypeError("The server's reply could not be read")
+  }
+  const headers = new Headers(res.headers)
+  headers.set("content-type", OPENED_TYPE)
+  headers.delete("content-length")
+  const out = new Response(text, { status: res.status, statusText: res.statusText, headers })
+  Object.defineProperties(out, { url: { value: res.url }, redirected: { value: res.redirected } })
+  return out
+}
+
 function wrapFetch(orig: typeof fetch): typeof fetch {
   return async function payloadFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    // A Request object carries its own body stream; it is sent as it is.
+    // A Request object carries its own headers and body stream; it is sent as it is.
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : null
+    if (url == null || !isApiUrl(url)) return orig(input, init)
     const body = init?.body
-    if (url == null || !init || typeof body !== "string" || !body || !isApiUrl(url)) return orig(input, init)
-    if (!JSON_TYPE.test(new Headers(init.headers).get("content-type") || "")) return orig(input, init)
+    const sealBody = typeof body === "string" && body !== ""
+      && JSON_TYPE.test(new Headers(init?.headers).get("content-type") || "")
 
-    const send = (key: PayloadKey | null): Promise<Response> => {
-      const sealed = seal(body, key)
-      if (!sealed) return orig(input, init)
-      const headers = new Headers(init.headers)
-      headers.set("content-type", ENCRYPTED_CONTENT_TYPE)
-      return orig(input, { ...init, headers, body: sealed })
+    const send = async (key: PayloadKey | null): Promise<Response> => {
+      const headers = new Headers(init?.headers)
+      const ch = channelFor(key)
+      if (ch) headers.set(REPLY_KEY_HEADER, ch.header)
+      let out = body
+      const sealed = sealBody ? seal(body as string, key) : null
+      if (sealed) {
+        headers.set("content-type", ENCRYPTED_CONTENT_TYPE)
+        out = sealed
+      }
+      if (!ch && !sealed) return orig(input, init)
+      return openFetchReply(await orig(input, { ...init, headers, body: out }), ch)
     }
+
     const res = await send(await getKey())
     if (res.headers.get(KEY_ERROR_HEADER) === "key-changed") {
-      // Refused unread, so sending it again with the new key is safe.
       dropKey()
-      return send(await getKey())
+      // A sealed body was refused unread (409), so sending it again with the
+      // new key is safe. A reply that merely came back unsealed needs nothing.
+      if (sealBody && res.status === 409) return send(await getKey())
     }
     return res
   }
@@ -130,6 +195,10 @@ interface XhrState {
   /** Held back until send: a sealed body goes with its own type. */
   contentType: string | null
   aborted: boolean
+  /** The key this request's reply was asked to be sealed with. */
+  replyKey: Uint8Array | null
+  /** The opened reply, once read: null when it was not sealed (or could not be opened). */
+  opened?: string | null
 }
 const xhrState = new WeakMap<XMLHttpRequest, XhrState>()
 
@@ -139,9 +208,57 @@ function patchXhr() {
   const setRequestHeader = proto.setRequestHeader
   const send = proto.send
   const abort = proto.abort
+  const getResponseHeader = proto.getResponseHeader
+  const getAllResponseHeaders = proto.getAllResponseHeaders
+  const responseTextGet = Object.getOwnPropertyDescriptor(proto, "responseText")?.get
+  const responseGet = Object.getOwnPropertyDescriptor(proto, "response")?.get
+  if (!responseTextGet || !responseGet) return
+
+  const textType = (xhr: XMLHttpRequest) => xhr.responseType === "" || xhr.responseType === "text"
+
+  /** The opened reply of a finished request whose reply came back sealed; otherwise null. */
+  const openedText = (xhr: XMLHttpRequest): string | null => {
+    const st = xhrState.get(xhr)
+    if (!st?.replyKey || xhr.readyState !== XMLHttpRequest.DONE || !textType(xhr)) return null
+    if (st.opened !== undefined) return st.opened
+    st.opened = null
+    if (isSealedType(getResponseHeader.call(xhr, "content-type"))) {
+      try {
+        st.opened = openResponse(responseTextGet.call(xhr), st.replyKey)
+      } catch (err) {
+        console.error("[payloadEncryption] reply could not be opened:", err)
+      }
+    }
+    return st.opened
+  }
+
+  // What axios reads once the request is done: responseText (or response),
+  // and the headers. Each answers from the opened reply when there is one.
+  Object.defineProperty(proto, "responseText", {
+    configurable: true,
+    enumerable: true,
+    get(this: XMLHttpRequest) {
+      return openedText(this) ?? responseTextGet.call(this)
+    },
+  })
+  Object.defineProperty(proto, "response", {
+    configurable: true,
+    enumerable: true,
+    get(this: XMLHttpRequest) {
+      return openedText(this) ?? responseGet.call(this)
+    },
+  })
+  proto.getResponseHeader = function (this: XMLHttpRequest, name: string) {
+    if (/^content-type$/i.test(name) && openedText(this) != null) return OPENED_TYPE
+    return getResponseHeader.call(this, name)
+  }
+  proto.getAllResponseHeaders = function (this: XMLHttpRequest) {
+    const all = getAllResponseHeaders.call(this)
+    return openedText(this) != null ? all.replace(/^content-type:[^\r\n]*/im, `content-type: ${OPENED_TYPE}`) : all
+  }
 
   proto.open = function (this: XMLHttpRequest, ...args: unknown[]) {
-    xhrState.set(this, { url: String(args[1]), async: args[2] !== false, contentType: null, aborted: false })
+    xhrState.set(this, { url: String(args[1]), async: args[2] !== false, contentType: null, aborted: false, replyKey: null })
     // Passed on with the same number of arguments: an explicit undefined
     // third argument would make the request synchronous.
     return (open as (...a: unknown[]) => void).apply(this, args)
@@ -166,29 +283,39 @@ function patchXhr() {
     const st = xhrState.get(this)
     if (!st) return send.call(this, body)
     // Arrow functions from here on: `this` stays this request.
-    const sendPlain = () => {
+    const restoreType = () => {
       if (st.contentType != null) setRequestHeader.call(this, "Content-Type", st.contentType)
-      return send.call(this, body)
     }
-    if (!st.async || typeof body !== "string" || !body || !st.contentType
-      || !JSON_TYPE.test(st.contentType) || !isApiUrl(st.url)) {
-      return sendPlain()
+    const sealBody = typeof body === "string" && body !== "" && !!st.contentType && JSON_TYPE.test(st.contentType)
+    const wantsReply = textType(this)
+    if (!st.async || !isApiUrl(st.url) || (!sealBody && !wantsReply)) {
+      restoreType()
+      return send.call(this, body)
     }
     void getKey().then((key) => {
       // Aborted while the key was on its way, or re-opened for another
       // request: nothing is sent.
       if (st.aborted || xhrState.get(this) !== st || this.readyState !== XMLHttpRequest.OPENED) return
       try {
-        const sealed = seal(body, key)
-        if (!sealed) {
-          sendPlain()
-          return
+        let out = body
+        const sealed = sealBody ? seal(body as string, key) : null
+        if (sealed) {
+          setRequestHeader.call(this, "Content-Type", ENCRYPTED_CONTENT_TYPE)
+          out = sealed
+        } else {
+          restoreType()
         }
-        setRequestHeader.call(this, "Content-Type", ENCRYPTED_CONTENT_TYPE)
-        this.addEventListener("load", () => {
-          if (this.getResponseHeader(KEY_ERROR_HEADER) === "key-changed") dropKey()
-        }, { once: true })
-        send.call(this, sealed)
+        const ch = wantsReply ? channelFor(key) : null
+        if (ch) {
+          setRequestHeader.call(this, REPLY_KEY_HEADER, ch.header)
+          st.replyKey = ch.key
+        }
+        if (key) {
+          this.addEventListener("load", () => {
+            if (getResponseHeader.call(this, KEY_ERROR_HEADER) === "key-changed") dropKey()
+          }, { once: true })
+        }
+        send.call(this, out)
       } catch (err) {
         console.warn("[payloadEncryption] request not sent:", err)
       }
@@ -211,4 +338,6 @@ export function installPayloadEncryption(): void {
   plainFetch = window.fetch.bind(window)
   window.fetch = wrapFetch(plainFetch)
   patchXhr()
+  // Ask for the key now, so the first request doesn't wait for it.
+  void getKey()
 }
