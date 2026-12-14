@@ -5,11 +5,13 @@
 // getItem / setItem calls — and the query cache persister's — read and write
 // plain text exactly as before.
 //
-// Sealing: XChaCha20-Poly1305 under a random 192-bit nonce. The key comes from
-// a random secret kept in this browser (SECRET_KEY, the one value left as it
-// is) mixed with a constant in this code (HKDF-SHA256). The sealed bytes are
-// packed 15 bits to a character, so a sealed value takes about the same room
-// as the plain one did (base64 would add a third against the storage quota).
+// A sealed value reads "ENC2:" + base64 — plain English letters and digits.
+// Inside: a random 192-bit nonce and the value sealed with XChaCha20-Poly1305.
+// The key comes from a random secret kept in this browser (SECRET_KEY, the
+// one value left as it is) mixed with a constant in this code (HKDF-SHA256).
+// base64 needs a third more room than the text, so a value of 2 KB or more is
+// deflated before it is sealed: the big ones (the query cache) end up smaller
+// than they were in plain text.
 //
 // What this is and isn't: it keeps the values unreadable in the Application
 // tab, in a copied browser profile without this code, and to anything that
@@ -17,77 +19,33 @@
 // storage, so the key is on this computer: someone who studies this code and
 // runs it in the console of a signed-in tab can still open the values.
 //
-// Values written before this was installed are sealed when the page loads.
-// A value that can't be opened (its browser secret is gone) reads as missing.
+// Values written before this was installed — plain, or sealed in the first
+// format ("⧉1", 15 bits per character) — are sealed again as "ENC2:" when the
+// page loads. A value that can't be opened (its browser secret is gone) reads
+// as missing.
 
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js"
 import { hkdf } from "@noble/hashes/hkdf.js"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { randomBytes, utf8ToBytes } from "@noble/hashes/utils.js"
+import { deflateSync, inflateSync } from "fflate"
 import { fromBase64, toBase64 } from "./payloadCrypto"
 
-/** Starts every sealed value; a value without it is plain (written before this). */
-const MARK = "⧉1"
+/** Starts every sealed value; the rest is base64. */
+const MARK = "ENC2:"
+/** The first format (15 bits per character): still read, and sealed again as MARK on load. */
+const OLD_MARK = "⧉1"
 /** This browser's random secret. Not sealed — it is what the key is made from. */
 export const SECRET_KEY = "lms:sk"
 const APP_SALT = utf8ToBytes("lms-storage-v1")
 const INFO = utf8ToBytes("lms-storage-key")
 const NONCE_BYTES = 24
-
-// ── 15 bits per character ───────────────────────────────────────────────────
-// Characters U+1000–U+8FFF: never a surrogate, so every browser stores them as
-// they are. The first character says how many padding bits end the last one.
-const BASE = 0x1000
-const PAD_BASE = 0x41 // "A" + padding bits (0–14)
-
-export function pack15(bytes: Uint8Array): string {
-  const out = new Uint16Array(Math.ceil((bytes.length * 8) / 15))
-  let acc = 0
-  let bits = 0
-  let o = 0
-  for (let i = 0; i < bytes.length; i++) {
-    acc = (acc << 8) | bytes[i]
-    bits += 8
-    if (bits >= 15) {
-      bits -= 15
-      out[o++] = BASE + ((acc >>> bits) & 0x7fff)
-      acc &= (1 << bits) - 1
-    }
-  }
-  let pad = 0
-  if (bits > 0) {
-    pad = 15 - bits
-    out[o++] = BASE + ((acc << pad) & 0x7fff)
-  }
-  let s = String.fromCharCode(PAD_BASE + pad)
-  for (let i = 0; i < out.length; i += 0x4000) {
-    s += String.fromCharCode.apply(null, out.subarray(i, i + 0x4000) as unknown as number[])
-  }
-  return s
-}
-
-export function unpack15(s: string): Uint8Array | null {
-  const pad = s.charCodeAt(0) - PAD_BASE
-  const chars = s.length - 1
-  const totalBits = 15 * chars - pad
-  if (!(pad >= 0 && pad <= 14) || totalBits < 0 || totalBits % 8 !== 0) return null
-  const out = new Uint8Array(totalBits / 8)
-  let acc = 0
-  let bits = 0
-  let o = 0
-  for (let i = 1; i <= chars; i++) {
-    const v = s.charCodeAt(i) - BASE
-    if (v < 0 || v > 0x7fff) return null
-    acc = (acc << 15) | v
-    bits += 15
-    while (bits >= 8 && o < out.length) {
-      bits -= 8
-      out[o++] = (acc >>> bits) & 0xff
-    }
-    acc &= (1 << bits) - 1
-  }
-  return out
-}
+const TAG_BYTES = 16
+/** Values this big (UTF-8 bytes) are deflated before sealing. */
+const COMPRESS_FROM = 2048
+// First byte of the sealed message: how the rest is stored.
+const AS_IS = 0
+const DEFLATED = 1
 
 // ── The key ─────────────────────────────────────────────────────────────────
 let nativeGet: Storage["getItem"] | null = null
@@ -114,22 +72,77 @@ function storageKey(create: boolean): Uint8Array | null {
 export function sealText(plain: string): string {
   const key = storageKey(true)
   if (!key) return plain
+  const bytes = utf8ToBytes(plain)
+  const deflate = bytes.length >= COMPRESS_FROM
+  const body = deflate ? deflateSync(bytes, { level: 1 }) : bytes
+  const msg = new Uint8Array(1 + body.length)
+  msg[0] = deflate ? DEFLATED : AS_IS
+  msg.set(body, 1)
   const nonce = randomBytes(NONCE_BYTES)
-  const ct = xchacha20poly1305(key, nonce).encrypt(utf8ToBytes(plain))
+  const ct = xchacha20poly1305(key, nonce).encrypt(msg)
   const all = new Uint8Array(NONCE_BYTES + ct.length)
   all.set(nonce, 0)
   all.set(ct, NONCE_BYTES)
-  return MARK + pack15(all)
+  return MARK + toBase64(all)
 }
 
-export const isSealed = (raw: string) => raw.startsWith(MARK)
+export const isSealed = (raw: string) => raw.startsWith(MARK) || raw.startsWith(OLD_MARK)
 
 /** Open one stored value: a plain one comes back as it is; one that can't be opened, null. */
 export function openText(raw: string): string | null {
-  if (!isSealed(raw)) return raw
+  if (raw.startsWith(MARK)) return openCurrent(raw.slice(MARK.length))
+  if (raw.startsWith(OLD_MARK)) return openOld(raw.slice(OLD_MARK.length))
+  return raw
+}
+
+function openCurrent(b64: string): string | null {
   const key = storageKey(false)
-  const all = key ? unpack15(raw.slice(MARK.length)) : null
-  if (!key || !all || all.length < NONCE_BYTES + 16) return null
+  if (!key) return null
+  try {
+    const all = fromBase64(b64)
+    if (all.length < NONCE_BYTES + TAG_BYTES + 1) return null
+    const msg = xchacha20poly1305(key, all.subarray(0, NONCE_BYTES)).decrypt(all.subarray(NONCE_BYTES))
+    const body = msg.subarray(1)
+    if (msg[0] === DEFLATED) return new TextDecoder().decode(inflateSync(body))
+    if (msg[0] === AS_IS) return new TextDecoder().decode(body)
+    return null
+  } catch {
+    return null
+  }
+}
+
+// The first format: nonce + ciphertext packed 15 bits to a character
+// (U+1000–U+8FFF), after one character giving the padding bits.
+const OLD_BASE = 0x1000
+const OLD_PAD_BASE = 0x41
+
+export function unpack15(s: string): Uint8Array | null {
+  const pad = s.charCodeAt(0) - OLD_PAD_BASE
+  const chars = s.length - 1
+  const totalBits = 15 * chars - pad
+  if (!(pad >= 0 && pad <= 14) || totalBits < 0 || totalBits % 8 !== 0) return null
+  const out = new Uint8Array(totalBits / 8)
+  let acc = 0
+  let bits = 0
+  let o = 0
+  for (let i = 1; i <= chars; i++) {
+    const v = s.charCodeAt(i) - OLD_BASE
+    if (v < 0 || v > 0x7fff) return null
+    acc = (acc << 15) | v
+    bits += 15
+    while (bits >= 8 && o < out.length) {
+      bits -= 8
+      out[o++] = (acc >>> bits) & 0xff
+    }
+    acc &= (1 << bits) - 1
+  }
+  return out
+}
+
+function openOld(packed: string): string | null {
+  const key = storageKey(false)
+  const all = key ? unpack15(packed) : null
+  if (!key || !all || all.length < NONCE_BYTES + TAG_BYTES) return null
   try {
     const plain = xchacha20poly1305(key, all.subarray(0, NONCE_BYTES)).decrypt(all.subarray(NONCE_BYTES))
     return new TextDecoder().decode(plain)
@@ -214,7 +227,8 @@ export function installStorageEncryption(): void {
     })
   }
 
-  // Seal what was stored before this.
+  // Seal what was stored before this: plain values, and values in the first
+  // format. One that can't be opened is left as it is (it reads as missing).
   for (const store of [window.localStorage, window.sessionStorage]) {
     try {
       const names: string[] = []
@@ -224,7 +238,9 @@ export function installStorageEncryption(): void {
       }
       for (const name of names) {
         const raw = get.call(store, name)
-        if (raw != null && !isSealed(raw)) set.call(store, name, sealText(raw))
+        if (raw == null || raw.startsWith(MARK)) continue
+        const plain = raw.startsWith(OLD_MARK) ? openOld(raw.slice(OLD_MARK.length)) : raw
+        if (plain != null) set.call(store, name, sealText(plain))
       }
     } catch (err) {
       console.warn("[storageEncryption] could not seal existing values:", err)
