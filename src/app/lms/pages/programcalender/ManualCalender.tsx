@@ -11,6 +11,7 @@ import { usePermissions } from '@/hooks/usePermissions'
 // imports the same constant this way.
 import { PERMISSION_IDS } from '@/app/lms/pages/usermanagement/components/permissions/index'
 import { API_ORIGIN } from '@/lib/apiBase'
+import { getToken } from '@/lib/session'
 
 interface Course {
   _id: string
@@ -162,7 +163,11 @@ const ManualCalendarSetup: React.FC<ManualCalendarSetupProps> = ({ course, onBac
     const fetchDetailedCourse = async () => {
       try {
         setLoading(true)
-        const response = await fetch(`${API_ORIGIN}/getAll/courses-data/${course._id}`)
+        // The courses-data reads need the sign-in token (server 401s without one).
+        const token = getToken()
+        const response = await fetch(`${API_ORIGIN}/getAll/courses-data/${course._id}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        })
         const data = await response.json()
         if (data.success) {
           setDetailedCourse(data.data)

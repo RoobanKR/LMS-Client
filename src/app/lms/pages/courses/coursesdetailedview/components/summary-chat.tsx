@@ -1275,7 +1275,11 @@ Format with clear headings and bullet points.`;
             const fetchCourseData = async () => {
                 try {
                     const courseId = window.location.pathname.split('/').pop(); // Get course ID from URL
-                    const response = await fetch(`${API_ORIGIN}/getAll/courses-data/${courseId}`);
+                    // The courses-data reads need the sign-in token (server 401s without one).
+                    const token = getToken();
+                    const response = await fetch(`${API_ORIGIN}/getAll/courses-data/${courseId}`, {
+                        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                    });
                     const data = await response.json();
                     setCourseData(data.data || data);
 
