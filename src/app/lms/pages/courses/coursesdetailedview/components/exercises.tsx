@@ -1627,34 +1627,32 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
   const hasAnyExercises = !!exercises && exercises.filter(ex => isExerciseFullyConfigured(ex)).length > 0
 
   // ⋮ › Review my answers on a submitted row: a read-only copy of the
-  // questions and the student's own answers (no marks), in a new tab. While a
-  // page has such a row, every row keeps the ⋮ slot so the buttons line up.
+  // questions and the student's own answers (no marks), in a new tab. The ⋮
+  // has its own narrow column at the row end, shown while the page has such a
+  // row. Inside the fixed-width Action cell it covered the end of the label
+  // ("Complete▮"). While it shows, four columns give up 1% each for it.
   const canReview = (ex: Exercise) => { const k = stateOf(ex).kind; return k === 'submitted' || k === 'graded' }
   const pageHasReview = pagedExercises.some(canReview)
-  const withReviewMenu = (ex: Exercise, node: React.ReactNode): React.ReactNode => {
-    if (!pageHasReview) return node
-    return (
-      <div className="flex items-center justify-center gap-1">
-        <div className="min-w-0 flex justify-center">{node}</div>
-        <div className="w-7 shrink-0 flex justify-center">
-          {canReview(ex) && (
-            <RowActionsMenu items={[{
-              key: 'review',
-              label: 'Review my answers',
-              icon: <Eye size={14} />,
-              onSelect: () => openStudentReview(ex, studentAnswers, {
-                courseId: courseId != null ? String(courseId) : '',
-                courseName: courseName || (ex as any)?.courseName || '',
-                category: category || '',
-                subcategory: subcategory || '',
-                hierarchy: (currentHierarchy && currentHierarchy.length > 0 ? currentHierarchy : hierarchy) || [],
-                nodeName: (selectedItem as any)?.title || topic || '',
-              }),
-            }]} />
-          )}
-        </div>
-      </div>
-    )
+  const width = (full: string, withMenu: string) => (pageHasReview ? withMenu : full)
+  const reviewColumn: DTColumn<Exercise> = {
+    key: 'more',
+    label: '',
+    className: 'w-[4%] px-1 text-center align-middle',
+    render: (ex) => canReview(ex) ? (
+      <RowActionsMenu items={[{
+        key: 'review',
+        label: 'Review my answers',
+        icon: <Eye size={14} />,
+        onSelect: () => openStudentReview(ex, studentAnswers, {
+          courseId: courseId != null ? String(courseId) : '',
+          courseName: courseName || (ex as any)?.courseName || '',
+          category: category || '',
+          subcategory: subcategory || '',
+          hierarchy: (currentHierarchy && currentHierarchy.length > 0 ? currentHierarchy : hierarchy) || [],
+          nodeName: (selectedItem as any)?.title || topic || '',
+        }),
+      }]} />
+    ) : null,
   }
 
   // ── Columns for the shared DataTable (matches Client Management styling) ──
@@ -1686,7 +1684,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       key: 'name',
       label: `${ListNoun} Name`,
       sortKey: 'name',
-      className: 'w-[17%] px-3 text-left align-middle text-[13.5px]',
+      className: `${width('w-[17%]', 'w-[16%]')} px-3 text-left align-middle text-[13.5px]`,
       skeletonWidth: '80%',
       render: (ex) => {
         const name = ex.exerciseInformation.exerciseName || 'N/A'
@@ -1705,7 +1703,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       key: 'start',
       label: 'Available From',
       sortKey: 'start',
-      className: 'hidden md:table-cell w-[17%] px-3 text-left align-middle text-[13px] text-body',
+      className: `hidden md:table-cell ${width('w-[17%]', 'w-[16%]')} px-3 text-left align-middle text-[13px] text-body`,
       skeletonWidth: '75%',
       render: (ex) => (
         <span className="flex items-center gap-1 whitespace-nowrap"
@@ -1721,7 +1719,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       key: 'end',
       label: 'Due Date',
       sortKey: 'end',
-      className: 'w-[17%] px-3 text-left align-middle text-[13px] text-body',
+      className: `${width('w-[17%]', 'w-[16%]')} px-3 text-left align-middle text-[13px] text-body`,
       skeletonWidth: '75%',
       // Two-line deadline copy per the spec's §"Due-date presentation":
       //   Due today  / 6:00 PM        — deadline lands on the local calendar today
@@ -1767,7 +1765,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       key: 'level',
       label: 'Level',
       sortKey: 'level',
-      className: 'hidden md:table-cell w-[11%] px-3 text-left align-middle text-[13px] text-body whitespace-nowrap',
+      className: `hidden md:table-cell ${width('w-[11%]', 'w-[10%]')} px-3 text-left align-middle text-[13px] text-body whitespace-nowrap`,
       render: (ex) => {
         // Quiet neutral outlined badge — the difficulty tint used to
         // paint the row green (Beginner) five times in a row, which was
@@ -1808,7 +1806,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       // Fixed width, centred content, uniform button footprint so every
       // row's action lands in the same visual slot.
       className: 'w-[13%] px-2 lg:pl-6 lg:pr-6 text-center align-middle text-[13px] text-body whitespace-nowrap',
-      render: (ex) => withReviewMenu(ex, (() => {
+      render: (ex) => {
         const s = stateOf(ex)
 
         // Shared button classes so Start / Continue / View Submission /
@@ -1934,8 +1932,9 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
         }
         // Fallback — never a dash. Empty span keeps the row height stable.
         return <span className="sr-only">No action</span>
-      })()),
+      },
     },
+    ...(pageHasReview ? [reviewColumn] : []),
   ]
 
   // ── Table ────────────────────────────────────────────────────────────────────
