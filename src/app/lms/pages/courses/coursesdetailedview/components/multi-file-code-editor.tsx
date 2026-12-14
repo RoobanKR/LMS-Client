@@ -67,7 +67,6 @@ import {
 import {
   startLiveSession, liveStartErrorText, type LiveSession, type LiveLanguage,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/lib/liveCompilerSession"
-import { firstSampleInput } from "@/app/lms/pages/courses/coursesdetailedview/components/lib/sampleInput"
 import { buildTracedProgram, INPUT_LINE } from "@/app/lms/pages/live-intract-compailer/visualizer/runtimes"
 import { TraceStream } from "@/app/lms/pages/live-intract-compailer/visualizer/traceStream"
 import {
@@ -591,10 +590,9 @@ export default function MultiFileCodeEditor({
   const [isRunningTestCases, setIsRunningTestCases] = useState(false)
   // Run tests: its place in the queue while every runner is busy.
   const [testsQueuePos, setTestsQueuePos] = useState<number | null>(null)
-  // Run: optional input sent to the program as soon as it starts (the
-  // Terminal's "Input (optional)" box; empty = type while it runs), and the
-  // run's place in the queue while every runner is busy.
-  const [runInput, setRunInput] = useState("")
+  // Run: its place in the queue while every runner is busy. (No
+  // "Input (optional)" box: the student types input in the Terminal while
+  // the program runs.)
   const [runQueuePos, setRunQueuePos] = useState<number | null>(null)
   const isSubmitGuardRef = useRef(false)
   const isSubmitQuestionGuardRef = useRef(false)
@@ -1617,15 +1615,15 @@ export default function MultiFileCodeEditor({
 
   // Function-based Java question (Execution Setup → Function): the student
   // writes only class Solution, so there is no main for a console run. Run
-  // calls the method on the server judge instead — once with the Input box
-  // (one argument per line) and once per visible test case; nothing is
-  // stored — and prints each call's input, prints and returned value.
+  // calls the method on the server judge instead — once per visible test
+  // case; nothing is stored — and prints each call's input, prints and
+  // returned value.
   const runFunctionCases = useCallback(async () => {
     const q: any = currentQuestion
     const entry = pickEntryFor("java")
     if (!entry || !entry.content.trim()) { toast("Write some Java first.", { icon: "ℹ️" }); return }
-    const plan = functionRunPlan(q, runInput)
-    if (!plan.cases.length) { log("system", plan.emptyHint); return }
+    const plan = functionRunPlan(q, "")
+    if (!plan.cases.length) { log("system", `This question has no visible test case to call ${plan.fnName}(…) with — use Run Tests.`); return }
 
     setInteractiveActive(true)
     markRunStart()
@@ -1652,7 +1650,7 @@ export default function MultiFileCodeEditor({
       if (fnRunAbortRef.current === ctrl) fnRunAbortRef.current = null
       if (current()) setInteractiveActive(false)
     }
-  }, [currentQuestion, pickEntryFor, runInput, files, exData, log])
+  }, [currentQuestion, pickEntryFor, files, exData, log])
 
   // Run with the live interactive compiler. Python keeps its in-browser
   // interactive run (Pyodide); every other language runs on the compiler
@@ -1720,18 +1718,10 @@ export default function MultiFileCodeEditor({
       })
       if (!current() || over) { if (!current()) session.stop(); session.dispose(); return }
       liveSessionRef.current = session
-      // Input typed in the box beforehand goes in at once (the service holds
-      // it until the program reads), so the program needn't wait for typing.
-      if (runInput.trim()) {
-        const text = runInput.endsWith("\n") ? runInput : `${runInput}\n`
-        session.send(text)
-        const lines = text.slice(0, -1).split("\n").length
-        log("system", `Sent ${lines} line${lines === 1 ? "" : "s"} from the Input box to your program.`)
-      }
     } catch (e) {
       end("error", liveStartErrorText(e))
     }
-  }, [interactiveActive, vizRunning, ready, selectedLanguage, runInteractive, pickEntryFor, projectFor, log, liveOut, trimLiveTail, runInput, currentQuestion, runFunctionCases])
+  }, [interactiveActive, vizRunning, ready, selectedLanguage, runInteractive, pickEntryFor, projectFor, log, liveOut, trimLiveTail, currentQuestion, runFunctionCases])
 
   // ═════════════════════════════════════════════════════════════════════════════
   // Visualize (Python only) — PythonTutor-style.
@@ -3413,12 +3403,8 @@ export default function MultiFileCodeEditor({
                     // input as it runs, so there is no stdin box to pre-fill.
                     liveTerminal
                     onStopRun={stopInteractive}
-                    // Optional input for the next Run (compiler-service
-                    // languages; Python runs in the browser) and the run's
-                    // place in the queue.
-                    runInput={runInput}
-                    onRunInputChange={selectedLanguage !== "python" ? setRunInput : undefined}
-                    sampleInput={firstSampleInput(currentQuestion)}
+                    // The run's place in the queue. No "Input (optional)"
+                    // box: input is typed in the Terminal while it runs.
                     queuePosition={runQueuePos}
                     // Terminal props
                     termLines={termLines}
