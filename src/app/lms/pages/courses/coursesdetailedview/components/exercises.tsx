@@ -34,6 +34,7 @@ import {
   type FilterChip,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/assignmentState"
 import { useTickAtNextStart } from "./useTickAtNextStart"
+import { openStudentReview } from "./studentReview/reviewData"
 
 // Shared Poppins-first font stack for this roster-style list.
 const LIST_FONT = "'Poppins','Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
@@ -546,17 +547,16 @@ function hasExerciseBeenAttempted(
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Per-row three-dot menu — currently exposes the Grade action only. Grade is
-// enabled once the student has at least one submission for this exercise;
-// the option stays in the menu but is greyed out + tooltipped before that.
+// Per-row three-dot menu. Today: "Review my answers" on a submitted row (a
+// read-only copy of the questions and the student's own answers, no marks).
 // ═══════════════════════════════════════════════════════════════════════════════
-function RowActionsMenu({
-  exercise, onGrade, isGradeEnabled,
-}: {
-  exercise: Exercise;
-  onGrade: (exercise: Exercise, e: React.MouseEvent) => void;
-  isGradeEnabled: boolean;
-}) {
+interface RowMenuItem {
+  key: string
+  label: string
+  icon: React.ReactNode
+  onSelect: () => void
+}
+function RowActionsMenu({ items }: { items: RowMenuItem[] }) {
   const [open, setOpen] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
@@ -592,6 +592,9 @@ function RowActionsMenu({
         ref={btnRef}
         onClick={(e) => { e.stopPropagation(); setOpen(o => !o) }}
         title="More actions"
+        aria-label="More actions"
+        aria-haspopup="menu"
+        aria-expanded={open}
         style={{
           padding: 4, borderRadius: 6, border: 'none', lineHeight: 0,
           color: '#94a3b8', background: open ? '#f1f5f9' : 'transparent', cursor: 'pointer',
@@ -605,33 +608,31 @@ function RowActionsMenu({
       {open && pos && typeof document !== 'undefined' && ReactDOM.createPortal(
         <div
           className="row-actions-menu"
+          role="menu"
           style={{
             position: 'fixed', top: pos.top, right: pos.right, zIndex: 100000,
             background: '#fff', border: '1px solid #e2e8f0', borderRadius: 10,
-            boxShadow: '0 10px 30px rgba(0,0,0,0.12)', padding: 4, minWidth: 172,
+            boxShadow: '0 10px 30px rgba(0,0,0,0.12)', padding: 4, minWidth: 180,
           }}
         >
-          <button
-            disabled={!isGradeEnabled}
-            title={isGradeEnabled ? 'Open grading' : 'Available after at least one answer is submitted'}
-            onClick={(e) => {
-              if (!isGradeEnabled) return
-              setOpen(false)
-              onGrade(exercise, e)
-            }}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-              padding: '8px 10px', fontSize: 12, fontWeight: 600, borderRadius: 8,
-              border: 'none', textAlign: 'left',
-              color: isGradeEnabled ? '#7c3aed' : '#cbd5e1',
-              background: 'transparent', cursor: isGradeEnabled ? 'pointer' : 'not-allowed',
-            }}
-            onMouseEnter={e => { if (isGradeEnabled) e.currentTarget.style.background = '#faf5ff' }}
-            onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
-          >
-            <Trophy size={13} />
-            Grade
-          </button>
+          {items.map(it => (
+            <button
+              key={it.key}
+              role="menuitem"
+              onClick={(e) => { e.stopPropagation(); setOpen(false); it.onSelect() }}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 8, width: '100%',
+                padding: '8px 10px', fontSize: 12.5, fontWeight: 600, borderRadius: 8,
+                border: 'none', textAlign: 'left', color: '#344054',
+                background: 'transparent', cursor: 'pointer',
+              }}
+              onMouseEnter={e => { e.currentTarget.style.background = '#FFF7F0' }}
+              onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
+            >
+              {it.icon}
+              {it.label}
+            </button>
+          ))}
         </div>,
         document.body
       )}
@@ -1625,6 +1626,37 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
   }
   const hasAnyExercises = !!exercises && exercises.filter(ex => isExerciseFullyConfigured(ex)).length > 0
 
+  // ⋮ › Review my answers on a submitted row: a read-only copy of the
+  // questions and the student's own answers (no marks), in a new tab. While a
+  // page has such a row, every row keeps the ⋮ slot so the buttons line up.
+  const canReview = (ex: Exercise) => { const k = stateOf(ex).kind; return k === 'submitted' || k === 'graded' }
+  const pageHasReview = pagedExercises.some(canReview)
+  const withReviewMenu = (ex: Exercise, node: React.ReactNode): React.ReactNode => {
+    if (!pageHasReview) return node
+    return (
+      <div className="flex items-center justify-center gap-1">
+        <div className="min-w-0 flex justify-center">{node}</div>
+        <div className="w-7 shrink-0 flex justify-center">
+          {canReview(ex) && (
+            <RowActionsMenu items={[{
+              key: 'review',
+              label: 'Review my answers',
+              icon: <Eye size={14} />,
+              onSelect: () => openStudentReview(ex, studentAnswers, {
+                courseId: courseId != null ? String(courseId) : '',
+                courseName: courseName || (ex as any)?.courseName || '',
+                category: category || '',
+                subcategory: subcategory || '',
+                hierarchy: (currentHierarchy && currentHierarchy.length > 0 ? currentHierarchy : hierarchy) || [],
+                nodeName: (selectedItem as any)?.title || topic || '',
+              }),
+            }]} />
+          )}
+        </div>
+      </div>
+    )
+  }
+
   // ── Columns for the shared DataTable (matches Client Management styling) ──
   // Column widths tuned so full date+time strings (e.g. "21/08/2026 07:11 PM")
   // fit without wrapping and without eating into the Name column — the
@@ -1776,7 +1808,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
       // Fixed width, centred content, uniform button footprint so every
       // row's action lands in the same visual slot.
       className: 'w-[13%] px-2 lg:pl-6 lg:pr-6 text-center align-middle text-[13px] text-body whitespace-nowrap',
-      render: (ex) => {
+      render: (ex) => withReviewMenu(ex, (() => {
         const s = stateOf(ex)
 
         // Shared button classes so Start / Continue / View Submission /
@@ -1902,7 +1934,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
         }
         // Fallback — never a dash. Empty span keeps the row height stable.
         return <span className="sr-only">No action</span>
-      },
+      })()),
     },
   ]
 
