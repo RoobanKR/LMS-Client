@@ -445,6 +445,12 @@ const FILL_NOTE = "FFF2F2F2";
 /** Question, the student's answer and the right answer read left-aligned. */
 const ANSWER_LEFT = new Set([1, 3, 4]);
 const ANSWER_COL = 3;
+/** The tallest row Excel keeps, in points. */
+const EXCEL_ROW_MAX = 409;
+/** The most characters an Excel cell holds (32,767), less room for a note. */
+const EXCEL_CELL_MAX = 32000;
+const cellText = (text: string) =>
+  text.length > EXCEL_CELL_MAX ? `${text.slice(0, EXCEL_CELL_MAX)}\n… (the rest is longer than an Excel cell holds)` : text;
 
 function writeAnswerSheet(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -493,7 +499,7 @@ function writeAnswerSheet(
   ].filter(Boolean).join("   |   "), { size: 12, fill: FILL_COURSE });
 
   let row = 4;
-  for (const s of answerSections(ex, lines, input.resultOf, input.questionsOf, { showPhase: input.showPhase })) {
+  for (const s of answerSections(ex, lines, input.resultOf, input.questionsOf, { showPhase: input.showPhase, split: false })) {
     band(row++, s.title, { size: 12, fill: FILL_STUDENT, color: "FFFFFFFF", left: true });
     band(row++, s.note, { size: 10, fill: FILL_NOTE, left: true });
     headers.forEach((text, i) => {
@@ -506,20 +512,30 @@ function writeAnswerSheet(
     });
     ws.getRow(row).height = 20;
     row++;
+    // Each question is one row, its whole answer in one cell. An answer
+    // taller than a row can be (409 points, about 27 lines of code) gets
+    // a box merged down over as many rows as it needs — still one cell.
     for (const r of s.rows) {
-      const cells = answerCells(r, graded);
+      const cells = answerCells(r, graded).map(cellText);
+      // Code (Consolas 10) takes about 14 points a line, other text 15.
+      const tallest = Math.max(
+        1,
+        ...cells.map((value, i) => linesIn(value, widths[i]) * (i === ANSWER_COL && r.code ? 14 : 15)),
+      );
+      const height = Math.max(18, tallest + 6);
+      const span = Math.ceil(height / EXCEL_ROW_MAX);
       cells.forEach((value, i) => {
+        if (span > 1) ws.mergeCells(row, i + 1, row + span - 1, i + 1);
         const cell = ws.getCell(row, i + 1);
         cell.value = value;
         const code = i === ANSWER_COL && r.code;
         cell.font = { name: code ? "Consolas" : FONT, size: code ? 10 : 11, color: { argb: "FF000000" } };
         cell.alignment = { horizontal: ANSWER_LEFT.has(i) ? "left" : "center", vertical: "top", wrapText: true };
-        cell.border = BORDER;
+        // A merged box's edges are drawn from every cell it covers.
+        for (let k = 0; k < span; k++) ws.getCell(row + k, i + 1).border = BORDER;
       });
-      const tallest = Math.max(1, ...cells.map((value, i) => linesIn(value, widths[i])));
-      // 409 points is the tallest row Excel keeps.
-      ws.getRow(row).height = Math.min(409, Math.max(18, tallest * 14 + 4));
-      row++;
+      for (let k = 0; k < span; k++) ws.getRow(row + k).height = height / span;
+      row += span;
     }
     row++;
   }

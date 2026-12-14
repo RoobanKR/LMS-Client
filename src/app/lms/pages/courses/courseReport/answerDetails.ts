@@ -259,12 +259,15 @@ export interface AnswerRow {
   code: boolean;
 }
 
-/** One question's rows (one, or more for a long answer). */
-export function answerRowsFor(r: QuestionRow, graded: boolean): AnswerRow[] {
+/** One question's rows: one, or for the PDF / print sheet (`split`) more
+ *  for a long answer, so no row is taller than a page. The Excel keeps each
+ *  answer whole in one cell. */
+export function answerRowsFor(r: QuestionRow, graded: boolean, split = true): AnswerRow[] {
   const given = studentAnswerText(r.question, r.answer);
   const answered = r.status !== "not_answered" && r.status !== "pending";
-  const answerPieces = pieces(given || (answered ? "(No answer saved)" : NOT_ANSWERED));
-  const correctPieces = pieces(correctAnswerText(r.question));
+  const cut = (text: string) => (split ? pieces(text) : [text]);
+  const answerPieces = cut(given || (answered ? "(No answer saved)" : NOT_ANSWERED));
+  const correctPieces = cut(correctAnswerText(r.question));
   const code = !isMcqQuestion(r.question) && given !== "";
   const count = Math.max(answerPieces.length, correctPieces.length);
   return Array.from({ length: count }, (_, i) => ({
@@ -302,7 +305,8 @@ export function answerSections(
   entries: AnswerEntry[],
   resultOf: (exerciseId: string, studentId: string) => StudentResult,
   questionsOf: (exercise: ReportExercise, student: ReportStudent) => QuestionRow[],
-  opts: { showPhase: boolean },
+  /** `split: false` — each answer in one row, however long (the Excel). */
+  opts: { showPhase: boolean; split?: boolean },
 ): AnswerSection[] {
   return entries.map((e, i) => {
     const r = resultOf(exercise.id, e.student.id);
@@ -321,7 +325,7 @@ export function answerSections(
     const rows: AnswerRow[] = !started
       ? [{ no: "—", question: "Did not start this exercise", type: "", answer: "", correct: "", marks: "", result: "", continued: false, code: false }]
       : questions.length
-        ? questions.flatMap((q) => answerRowsFor(q, exercise.graded))
+        ? questions.flatMap((q) => answerRowsFor(q, exercise.graded, opts.split !== false))
         : [{ no: "—", question: "No questions in this exercise", type: "", answer: "", correct: "", marks: "", result: "", continued: false, code: false }];
     return {
       student: e.student,
