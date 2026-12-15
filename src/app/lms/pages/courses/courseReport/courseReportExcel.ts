@@ -17,6 +17,7 @@
 // exercise, see exportTrackerWorkbook).
 
 import { saveAs } from "file-saver";
+import type { Workbook } from "exceljs";
 import {
   QUESTION_STATUS_LABEL, round1, runDateOf, SECTION_LABEL, startDateTime, startDay, STATUS_LABEL,
   type QuestionRow, type ReportExercise, type ReportStudent, type Section, type StudentResult, type StudentTotals,
@@ -608,7 +609,8 @@ function exerciseColumns(
   return withLevel(cols, ["scale", "status"]);
 }
 
-export async function exportExerciseWorkbook(input: CourseExcelBase & {
+/** The exercise workbook: a sheet per exercise (and the Grade Scale). */
+export async function buildExerciseWorkbook(input: CourseExcelBase & {
   exercises: ReportExercise[];
   /** The students an exercise is set for, as list lines. */
   linesFor: (exercise: ReportExercise) => StudentLine[];
@@ -684,7 +686,11 @@ export async function exportExerciseWorkbook(input: CourseExcelBase & {
   }
 
   if (!input.exercises.length) wb.addWorksheet("Report");
-  await saveBook(wb, input.filename);
+  return wb;
+}
+
+export async function exportExerciseWorkbook(input: Parameters<typeof buildExerciseWorkbook>[0]) {
+  await saveBook(await buildExerciseWorkbook(input), input.filename);
 }
 
 // ── Course totals (Totals only) ────────────────────────────────────────────
@@ -692,7 +698,8 @@ interface TotalsCtx extends LineCtx {
   t: StudentTotals;
 }
 
-export async function exportTotalsWorkbook(input: CourseExcelBase & {
+/** "Totals only": one sheet of course totals (and the Grade Scale). */
+export async function buildTotalsWorkbook(input: CourseExcelBase & {
   lines: StudentLine[];
   totalsOf: (student: ReportStudent) => StudentTotals;
   exerciseCount: number;
@@ -737,8 +744,11 @@ export async function exportTotalsWorkbook(input: CourseExcelBase & {
     summaryTitle: "Students",
   }, input, used);
   if (input.gradeScale) writeGradeScaleSheet(wb, input.gradeScale, input, used, runDateOf(input.gradeScale.exercises)?.text);
+  return wb;
+}
 
-  await saveBook(wb, input.filename);
+export async function exportTotalsWorkbook(input: Parameters<typeof buildTotalsWorkbook>[0]) {
+  await saveBook(await buildTotalsWorkbook(input), input.filename);
 }
 
 // ── Exercise-wise: the assignment tracker ──────────────────────────────────
@@ -1095,9 +1105,13 @@ function writeTrackerSheet(wb: any, input: TrackerInput, used: Set<string>, now:
 }
 
 /** "Exercise-wise": the tracker workbook. */
-export async function exportTrackerWorkbook(input: TrackerInput) {
+export async function buildTrackerWorkbook(input: TrackerInput): Promise<Workbook> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   writeTrackerSheet(wb, input, new Set<string>(), Date.now());
-  await saveBook(wb, input.filename);
+  return wb;
+}
+
+export async function exportTrackerWorkbook(input: TrackerInput) {
+  await saveBook(await buildTrackerWorkbook(input), input.filename);
 }

@@ -8,6 +8,11 @@
  * left, a large live preview on the right with a zoom + pager toolbar. A
  * sticky footer on the right holds Close · Download PDF · Print.
  *
+ * A report with its own laid-out workbook (`excelView`) gets a third
+ * button, Excel View: the preview then shows that workbook as Excel does —
+ * the ticked fields included — and Print prints it. The PDF View stays the
+ * default.
+ *
  * The working format is a deep clone of the currently-active saved template
  * (or the built-in letterhead when nothing is saved). Edits inside the modal
  * do NOT persist to Report Settings — this is a per-run design, not a
@@ -38,6 +43,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { FileSpreadsheet, FileText } from 'lucide-react'
 import { PreviewPage } from './PreviewPage'
+import { ExcelSheetView } from './ExcelSheetView'
+import { printSheets, type SheetGrid } from '../excelGrid'
 import ReportCanvas from '../../reportsettings/components/ReportCanvas'
 
 type Snapshot = { draft: unknown; rows: ServiceMapping[]; generated: string } | null
@@ -64,6 +71,11 @@ type Props = {
      *  an exporter that lays out its own columns. Absent means the shared
      *  flat export. */
     exportExcel?: (table: ReportTable, meta: ReportMeta, filename: string, fieldKeys: string[]) => Promise<void>
+    /** Optional: the sheets the Excel download writes, for the Excel View —
+     *  the button after Customize Report Settings. It gets the same
+     *  `fieldKeys` as exportExcel, so the ticked columns show there too, and
+     *  Print in that view prints those sheets. Absent: no Excel View. */
+    excelView?: (fieldKeys: string[]) => Promise<SheetGrid[]>
     /** File name (no extension) for the PDF / Excel download. Absent means
      *  the generic "report-<date>". */
     filenameBase?: string
@@ -256,7 +268,7 @@ function useFitWidth() {
 
 export function PrintPreviewModal({
     open, onClose, snapshot, blocks, letterhead, initialFormat, meta,
-    fields, defaultEnabled, exportExcel, filenameBase,
+    fields, defaultEnabled, exportExcel, excelView, filenameBase,
     showExport = true, layerClassName = 'z-50',
     keepBlocksTogether = false, noFillerRows = false, serialPerRow = false, appendix,
 }: Props) {
@@ -377,6 +389,12 @@ export function PrintPreviewModal({
     // the two buttons act like a toggle-switch pair.
     const [tab, setTab] = useState<null | 'fields' | 'settings'>(null)
     useEffect(() => { if (open) setTab(null) }, [open])
+
+    // PDF View (the default) or Excel View: the workbook the Excel download
+    // writes, drawn as Excel shows it.
+    const [view, setView] = useState<'pdf' | 'excel'>('pdf')
+    useEffect(() => { if (open) setView('pdf') }, [open])
+    const excelMode = view === 'excel' && Boolean(excelView)
 
     /* In Settings mode the preview becomes the interactive ReportCanvas
      * and the reader can click / drag / resize elements directly. The
@@ -598,6 +616,45 @@ export function PrintPreviewModal({
         })
     }
 
+    // ── Excel View ──
+    // The sheets are rebuilt whenever the ticked fields or their order change.
+    const excelViewRef = useRef(excelView)
+    useEffect(() => { excelViewRef.current = excelView })
+    const excelKeys = useMemo(() => {
+        const known = new Set(effectiveFields.map((row) => row.key))
+        return fieldOrder.filter((key) => known.has(key) && enabledFields.has(key))
+    }, [effectiveFields, fieldOrder, enabledFields])
+    const [excelSheets, setExcelSheets] = useState<SheetGrid[] | null>(null)
+    const [excelLoading, setExcelLoading] = useState(false)
+    const [excelError, setExcelError] = useState('')
+    const [excelZoom, setExcelZoom] = useState(100)
+    const [excelFit, setExcelFit] = useState(100)
+    useEffect(() => {
+        if (!open) return
+        setExcelSheets(null)
+        setExcelError('')
+        setExcelZoom(100)
+    }, [open, blocks])
+    useEffect(() => {
+        const build = excelViewRef.current
+        if (!open || view !== 'excel' || !build) return
+        let live = true
+        setExcelLoading(true)
+        setExcelError('')
+        // A short pause, so ticking several fields in a row builds once.
+        const timer = setTimeout(() => {
+            build(excelKeys)
+                .then((sheets) => { if (live) setExcelSheets(sheets) })
+                .catch((err) => {
+                    if (live) setExcelError(err instanceof Error && err.message ? err.message : "Couldn't build the Excel sheet.")
+                })
+                .finally(() => { if (live) setExcelLoading(false) })
+        }, 150)
+        return () => { live = false; clearTimeout(timer) }
+    }, [open, view, excelKeys, blocks])
+    const stepExcelZoom = (direction: -1 | 1) =>
+        setExcelZoom((current) => Math.max(25, Math.min(200, current + direction * 10)))
+
     const [exporting, setExporting] = useState<null | 'pdf' | 'excel' | 'print'>(null)
     const [exportError, setExportError] = useState('')
 
@@ -615,6 +672,10 @@ export function PrintPreviewModal({
                     const known = new Set(effectiveFields.map((row) => row.key))
                     await exportExcel(table, meta, filename, fieldOrder.filter((key) => known.has(key) && enabledFields.has(key)))
                 } else await exportDesignedExcel(effectiveFormat, table, meta, filename)
+            } else if (excelMode) {
+                // The Excel View prints the sheet it shows.
+                if (!excelSheets) throw new Error('The Excel sheet is still being built. Please try again.')
+                printSheets(excelSheets, meta.title || filename)
             } else {
                 printDesignedReport(effectiveFormat, table, meta)
             }
@@ -663,10 +724,25 @@ export function PrintPreviewModal({
                         </TabButton>
                         <TabButton
                             active={tab === 'settings'}
-                            onClick={() => setTab((current) => (current === 'settings' ? null : 'settings'))}
+                            onClick={() => {
+                                // The report design is the PDF's page: it opens over the PDF View.
+                                setView('pdf')
+                                setTab((current) => (current === 'settings' ? null : 'settings'))
+                            }}
                         >
                             Customize Report Settings
                         </TabButton>
+                        {excelView && (
+                            <TabButton
+                                active={excelMode}
+                                onClick={() => {
+                                    setView((current) => (current === 'excel' ? 'pdf' : 'excel'))
+                                    setTab((current) => (current === 'settings' ? null : current))
+                                }}
+                            >
+                                <FileSpreadsheet className="size-3.5" />Excel View
+                            </TabButton>
+                        )}
                     </div>
                     <button
                         type="button"
@@ -753,6 +829,8 @@ export function PrintPreviewModal({
                             after the shared block since only the editor
                             canvas has history to reach for. */}
                         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-white px-3 py-1.5">
+                            {/* The Excel View has sheets, not pages: its tabs sit under the sheet. */}
+                            {!excelMode && (<>
                             <div role="group" aria-label="Pages" className="flex items-center gap-1">
                                 <button
                                     type="button"
@@ -778,13 +856,14 @@ export function PrintPreviewModal({
                             </div>
 
                             <span aria-hidden className="h-4 w-px bg-hairline" />
+                            </>)}
 
                             <button
                                 type="button"
-                                onClick={() => setZoom('fit')}
+                                onClick={() => (excelMode ? setExcelZoom(excelFit) : setZoom('fit'))}
                                 title="Fit to width"
                                 className={`inline-flex items-center gap-1 rounded-control px-2 py-1 text-[11px] font-medium transition-colors ${
-                                    zoom === 'fit'
+                                    (excelMode ? excelZoom === excelFit : zoom === 'fit')
                                         ? 'bg-brand-wash text-brand-strong'
                                         : 'text-subtle hover:bg-row-hover hover:text-heading'
                                 }`}
@@ -795,18 +874,18 @@ export function PrintPreviewModal({
                             <div role="group" aria-label="Zoom" className="flex items-center gap-0.5">
                                 <button
                                     type="button"
-                                    onClick={() => stepZoom(-1)}
+                                    onClick={() => (excelMode ? stepExcelZoom(-1) : stepZoom(-1))}
                                     aria-label="Zoom out"
                                     className="inline-flex size-6 items-center justify-center rounded-control text-subtle transition-colors hover:bg-row-hover hover:text-heading"
                                 >
                                     <Minus className="size-3.5" />
                                 </button>
                                 <span className="min-w-[42px] text-center text-[11px] font-medium tabular-nums text-subtle">
-                                    {zoomPct}%
+                                    {excelMode ? excelZoom : zoomPct}%
                                 </span>
                                 <button
                                     type="button"
-                                    onClick={() => stepZoom(1)}
+                                    onClick={() => (excelMode ? stepExcelZoom(1) : stepZoom(1))}
                                     aria-label="Zoom in"
                                     className="inline-flex size-6 items-center justify-center rounded-control text-subtle transition-colors hover:bg-row-hover hover:text-heading"
                                 >
@@ -894,6 +973,14 @@ export function PrintPreviewModal({
                                     <p className="text-xs text-subtle">Preparing editor…</p>
                                 )}
                             </div>
+                        ) : excelMode ? (
+                            <ExcelSheetView
+                                sheets={excelSheets}
+                                loading={excelLoading}
+                                error={excelError}
+                                zoom={excelZoom}
+                                onFitZoom={setExcelFit}
+                            />
                         ) : (
                             /* The scrollable preview pane.
                              *
@@ -998,7 +1085,8 @@ export function PrintPreviewModal({
                                     type="button"
                                     size="sm"
                                     className="text-xs font-bold"
-                                    disabled={Boolean(exporting) || !table?.rows.length}
+                                    disabled={Boolean(exporting) || !table?.rows.length || (excelMode && (excelLoading || !excelSheets))}
+                                    title={excelMode ? 'Print the Excel sheet' : undefined}
                                     onClick={() => void runExport('print')}
                                 >
                                     {exporting === 'print'
