@@ -14,6 +14,8 @@ import { attendanceOf, liveTimer, formatClock, formatClockTime } from "../utils/
 // Shared resolver so a bare Supabase filename / backend-relative path /
 // absolute URL all render correctly. Also drives the initials fallback.
 import { resolveAvatarUrl, initialsOfName } from "@/lib/avatarUrl";
+import { searchesTrial } from "@/lib/trialParticipants";
+import { TrialBadge } from "@/components/TrialBadge";
 
 // ── Overview tab — the learner list ─────────────────────────────────────────
 //
@@ -406,12 +408,15 @@ export default function StudentsResultTable({
   // Filter by search + Test Status — same shape SessionDetail hands in.
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
+    // "trial" lists the trial participants (lib/trialParticipants).
+    const trialSearch = searchesTrial(q);
     return students.filter((s) => {
       if (q) {
         const name = (s.studentName || "").toLowerCase();
         const email = (s.email || "").toLowerCase();
         const regNo = (s.studentDisplayId || "").toLowerCase();
-        if (!name.includes(q) && !email.includes(q) && !regNo.includes(q)) return false;
+        const trialHit = trialSearch && !!s.isTrial;
+        if (!trialHit && !name.includes(q) && !email.includes(q) && !regNo.includes(q)) return false;
       }
       if (statusFilter && statusFilter !== "all") {
         if (deriveTestStatus(s) !== statusFilter) return false;
@@ -643,8 +648,11 @@ export default function StudentsResultTable({
                       <div className="flex min-w-0 items-center gap-2.5">
                         <StudentAvatar student={s} />
                         <div className="min-w-0">
-                          <div className="max-w-[220px] truncate text-[12.5px] font-semibold leading-[16px] text-gray-900">
-                            {s.studentName}
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <div className="max-w-[220px] truncate text-[12.5px] font-semibold leading-[16px] text-gray-900">
+                              {s.studentName}
+                            </div>
+                            {s.isTrial && <TrialBadge />}
                           </div>
                           {/* Reg No lives in its own column now, so the
                               secondary line drops to email-only. Kept as an

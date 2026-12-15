@@ -145,6 +145,7 @@ const QUESTION_FILTERS: QuestionFilterOption[] = [
 // student picker all resolve profile URLs identically. Kept the local alias
 // so every existing call site in this file keeps compiling with no rename.
 import { resolveAvatarUrl } from '@/lib/avatarUrl';
+import { trialIdsOf } from '@/lib/trialParticipants';
 import { submissionRank, submissionRecency } from '@/app/lms/pages/courses/liveDashboard/utils/computeStudentMarks';
 
 // Dynamically Import Monaco Editor
@@ -3610,6 +3611,8 @@ builtins.input = _async_input
     [terminalLogs],
   );
 
+  // Trial participants are graded like anyone else and carry a Trial tag.
+  const trialIds = useMemo(() => trialIdsOf(courseQueryData), [courseQueryData]);
   const headerStudents: ConsoleStudent[] = useMemo(
     () => participants.map((p) => ({
       id: p._id,
@@ -3617,8 +3620,9 @@ builtins.input = _async_input
       role: p.user?.role?.renameRole || 'Student',
       avatarUrl: resolveAvatarUrl(p.user?.profile),
       initials: `${p.user?.firstName?.[0] || '?'}${p.user?.lastName?.[0] || ''}`.toUpperCase(),
+      isTrial: trialIds.has(String(p.user?._id || '')),
     })),
-    [participants],
+    [participants, trialIds],
   );
 
   const headerStudent = useMemo(

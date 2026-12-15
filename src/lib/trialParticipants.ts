@@ -25,6 +25,13 @@ const idOf = (u: unknown): string => {
   return String(u);
 };
 
+/** Does a search box's text pick out trial participants? Typing "trial" (or
+ *  the start of it: "tri") lists them, as on the enrol page. */
+export const searchesTrial = (query: string): boolean => {
+  const q = query.trim().toLowerCase();
+  return q.length >= 3 && "trial".startsWith(q);
+};
+
 /** Is this `batchAndParticipants[].users[]` entry a trial enrolment? */
 export const isTrialEntry = (entry: unknown): boolean =>
   !!entry && typeof entry === "object" && (entry as { isTrial?: unknown }).isTrial === true;

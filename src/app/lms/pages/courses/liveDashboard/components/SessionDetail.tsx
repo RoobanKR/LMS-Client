@@ -261,11 +261,14 @@ export default function SessionDetail() {
     };
   }, [courseId, assessmentId, queryClient]);
 
-  // Trial participants are left out of this report — its counts, question
-  // analysis, exports and prints (lib/trialParticipants); the server already
-  // leaves them out of the live list.
+  // Trial participants (lib/trialParticipants) are listed — the server sends
+  // them marked `isTrial` — and their row reads their own marks, batch and
+  // Detailed View off `roster`, the course as it is. They are left out of
+  // what this page reports: the header counts, the learners count, the
+  // question analysis and Export report all read `courseData` (the course
+  // without them) and `reportStudents`.
   const courseDataFull = useMemo(
-    () => withoutTrial((courseDataResponse as any)?.data ?? null),
+    () => (courseDataResponse as any)?.data ?? null,
     [courseDataResponse],
   );
   // A trainer's list is their batches only (server-side). The course payload
@@ -275,7 +278,7 @@ export default function SessionDetail() {
     () => (batchScoped ? students.map((s) => s.id).sort().join(",") : ""),
     [batchScoped, students],
   );
-  const courseData = useMemo(() => {
+  const roster = useMemo(() => {
     if (!courseDataFull || !batchScoped) return courseDataFull;
     const visible = new Set(visibleIdsKey.split(",").filter(Boolean));
     return {
@@ -288,6 +291,7 @@ export default function SessionDetail() {
         .filter((b: any) => b.users.length > 0),
     };
   }, [courseDataFull, batchScoped, visibleIdsKey]);
+  const courseData = useMemo(() => withoutTrial(roster), [roster]);
 
   const exercise = useMemo(() => findExercise(courseData, assessmentId), [courseData, assessmentId]);
   // Rerun needs the pedagogy CATEGORY + the subcategory MAP KEY, not the
@@ -316,12 +320,12 @@ export default function SessionDetail() {
   const windowClosed = useHasPassed(closesAt);
 
   const studentsMarked: StudentProgress[] = useMemo(() => {
-    if (!courseData || !assessmentId) return students;
-    const participants = (courseData.batchAndParticipants || []).flatMap((b: any) => b?.users || []);
+    if (!roster || !assessmentId) return students;
+    const participants = (roster.batchAndParticipants || []).flatMap((b: any) => b?.users || []);
     return students.map((s) => {
       const participant = participants.find((p: any) => p?.user?._id === s.id || p?._id === s.id);
       if (!participant) return s;
-      const marks = computeStudentMarks({ courseData, courseId, exerciseId: assessmentId, participant });
+      const marks = computeStudentMarks({ courseData: roster, courseId, exerciseId: assessmentId, participant });
       return {
         ...s,
         totalMarks: marks.totalMarks,
@@ -335,7 +339,7 @@ export default function SessionDetail() {
         parentSubmitted: marks.parentSubmitted,
       };
     });
-  }, [students, courseData, courseId, assessmentId]);
+  }, [students, roster, courseId, assessmentId]);
 
   // After the end time, a started-but-unsubmitted attempt reads as Completed
   // (unless the learner is writing right now); never-started stays Not Started. Every view below — table,
@@ -353,7 +357,7 @@ export default function SessionDetail() {
     const ids = new Set(studentsWithMarks.map((s) => s.id));
     const map = new Map<string, string[]>();
     const names: string[] = [];
-    for (const b of courseData?.batchAndParticipants || []) {
+    for (const b of roster?.batchAndParticipants || []) {
       const name = String(b?.batchName || "").trim();
       if (!name) continue;
       for (const p of b?.users || []) {
@@ -366,7 +370,7 @@ export default function SessionDetail() {
       }
     }
     return { batchNames: names, batchesOf: map };
-  }, [courseData, studentsWithMarks]);
+  }, [roster, studentsWithMarks]);
   // Tabs only when the list spans more than one batch; a tab whose batch has
   // gone falls back to All.
   const showBatchTabs = batchNames.length > 1;
@@ -380,7 +384,13 @@ export default function SessionDetail() {
     [studentsWithMarks, batchesOf, activeBatch],
   );
 
-  const total = visibleStudents.length;
+  // What this page reports on: the list less its trial participants.
+  const reportStudents = useMemo(
+    () => visibleStudents.filter((s) => !s.isTrial),
+    [visibleStudents],
+  );
+  const trialCount = visibleStudents.length - reportStudents.length;
+  const total = reportStudents.length;
   // Learner-status counts — single pass so the strip + banners + filter
   // headline all agree.
   const learnerStats = useMemo(() => {
@@ -388,15 +398,15 @@ export default function SessionDetail() {
     let inProgress = 0;
     let completed = 0;
     let present = 0;
-    for (const s of visibleStudents) {
+    for (const s of reportStudents) {
       const st = deriveTestStatus(s);
       if (st === "submitted") completed++;
       else if (st === "not-started") notStarted++;
       else inProgress++;
       if (attendanceOf(s) === "present") present++;
     }
-    return { notStarted, inProgress, completed, present, absent: visibleStudents.length - present };
-  }, [visibleStudents]);
+    return { notStarted, inProgress, completed, present, absent: reportStudents.length - present };
+  }, [reportStudents]);
 
   // A non-graded assignment / assessment has no marks to show — the table,
   // Detailed View and report leave out Marks, Percentage and Scale. Unknown
@@ -705,6 +715,14 @@ export default function SessionDetail() {
                   <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-medium text-violet-700">
                     {total} {total === 1 ? "learner" : "learners"}
                   </span>
+                  {trialCount > 0 && (
+                    <span
+                      className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-medium text-amber-800"
+                      title="Trial participants: listed here, left out of the counts and Export report"
+                    >
+                      + {trialCount} trial
+                    </span>
+                  )}
                   {/* One tab per batch — the list, counts and report follow it. */}
                   {showBatchTabs && (
                     <div role="tablist" aria-label="Batch" className="flex flex-wrap items-center gap-1">
@@ -795,7 +813,7 @@ export default function SessionDetail() {
         graded={graded}
         open={!!detailStudent}
         student={detailStudent}
-        courseData={courseData}
+        courseData={roster}
         courseId={courseId}
         exerciseId={assessmentId}
         assessmentName={assessmentName || "Session"}
@@ -843,7 +861,7 @@ export default function SessionDetail() {
         graded={graded}
         open={reportOpen}
         onClose={() => setReportOpen(false)}
-        students={visibleStudents}
+        students={reportStudents}
         courseData={courseData}
         courseId={courseId}
         exerciseId={assessmentId}
