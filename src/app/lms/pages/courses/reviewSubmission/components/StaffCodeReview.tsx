@@ -499,7 +499,7 @@ export default function StaffCodeReview({
       }
       const result: {
         passed: number; total: number; score: number; maxMarks: number;
-        perCase: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string; verdict?: string; timeMs?: number }>;
+        perCase: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string; verdict?: string; timeMs?: number; notRun?: boolean }>;
         log?: Array<{ type: string; text: string }>;
         mode?: string; fnName?: string; injected?: boolean;
       } = await res.json()
@@ -521,6 +521,7 @@ export default function StaffCodeReview({
         for (const pc of (result.perCase || [])) {
           const label = pc.hidden ? `Hidden test #${pc.index + 1}` : `Test #${pc.index + 1}`
           if (pc.passed) addLine("success", `✓ ${label} passed`)
+          else if (pc.notRun) addLine("info", `○ ${label} not run — an earlier test case failed`)
           else if (pc.hidden) addLine("error", `✗ ${label} failed`)
           else addLine("error", `✗ ${label} failed — expected: ${pc.expectedOutput} | got: ${pc.actualOutput}`)
         }

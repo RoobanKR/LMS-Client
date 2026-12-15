@@ -71,6 +71,7 @@ import {
   type LiveSession, type LiveLanguage,
 } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/liveCompilerSession';
 import { runOnPiston } from '@/lib/pistonClient';
+import { runCasesOneByOne } from '@/lib/caseGate';
 // Python Run Code = the multi-file editor's in-browser runner: a Pyodide worker
 // where input() pauses the program until the line is typed in the terminal.
 import {
@@ -3541,6 +3542,7 @@ builtins.input = _async_input
           input: c?.input || String(src.input ?? ''),
           expectedOutput: c?.expectedOutput || String(src.expectedOutput ?? ''),
           actualOutput: c?.actualOutput ?? '', runtimeMs: null, errorMessage: c?.errorMessage,
+          ...(c?.notRun ? { notRun: true } : {}),
         };
       });
       const passed = typeof bd.testcase.passed === 'number' ? bd.testcase.passed : cases.filter((c: any) => c.passed).length;
@@ -3739,23 +3741,28 @@ builtins.input = _async_input
         return { stdout: '', stderr: err?.message || 'Execution failed.' };
       }
     };
-    for (let i = 0; i < currentQuestionTestCases.length; i++) {
+    // One by one, the same rule as the student's submit (lib/caseGate):
+    // visible first, then hidden; the first failure ends the run.
+    const runs = await runCasesOneByOne(currentQuestionTestCases.map((tc) => !!tc.hidden), async (i) => {
       const tc = currentQuestionTestCases[i];
       const r = await runCase(tc.input);
-      const actual = r.stdout || r.stderr || '';
-      const ok = !r.stderr && outputsMatch(r.stdout, tc.expectedOutput);
-      if (ok) passed += 1;
+      return { r, ok: !r.stderr && outputsMatch(r.stdout, tc.expectedOutput) };
+    }, (run) => run.ok);
+    runs.forEach((run, i) => {
+      const tc = currentQuestionTestCases[i];
+      if (run?.ok) passed += 1;
       cases.push({
         index: i,
         hidden: tc.hidden,
-        passed: ok,
+        passed: !!run?.ok,
         unlocked: !tc.hidden,
         input: tc.hidden ? '' : tc.input,
         expectedOutput: tc.hidden ? '' : tc.expectedOutput,
-        actualOutput: actual,
-        errorMessage: r.stderr || undefined,
+        actualOutput: run ? (run.r.stdout || run.r.stderr || '') : '',
+        errorMessage: run?.r.stderr || undefined,
+        ...(run ? {} : { notRun: true }),
       });
-    }
+    });
     const total = currentQuestionTestCases.length;
     setTestResult({
       status: passed === total ? 'accepted' : passed === 0 ? 'wrong-answer' : 'partial',
@@ -4874,23 +4881,25 @@ builtins.input = _async_input
           </DialogHeader>
           {tcModal && (() => {
             const passedCases = tcModal.cases.filter((c: any) => c?.passed);
-            const failedCases = tcModal.cases.filter((c: any) => !c?.passed);
-            const renderCase = (c: any, i: number, kind: 'pass' | 'fail') => (
+            const failedCases = tcModal.cases.filter((c: { passed?: boolean; notRun?: boolean }) => !c?.passed && !c?.notRun);
+            // Not run: checked one by one and an earlier case failed first (lib/caseGate).
+            const notRunCases = tcModal.cases.filter((c: { passed?: boolean; notRun?: boolean }) => !c?.passed && c?.notRun);
+            const renderCase = (c: any, i: number, kind: 'pass' | 'fail' | 'skip') => (
               <div key={`${kind}-${i}`} className="border border-slate-200 rounded-lg p-2.5 bg-white">
                 <div className="flex items-center gap-2 mb-1.5">
                   <span className="font-bold text-[11px] text-slate-700">Test #{(c.index ?? i) + 1}</span>
                   {c.hidden && (
                     <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-slate-100 text-slate-500">Hidden</span>
                   )}
-                  <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${kind === 'pass' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
-                    {kind === 'pass' ? '✓ Pass' : '✗ Fail'}
+                  <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${kind === 'pass' ? 'bg-emerald-100 text-emerald-700' : kind === 'skip' ? 'bg-slate-100 text-slate-500' : 'bg-rose-100 text-rose-700'}`}>
+                    {kind === 'pass' ? '✓ Pass' : kind === 'skip' ? '○ Not run' : '✗ Fail'}
                   </span>
                 </div>
                 {String(c.input || '') !== '' && (
                   <div className="text-[11px] text-slate-500 mb-0.5"><span className="font-semibold text-slate-600">input:</span> <span className="font-mono break-all whitespace-pre-wrap">{String(c.input).length > 300 ? String(c.input).slice(0, 300) + '…' : c.input}</span></div>
                 )}
                 <div className="text-[11px] text-slate-500 mb-0.5"><span className="font-semibold text-slate-600">expected:</span> <span className="font-mono break-all whitespace-pre-wrap">{String(c.expectedOutput ?? '').length > 300 ? String(c.expectedOutput).slice(0, 300) + '…' : (c.expectedOutput ?? '')}</span></div>
-                <div className={`text-[11px] mb-0 ${kind === 'pass' ? 'text-emerald-700' : 'text-rose-600'}`}><span className="font-semibold">got:</span> <span className="font-mono break-all whitespace-pre-wrap">{String(c.actualOutput ?? '').length > 300 ? String(c.actualOutput).slice(0, 300) + '…' : (String(c.actualOutput ?? '') || '(no output)')}</span></div>
+                {kind === 'skip' ? <div className="text-[11px] mb-0 text-slate-500">Not run — an earlier test case failed.</div> : <div className={`text-[11px] mb-0 ${kind === 'pass' ? 'text-emerald-700' : 'text-rose-600'}`}><span className="font-semibold">got:</span> <span className="font-mono break-all whitespace-pre-wrap">{String(c.actualOutput ?? '').length > 300 ? String(c.actualOutput).slice(0, 300) + '…' : (String(c.actualOutput ?? '') || '(no output)')}</span></div>}
               </div>
             );
             return (
@@ -4901,6 +4910,9 @@ builtins.input = _async_input
                   <span className="text-slate-700">Total: {tcModal.total}</span>
                   {failedCases.length > 0 && (
                     <span className="text-rose-600">Failed: {failedCases.length}</span>
+                  )}
+                  {notRunCases.length > 0 && (
+                    <span className="text-slate-500">Not run: {notRunCases.length}</span>
                   )}
                 </div>
                 {tcModal.cases.length === 0 ? (
@@ -4914,6 +4926,14 @@ builtins.input = _async_input
                         <p className="text-[11px] font-black uppercase tracking-widest text-rose-700 mb-1.5">Failed ({failedCases.length})</p>
                         <div className="space-y-1.5">
                           {failedCases.map((c, i) => renderCase(c, i, 'fail'))}
+                        </div>
+                      </div>
+                    )}
+                    {notRunCases.length > 0 && (
+                      <div>
+                        <p className="text-[11px] font-black uppercase tracking-widest text-slate-500 mb-1.5">Not run ({notRunCases.length})</p>
+                        <div className="space-y-1.5">
+                          {notRunCases.map((c, i) => renderCase(c, i, 'skip'))}
                         </div>
                       </div>
                     )}

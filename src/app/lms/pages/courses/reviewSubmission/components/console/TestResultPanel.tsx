@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, ClipboardCheck, Eye, Loader2, Lock, X, XCircle } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, Eye, Loader2, Lock, MinusCircle, X, XCircle } from "lucide-react";
 import type {
   TestResultCase,
   TestResultState,
@@ -11,6 +11,14 @@ import type {
 // — the submission's test results laid out the way the multi-file editor's
 // Test Results drawer shows them: an overview (passed / failed / total), then
 // Test case · Status · Actions, where View details opens that case in a popup.
+
+// Not run: cases are checked one by one (visible first, then hidden) and an
+// earlier case failed first (lib/caseGate). Scores nothing.
+const NOT_RUN_NOTE = "Not run — an earlier test case failed, so this case was not checked.";
+const caseStatus = (c: TestResultCase) => (c.passed ? "Passed" : c.notRun ? "Not run" : "Failed");
+const CaseIcon = ({ c, className }: { c: TestResultCase; className: string }) =>
+  c.passed ? <CheckCircle2 className={className} /> : c.notRun ? <MinusCircle className={className} /> : <XCircle className={className} />;
+const caseColor = (c: TestResultCase) => (c.passed ? "text-[#12B76A]" : c.notRun ? "text-[#98A2B3]" : "text-[#F04438]");
 
 const caseLabel = (c: TestResultCase) =>
   `${c.hidden ? "Hidden case" : c.source === "ai" ? "AI case" : "Case"} ${c.index + 1}`;
@@ -62,6 +70,8 @@ export default function TestResultPanel({ state, showScore = true, onRunTests }:
   const cases = state.cases || [];
   const total = typeof state.totalCount === "number" ? state.totalCount : cases.length;
   const passed = typeof state.passedCount === "number" ? state.passedCount : cases.filter((c) => c.passed).length;
+  const notRun = cases.filter((c) => c.notRun).length;
+  const failed = Math.max(0, total - passed - notRun);
   const hasCounts = !evaluating && total > 0;
   const tone = evaluating ? TONES.info
     : hasCounts ? (passed === total ? TONES.ok : passed === 0 ? TONES.bad : TONES.warn)
@@ -69,10 +79,11 @@ export default function TestResultPanel({ state, showScore = true, onRunTests }:
   const title = evaluating
     ? state.message || "Running tests…"
     : hasCounts
-      ? passed === total ? `All ${total} tests passed` : `${total - passed} of ${total} tests failed`
+      ? passed === total ? `All ${total} tests passed` : `${failed} of ${total} tests failed`
       : state.message || "No test cases ran";
   const sub = [
     hasCounts && state.message ? state.message : "",
+    hasCounts && notRun > 0 ? `${notRun} not run` : "",
     showScore && !evaluating && typeof state.score === "number" && typeof state.maxMarks === "number"
       ? `Score ${state.score} / ${state.maxMarks}` : "",
   ].filter(Boolean).join(" · ");
@@ -90,7 +101,8 @@ export default function TestResultPanel({ state, showScore = true, onRunTests }:
         {hasCounts && (
           <span className="flex shrink-0 items-center gap-2 text-[12px] font-semibold">
             <span className="inline-flex items-center gap-1 text-[#046C4E]" title="Passed"><CheckCircle2 className="h-3.5 w-3.5" />{passed}</span>
-            <span className="inline-flex items-center gap-1 text-[#B42318]" title="Failed"><XCircle className="h-3.5 w-3.5" />{Math.max(0, total - passed)}</span>
+            <span className="inline-flex items-center gap-1 text-[#B42318]" title="Failed"><XCircle className="h-3.5 w-3.5" />{failed}</span>
+            {notRun > 0 && <span className="inline-flex items-center gap-1 text-[#667085]" title="Not run — an earlier test case failed"><MinusCircle className="h-3.5 w-3.5" />{notRun}</span>}
           </span>
         )}
       </div>
@@ -124,11 +136,11 @@ export default function TestResultPanel({ state, showScore = true, onRunTests }:
                   <td className="px-2 py-2.5 text-center">
                     <span
                       role="img"
-                      aria-label={c.passed ? "Passed" : "Failed"}
-                      title={c.passed ? "Passed" : "Failed"}
-                      className={`inline-flex ${c.passed ? "text-[#12B76A]" : "text-[#F04438]"}`}
+                      aria-label={caseStatus(c)}
+                      title={c.notRun ? NOT_RUN_NOTE : caseStatus(c)}
+                      className={`inline-flex ${caseColor(c)}`}
                     >
-                      {c.passed ? <CheckCircle2 className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
+                      <CaseIcon c={c} className="h-5 w-5" />
                     </span>
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -167,11 +179,11 @@ function CaseDetailDialog({
       <div className="absolute inset-0 bg-[rgba(16,24,40,0.35)]" onClick={onClose} />
       <div className="relative flex max-h-[85vh] w-full max-w-[640px] flex-col overflow-hidden rounded-[10px] bg-white shadow-xl">
         <div className="flex items-center gap-2 border-b border-[#E7EEF8] px-4 py-3">
-          <span className={c.passed ? "text-[#12B76A]" : "text-[#F04438]"}>
-            {c.passed ? <CheckCircle2 className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
+          <span className={caseColor(c)}>
+            <CaseIcon c={c} className="h-5 w-5" />
           </span>
           <span className="flex-1 text-[14px] font-bold text-[#0B1437]">
-            {caseLabel(c)} · {c.passed ? "Passed" : "Failed"}
+            {caseLabel(c)} · {caseStatus(c)}
           </span>
           {typeof c.runtimeMs === "number" && (
             <span className="text-[11.5px] font-medium text-[#66789C]">{c.runtimeMs} ms</span>
@@ -190,7 +202,9 @@ function CaseDetailDialog({
           <DetailBlock label="Expected output" value={c.expectedOutput} />
           {ai
             ? <DetailBlock label="AI verdict" value={c.comment || "No feedback provided"} tone={c.passed ? "ok" : "bad"} />
-            : <DetailBlock label="Student output" value={c.actualOutput} tone={c.passed ? "ok" : "bad"} />}
+            : c.notRun
+              ? <p className="m-0 text-[12.5px] font-medium text-[#66789C]">{NOT_RUN_NOTE}</p>
+              : <DetailBlock label="Student output" value={c.actualOutput} tone={c.passed ? "ok" : "bad"} />}
           {c.errorMessage && <DetailBlock label="Error" value={c.errorMessage} tone="bad" />}
         </div>
       </div>

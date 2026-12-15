@@ -108,10 +108,13 @@ export interface JudgeCaseResult {
   input: string
   expectedOutput: string
   actualOutput: string
-  verdict?: "AC" | "WA" | "CE" | "RE" | "TLE" | "JE" | string
+  verdict?: "AC" | "WA" | "CE" | "RE" | "TLE" | "JE" | "NR" | string
   timeMs?: number
   /** Function-based questions: what the student's own code printed. */
   printed?: string
+  /** Not run (verdict "NR"): the judge checks cases one by one and an
+   *  earlier case failed first (lib/caseGate). Scores nothing. */
+  notRun?: boolean
 }
 export interface JudgeResultBody {
   passed: number
@@ -134,6 +137,9 @@ export async function judgeOnServer(
     functionContract?: unknown
     maxMarks?: number
     version?: string | null
+    /** Run every case, with no stop at the first failure. Only for runs that
+     *  store no mark: the Run button, the trainer's solution check. */
+    all_cases?: boolean
   },
   signal?: AbortSignal,
 ): Promise<JudgeResultBody> {

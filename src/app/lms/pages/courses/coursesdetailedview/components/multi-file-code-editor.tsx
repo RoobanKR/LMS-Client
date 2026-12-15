@@ -2283,6 +2283,7 @@ export default function MultiFileCodeEditor({
         expectedOutput: c.expectedOutput ?? "",
         actualOutput: c.actualOutput ?? "",
         ...(typeof c.stdout === "string" && c.stdout ? { stdout: c.stdout } : {}),
+        ...(c.notRun ? { notRun: true } : {}),
         runtimeMs: typeof c.runtimeMs === "number" ? c.runtimeMs : null,
         errorMessage: c.errorMessage,
       }))

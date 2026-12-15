@@ -13,6 +13,7 @@
 // Manual questions are always skipped: there's no automated pipeline to rerun.
 
 import { executeCodeAction } from '@/app/lms/pages/courses/api/execute-code';
+import { runCasesOneByOne } from '@/lib/caseGate';
 import type {
   RerunContext,
   RerunQuestion,
@@ -52,7 +53,7 @@ function outputsMatch(actual: string, expected: string): boolean {
 }
 
 export type RerunItemOutcome =
-  | { kind: 'scored'; passed: number; total: number; score: number; status: 'solved' | 'attempted' | 'submitted'; cases?: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string }> }
+  | { kind: 'scored'; passed: number; total: number; score: number; status: 'solved' | 'attempted' | 'submitted'; cases?: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string; notRun?: boolean }> }
   | { kind: 'skipped'; reason: 'manual' | 'ai-not-yet-supported' | 'no-code' | 'unsupported-language' }
   | { kind: 'errored'; reason: string };
 
@@ -92,27 +93,36 @@ async function runOne({ submission, question, evaluationMethod }: RunOneArgs): P
   let passed = 0;
   const total = testCases.length;
   // Per-case record — the Review page shows the trainer which cases failed.
-  const cases: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string }> = [];
+  const cases: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string; notRun?: boolean }> = [];
 
-  // Run each test case in sequence. Sequential avoids hammering the free
-  // Piston endpoint and keeps memory bounded.
-  for (let i = 0; i < testCases.length; i++) {
+  // Run the test cases one by one, the same rule as the student's submit
+  // (lib/caseGate): visible first, then hidden; the first failure ends the
+  // run and the cases after it are not run and score nothing. Sequential
+  // also avoids hammering the free Piston endpoint and keeps memory bounded.
+  const isHiddenCase = (tc: unknown) => !!(tc as { isHidden?: boolean }).isHidden;
+  const runs = await runCasesOneByOne(testCases.map(isHiddenCase), async (i) => {
     const tc = testCases[i];
     let ok = false;
     let actual = '';
     try {
       const result = await executeCodeAction(code, langId, tc.input || '');
       actual = (result.output || '').trim() || result.error || '';
-      if (!result.error && outputsMatch(result.output || '', tc.expectedOutput || '')) {
-        passed++;
-        ok = true;
-      }
+      ok = !result.error && outputsMatch(result.output || '', tc.expectedOutput || '');
     } catch (err) {
-      // Per-testcase error → count as failure, keep going.
+      // Per-testcase error → count as failure.
       actual = '(execution error)';
     }
-    cases.push({ index: i, passed: ok, hidden: !!(tc as any).isHidden, input: tc.input || '', expectedOutput: tc.expectedOutput || '', actualOutput: actual });
-  }
+    return { ok, actual };
+  }, (r) => r.ok);
+  runs.forEach((r, i) => {
+    const tc = testCases[i];
+    if (r?.ok) passed++;
+    cases.push({
+      index: i, passed: !!r?.ok, hidden: isHiddenCase(tc),
+      input: tc.input || '', expectedOutput: tc.expectedOutput || '', actualOutput: r?.actual ?? '',
+      ...(r ? {} : { notRun: true }),
+    });
+  });
 
   const questionMaxScore = Number(question.score) || 100;
   const rawScore = total > 0 ? (passed / total) * questionMaxScore : 0;

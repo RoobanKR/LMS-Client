@@ -3195,6 +3195,7 @@ export default function CodeEditor({
                         expectedOutput: c.expectedOutput ?? '',
                         actualOutput: c.actualOutput ?? '',
                         ...(typeof c.stdout === 'string' && c.stdout ? { stdout: c.stdout } : {}),
+                        ...(c.notRun ? { notRun: true } : {}),
                         errorMessage: c.errorMessage,
                     }));
                     const passed = typeof tc.passed === 'number' ? tc.passed : cases.filter(c => c.passed).length;

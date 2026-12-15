@@ -16,7 +16,7 @@ import React from "react"
 import {
   ClipboardCheck, Copy, CheckCircle2, XCircle, AlertTriangle,
   Loader2, RefreshCw, Sparkles, TerminalSquare, Trash2, X, Maximize2, Minimize2,
-  ChevronDown, ChevronUp, Eye, EyeOff,
+  ChevronDown, ChevronUp, Eye, EyeOff, MinusCircle,
 } from "lucide-react"
 import RunTerminal, { type TermLine } from "./RunTerminal"
 import { AiCodeReviewView, type AiReviewState } from "./AiCodeReview"
@@ -56,7 +56,17 @@ export interface TestResultCase {
   stdout?: string
   errorMessage?: string
   runtimeMs?: number | null
+  /** Not run: cases are checked one by one (visible first, then hidden) and
+   *  an earlier case failed first (lib/caseGate). Scores nothing. */
+  notRun?: boolean
 }
+
+/** Cases not run — an earlier case failed first. */
+const notRunCount = (state: TestResultState) => state.cases.filter((c) => c.notRun).length
+const NOT_RUN_NOTE = 'Not run — an earlier test case failed, so this case was not checked.'
+/** "All 3 tests passed" / "1 of 3 tests failed" (cases not run are not failures). */
+const testsTitle = (passed: number, total: number, notRun: number) =>
+  passed === total ? `All ${total} tests passed` : `${Math.max(0, total - passed - notRun)} of ${total} tests failed`
 
 export interface TestResultState {
   status: SubmitStatus
@@ -512,10 +522,12 @@ export function TestResultView({
   // Suppress the metrics line while evaluating — those numbers belong to
   // the PREVIOUS submission and would read as if the new one had already
   // been graded. The status line is enough on its own during eval.
+  const notRun = notRunCount(state)
   const summaryBits: string[] = []
   if (!isEval) {
     if (typeof state.passedCount === 'number' && typeof state.totalCount === 'number' && state.totalCount > 0) {
       summaryBits.push(`${state.passedCount} of ${state.totalCount} cases passed`)
+      if (notRun > 0) summaryBits.push(`${notRun} not run`)
     }
     if (state.runtimeMs != null) summaryBits.push(`Runtime ${state.runtimeMs} ms`)
     if (state.memoryKb != null) summaryBits.push(`Memory ${state.memoryKb} KB`)
@@ -560,7 +572,7 @@ export function TestResultView({
           <Icon size={18} className={isEval ? 'animate-spin' : ''} />
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: tone.fg }}>{state.ai ? (isEval ? 'Evaluating with Gemini…' : state.ai.failed ? 'AI evaluation unavailable' : 'AI evaluation complete') : state.totalCount && typeof state.passedCount === 'number' && ['accepted', 'partial', 'wrong-answer'].includes(state.status) ? (state.passedCount === state.totalCount ? `All ${state.totalCount} tests passed` : `${state.totalCount - state.passedCount} of ${state.totalCount} tests failed`) : meta.label}</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: tone.fg }}>{state.ai ? (isEval ? 'Evaluating with Gemini…' : state.ai.failed ? 'AI evaluation unavailable' : 'AI evaluation complete') : state.totalCount && typeof state.passedCount === 'number' && ['accepted', 'partial', 'wrong-answer'].includes(state.status) ? testsTitle(state.passedCount, state.totalCount, notRun) : meta.label}</div>
           {(state.message || summaryBits.length > 0) && (
             <div style={{ fontSize: 12.5, color: '#667085', marginTop: 3, lineHeight: 1.5 }}>
               {state.message ? state.message : ''}
@@ -589,7 +601,8 @@ export function TestResultView({
 
       {!isEval && !state.ai?.failed && typeof state.passedCount === 'number' && typeof state.totalCount === 'number' && state.totalCount > 0 && <div className="flex flex-wrap gap-2 px-4 pb-3 text-xs font-semibold">
         <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-700"><CheckCircle2 size={14} /></span>
-        <span className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-red-700"><XCircle size={14} />{Math.max(0, state.totalCount - state.passedCount)} </span>
+        <span className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-red-700"><XCircle size={14} />{Math.max(0, state.totalCount - state.passedCount - notRun)} </span>
+        {notRun > 0 && <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-600" title="An earlier test case failed"><MinusCircle size={14} />{notRun} not run</span>}
       </div>}
       {/* Error detail (compilation / runtime / submission-failed) */}
       {state.errorDetail && (
@@ -617,10 +630,10 @@ export function TestResultView({
             <tbody>{shownCases.map((c, i) => {
               const reveal = !c.hidden || c.input !== '' || c.expectedOutput !== ''
               const label = `${c.hidden ? 'Hidden case' : c.source === 'ai' ? 'AI case' : 'Case'} ${c.index + 1}`
-              return <tr key={`${c.source || "question"}-${c.index}-${i}`} style={{ background: i === clampedIndex ? (c.passed ? '#ECFDF3' : '#FEF3F2') : '#fff', borderBottom: '1px solid #EAECF0' }}>
+              return <tr key={`${c.source || "question"}-${c.index}-${i}`} style={{ background: i === clampedIndex ? (c.passed ? '#ECFDF3' : c.notRun ? '#F2F4F7' : '#FEF3F2') : '#fff', borderBottom: '1px solid #EAECF0' }}>
                 <th scope="row" style={{ padding: '10px 12px' }}><button type="button" disabled={isEval} onClick={() => onSelect(i)} aria-pressed={i === clampedIndex} style={{ color: '#0F766E', background: 'transparent', border: 0, cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap' }}>{label}</button></th>
                 {[reveal ? c.input : 'Hidden', reveal ? c.expectedOutput : 'Hidden', state.ai ? (c.comment || 'No feedback provided') : c.actualOutput].map((value, column) => <td key={column} style={{ padding: '10px 12px', maxWidth: 220 }}><pre style={{ margin: 0, fontFamily: 'ui-monospace, monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 80, overflow: 'auto' }}>{value || '(empty)'}</pre></td>)}
-                <td style={{ padding: '10px 12px', color: c.passed ? '#046C4E' : '#B42318', whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>{c.passed ? <CheckCircle2 size={14} /> : <XCircle size={14} />}{c.passed ? 'Passed' : 'Failed'}</span></td>
+                <td style={{ padding: '10px 12px', color: c.passed ? '#046C4E' : c.notRun ? '#667085' : '#B42318', whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>{c.passed ? <CheckCircle2 size={14} /> : c.notRun ? <MinusCircle size={14} /> : <XCircle size={14} />}{c.passed ? 'Passed' : c.notRun ? 'Not run' : 'Failed'}</span></td>
                 {!state.ai && <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: '#667085' }}>{typeof c.runtimeMs === 'number' ? `${c.runtimeMs} ms` : '—'}</td>}
               </tr>
             })}</tbody>
@@ -641,17 +654,17 @@ export function TestResultView({
         const showTrainerFields = !active.hidden || revealHiddenTrainerFields
         return (
           <div style={{ padding: '12px 16px 16px', display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid #D9E1EA', ...staleStyle }}>
-            <strong style={{ fontSize: 13, color: '#172033' }}>Case {active.index + 1} details · {active.passed ? 'Passed' : 'Failed'}</strong>
+            <strong style={{ fontSize: 13, color: '#172033' }}>Case {active.index + 1} details · {active.passed ? 'Passed' : active.notRun ? 'Not run' : 'Failed'}</strong>
             {active.hidden && !showTrainerFields && (
               <div style={{ fontSize: 12.5, color: '#667085', lineHeight: 1.55 }}>
                 This is a hidden case. Trainer input and expected output stay concealed until every visible case passes.
               </div>
             )}
             {showTrainerFields && <Row label="Input" value={active.input} />}
-            {!active.passed && !state.ai && <p style={{ margin: 0, color: '#667085', fontSize: 12 }}>Output does not match the expected result.</p>}
+            {!active.passed && !state.ai && <p style={{ margin: 0, color: '#667085', fontSize: 12 }}>{active.notRun ? NOT_RUN_NOTE : 'Output does not match the expected result.'}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {showTrainerFields && <Row label="Expected output" value={active.expectedOutput} />}
-              {state.ai ? <Row label="AI verdict" value={active.comment || 'No feedback provided'} tone={active.passed ? 'ok' : 'bad'} /> : <Row label="Actual output" value={active.actualOutput} tone={active.passed ? 'ok' : 'bad'} />}
+              {state.ai ? <Row label="AI verdict" value={active.comment || 'No feedback provided'} tone={active.passed ? 'ok' : 'bad'} /> : active.notRun ? null : <Row label="Actual output" value={active.actualOutput} tone={active.passed ? 'ok' : 'bad'} />}
             </div>
             {!state.ai && active.stdout && <Row label="Printed by your code" value={active.stdout} />}
             {active.errorMessage && (
@@ -788,15 +801,17 @@ function TestResultsBody({
   const hasCounts = !isEval && typeof state.passedCount === 'number' && typeof state.totalCount === 'number' && state.totalCount > 0
   const passed = hasCounts ? state.passedCount! : 0
   const total = hasCounts ? state.totalCount! : 0
+  const notRun = notRunCount(state)
   const title = isEval
     ? (state.ai ? 'Evaluating with Gemini…' : 'Running your tests…')
     : state.ai
       ? (state.ai.failed ? 'AI evaluation unavailable' : 'AI evaluation complete')
       : hasCounts && ['accepted', 'partial', 'wrong-answer'].includes(state.status)
-        ? (passed === total ? `All ${total} tests passed` : `${total - passed} of ${total} tests failed`)
+        ? testsTitle(passed, total, notRun)
         : meta.label
   const details: string[] = []
   if (!isEval) {
+    if (hasCounts && notRun > 0) details.push(`${notRun} not run`)
     if (state.runtimeMs != null) details.push(`Runtime ${state.runtimeMs} ms`)
     if (state.memoryKb != null) details.push(`Memory ${state.memoryKb} KB`)
     if (showScore && typeof state.score === 'number' && typeof state.maxMarks === 'number') details.push(`Score ${state.score} / ${state.maxMarks}`)
@@ -824,10 +839,11 @@ function TestResultsBody({
             </div>
             {hasCounts && !state.ai?.failed && (
               <>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${notRun > 0 ? 4 : 3}, minmax(0, 1fr))`, gap: 8, marginTop: 12 }}>
                   {[
                     { label: 'Passed', value: passed, fg: '#046C4E', Icon: CheckCircle2 },
-                    { label: 'Failed', value: Math.max(0, total - passed), fg: '#B42318', Icon: XCircle },
+                    { label: 'Failed', value: Math.max(0, total - passed - notRun), fg: '#B42318', Icon: XCircle },
+                    ...(notRun > 0 ? [{ label: 'Not run', value: notRun, fg: '#667085', Icon: MinusCircle }] : []),
                     { label: 'Total', value: total, fg: '#344054', Icon: ClipboardCheck },
                   ].map((s) => (
                     <div key={s.label} style={{ background: '#FFFFFF', borderRadius: 9, border: '1px solid #EAECF0', padding: '8px 10px' }}>
@@ -873,8 +889,8 @@ function TestResultsBody({
                           <th scope="row" style={{ padding: '11px 14px', fontWeight: 600, color: '#101828' }}>{label}</th>
                           <td style={{ padding: '11px 14px', whiteSpace: 'nowrap' }}>
                             {/* The icon alone — green tick or red cross. */}
-                            <span role="img" aria-label={c.passed ? 'Passed' : 'Failed'} title={c.passed ? 'Passed' : 'Failed'} style={{ display: 'inline-flex', color: c.passed ? '#12B76A' : '#F04438' }}>
-                              {c.passed ? <CheckCircle2 size={20} /> : <XCircle size={20} />}
+                            <span role="img" aria-label={c.passed ? 'Passed' : c.notRun ? 'Not run' : 'Failed'} title={c.passed ? 'Passed' : c.notRun ? 'Not run — an earlier test case failed' : 'Failed'} style={{ display: 'inline-flex', color: c.passed ? '#12B76A' : c.notRun ? '#98A2B3' : '#F04438' }}>
+                              {c.passed ? <CheckCircle2 size={20} /> : c.notRun ? <MinusCircle size={20} /> : <XCircle size={20} />}
                             </span>
                           </td>
                           <td style={{ padding: '8px 14px', textAlign: 'right' }}>
@@ -907,7 +923,9 @@ function TestResultsBody({
                                 {reveal && <Row label="Expected output" value={c.expectedOutput} />}
                                 {state.ai
                                   ? <Row label="AI verdict" value={c.comment || 'No feedback provided'} tone={c.passed ? 'ok' : 'bad'} />
-                                  : <Row label="Your output" value={c.actualOutput} tone={c.passed ? 'ok' : 'bad'} />}
+                                  : c.notRun
+                                    ? <div style={{ fontSize: 12.5, color: '#667085', lineHeight: 1.55 }}>{NOT_RUN_NOTE}</div>
+                                    : <Row label="Your output" value={c.actualOutput} tone={c.passed ? 'ok' : 'bad'} />}
                                 {!state.ai && c.stdout && <Row label="Printed by your code" value={c.stdout} />}
                                 {c.errorMessage && <Row label="Error" value={c.errorMessage} tone="bad" />}
                                 {!state.ai && typeof c.runtimeMs === 'number' && (

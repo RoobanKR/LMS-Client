@@ -65,6 +65,8 @@ export async function runFunctionPlan(
     functionContract: q?.functionContract || null,
     maxMarks: 10,
     version: opts.version,
+    // Run shows every case, the student's own input too — no mark is stored.
+    all_cases: true,
   }, opts.signal)
 
   const out: FnRunLine[] = []
