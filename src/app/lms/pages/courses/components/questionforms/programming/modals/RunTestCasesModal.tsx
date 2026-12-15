@@ -1,4 +1,6 @@
-// Run all sample test cases through Piston and render pass/fail per case.
+// Run the test cases through Piston and render pass/fail per case. Every
+// sample (visible) case runs; the hidden ones run only once every sample case
+// passes — the rule students' code gets (lib/caseGate) — else "Not run".
 // Extracted 2026-08-30.
 // Constraint checking added 2026-08-30 — every test case is now validated
 // against the question's declared Constraints list (see constraintCheck.ts)
@@ -23,6 +25,10 @@ import {
 } from '../utils/constraintCheck';
 
 // ─── RUN TEST CASES MODAL ─────────────────────────────────────────────────
+// One row per test case. `idx` = its place in the question; `notRun` = a
+// hidden case that did not run because a sample case failed.
+type CaseRow = { tc: TC; idx: number; result: RunOutcomeRow | null; error?: string; notRun?: boolean };
+
 export const RunTestCasesModal: React.FC<{
   language: string;
   executionType: 'function' | 'fullProgram';
@@ -36,8 +42,15 @@ export const RunTestCasesModal: React.FC<{
   onClose: () => void;
 }> = ({ language, executionType, functionContract, solutionCode, testCases, constraints, onClose }) => {
   const [running, setRunning] = useState(false);
-  const [results, setResults] = useState<Array<{ tc: TC; result: RunOutcomeRow | null; error?: string }>>([]);
+  const [results, setResults] = useState<CaseRow[]>([]);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  // Samples first: with both kinds present, the hidden cases wait for every
+  // sample case to pass. With no sample case they run straight away.
+  const visibleIdx = testCases.map((_, i) => i).filter(i => !testCases[i].isHidden);
+  const hiddenIdx = testCases.map((_, i) => i).filter(i => !!testCases[i].isHidden);
+  const gateHidden = visibleIdx.length > 0 && hiddenIdx.length > 0;
+  const sampleFailedIn = (rows: CaseRow[]) => rows.some(r => !r.tc.isHidden && r.result?.outcome !== 'pass');
+  const notRunRows = (idxs: number[]): CaseRow[] => idxs.map(idx => ({ tc: testCases[idx], idx, result: null, notRun: true }));
 
   const isFn = executionType === 'function';
   const buildSource = isFn ? buildFunctionRunSource : buildFullProgramRunSource;
@@ -71,7 +84,7 @@ export const RunTestCasesModal: React.FC<{
   const run = async () => {
     if (!solutionCode.trim()) {
       // Represent as compile error per spec (empty submission).
-      setResults(testCases.map(tc => ({ tc, result: { outcome: 'compileErr', actual: '', raw: '', stderr: 'Solution Code is empty.', exit: null, signal: null } as RunOutcomeRow })));
+      setResults(testCases.map((tc, idx) => ({ tc, idx, result: { outcome: 'compileErr', actual: '', raw: '', stderr: 'Solution Code is empty.', exit: null, signal: null } as RunOutcomeRow })));
       return;
     }
     setRunning(true);
@@ -79,27 +92,30 @@ export const RunTestCasesModal: React.FC<{
     // Function-based Java: the server judge adds the hidden driver (class
     // Solution, one argument per input line) — the same run students get.
     if (isFn && resolveSupportedLang(language) === 'java') {
-      try {
+      const outcomeOf = (v?: string): RunOutcomeRow['outcome'] =>
+        v === 'AC' ? 'pass' : v === 'CE' ? 'compileErr' : v === 'RE' ? 'runtimeErr' : v === 'TLE' ? 'timeout' : 'fail';
+      // One judge call per group — the sample cases, then the hidden ones —
+      // each checking every case of its group (all_cases).
+      const judgeGroup = async (idxs: number[]): Promise<CaseRow[]> => {
         const judged = await judgeOnServer({
           language: 'java',
           files: [{ path: 'Main.java', content: solutionCode, isEntryPoint: true }],
-          testCases: testCases.map(tc => ({ input: fnTestInput(tc, functionContract.params), expectedOutput: tc.expectedOutput || '' })),
+          testCases: idxs.map(i => ({ input: fnTestInput(testCases[i], functionContract.params), expectedOutput: testCases[i].expectedOutput || '' })),
           functionName: functionContract.functionName || null,
           executionType: 'function',
           functionContract,
-          // The trainer checks the solution against every case.
           all_cases: true,
         });
-        const outcomeOf = (v?: string): RunOutcomeRow['outcome'] =>
-          v === 'AC' ? 'pass' : v === 'CE' ? 'compileErr' : v === 'RE' ? 'runtimeErr' : v === 'TLE' ? 'timeout' : 'fail';
-        setResults(testCases.map((tc, i) => {
-          const c = judged.perCase.find(p => p.index === i);
-          if (!c) return { tc, result: null, error: 'Not judged.' };
-          if (c.verdict === 'JE') return { tc, result: null, error: c.actualOutput || 'Judge error' };
+        return idxs.map((idx, k): CaseRow => {
+          const tc = testCases[idx];
+          const c = judged.perCase.find(p => p.index === k);
+          if (!c) return { tc, idx, result: null, error: 'Not judged.' };
+          if (c.verdict === 'JE') return { tc, idx, result: null, error: c.actualOutput || 'Judge error' };
           const outcome = outcomeOf(c.verdict);
           const failed = outcome === 'compileErr' || outcome === 'runtimeErr' || outcome === 'timeout';
           return {
             tc,
+            idx,
             result: {
               outcome,
               actual: failed ? '' : (c.actualOutput || ''),
@@ -108,9 +124,18 @@ export const RunTestCasesModal: React.FC<{
               exit: null, signal: null, runtimeMs: c.timeMs,
             },
           };
-        }));
+        });
+      };
+      try {
+        if (!gateHidden) {
+          setResults(await judgeGroup(testCases.map((_, i) => i)));
+        } else {
+          const samples = await judgeGroup(visibleIdx);
+          setResults(samples);
+          setResults([...samples, ...(sampleFailedIn(samples) ? notRunRows(hiddenIdx) : await judgeGroup(hiddenIdx))]);
+        }
       } catch (err: any) {
-        setResults(testCases.map(tc => ({ tc, result: null, error: err?.message || 'Network error' })));
+        setResults(testCases.map((tc, idx) => ({ tc, idx, result: null, error: err?.message || 'Network error' })));
       }
       setRunning(false);
       return;
@@ -120,12 +145,18 @@ export const RunTestCasesModal: React.FC<{
     if (!built.supported) {
       // Function-mode driver only ships for Python + JavaScript today; others
       // are flagged in the UI so the teacher knows to fall back to Full Program.
-      setResults(testCases.map(tc => ({ tc, result: null, error: `Function-mode driver for ${language} is not yet supported. Switch to Full Program mode for this language, or use Python / JavaScript.` })));
+      setResults(testCases.map((tc, idx) => ({ tc, idx, result: null, error: `Function-mode driver for ${language} is not yet supported. Switch to Full Program mode for this language, or use Python / JavaScript.` })));
       setRunning(false);
       return;
     }
-    const collected: Array<{ tc: TC; result: RunOutcomeRow | null; error?: string }> = [];
-    for (const tc of testCases) {
+    const collected: CaseRow[] = [];
+    for (const idx of gateHidden ? [...visibleIdx, ...hiddenIdx] : testCases.map((_, i) => i)) {
+      const tc = testCases[idx];
+      if (gateHidden && tc.isHidden && sampleFailedIn(collected)) {
+        collected.push(...notRunRows([idx]));
+        setResults([...collected]);
+        continue;
+      }
       const stdin = isFn
         ? JSON.stringify(tcInputsToPayload(tc, functionContract.params))
         : (tc.input || '');
@@ -141,12 +172,12 @@ export const RunTestCasesModal: React.FC<{
             classified.outcome = ok ? 'pass' : 'fail';
             classified.actual = (classified.raw || '').trim();
           }
-          collected.push({ tc, result: classified });
+          collected.push({ tc, idx, result: classified });
         } else {
-          collected.push({ tc, result: classifyRun(res, tc.expectedOutput || '', elapsed) });
+          collected.push({ tc, idx, result: classifyRun(res, tc.expectedOutput || '', elapsed) });
         }
       } catch (err: any) {
-        collected.push({ tc, result: null, error: err?.message || 'Network error' });
+        collected.push({ tc, idx, result: null, error: err?.message || 'Network error' });
       }
       setResults([...collected]);
     }
@@ -156,7 +187,10 @@ export const RunTestCasesModal: React.FC<{
   useEffect(() => { run(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   const passed = results.filter(r => r.result?.outcome === 'pass').length;
-  const failed = results.length - passed;
+  const notRunCount = results.filter(r => r.notRun).length;
+  const failed = results.length - passed - notRunCount;
+  // Shown in question order, whatever order the cases ran in.
+  const rows = [...results].sort((a, b) => a.idx - b.idx);
 
   return (
     <div className="lms-modal-backdrop">
@@ -174,6 +208,7 @@ export const RunTestCasesModal: React.FC<{
             <span className="lms-badge" style={{ background: '#F1F5F9', color: '#334155', borderColor: '#E2E8F0' }}>Total: {testCases.length}</span>
             <span className="lms-badge lms-badge-green">Passed: {passed}</span>
             <span className="lms-badge" style={{ background: '#FEF2F2', color: '#DC2626', borderColor: '#FECACA' }}>Failed: {failed}</span>
+            {notRunCount > 0 && <span className="lms-badge" style={{ background: '#F1F5F9', color: '#475569', borderColor: '#E2E8F0' }}>Not run: {notRunCount}</span>}
             {running && <span className="lms-badge" style={{ background: '#FFF7ED', color: '#C2410C', borderColor: '#FED7AA' }}>Running…</span>}
             {isFn && parsedConstraints.length > 0 && totalViolations > 0 && (
               <span className="lms-badge" style={{ background: '#FEF3C7', color: '#92400E', borderColor: '#FDE68A' }}>
@@ -193,7 +228,15 @@ export const RunTestCasesModal: React.FC<{
               ? `The hidden driver was invoked with each test case and called ${functionContract.functionName || 'the configured function'}(...).`
               : 'Stored Input was sent to stdin; program stdout was compared to Expected Output.'}
           </div>
-          {results.map((row, i) => {
+          {gateHidden && (
+            <div style={{ padding: '8px 12px', background: notRunCount > 0 ? '#FFF7ED' : '#F8FAFC', border: `1px solid ${notRunCount > 0 ? '#FED7AA' : '#E2E8F0'}`, borderRadius: 8, color: notRunCount > 0 ? '#9A3412' : '#475569', fontSize: 12, marginBottom: 10 }}>
+              {notRunCount > 0
+                ? `A sample test case failed, so the ${notRunCount} hidden test case${notRunCount === 1 ? ' was' : 's were'} not run. Hidden test cases run only after every sample test case passes.`
+                : 'Hidden test cases run only after every sample test case passes.'}
+            </div>
+          )}
+          {rows.map((row) => {
+            const i = row.idx;
             const r = row.result;
             const outcome = r?.outcome;
             const bar = outcome === 'pass' ? '#16A34A'
@@ -207,7 +250,7 @@ export const RunTestCasesModal: React.FC<{
               : outcome === 'compileErr' ? 'Compilation Error'
               : outcome === 'runtimeErr' ? 'Runtime Error'
               : outcome === 'timeout' ? 'Timed Out'
-              : row.error ? 'Error' : '—';
+              : row.notRun ? 'Not run' : row.error ? 'Error' : '—';
             const open = expandedIdx === i;
             const rowViolations = violationsPerTC[i] || [];
             return (
@@ -270,7 +313,7 @@ export const RunTestCasesModal: React.FC<{
                     <div style={{ ...labelStyle, marginTop: 8 }}>Expected</div>
                     <pre style={preStyle}>{row.tc.expectedOutput || '(empty)'}</pre>
                     <div style={{ ...labelStyle, marginTop: 8 }}>Actual</div>
-                    <pre style={preStyle}>{r?.actual || r?.raw || (row.error ? row.error : '(empty)')}</pre>
+                    <pre style={preStyle}>{row.notRun ? '(not run — a sample test case failed)' : (r?.actual || r?.raw || (row.error ? row.error : '(empty)'))}</pre>
                     {r?.stderr && (
                       <>
                         <div style={{ ...labelStyle, marginTop: 8, color: '#DC2626' }}>Stderr</div>

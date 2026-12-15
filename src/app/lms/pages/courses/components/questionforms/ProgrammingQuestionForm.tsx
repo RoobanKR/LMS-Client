@@ -3922,7 +3922,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                       <span style={{ fontFamily: 'var(--lms-font)', fontSize: 11, color: 'var(--lms-danger)' }}>— {errs.testcases}</span>
                     )}
                   </div>
-                  <p style={{ fontFamily: 'var(--lms-font)', fontSize: 10.5, color: 'var(--lms-text-muted)' }}>Test Case 1 is the sample and cannot be deleted. Add hidden cases for grading.</p>
+                  <p style={{ fontFamily: 'var(--lms-font)', fontSize: 10.5, color: 'var(--lms-text-muted)' }}>Test Case 1 is the sample and cannot be deleted. Add hidden cases for grading. Hidden cases run only after the sample (visible) cases pass.</p>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                   {executionType === 'function' ? (
