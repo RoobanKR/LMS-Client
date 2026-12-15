@@ -2,9 +2,12 @@
 
 /* The Print Preview's Excel View: the workbook the Excel download writes,
  * drawn the way Excel shows it — column letters and row numbers, the
- * sheet's own widths, heights, merges, fills and borders, its frozen rows
- * and columns held in place while the rest scrolls, and a tab per sheet
- * along the bottom. */
+ * sheet's own widths, heights, merges, fills and borders, and a tab per
+ * sheet along the bottom. The rows scroll as one, the top ones (title,
+ * date, course band, headers) included; only the column letters stay on
+ * top, and the sheet's frozen columns (S. No., Reg No, Student) stay at the
+ * left when scrolling sideways. Holding the frozen rows too let the frozen
+ * columns' cells slide over them. */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
@@ -31,16 +34,13 @@ export function ExcelSheetView({ sheets, loading, error, zoom, onFitZoom }: Prop
     useEffect(() => { if (active >= count) setActive(0) }, [active, count])
     const grid = sheets?.[Math.min(active, Math.max(0, count - 1))] ?? null
 
-    // Where each frozen row / column sits while the rest scrolls.
+    // Where each frozen column sits while the rest scrolls sideways.
     const offsets = useMemo(() => {
-        if (!grid) return { tops: [] as number[], lefts: [] as number[], width: 0 }
-        const tops: number[] = []
-        let y = HEAD_H
-        for (let i = 0; i < grid.frozenRows; i++) { tops.push(y); y += grid.heights[i] }
+        if (!grid) return { lefts: [] as number[], width: 0 }
         const lefts: number[] = []
         let x = NUM_W
         for (let i = 0; i < grid.frozenCols; i++) { lefts.push(x); x += grid.widths[i] }
-        return { tops, lefts, width: NUM_W + grid.widths.reduce((a, b) => a + b, 0) }
+        return { lefts, width: NUM_W + grid.widths.reduce((a, b) => a + b, 0) }
     }, [grid])
 
     const paneRef = useRef<HTMLDivElement>(null)
@@ -115,39 +115,27 @@ export function ExcelSheetView({ sheets, loading, error, zoom, onFitZoom }: Prop
                             </tr>
                         </thead>
                         <tbody>
-                            {grid.rows.map((cells, ri) => {
-                                const frozenRow = ri < grid.frozenRows
-                                return (
-                                    <tr key={ri} style={{ height: grid.heights[ri] }}>
-                                        <th
-                                            scope="row"
-                                            style={chrome({
-                                                position: 'sticky', left: 0, zIndex: frozenRow ? 5 : 3,
-                                                ...(frozenRow ? { top: offsets.tops[ri] } : {}),
-                                            })}
-                                        >
-                                            {ri + 1}
-                                        </th>
-                                        {cells.map((cell) => {
-                                            // Held in place only when the whole cell is inside the frozen pane.
-                                            const stickTop = cell.row + cell.rowSpan - 1 <= grid.frozenRows
-                                            const stickLeft = cell.col + cell.colSpan - 1 <= grid.frozenCols
-                                            const style: React.CSSProperties = { ...cellStyle(cell, true) }
-                                            if (stickTop || stickLeft) {
-                                                style.position = 'sticky'
-                                                style.zIndex = stickTop && stickLeft ? 3 : 2
-                                                if (stickTop) style.top = offsets.tops[cell.row - 1]
-                                                if (stickLeft) style.left = offsets.lefts[cell.col - 1]
-                                            }
-                                            return (
-                                                <td key={cell.col} rowSpan={cell.rowSpan} colSpan={cell.colSpan} style={style}>
-                                                    {cell.text}
-                                                </td>
-                                            )
-                                        })}
-                                    </tr>
-                                )
-                            })}
+                            {grid.rows.map((cells, ri) => (
+                                <tr key={ri} style={{ height: grid.heights[ri] }}>
+                                    <th scope="row" style={chrome({ position: 'sticky', left: 0, zIndex: 3 })}>
+                                        {ri + 1}
+                                    </th>
+                                    {cells.map((cell) => {
+                                        // Held at the left only when the whole cell is in the frozen columns.
+                                        const style: React.CSSProperties = { ...cellStyle(cell, true) }
+                                        if (cell.col + cell.colSpan - 1 <= grid.frozenCols) {
+                                            style.position = 'sticky'
+                                            style.zIndex = 2
+                                            style.left = offsets.lefts[cell.col - 1]
+                                        }
+                                        return (
+                                            <td key={cell.col} rowSpan={cell.rowSpan} colSpan={cell.colSpan} style={style}>
+                                                {cell.text}
+                                            </td>
+                                        )
+                                    })}
+                                </tr>
+                            ))}
                         </tbody>
                     </table>
                 </div>
