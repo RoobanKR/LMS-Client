@@ -12,6 +12,7 @@ import {
   Check,
   FileBarChart2,
   Zap,
+  FlaskConical,
 } from "lucide-react";
 import { useSectionHref } from "@/lib/sectionRoute";
 import { courseDataApi } from "@/app/lms/pages/courses/api/coursesData";
@@ -23,7 +24,7 @@ import LearnerDetailModal from "./LearnerDetailModal";
 import ReportGenerateModal from "./ReportGenerateModal";
 import { useLiveDashboard } from "../hooks/useLiveDashboard";
 import { getSocket } from "@/apiServices/socketClient";
-import { withoutTrial } from "@/lib/trialParticipants";
+import { withoutTrial, searchesTrial } from "@/lib/trialParticipants";
 import { useHasPassed } from "../hooks/useHasPassed";
 import {
   findExercise, deriveAssessmentMeta, deriveAssessmentDetails, windowCloseTime,
@@ -188,6 +189,9 @@ export default function SessionDetail() {
   const [attendanceFilter, setAttendanceFilter] = useState<AttendanceFilter>("all");
   // Batch tab next to "Students" — "all" or one batch's name.
   const [batchTab, setBatchTab] = useState("all");
+  // The Trial checkbox after the batch tabs: ticked, the list holds only the
+  // trial participants; unticked, only the real learners.
+  const [trialOnly, setTrialOnly] = useState(false);
   // Currently-open "Send Message" modal — `null` when closed, a
   // StudentProgress when the kebab item was clicked. Owned here (not in the
   // table) so the modal renders once and is unaffected by row re-renders
@@ -390,6 +394,15 @@ export default function SessionDetail() {
     [visibleStudents],
   );
   const trialCount = visibleStudents.length - reportStudents.length;
+  const showTrial = trialOnly && trialCount > 0;
+  // The table: the real learners, or with the Trial box ticked the trial
+  // participants alone. Searching "trial" finds them either way.
+  const tableStudents = useMemo(
+    () => (showTrial
+      ? visibleStudents.filter((s) => s.isTrial)
+      : searchesTrial(search) ? visibleStudents : reportStudents),
+    [showTrial, visibleStudents, reportStudents, search],
+  );
   const total = reportStudents.length;
   // Learner-status counts — single pass so the strip + banners + filter
   // headline all agree.
@@ -692,7 +705,7 @@ export default function SessionDetail() {
         ) : (
           <StudentsResultTable
             graded={graded}
-            students={visibleStudents}
+            students={tableStudents}
             batchOf={showBatchColumn ? (id) => batchesOf.get(id) : undefined}
             assessmentId={assessmentId}
             assessmentName={assessmentName || "Session"}
@@ -715,14 +728,6 @@ export default function SessionDetail() {
                   <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-medium text-violet-700">
                     {total} {total === 1 ? "learner" : "learners"}
                   </span>
-                  {trialCount > 0 && (
-                    <span
-                      className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-medium text-amber-800"
-                      title="Trial participants: listed here, left out of the counts and Export report"
-                    >
-                      + {trialCount} trial
-                    </span>
-                  )}
                   {/* One tab per batch — the list, counts and report follow it. */}
                   {showBatchTabs && (
                     <div role="tablist" aria-label="Batch" className="flex flex-wrap items-center gap-1">
@@ -745,6 +750,25 @@ export default function SessionDetail() {
                         );
                       })}
                     </div>
+                  )}
+                  {/* Trial participants: shown only while this is ticked, and
+                      then alone. They stay out of the counts and Export report. */}
+                  {trialCount > 0 && (
+                    <label
+                      className={`inline-flex h-7 cursor-pointer select-none items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium transition-colors ${showTrial
+                        ? "border-amber-400 bg-amber-100 text-amber-900"
+                        : "border-amber-200 bg-white text-amber-800 hover:border-amber-300 hover:bg-amber-50"}`}
+                      title="Show only the trial participants. They are left out of the counts and Export report."
+                    >
+                      <input
+                        type="checkbox"
+                        checked={showTrial}
+                        onChange={(e) => setTrialOnly(e.target.checked)}
+                        className="h-3.5 w-3.5 cursor-pointer accent-amber-600"
+                      />
+                      <FlaskConical size={12} aria-hidden="true" />
+                      Trial ({trialCount})
+                    </label>
                   )}
                 </div>
                 <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
