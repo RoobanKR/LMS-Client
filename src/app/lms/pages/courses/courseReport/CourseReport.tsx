@@ -27,10 +27,12 @@ import { fetchReportPayload, liveBatches } from "./reportApi";
 import {
   exerciseBlocks, exerciseListBlocks, exerciseQuestionColumns, exerciseQuestionFields, exerciseSummaryFields, LAYOUT_FIELDS,
   studentBlocks, studentPhone, studentTotalsBlocks, studentTotalsFields,
-  exerciseSheetLines, type PrintLayout, type PrintSources, type StudentLine,
+  exerciseSheetLines, onePerStudent, type PrintLayout, type PrintSources, type StudentLine,
 } from "./courseReportPrint";
 import { usePrintSetup } from "./usePrintSetup";
-import { exportExerciseWorkbook, exportTotalsWorkbook, type CourseExcelBase, type ExcelField } from "./courseReportExcel";
+import {
+  exportExerciseWorkbook, exportTotalsWorkbook, exportTrackerWorkbook, type CourseExcelBase, type ExcelField,
+} from "./courseReportExcel";
 import { buildGradeScale, gradeScaleAppendix, type GradeScale } from "./gradeScale";
 import { answerAppendix, answerSections } from "./answerDetails";
 import {
@@ -669,7 +671,17 @@ export default function CourseReport() {
           exercises: filteredExercises,
           gradeScale: buildGradeScale(filteredExercises, pickedLines(chosen), resultOf),
         })
-        : (filename, fields) => exportExerciseWorkbook({
+        : layout === "student-exercises"
+          // The team's tracker: each student once, a column group per exercise.
+          ? (filename, fields) => exportTrackerWorkbook({
+            ...excelBase(filename, fields),
+            exercises: filteredExercises,
+            lines: onePerStudent(linesOf(chosen), appliedBatches),
+            resultOf,
+            totalsOf,
+            appliesTo,
+          })
+          : (filename, fields) => exportExerciseWorkbook({
           ...excelBase(filename, fields),
           exercises: filteredExercises,
           linesFor: (ex) => exerciseLines(ex, chosen.filter((st) => appliesTo(ex, st))),
@@ -1062,14 +1074,23 @@ export default function CourseReport() {
           onPrint={(layout) => setPrintJob({
             layout,
             blocks: studentBlocks(layout as "student-exercises" | "student-questions", [currentStudent], filteredExercises, printSources),
-            excel: (filename, fields) => exportExerciseWorkbook({
-              ...excelBase(filename, fields),
-              exercises: filteredExercises.filter((ex) => appliesTo(ex, currentStudent)),
-              linesFor: (ex) => exerciseLines(ex, [currentStudent]),
-              resultOf,
-              questionsOf,
-              totalsOf,
-            }),
+            excel: layout === "student-exercises"
+              ? (filename, fields) => exportTrackerWorkbook({
+                ...excelBase(filename, fields),
+                exercises: filteredExercises.filter((ex) => appliesTo(ex, currentStudent)),
+                lines: onePerStudent(linesOf([currentStudent]), appliedBatches),
+                resultOf,
+                totalsOf,
+                appliesTo,
+              })
+              : (filename, fields) => exportExerciseWorkbook({
+                ...excelBase(filename, fields),
+                exercises: filteredExercises.filter((ex) => appliesTo(ex, currentStudent)),
+                linesFor: (ex) => exerciseLines(ex, [currentStudent]),
+                resultOf,
+                questionsOf,
+                totalsOf,
+              }),
             title: "Student Report",
             subject: `Student: ${currentStudent.name}${currentStudent.regNo ? ` (${currentStudent.regNo})` : ""}`,
             byExercise: false,

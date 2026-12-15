@@ -12,12 +12,14 @@
 // order set there and with the preview's headers — the same as the PDF. A
 // mark in one exercise carries that exercise's total in its header
 // ("Total Marks (50)"), so the cell holds a plain number.
-// One sheet per exercise; the totals layout is one sheet of course totals.
+// One sheet per exercise; the totals layout is one sheet of course totals;
+// "Exercise-wise" is the team's assignment tracker (a column group per
+// exercise, see exportTrackerWorkbook).
 
 import { saveAs } from "file-saver";
 import {
-  QUESTION_STATUS_LABEL, round1, runDateOf, startDateTime, STATUS_LABEL,
-  type QuestionRow, type ReportExercise, type ReportStudent, type StudentResult, type StudentTotals,
+  QUESTION_STATUS_LABEL, round1, runDateOf, SECTION_LABEL, startDateTime, startDay, STATUS_LABEL,
+  type QuestionRow, type ReportExercise, type ReportStudent, type Section, type StudentResult, type StudentTotals,
 } from "./reportData";
 import { activityFieldKey, type StudentLine } from "./courseReportPrint";
 import { buildGradeScale, type GradeScale } from "./gradeScale";
@@ -736,5 +738,366 @@ export async function exportTotalsWorkbook(input: CourseExcelBase & {
   }, input, used);
   if (input.gradeScale) writeGradeScaleSheet(wb, input.gradeScale, input, used, runDateOf(input.gradeScale.exercises)?.text);
 
+  await saveBook(wb, input.filename);
+}
+
+// ── Exercise-wise: the assignment tracker ──────────────────────────────────
+// The team's tracker sheet: one row per student and a column group per
+// exercise, in the order they ran —
+//   · the day it started (one cell over the exercises that began that day)
+//   · its name and question count — "Sorting (5)"
+//   · its activity — "WE DO / Practical 2" (when Activity is ticked)
+//   · a column per ticked figure: Questions done, "Marks (50)"…
+// then a Summary Report: each section's questions (and marks) added up, and
+// the overall marks when ticked. With no figure ticked an exercise shows the
+// questions done; its marks only once Marks is ticked.
+const TRACK = {
+  title: "FFC5D9F1",
+  dateLabel: "FFC4BD97",
+  day: "FFC6EFF3",
+  studentHead: "FFCCC0DA",
+  name: "FFE4DFEC",
+  exercise: "FFEBF1C6",
+  activity: "FFF2DCDB",
+  summary: "FFFAC090",
+  consolidated: "FF92CDDC",
+  section: "FF9BBB59",
+  notSet: "FFF2F2F2",
+};
+const ACTIVITY_RED = "FFFF0000";
+const EDGE = { style: "thin" as const, color: { argb: "FF000000" } };
+const EDGES = { top: EDGE, left: EDGE, bottom: EDGE, right: EDGE };
+
+/** The figures an exercise's columns can hold, by the preview's field keys. */
+const TRACK_FIGURES = new Set(["attempted", "status", "marks", "percent", "scale"]);
+/** The figures only a graded exercise records. */
+const GRADED_FIGURES = new Set(["marks", "percent", "scale"]);
+const FIGURE_WIDTH: Record<string, number> = { attempted: 12, marks: 11, percent: 11, status: 14, scale: 17 };
+/** Title, day, name, activity and figure rows; the students start under them. */
+const TRACK_HEAD_ROWS = 5;
+
+interface TrackCtx extends LineCtx {
+  t: StudentTotals;
+}
+
+interface TrackColumn {
+  head: string;
+  width: number;
+  value: (ctx: TrackCtx) => Cell;
+  /** The exercise is not set for the student's batch: a grey "—". */
+  notSet?: (ctx: TrackCtx) => boolean;
+}
+
+export interface TrackGroup {
+  kind: "exercise" | "section" | "overall";
+  /** Row 2: the day the exercise started; "Summary Report" over the totals. */
+  day: string;
+  /** Row 3. */
+  name: string;
+  /** Row 4; empty: row 3 runs down over it. */
+  sub: string;
+  cols: TrackColumn[];
+}
+
+export interface TrackerInput extends CourseExcelBase {
+  exercises: ReportExercise[];
+  /** One line per student (see onePerStudent). */
+  lines: StudentLine[];
+  resultOf: (exerciseId: string, studentId: string) => StudentResult;
+  totalsOf: (student: ReportStudent) => StudentTotals;
+  /** Whether the exercise is set for the student's batch. */
+  appliesTo: (exercise: ReportExercise, student: ReportStudent) => boolean;
+}
+
+/** The exercises in the order they ran: by start, undated ones last; the
+ *  same start keeps the list's order. */
+export function trackerOrder<E extends { startDate: string | null }>(exercises: E[]): E[] {
+  const at = (ex: E) => {
+    const t = ex.startDate ? Date.parse(ex.startDate) : NaN;
+    return Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
+  };
+  return exercises
+    .map((ex, i) => ({ ex, i }))
+    .sort((a, b) => (at(a.ex) === at(b.ex) ? a.i - b.i : at(a.ex) - at(b.ex)))
+    .map(({ ex }) => ex);
+}
+
+/** The activity's own name, without the "(We Do)" that tells two apart —
+ *  the section is on the line above it. */
+const activityName = (ex: ReportExercise) => ex.activity.replace(/\s*\((We|You) Do\)$/i, "");
+
+/** The tracker's column groups after the student's own columns. */
+export function trackerGroups(input: TrackerInput, now: number = Date.now()): TrackGroup[] {
+  const exercises = trackerOrder(input.exercises);
+  const keys = input.fields.map((f) => f.key);
+  const labelOf = (key: string, fallback: string) => input.fields.find((f) => f.key === key)?.label || fallback;
+  const figures = keys.filter((k) => TRACK_FIGURES.has(k));
+  const showActivity = keys.includes("type");
+  const showLocation = keys.includes("location");
+  const groups: TrackGroup[] = [];
+
+  // "Practical 1", "Practical 2"… — each activity numbered in the order run.
+  const seq = new Map<string, number>();
+  for (const ex of exercises) {
+    const closed = Boolean(ex.endDate && Date.parse(ex.endDate) < now);
+    const res = (c: TrackCtx) => input.resultOf(ex.id, c.line.student.id);
+    const notSet = (c: TrackCtx) => !input.appliesTo(ex, c.line.student);
+    const absent = (r: StudentResult) => closed && r.status === "not-started";
+    // A mark once started; 0 once the exercise closed on a student who never
+    // started it; empty while it is still open.
+    const mark = (of: (r: StudentResult) => number) => (c: TrackCtx): Cell => {
+      const r = res(c);
+      return r.status !== "not-started" ? round1(of(r)) : closed ? 0 : "";
+    };
+    // A non-graded exercise records no marks: its marks columns are left out.
+    const own = ex.graded ? figures : figures.filter((k) => !GRADED_FIGURES.has(k));
+    const cols = (own.length ? own : ["attempted"]).map((key): TrackColumn => {
+      const width = FIGURE_WIDTH[key] ?? 12;
+      switch (key) {
+        case "marks":
+          return { head: `${labelOf(key, "Marks")} (${round1(ex.totalMarks)})`, width, notSet, value: mark((r) => r.scored) };
+        case "percent":
+          return { head: labelOf(key, "Marks (100)"), width, notSet, value: mark((r) => r.percent ?? 0) };
+        case "status":
+          return {
+            head: labelOf(key, "Status"), width, notSet,
+            value: (c) => { const r = res(c); return absent(r) ? "Absent" : STATUS_LABEL[r.status]; },
+          };
+        case "scale":
+          return {
+            head: labelOf(key, "Performance Level"), width, notSet,
+            value: (c) => {
+              const r = res(c);
+              return absent(r) ? "Absent" : r.status === "completed" ? r.scale || "—" : STATUS_LABEL[r.status];
+            },
+          };
+        default:
+          return { head: labelOf("attempted", "Questions"), width, notSet, value: (c) => res(c).attempted };
+      }
+    });
+    // A lone column is widened so the exercise's name stays readable.
+    if (cols.length === 1) cols[0].width = Math.max(cols[0].width, 14);
+    const n = (seq.get(ex.activityKey) ?? 0) + 1;
+    seq.set(ex.activityKey, n);
+    groups.push({
+      kind: "exercise",
+      day: startDay(ex.startDate) || "—",
+      name: `${ex.name} (${ex.questionCount})`,
+      sub: [
+        showActivity ? `${SECTION_LABEL[ex.section].toUpperCase()}\n${activityName(ex)} ${n}` : "",
+        showLocation ? ex.location : "",
+      ].filter(Boolean).join("\n"),
+      cols,
+    });
+  }
+
+  // Summary Report: each section's questions done (and marks) added up over
+  // the exercises set for the student.
+  const sums = figures.filter((k) => k === "attempted" || k === "marks");
+  for (const section of ["We_Do", "You_Do"] as Section[]) {
+    const own = exercises.filter((ex) => ex.section === section);
+    if (!own.length) continue;
+    const graded = own.filter((ex) => ex.graded);
+    const sumOf = (list: ReportExercise[], of: (r: StudentResult) => number) => (c: TrackCtx): Cell =>
+      round1(list.reduce((n, ex) => {
+        if (!input.appliesTo(ex, c.line.student)) return n;
+        const r = input.resultOf(ex.id, c.line.student.id);
+        return r.status === "not-started" ? n : n + of(r);
+      }, 0));
+    const here = (sums.length ? sums : ["attempted"]).filter((k) => k !== "marks" || graded.length > 0);
+    groups.push({
+      kind: "section",
+      day: "Summary Report",
+      name: "Consolidated",
+      sub: SECTION_LABEL[section],
+      cols: (here.length ? here : ["attempted"]).map((key): TrackColumn => (key === "marks"
+        ? {
+          head: `${labelOf(key, "Marks")} (${round1(graded.reduce((n, ex) => n + ex.totalMarks, 0))})`,
+          width: 13,
+          value: sumOf(graded, (r) => r.scored),
+        }
+        : {
+          head: `${labelOf("attempted", "Questions")} (${own.reduce((n, ex) => n + ex.questionCount, 0)})`,
+          width: 13,
+          value: sumOf(own, (r) => r.attempted),
+        })),
+    });
+  }
+
+  const overall = keys.filter((k) => k === "overallMarks" || k === "overallPercent");
+  if (overall.length) {
+    groups.push({
+      kind: "overall",
+      day: "Summary Report",
+      name: "Overall",
+      sub: "",
+      cols: overall.map((key): TrackColumn => (key === "overallMarks"
+        ? { head: labelOf(key, "Overall Marks"), width: 14, value: ({ t }) => `${round1(t.scored)} / ${round1(t.total)}` }
+        : { head: labelOf(key, "Overall %"), width: 11, value: ({ t }) => (t.percent == null ? "" : round1(t.percent)) })),
+    });
+  }
+  return groups;
+}
+
+/** Lays the tracker out on one sheet. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function writeTrackerSheet(wb: any, input: TrackerInput, used: Set<string>, now: number) {
+  const lines = input.lines;
+  const exercises = trackerOrder(input.exercises);
+  const own: Column<TrackCtx>[] = [];
+  for (const { key, label } of input.fields) {
+    const col = studentColumn<TrackCtx>(key, label, input);
+    if (col && !own.some((c) => c.id === col.id)) own.push(col);
+  }
+  const groups = trackerGroups(input, now);
+  // S. No. and the student's own columns come first.
+  const lead = 1 + own.length;
+  const cols = lead + groups.reduce((n, g) => n + g.cols.length, 0);
+  const nameAt = own.findIndex((c) => c.role === "name");
+  const xSplit = nameAt >= 0 && nameAt <= 2 ? nameAt + 2 : 1;
+  const ws = wb.addWorksheet(sheetNameFor("Exercise-wise", used), { views: [{ state: "frozen", ySplit: TRACK_HEAD_ROWS, xSplit }] });
+
+  // Each group's columns, left to right.
+  const spans: { g: TrackGroup; from: number; to: number }[] = [];
+  let next = lead + 1;
+  for (const g of groups) {
+    spans.push({ g, from: next, to: next + g.cols.length - 1 });
+    next += g.cols.length;
+  }
+  ws.getColumn(1).width = 7;
+  own.forEach((c, i) => { ws.getColumn(i + 2).width = c.width; });
+  for (const { g, from } of spans) g.cols.forEach((c, k) => { ws.getColumn(from + k).width = c.width; });
+  const widthOf = (from: number, to: number) => {
+    let w = 0;
+    for (let c = from; c <= to; c++) w += ws.getColumn(c).width || 9;
+    return w;
+  };
+  const linesIn = (text: string, width: number) =>
+    text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * 1.2) / Math.max(1, width - 1))), 0);
+
+  /** A header cell, merged over rows r1–r2 and columns c1–c2. */
+  const put = (r1: number, c1: number, r2: number, c2: number, text: string,
+    style: { fill: string; size?: number; color?: string }) => {
+    if (r2 > r1 || c2 > c1) ws.mergeCells(r1, c1, r2, c2);
+    const cell = ws.getCell(r1, c1);
+    cell.value = text;
+    cell.font = { name: FONT, size: style.size ?? 11, bold: true, color: { argb: style.color ?? "FF000000" } };
+    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const each = ws.getCell(r, c);
+        each.fill = solid(style.fill);
+        each.border = EDGES;
+      }
+    }
+  };
+  /** Runs of neighbouring groups that share a key, as one column range. */
+  const runs = (keyOf: (g: TrackGroup, i: number) => string, write: (from: number, to: number, g: TrackGroup) => void) => {
+    for (let i = 0; i < spans.length;) {
+      let j = i;
+      while (j + 1 < spans.length && keyOf(spans[j + 1].g, j + 1) === keyOf(spans[i].g, i)) j++;
+      write(spans[i].from, spans[j].to, spans[i].g);
+      i = j + 1;
+    }
+  };
+
+  // Row 1: what the sheet covers, as the team's sheets head it.
+  const days = exercises.map((ex) => startDay(ex.startDate)).filter(Boolean);
+  const trainers = [...new Set(lines.flatMap((l) => input.batchInfo(l.batchId)?.trainers || []).filter(Boolean))];
+  const title = [
+    input.title,
+    input.courseName !== input.title ? `Course : ${input.courseName}` : "",
+    ...batchLine(lines, input),
+    days.length ? `Date : ${days[0]}${days[days.length - 1] !== days[0] ? ` Till ${days[days.length - 1]}` : ""}` : "",
+    trainers.length ? `Trainer : ${trainers.join(" & ")}` : "",
+  ].filter(Boolean);
+  put(1, 1, 1, cols, title.join("\n"), { fill: TRACK.title, size: 12 });
+  ws.getRow(1).height = Math.max(30, title.reduce((n, t) => n + linesIn(t, widthOf(1, cols)), 0) * 17 + 8);
+
+  // Row 2: "Date" over the student's columns, each start day over the
+  // exercises that began on it, "Summary Report" over the totals.
+  put(2, 1, 2, lead, "Date", { fill: TRACK.dateLabel, size: 13 });
+  runs((g) => (g.kind === "exercise" ? `day:${g.day}` : "summary"), (from, to, g) =>
+    put(2, from, 2, to, g.kind === "exercise" ? g.day : "Summary Report", { fill: g.kind === "exercise" ? TRACK.day : TRACK.summary, size: 12 }));
+  ws.getRow(2).height = 24;
+
+  // Rows 3–5: the student's headers run down all three.
+  put(3, 1, TRACK_HEAD_ROWS, 1, "S. No.", { fill: TRACK.studentHead });
+  own.forEach((c, i) => put(3, i + 2, TRACK_HEAD_ROWS, i + 2, c.text, { fill: TRACK.studentHead }));
+  // Row 3: each exercise's name; the sections' totals share "Consolidated".
+  runs((g, i) => (g.kind === "section" ? "section" : `own:${i}`), (from, to, g) =>
+    put(3, from, g.sub ? 3 : 4, to, g.name, { fill: g.kind === "exercise" ? TRACK.exercise : TRACK.consolidated, size: g.kind === "exercise" ? 11 : 12 }));
+  // Row 4: the activity (red, as on the team's sheet), or the section.
+  for (const { g, from, to } of spans) {
+    if (!g.sub) continue;
+    put(4, from, 4, to, g.sub, g.kind === "exercise" ? { fill: TRACK.activity, color: ACTIVITY_RED, size: 10 } : { fill: TRACK.section });
+  }
+  // Row 5: one header per figure.
+  for (const { g, from } of spans) {
+    const fill = g.kind === "exercise" ? TRACK.exercise : g.kind === "section" ? TRACK.section : TRACK.consolidated;
+    g.cols.forEach((c, k) => put(5, from + k, 5, from + k, c.head, { fill, size: 10 }));
+  }
+  // Heights: a name with no activity line under it has rows 3 and 4.
+  const heightOf = (text: string, width: number, perLine: number) => Math.min(6, linesIn(text, width)) * perLine + 6;
+  const row3 = Math.max(30, ...spans.filter(({ g }) => g.sub).map((s) => heightOf(s.g.name, widthOf(s.from, s.to), 15)));
+  const row4 = Math.max(
+    18,
+    ...spans.filter(({ g }) => g.sub).map((s) => heightOf(s.g.sub, widthOf(s.from, s.to), 13)),
+    ...spans.filter(({ g }) => !g.sub).map((s) => heightOf(s.g.name, widthOf(s.from, s.to), 15) - row3),
+  );
+  ws.getRow(3).height = row3;
+  ws.getRow(4).height = row4;
+  ws.getRow(5).height = Math.max(30, ...spans.flatMap(({ g }) => g.cols.map((c) => heightOf(c.head, c.width, 14))));
+
+  // Students — names and emails read left-aligned, everything else centred.
+  const first = TRACK_HEAD_ROWS + 1;
+  lines.forEach((line, i) => {
+    const ctx: TrackCtx = { line, t: input.totalsOf(line.student) };
+    const row = first + i;
+    const write = (col: number, value: Cell, opts: { left?: boolean; wrap?: boolean; fill?: string } = {}) => {
+      const cell = ws.getCell(row, col);
+      cell.value = value === null ? "" : value;
+      cell.font = { name: FONT, size: 11 };
+      cell.alignment = { horizontal: opts.left ? "left" : "center", vertical: "middle", wrapText: opts.wrap ?? true };
+      if (opts.fill) cell.fill = solid(opts.fill);
+      cell.border = EDGES;
+    };
+    write(1, i + 1);
+    own.forEach((c, k) => write(k + 2, c.value(ctx), {
+      left: c.role === "name" || c.role === "email",
+      wrap: c.role !== "email",
+      fill: c.role === "name" ? TRACK.name : undefined,
+    }));
+    for (const { g, from } of spans) {
+      g.cols.forEach((c, k) => {
+        const off = c.notSet?.(ctx) ?? false;
+        write(from + k, off ? "—" : c.value(ctx), { fill: off ? TRACK.notSet : undefined });
+      });
+    }
+  });
+
+  // Phase / Batch merged down their students.
+  const mergeRuns = (col: number, keyOf: (l: StudentLine) => string) => {
+    for (let i = 0; i < lines.length;) {
+      let j = i;
+      while (j < lines.length && keyOf(lines[j]) === keyOf(lines[i])) j++;
+      if (j - i > 1) ws.mergeCells(first + i, col, first + j - 1, col);
+      const cell = ws.getCell(first + i, col);
+      cell.font = { name: FONT, size: 11, bold: true };
+      cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+      i = j;
+    }
+  };
+  const phaseAt = own.findIndex((c) => c.role === "phase");
+  const batchAt = own.findIndex((c) => c.role === "batch");
+  if (phaseAt >= 0) mergeRuns(phaseAt + 2, (l) => l.phase);
+  if (batchAt >= 0) mergeRuns(batchAt + 2, (l) => `${l.phase}|${l.batchId}`);
+}
+
+/** "Exercise-wise": the tracker workbook. */
+export async function exportTrackerWorkbook(input: TrackerInput) {
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  writeTrackerSheet(wb, input, new Set<string>(), Date.now());
   await saveBook(wb, input.filename);
 }

@@ -197,6 +197,9 @@ export const LAYOUT_FIELDS: Record<PrintLayout, { fields: FieldRow[]; defaults: 
     ],
     defaults: new Set(["phase", "batch", "student", "regNo", "marks", "percent", "scale"]),
   },
+  // The Excel is the team's tracker: a column group per exercise (its start
+  // date and name over it), each ticked figure below in its own column. By
+  // default only the questions done; the marks show once ticked.
   "student-exercises": {
     fields: [
       ...STUDENT_FIELDS,
@@ -205,12 +208,13 @@ export const LAYOUT_FIELDS: Record<PrintLayout, { fields: FieldRow[]; defaults: 
       { key: "exercise", label: "Exercise", required: true, scope: "service", column: "Exercise", dataKey: "exercise" },
       { key: "type", label: "Activity", scope: "service", column: "Activity", dataKey: "type" },
       { key: "location", label: "Module › Topic", scope: "service", column: "Module › Topic", dataKey: "location" },
+      { key: "attempted", label: "Question Count", scope: "service", column: "Questions", dataKey: "attempted" },
       { key: "status", label: "Status", scope: "service", column: "Status", dataKey: "status" },
       { key: "marks", label: "Marks", scope: "service", column: "Marks", dataKey: "marks" },
       { key: "percent", label: "Marks (100)", scope: "service", column: "Marks (100)", dataKey: "percent" },
       { key: "scale", label: "Performance Level", scope: "service", column: "Performance Level", dataKey: "scale" },
     ],
-    defaults: new Set(["student", "regNo", "overallPercent", "exercise", "type", "status", "marks", "percent"]),
+    defaults: new Set(["student", "regNo", "exercise", "type", "attempted"]),
   },
   "student-questions": {
     fields: [
@@ -383,6 +387,20 @@ export function exerciseSheetLines(
   return lines.filter((l) => keep.has(l));
 }
 
+/** The Exercise-wise tracker's lines: each student ONCE — on a picked
+ *  batch's line when batches were picked, else their first. Lines keep their
+ *  order, so Phase and Batch still merge down their students. */
+export function onePerStudent(lines: StudentLine[], pickedBatches: string[] = []): StudentLine[] {
+  const picked = (l: StudentLine) => !pickedBatches.length || pickedBatches.includes(l.batchId);
+  const best = new Map<string, StudentLine>();
+  for (const l of lines) {
+    const held = best.get(l.student.id);
+    if (!held || (!picked(held) && picked(l))) best.set(l.student.id, l);
+  }
+  const keep = new Set(best.values());
+  return lines.filter((l) => keep.has(l));
+}
+
 /** By Student, totals: the same lines the list shows, in its order. Each
  *  PHASE is a block (one Phase cell over its students); the Batch cell
  *  merges down its students; every student row has its own S. No. (the
@@ -456,6 +474,7 @@ export function studentBlocks(
               exercise: ex.name,
               type: ex.activity,
               location: ex.location || "—",
+              attempted: `${r.attempted} / ${r.totalQuestions}`,
               status: STATUS_LABEL[r.status],
               marks: marksText(ex, r),
               percent: formatPercent(r.percent),
