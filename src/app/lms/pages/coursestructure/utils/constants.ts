@@ -130,6 +130,7 @@ export const initialCourseFormData: CourseFormDataType = {
     }],
     aiChatGlobal: false,
     chatSettings: { enabled: false, direct: true, group: true, groupTrainerOnly: false, peers: false },
+    studentView: { viewGrade: true, reviewAnswers: true },
     testConfiguration: {
         coreProgram: [],
         frontend: [],

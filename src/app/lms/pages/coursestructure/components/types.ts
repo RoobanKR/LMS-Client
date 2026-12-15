@@ -199,8 +199,25 @@ export interface FormData {
     // People chat for the course (Course Setup ▸ Chat). Optional so the legacy
     // add-course popup, which never shows the section, needs no change.
     chatSettings?: ChatSettings;
+    // Course Setup ▸ Student view. Optional for the same reason; a course
+    // saved before the section reads as both on.
+    studentView?: StudentViewSettings;
     testConfiguration: TestConfiguration;
 }
+
+// What a student sees of their own work once it is handed in.
+export interface StudentViewSettings {
+    // Marks: View Result, View submission / View feedback, the Grades page,
+    // and the marks and test results shown after Submit.
+    viewGrade: boolean;
+    // ⋮ › Review my answers (their own code, MCQ choice, uploads).
+    reviewAnswers: boolean;
+}
+
+export const DEFAULT_STUDENT_VIEW: StudentViewSettings = {
+    viewGrade: true,
+    reviewAnswers: true,
+};
 
 export interface ChatSettings {
     enabled: boolean;

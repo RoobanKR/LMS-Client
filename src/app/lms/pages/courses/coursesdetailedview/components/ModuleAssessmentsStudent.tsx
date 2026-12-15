@@ -12,6 +12,7 @@ import Assessments from "./assessments"
 import ModuleAssessmentsView from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
 import { groupKeyForExercise, type AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { isAssessmentSubcategory } from "./YouDo/mockTest"
+import type { StudentView } from "./lib/studentView"
 
 /**
  * A test opened from an "Assessment" item comes back to the course page with
@@ -43,13 +44,15 @@ interface Props {
   subcategory: string
   studentAnswers?: Record<string, any>
   clockOffsetMs?: number
+  /** Course Setup › Student view (View Result, Review my answers). */
+  studentView?: StudentView
   onExerciseSelect: (exercise: any, options?: any) => void
   onSectionSubmit?: () => void
 }
 
 export default function ModuleAssessmentsStudent({
   itemKey, groups, groupsLoading, modules, courseId, courseName, subcategory,
-  studentAnswers, clockOffsetMs, onExerciseSelect, onSectionSubmit,
+  studentAnswers, clockOffsetMs, studentView, onExerciseSelect, onSectionSubmit,
 }: Props) {
   const group = groups?.find(g => g.key === itemKey) || null
   const module = group ? (modules || []).find((m: any) => String(m?._id) === group.moduleId) : null
@@ -85,6 +88,7 @@ export default function ModuleAssessmentsStudent({
       layout="cards"
       cardsGroup={group}
       clockOffsetMs={clockOffsetMs}
+      studentView={studentView}
       exercises={exercises}
       onExerciseSelect={onExerciseSelect}
       courseId={courseId}

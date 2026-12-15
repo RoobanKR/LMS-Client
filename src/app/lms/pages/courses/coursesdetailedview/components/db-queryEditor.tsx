@@ -36,6 +36,7 @@ import {
 import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from './dbCompiler'
 import { DbResultsView, DbSchemaPanel } from './DbResultsView'
 import DbTopBar, { DbScoreLine, maxMarksOf, useDbSubmissions, useDbTrail } from './DbTopBar'
+import { gradesShownAfterSubmit } from './lib/studentView'
 import { previewCheck, solutionOf } from './dbPreviewCheck'
 
 // Types
@@ -1731,7 +1732,9 @@ export default function DBQueryEditorPage({
                         onToggleCollapse={toggleQuestionPanel}
                         isCollapsed={isQuestionCollapsed}
                         theme={currentTheme}
-                        isGraded={isGradedExercise}
+                        // A course that hides marks (Course Setup › Student
+                        // view) shows no score line; a trainer's preview does.
+                        isGraded={isGradedExercise && (preview || gradesShownAfterSubmit(courseId))}
                         myScore={myScore}
                         engineLabel={ENGINE_LABEL[engine]}
                         showDifficulty={showDifficulty}

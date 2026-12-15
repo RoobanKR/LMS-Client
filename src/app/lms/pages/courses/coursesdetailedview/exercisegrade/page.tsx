@@ -11,8 +11,9 @@ import {
   Percent, Hash, Award, Check, X, Circle, ExternalLink,
   Search, Filter, ArrowUpDown, ArrowUp, ArrowDown,
   ArrowLeft, ChevronLeft, Folder, File, FolderOpen, Layers, Activity,
-  BookOpen, GraduationCap
+  BookOpen, GraduationCap, EyeOff
 } from "lucide-react"
+import { studentViewFor } from "../components/lib/studentView"
 import { Loading } from "@/components/loading-ui/loading"
 
 // Import Google Fonts
@@ -153,6 +154,11 @@ export default function ExerciseGradeDashboard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // Course Setup › Student view: a course that hides marks shows no result
+  // here, not even from a typed or saved link. Read after mount (this
+  // browser's copy from the course page), so the first render matches the
+  // server's.
+  const [gradesHidden, setGradesHidden] = useState(false)
 
   // Filter & Sort State
   const [searchQuery, setSearchQuery] = useState("")
@@ -258,6 +264,11 @@ export default function ExerciseGradeDashboard() {
   }
 
   useEffect(() => {
+    if (!studentViewFor(searchParams.get("courseId")).viewGrade) {
+      setGradesHidden(true)
+      setLoading(false)
+      return
+    }
     fetchExerciseAnalytics()
   }, [])
 
@@ -564,6 +575,15 @@ export default function ExerciseGradeDashboard() {
       ? <ArrowUp className="w-3 h-3 text-orange-600 ml-1" />
       : <ArrowDown className="w-3 h-3 text-orange-600 ml-1" />
   }
+
+  if (gradesHidden) return (
+    <div className={`h-screen w-screen flex flex-col items-center justify-center bg-slate-50 ${inter.variable} font-sans`}>
+      <EyeOff className="w-12 h-12 text-slate-400 mb-4" />
+      <p className="text-lg font-semibold text-slate-700">Result not available</p>
+      <p className="text-sm text-slate-500 mt-1">Marks are not shown for this course.</p>
+      <button onClick={() => router.back()} className="mt-4 px-4 py-2 bg-orange-600 text-white rounded-lg">Back</button>
+    </div>
+  )
 
   if (loading) return (
     <div className={`h-screen w-screen flex items-center justify-center bg-slate-50 ${inter.variable} font-sans`}>

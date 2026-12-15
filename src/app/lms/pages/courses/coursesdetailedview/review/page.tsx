@@ -20,6 +20,10 @@ import {
   collectAnswerEntries, findExerciseInCourse, isAssessmentReview, ownAnswersInCourse, readReviewStash,
   reviewOpensAtMs, trimAnswerEntry, trimExercise, type StudentReviewStash,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/studentReview/reviewData"
+import { studentViewFor, studentViewOf } from "@/app/lms/pages/courses/coursesdetailedview/components/lib/studentView"
+
+// Course Setup › Student view with Review code answer unticked.
+const REVIEW_OFF = "Review is not available for this course."
 
 const FONT = "'Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
 
@@ -58,12 +62,17 @@ function ReviewPage() {
   useEffect(() => {
     let cancelled = false
     const stash = readReviewStash(exerciseId)
+    if (!studentViewFor(courseId || stash?.context?.courseId).reviewAnswers) { setError(REVIEW_OFF); return }
     if (stash) { setData(stash); return }
     if (!exerciseId || !courseId) { setError("This review link is incomplete. Open Review again from your course."); return }
     ;(async () => {
       try {
         const res: any = await fetchCourseDetail(courseId)
         const course = res?.data?.modules ? res.data : res?.modules ? res : res?.data?.data ?? null
+        if (course && !studentViewOf(course).reviewAnswers) {
+          if (!cancelled) setError(REVIEW_OFF)
+          return
+        }
         const hit = findExerciseInCourse(course, exerciseId)
         if (!hit) throw new Error("not found")
         const answers = ownAnswersInCourse(course, courseId, currentUserId())

@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Search, X, ArrowLeft, ChevronRight, ChevronDown, Check,
   GraduationCap, Dumbbell, Users, HelpCircle, Download, SearchX,
-  Printer, FileSpreadsheet, FileText, Layers,
+  Printer, FileSpreadsheet, FileText, Layers, EyeOff,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardLayout from "@/app/lms/component/layout";
@@ -24,6 +24,7 @@ import StudentDetailsDrawer from "./components/StudentDetailsDrawer";
 import QuestionAnswerDrawer from "./components/QuestionAnswerDrawer";
 import { api } from "@/app/lms/pages/clientmanagement/lib/apiClient";
 import { courseDataApi } from "@/app/lms/pages/courses/api/coursesData";
+import { studentViewFor, studentViewOf } from "@/app/lms/pages/courses/coursesdetailedview/components/lib/studentView";
 import { CourseSidebar } from "@/app/lms/pages/courses/uploadcourseresources/components/Coursesidebar";
 import { transformToCourseNodes, findPathToNode } from "@/app/lms/pages/courses/uploadcourseresources/components/courseTree";
 import type { CourseNode } from "@/app/lms/pages/courses/uploadcourseresources/components/Types";
@@ -435,11 +436,20 @@ export default function GradesFlow({
 
   // Same query the resources screen uses, so arriving from it is a cache hit
   // (identical key: ["course-light", id, activeBatchId]) and the rail paints
-  // with no spinner. Disabled entirely when we're not showing the rail.
+  // with no spinner. Off unless the rail shows, or a student needs the
+  // course's Student view switches (below).
   const { data: courseLightResponse } = useQuery({
     ...courseDataApi.getLight(courseId || ""),
-    enabled: showSyllabusRail && !!courseId,
+    enabled: (showSyllabusRail || viewerIsStudent) && !!courseId,
   });
+  // Course Setup › Student view: a course that hides marks keeps its grade
+  // book closed to its students. This browser's copy from the course page
+  // decides at once; the course itself has the last word once it loads.
+  const studentGradesHidden = viewerIsStudent && !!courseId && (
+    courseLightResponse?.data
+      ? !studentViewOf(courseLightResponse.data).viewGrade
+      : !studentViewFor(courseId).viewGrade
+  );
   const syllabusTree = useMemo<CourseNode[]>(
     () => (courseLightResponse?.data ? transformToCourseNodes(courseLightResponse.data) : []),
     [courseLightResponse?.data],
@@ -2499,6 +2509,21 @@ export default function GradesFlow({
   // already provides the syllabus rail and workspace panel, so return the
   // content bare. Wrapping again would nest two shells and re-introduce the
   // full-page swap this mode exists to avoid.
+  if (studentGradesHidden) {
+    const closed = (
+      <div className="min-h-full h-full flex flex-col items-center justify-center p-8 text-center">
+        <EyeOff className="w-10 h-10 text-faint mb-3" aria-hidden="true" />
+        <p className="text-base font-semibold text-heading">Grades not available</p>
+        <p className="text-sm text-subtle mt-1">Marks are not shown for this course.</p>
+        {!embedded && (
+          <button type="button" onClick={() => router.push("/lms/pages/grades")} className="mt-4 inline-flex items-center gap-1.5 h-9 px-4 rounded-control border border-hairline-strong text-sm font-medium text-heading hover:bg-row-hover">
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Grades
+          </button>
+        )}
+      </div>
+    );
+    return embedded ? closed : <StudentLayout>{closed}</StudentLayout>;
+  }
   if (embedded) return <>{pageContent}</>;
 
   // Two shells, picked by where the trainer came from (see the syllabus-rail

@@ -31,6 +31,7 @@ import { evaluateWithAi, cachedAiTestCasesFor, AI_TESTCASE_SET_VERSION } from '@
 // Test Result panel shared with the multi-file workspace and the You_Do
 // editor — same component, so all three surfaces read identically.
 import { TestResultsDrawer, type SubmitStatus, type TestResultCase, type TestResultState } from './multi-file/BottomPanel';
+import { gradesShownAfterSubmit, resultForStudent } from './lib/studentView';
 import { AiReviewPrompt, requestAiCodeReview, type AiReviewState } from './multi-file/AiCodeReview';
 import { buildAiTestResultState } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/aiTestResult';
 import { withExerciseVersion, exerciseLanguageVersion } from '@/lib/pistonVersions';
@@ -3035,6 +3036,9 @@ export default function CodeEditor({
     const runEvaluation = async (opts: { record: boolean; isTestSubmission?: boolean }) => {
         const { record, isTestSubmission = false } = opts;
         const maxMarks = getCurrentQuestionMaxMarks();
+        // Course Setup › Student view: a course that hides marks says only
+        // that the answer is in (Run Testcase: the sample cases, no marks).
+        const marksShown = gradesShownAfterSubmit(courseId);
 
         // Route to the Test Result tab and mark the previous result stale.
         // Skipped for Manual — that tab isn't rendered at all.
@@ -3132,7 +3136,8 @@ export default function CodeEditor({
                     addTerminalLog('warning', `⚠️ ${aiResult.errorMessage || 'AI grader failed.'}`);
                 } else {
                     const b = aiResult.breakdown.ai;
-                    addTerminalLog('success', `🏁 ${exData?.isGraded !== false ? `AI score: ${submitScore}/${maxMarks}` : 'AI evaluated'} — ${b.passedTestCases}/${b.totalTestCases} test cases passed, ${b.criteria.length} criteria evaluated`);
+                    if (!marksShown) addTerminalLog('success', record ? '✓ Answer submitted' : '🏁 AI evaluated');
+                    else addTerminalLog('success', `🏁 ${exData?.isGraded !== false ? `AI score: ${submitScore}/${maxMarks}` : 'AI evaluated'} — ${b.passedTestCases}/${b.totalTestCases} test cases passed, ${b.criteria.length} criteria evaluated`);
                 }
             }
             // method === 'manual' → submitScore stays 0, no breakdown, no auto-eval.
@@ -3225,13 +3230,25 @@ export default function CodeEditor({
                         message: 'Submission recorded — no test cases are configured for this question.',
                     };
                 }
-                setTestResult(nextResult);
+                setTestResult(resultForStudent(nextResult, { courseId, dryRun: !record }));
                 setSelectedCaseIndex(0);
             }
 
             // Terminal mirror of the server's per-case verdicts, kept so the
-            // Console tab still tells the whole story.
-            if (srvBreakdown?.method === 'testcase' && srvBreakdown.testcase) {
+            // Console tab still tells the whole story — on a course that hides
+            // marks, only "submitted" (Run Testcase: the sample cases).
+            if (srvBreakdown?.method === 'testcase' && srvBreakdown.testcase && !marksShown) {
+                const tc = srvBreakdown.testcase;
+                const shown: Array<{ index: number; passed: boolean; hidden: boolean; expectedOutput: string; actualOutput: string }> =
+                    record ? [] : (tc.cases || []).filter((c: any) => !c.hidden);
+                for (const c of shown) {
+                    if (c.passed) addTerminalLog('success', `✓ Test #${c.index + 1} passed`);
+                    else addTerminalLog('error', `✗ Test #${c.index + 1} failed — expected: ${c.expectedOutput} | got: ${c.actualOutput || '(no output)'}`);
+                }
+                if (record) addTerminalLog('success', '✓ Answer submitted');
+                else if (shown.length > 0) addTerminalLog('info', `🏁 Sample tests passed ${shown.filter(c => c.passed).length}/${shown.length}`);
+                else addTerminalLog('info', '🏁 Run complete');
+            } else if (srvBreakdown?.method === 'testcase' && srvBreakdown.testcase) {
                 const tc = srvBreakdown.testcase;
                 const cases: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string }> = tc.cases || [];
                 for (const c of cases) {

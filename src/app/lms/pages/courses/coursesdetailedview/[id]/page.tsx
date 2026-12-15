@@ -29,6 +29,7 @@ import WordViewer from "../components/word-viewer"
 import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
 import ModuleAssessmentsStudent, { readAssessmentReturn } from "../components/ModuleAssessmentsStudent"
+import { rememberStudentView, studentViewOf } from "../components/lib/studentView"
 import { useAssessmentGroups, useServerClockOffset, withAssessmentModuleGroups, isAssessmentModule, assessmentModuleKey } from "@/apiServices/moduleAssessments"
 import { useTheme as useNextTheme } from "next-themes"
 import DBQueryEditor from "@/app/lms/pages/courses/coursesdetailedview/components/db-queryEditor"
@@ -240,6 +241,12 @@ export default function LMSPage() {
   const load = (k: string) => { if (typeof window !== 'undefined') return localStorage.getItem(k); return null }
 
   const [courseData, setCourseData] = useState<CourseData | null>(null)
+  // Course Setup › Student view: marks and Review my answers for the lists
+  // below, and a copy for the pages they open (editors, View Result, Review).
+  const studentView = useMemo(() => studentViewOf(courseData), [courseData])
+  useEffect(() => {
+    if (courseData) rememberStudentView(courseId, studentView)
+  }, [courseId, courseData, studentView])
   // The sidebar's Assessment items; an assessment module (Course Structure's
   // "Assessment" box) has its own even while the list loads.
   const assessmentGroups = useMemo(
@@ -2996,6 +3003,7 @@ const getExercisesForActivity = (): any[] => {
                     subcategory={subcategories.You_Do.find(s => ASSESSMENT_SUBCATEGORY_KEYS.has(normalizeKey(s.key)))?.key || 'assesment'}
                     studentAnswers={getStudentAnswers()}
                     clockOffsetMs={clockOffsetMs}
+                    studentView={studentView}
                     onExerciseSelect={handleExerciseSelect}
                     onSectionSubmit={refreshCourseData}
                   />
@@ -3267,6 +3275,8 @@ const getExercisesForActivity = (): any[] => {
                             studentAnswers: getStudentAnswers(),
                             // Start buttons open by the server's clock.
                             clockOffsetMs,
+                            // What a submitted row / card offers (Course Setup › Student view).
+                            studentView,
                           }
 
                           // We Do → regular exercises only. You Do > Practice uses the

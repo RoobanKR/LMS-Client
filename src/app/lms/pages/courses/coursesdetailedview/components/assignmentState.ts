@@ -291,6 +291,22 @@ const CHIP: Record<AssignmentStateKind, { label: string; tone: StatusPillTone }>
   closed:       { label: 'Closed',      tone: 'neutral' },
 };
 
+/**
+ * A graded row on a course that hides marks (Course Setup › Student view):
+ * shown as Submitted, without its " · 92%". Any other state as it is.
+ */
+export function withoutMarks(state: ResolvedState): ResolvedState {
+  if (state.kind !== 'graded') return state;
+  return {
+    ...state,
+    kind: 'submitted',
+    label: CHIP.submitted.label,
+    tone: CHIP.submitted.tone,
+    labelSuffix: '',
+    actionLabel: 'View submission',
+  };
+}
+
 export function resolveAssignmentState(
   exercise: any,
   studentAnswers: Record<string, any> | undefined,

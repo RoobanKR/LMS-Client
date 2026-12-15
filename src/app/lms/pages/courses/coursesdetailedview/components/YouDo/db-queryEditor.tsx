@@ -38,6 +38,7 @@ import {
 import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from '../dbCompiler'
 import { DbResultsView, DbSchemaPanel } from '../DbResultsView'
 import DbTopBar, { DbScoreLine, maxMarksOf, useDbSubmissions, useDbTrail } from '../DbTopBar'
+import { gradesShownAfterSubmit } from '../lib/studentView'
 
 // Types
 interface QueryHistoryItem {
@@ -1942,7 +1943,8 @@ export default function DBQueryEditorPage({
                         onNext={handleNextQuestion}
                         allowPrevAtStart={!!onCrossPrev}
                         allowNextAtEnd={!!onCrossNext}
-                        isGraded={isGradedExercise}
+                        // A course that hides marks (Course Setup › Student view) shows no score line.
+                        isGraded={isGradedExercise && gradesShownAfterSubmit(courseId)}
                         myScore={myScore}
                         engineLabel={ENGINE_LABEL[engine]}
                         showDifficulty={showDifficulty}

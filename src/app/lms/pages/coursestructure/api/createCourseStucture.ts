@@ -184,6 +184,11 @@ export const createCourseStructure = async (courseData: any): Promise<any> => {
     formData.append('chatSettings', JSON.stringify(courseData.chatSettings));
   }
 
+  // Course Setup ▸ Student view switches — same JSON ride.
+  if (courseData.studentView !== undefined) {
+    formData.append('studentView', JSON.stringify(courseData.studentView));
+  }
+
   // Handle image separately
   if (courseData.courseImage && courseData.courseImage instanceof File) {
     formData.append('courseImage', courseData.courseImage);
@@ -209,7 +214,7 @@ export const updateCourseStructure = async (courseId: string, courseData: any): 
     // batchResources and programCalendarByBatch are sent as JSON separately,
     // so keep them out of the bracket serializer — the server parses each as
     // a JSON string.
-    const { clientConfigurations, batches, studentGroups, batchResources, programCalendarByBatch, chatSettings, ...rest } = courseData;
+    const { clientConfigurations, batches, studentGroups, batchResources, programCalendarByBatch, chatSettings, studentView, ...rest } = courseData;
     const formattedData = {
         ...rest,
         resourcesType: formatResourcesType(courseData.resourcesType)
@@ -246,6 +251,11 @@ export const updateCourseStructure = async (courseId: string, courseData: any): 
     // Same only-when-sent rule for the chat switches.
     if (chatSettings !== undefined) {
         formData.append('chatSettings', JSON.stringify(chatSettings));
+    }
+
+    // Same only-when-sent rule for the Student view switches.
+    if (studentView !== undefined) {
+        formData.append('studentView', JSON.stringify(studentView));
     }
 
     // Ensure courseImage is properly handled if it's a File object

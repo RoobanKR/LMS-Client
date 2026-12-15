@@ -11,7 +11,7 @@ import TipTapEditor from '../../../component/tiptopEditor'
 import ResourceTypeSection, { type MappingResources } from './Resourcetypesection '
 import TestConfigurationSection, { type TestConfiguration } from './TestConfigurationSection'
 import { ValidationMessage } from './ValidationMessage'
-import { DEFAULT_CHAT_SETTINGS, type ChatSettings, type FormData as CourseFormData, type ValidationErrors } from './types'
+import { DEFAULT_CHAT_SETTINGS, DEFAULT_STUDENT_VIEW, type ChatSettings, type StudentViewSettings, type FormData as CourseFormData, type ValidationErrors } from './types'
 import { Switch } from '@/components/ui/switch'
 import type { SectionGroup } from '@/app/lms/shared/courseGroups'
 import {
@@ -73,7 +73,7 @@ export type SetupFormProps = {
     mappingResources?: MappingResources | null
 }
 
-type SectionId = 'general' | 'hierarchy' | 'resources' | 'testconfig' | 'chat' | 'batchres' | 'batchcalendar'
+type SectionId = 'general' | 'hierarchy' | 'resources' | 'testconfig' | 'studentview' | 'chat' | 'batchres' | 'batchcalendar'
 
 // Which error keys live in which section, so a failed save knows exactly which
 // collapsed sections to open.
@@ -82,6 +82,7 @@ const SECTION_ERROR_KEYS: Record<SectionId, string[]> = {
     hierarchy: ['checkboxOptions'],
     resources: ['resourceType'],
     testconfig: ['programmingConfiguration'],
+    studentview: [],
     chat: [],
     batchres: ['batchResources'],
     batchcalendar: ['programCalendarByBatch'],
@@ -93,6 +94,7 @@ const DEFAULT_OPEN: Record<SectionId, boolean> = {
     hierarchy: false,
     resources: false,
     testconfig: false,
+    studentview: false,
     chat: false,
     batchres: false,
     batchcalendar: false,
@@ -412,13 +414,17 @@ export default function CourseSetupForm({
     const allOpen = Object.values(open).every(Boolean)
     const toggleAll = () => {
         const to = !allOpen
-        setOpen({ general: to, hierarchy: to, resources: to, testconfig: to, chat: to, batchres: to, batchcalendar: to })
+        setOpen({ general: to, hierarchy: to, resources: to, testconfig: to, studentview: to, chat: to, batchres: to, batchcalendar: to })
     }
     const toggle = (id: SectionId) => () => setOpen((prev) => ({ ...prev, [id]: !prev[id] }))
 
     const chat: ChatSettings = formData.chatSettings ?? DEFAULT_CHAT_SETTINGS
     const setChat = (patch: Partial<ChatSettings>) =>
         setFormData((prev) => ({ ...prev, chatSettings: { ...(prev.chatSettings ?? DEFAULT_CHAT_SETTINGS), ...patch } }))
+
+    const studentView: StudentViewSettings = formData.studentView ?? DEFAULT_STUDENT_VIEW
+    const setStudentView = (patch: Partial<StudentViewSettings>) =>
+        setFormData((prev) => ({ ...prev, studentView: { ...(prev.studentView ?? DEFAULT_STUDENT_VIEW), ...patch } }))
 
     // The pedagogy activity lists ride in the first structure document — the
     // same read useCourseData's transform performs, minus the icon dressing
@@ -680,6 +686,39 @@ export default function CourseSetupForm({
                             <ValidationMessage message={validationErrors.programmingConfiguration} />
                         )}
                     </div>
+                </Section>
+
+                {/* ── Student view ────────────────────────────────────────────
+                    What a student sees of their own work once it is handed in,
+                    for every test and exercise of the course. Both ticked by
+                    default (and for courses saved before this section). With
+                    both unticked a finished test shows only "Submitted". */}
+                <Section title="Student view" open={open.studentview} onToggle={toggle('studentview')} readOnly={readOnly}>
+                    <FieldRow label="View grade" tooltip="Students see their marks: View Result, View submission / View feedback, the Grades page, and the marks and test results after Submit">
+                        <label className="inline-flex items-center gap-2 min-h-9 text-[13px] text-body cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={studentView.viewGrade}
+                                onChange={(e) => setStudentView({ viewGrade: e.target.checked })}
+                                className="h-4 w-4 accent-brand-600"
+                            />
+                            Students can see their marks and results
+                        </label>
+                    </FieldRow>
+                    <FieldRow label="Review code answer" tooltip="Students reopen what they handed in (code, MCQ choice, uploads) from ⋮ › Review my answers. It shows no marks">
+                        <label className="inline-flex items-center gap-2 min-h-9 text-[13px] text-body cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={studentView.reviewAnswers}
+                                onChange={(e) => setStudentView({ reviewAnswers: e.target.checked })}
+                                className="h-4 w-4 accent-brand-600"
+                            />
+                            Students can review the answers they submitted
+                        </label>
+                    </FieldRow>
+                    <p className="text-xs text-faint pt-1">
+                        With both unticked, a finished test shows only &ldquo;Submitted&rdquo;, with nothing to open. Trainers always see marks and answers.
+                    </p>
                 </Section>
 
                 {/* ── Chat ────────────────────────────────────────────────────

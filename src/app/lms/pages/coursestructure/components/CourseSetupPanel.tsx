@@ -8,7 +8,7 @@ import { transformTestConfigurationForBackend, transformTestConfigurationForFron
 import { pedagogyStructureApi } from '@/app/lms/pages/dynamicfieldsettings/api/pedagogyStructureService'
 import { initialCourseFormData } from '../utils/constants'
 import { initializeResourcesType, generateNextCourseId, applyMappingResourceDefaults } from '../utils/helpers'
-import { DEFAULT_CHAT_SETTINGS, type FormData as CourseFormData, type ValidationErrors } from './types'
+import { DEFAULT_CHAT_SETTINGS, DEFAULT_STUDENT_VIEW, type FormData as CourseFormData, type ValidationErrors } from './types'
 import { createCourseStructure, updateCourseStructure, fetchCourseStructureById } from '@/app/lms/pages/coursestructure/api/createCourseStucture'
 import type { ServiceMapping } from '@/app/lms/pages/servicemapping/api/serviceMappingService'
 import { batchPlacementLabel, placementLabel, type CourseGroup } from './mappingTree'
@@ -211,6 +211,11 @@ export default function CourseSetupPanel({
                     image: data.courseImage || null,
                     aiChatGlobal: data.aiChatGlobal || false,
                     chatSettings: { ...DEFAULT_CHAT_SETTINGS, ...(data.chatSettings || {}) },
+                    // A course saved before Student view has no field: both on.
+                    studentView: {
+                        viewGrade: data.studentView?.viewGrade !== false,
+                        reviewAnswers: data.studentView?.reviewAnswers !== false,
+                    },
                     iDo: data.I_Do || [],
                     weDo: data.We_Do || [],
                     youDo: data.You_Do || [],
@@ -418,6 +423,7 @@ export default function CourseSetupPanel({
                     : {}),
                 aiChatGlobal: formData.aiChatGlobal,
                 chatSettings: formData.chatSettings ?? DEFAULT_CHAT_SETTINGS,
+                studentView: formData.studentView ?? DEFAULT_STUDENT_VIEW,
                 institution: typeof window !== 'undefined' ? localStorage.getItem('smartcliff_institution') || '' : '',
                 createdBy: typeof window !== 'undefined' ? localStorage.getItem('smartcliff_user_email') || '' : '',
                 testConfiguration: transformTestConfigurationForBackend(formData.testConfiguration),

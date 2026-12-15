@@ -25,6 +25,7 @@ import type {
   AsmtStatus, CardMenuItem, ModuleAssessmentCardData, StudentAction, StudentButtonKey,
 } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
 import { openStudentReview, reviewOpensAtMs } from "./studentReview/reviewData"
+import { STUDENT_VIEW_ALL, type StudentView } from "./lib/studentView"
 import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
@@ -181,6 +182,12 @@ interface ExercisesProps {
   clockOffsetMs?: number
   /** Cards: called right before a test is opened from a card. */
   onCardStart?: (exercise: Exercise) => void
+  /**
+   * Course Setup › Student view. A submitted test offers View Result only
+   * with View grade, and ⋮ › Review my answers only with Review code answer;
+   * with neither it shows just "Submitted".
+   */
+  studentView?: StudentView
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -1121,6 +1128,7 @@ export default function Assessments({
   studentAnswers,
   onSectionSubmit,
   layout = 'table', cardsGroup = null, clockOffsetMs = 0, onCardStart,
+  studentView = STUDENT_VIEW_ALL,
 }: ExercisesProps) {
   const router = useRouter()
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null)
@@ -1706,7 +1714,9 @@ export default function Assessments({
       : ''
 
     let student: StudentAction
-    if (isCompleted || submittedEarlier) student = { kind: 'result', again: isCompleted && startable ? againLabel : undefined }
+    // A course that hides marks: "Submitted" with nothing to open (Retake /
+    // Retest still beside it while one can start).
+    if (isCompleted || submittedEarlier) student = { kind: studentView.viewGrade ? 'result' : 'submitted', again: isCompleted && startable ? againLabel : undefined }
     else if (resume) student = { kind: 'resume', hint: resumeHint || undefined }
     // Before the server's list has loaded (or on a server without it), what
     // this browser remembers.
@@ -1753,7 +1763,7 @@ export default function Assessments({
   const reviewMenuFor = (item: ModuleAssessmentCardData): CardMenuItem[] => {
     const row = cardRows.find(r => r.exercise._id === item.id)
     const kind = row?.card.student?.kind
-    if (!row || (kind !== 'result' && kind !== 'submitted')) return []
+    if (!studentView.reviewAnswers || !row || (kind !== 'result' && kind !== 'submitted')) return []
     const nowMs = serverNow().getTime()
     const opensAt = reviewOpensAtMs(row.exercise)
     const waiting = opensAt != null && nowMs < opensAt

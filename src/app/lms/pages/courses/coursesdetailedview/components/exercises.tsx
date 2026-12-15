@@ -29,12 +29,14 @@ import {
   resolveAssignmentState as _resolveAssignmentState,
   formatDeadline,
   matchesChip,
+  withoutMarks,
   type AssignmentStateKind as _AssignmentStateKind,
   type ResolvedState,
   type FilterChip,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/assignmentState"
 import { useTickAtNextStart } from "./useTickAtNextStart"
 import { openStudentReview } from "./studentReview/reviewData"
+import { STUDENT_VIEW_ALL, type StudentView } from "./lib/studentView"
 
 // Shared Poppins-first font stack for this roster-style list.
 const LIST_FONT = "'Poppins','Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
@@ -179,6 +181,13 @@ interface ExercisesProps {
   onShowHeader?: () => void
   /** Server clock minus this computer's clock (ms): Start opens by the server's time. */
   clockOffsetMs?: number
+  /**
+   * Course Setup › Student view. A submitted row offers View submission /
+   * View feedback (and its % in Status) only with View grade, and ⋮ › Review
+   * my answers only with Review code answer; with neither it shows just
+   * "Submitted".
+   */
+  studentView?: StudentView
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -1236,6 +1245,7 @@ export default function Exercises({
   method, topic = '', module = '', nodeType = '',
   hierarchy = [], selectedItem = null, currentHierarchy = [],
   studentAnswers, isHeaderHidden = false, onShowHeader, clockOffsetMs = 0,
+  studentView = STUDENT_VIEW_ALL,
 }: ExercisesProps) {
   // This list serves We Do assignments and You Do > Practice (same thing, other name).
   const listNoun = isPracticeActivity(method, subcategory) ? 'practice' : 'assignment'
@@ -1280,7 +1290,10 @@ export default function Exercises({
   // `clockTick` re-renders the list the moment the next item opens.
   const clockTick = useTickAtNextStart(exercises, clockOffsetMs)
   const clockNow = () => Date.now() + clockOffsetMs
-  const stateOf = (ex: Exercise) => resolveAssignmentState(ex, studentAnswers, method, subcategory, { now: clockNow() })
+  const stateOf = (ex: Exercise) => {
+    const s = resolveAssignmentState(ex, studentAnswers, method, subcategory, { now: clockNow() })
+    return studentView.viewGrade ? s : withoutMarks(s)
+  }
 
 const showToast = (message: string, type: 'error' | 'warning' = 'error') => {
   setToast({ message, type })
@@ -1631,7 +1644,11 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
   // has its own narrow column at the row end, shown while the page has such a
   // row. Inside the fixed-width Action cell it covered the end of the label
   // ("Complete▮"). While it shows, four columns give up 1% each for it.
-  const canReview = (ex: Exercise) => { const k = stateOf(ex).kind; return k === 'submitted' || k === 'graded' }
+  const canReview = (ex: Exercise) => {
+    if (!studentView.reviewAnswers) return false
+    const k = stateOf(ex).kind
+    return k === 'submitted' || k === 'graded'
+  }
   const pageHasReview = pagedExercises.some(canReview)
   const width = (full: string, withMenu: string) => (pageHasReview ? withMenu : full)
   const reviewColumn: DTColumn<Exercise> = {
@@ -1853,7 +1870,7 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
                   Attempt {usedAttempts} of {allowedAttempts} used · {allowedAttempts - usedAttempts} left
                 </span>
               </span>
-              {graded && <button
+              {graded && studentView.viewGrade && <button
                 type="button"
                 onClick={(e) => handleGradeClick(ex, e)}
                 className="px-1.5 text-[12px] font-semibold leading-5 rounded-control hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info-500/30"
@@ -1870,6 +1887,15 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
           return (
             <div className="inline-flex items-center justify-center gap-1.5 h-9 text-[12.5px] font-semibold text-subtle whitespace-nowrap">
               <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" /> Completed
+            </div>
+          )
+        }
+        // A course that hides marks (Course Setup › Student view): handed in,
+        // nothing to open.
+        if (isReview && !studentView.viewGrade) {
+          return (
+            <div className="inline-flex items-center justify-center gap-1.5 h-9 text-[12.5px] font-semibold text-subtle whitespace-nowrap">
+              <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" /> Submitted
             </div>
           )
         }

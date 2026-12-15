@@ -78,6 +78,7 @@ import { Files as FilesIcon, Search as SearchIcon } from "lucide-react"
 import MonacoTabs from "./multi-file/MonacoTabs"
 import { type TermLine } from "./multi-file/RunTerminal"
 import BottomPanel, { TestResultsDrawer, type SubmitStatus, type TestResultCase, type TestResultState } from "./multi-file/BottomPanel"
+import { resultForStudent } from "./lib/studentView"
 import { AiReviewPrompt, requestAiCodeReview, type AiReviewState } from "./multi-file/AiCodeReview"
 import TraceVisualizer from "./multi-file/TraceVisualizer"
 import { useAssignmentPresence } from "./useAssignmentPresence"
@@ -2325,6 +2326,10 @@ export default function MultiFileCodeEditor({
           : 'Submission recorded. The trainer will grade this answer manually.',
       }
     }
+    // Course Setup › Student view: a course that hides marks shows only that
+    // the answer is in (Run tests: the sample cases, no marks). What is stored
+    // is the same either way. A trainer's preview keeps its full result.
+    if (!preview) nextResult = resultForStudent(nextResult, { courseId, dryRun })
     showResult(nextResult)
     setSelectedCaseIndex(0)
 

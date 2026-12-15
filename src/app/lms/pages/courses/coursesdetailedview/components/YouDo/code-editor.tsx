@@ -31,6 +31,9 @@ import ExerciseInfoModals, { ExerciseInfoButtons } from './ExerciseInfoModals'
 // Test Result panel shared with the multi-file workspace — the assessment
 // editor renders the exact same component so both surfaces read identically.
 import BottomPanel, { type SubmitStatus, type TestResultCase, type TestResultState } from '../multi-file/BottomPanel'
+// Course Setup › Student view: a course that hides marks shows only that an
+// answer is in (Run tests: the sample cases, no marks).
+import { gradesShownAfterSubmit, resultForStudent, sampleCasesOnly, SUBMITTED_ONLY_RESULT } from '../lib/studentView'
 // Evaluation Method wiring — shared with the We_Do editor. `resolveEvaluationMethod`
 // gives the method with the per-tab legacy fallback; `evaluateWithAi` runs the
 // Gemini call for AI grading. Manual and AI are new for You_Do; Test Case is
@@ -1712,6 +1715,7 @@ export default function CodeEditor({
                                     cases: [], score: data.score, maxMarks, message: 'Last submission',
                                 };
                             }
+                            restored = resultForStudent(restored, { courseId });
                             testResultByQRef.current[targetQuestionId] = restored;
                             setTestResult(prev => prev ?? restored);
                         }
@@ -2866,6 +2870,9 @@ export default function CodeEditor({
         const liveQuestion: any = exercise?.questions?.[currentProblemIndex] ?? currentQuestion;
         const testCases: any[] = liveQuestion?.testCases || [];
         const maxMarks = getCurrentQuestionMaxMarks();
+        // A course that hides marks: no per-case verdicts or score on screen.
+        const marksShown = gradesShownAfterSubmit(courseId);
+        const caseLog: typeof addTerminalLog = (...args) => { if (marksShown) addTerminalLog(...args); };
         // Per-case record kept for the trainer's Review page — it shows
         // "Passed 1/2" plus WHICH cases failed (input/expected/got on hover).
         const cases: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string }> = [];
@@ -2886,22 +2893,22 @@ export default function CodeEditor({
                 ok = normalizeOutput(res.output) === normalizeOutput(tc.expectedOutput ?? '');
                 if (ok) {
                     passed++;
-                    addTerminalLog('success', `✓ ${label} passed`);
+                    caseLog('success', `✓ ${label} passed`);
                 } else if (tc.isHidden) {
-                    addTerminalLog('error', `✗ ${label} failed`);
+                    caseLog('error', `✗ ${label} failed`);
                 } else {
-                    addTerminalLog('error', `✗ ${label} failed — expected: ${tc.expectedOutput ?? ''} | got: ${actual || '(no output)'}`);
+                    caseLog('error', `✗ ${label} failed — expected: ${tc.expectedOutput ?? ''} | got: ${actual || '(no output)'}`);
                 }
             } catch {
                 actual = '(execution error)';
-                addTerminalLog('error', `✗ ${label} failed (execution error)`);
+                caseLog('error', `✗ ${label} failed (execution error)`);
             }
             cases.push({ index: i, passed: ok, hidden: !!tc.isHidden, input: tc.input ?? '', expectedOutput: tc.expectedOutput ?? '', actualOutput: actual });
             // Soft rate-limit guard for the public Piston API
             if (i < testCases.length - 1) await new Promise(r => setTimeout(r, 300));
         }
         const score = Math.round((passed / testCases.length) * maxMarks * 100) / 100;
-        addTerminalLog(passed === testCases.length ? 'success' : 'info', `🏁 Passed ${passed}/${testCases.length}${(exData as any)?.isGraded !== false ? ` — Score: ${score}/${maxMarks}` : ''}`);
+        caseLog(passed === testCases.length ? 'success' : 'info', `🏁 Passed ${passed}/${testCases.length}${(exData as any)?.isGraded !== false ? ` — Score: ${score}/${maxMarks}` : ''}`);
         return { passed, total: testCases.length, score, maxMarks, cases };
     };
 
@@ -3100,6 +3107,7 @@ else:
         // legacy questions without the field).
         const { aiCriteria, getAiTestCasesCountFor } = resolveEvaluationMethod(exercise, category);
         const maxMarks = getCurrentQuestionMaxMarks();
+        const marksShown = gradesShownAfterSubmit(courseId);
         const currentCode = editorInstanceRef.current ? editorInstanceRef.current.getValue() : code;
         const aiTestCasesCount = getAiTestCasesCountFor(liveQuestion);
         // Cached generated cases from an earlier student's run — Gemini REUSES
@@ -3154,7 +3162,8 @@ else:
             addTerminalLog('warning', `⚠️ ${aiResult.errorMessage || 'AI grader failed.'}`);
         } else {
             const b = aiResult.breakdown.ai;
-            addTerminalLog('success', `🏁 ${(exData as any)?.isGraded !== false ? `AI score: ${aiResult.totalScore}/${maxMarks}` : 'AI evaluated'} — ${b.passedTestCases}/${b.totalTestCases} test cases passed, ${b.criteria.length} criteria evaluated`);
+            if (!marksShown) addTerminalLog('success', '🏁 AI evaluated');
+            else addTerminalLog('success', `🏁 ${(exData as any)?.isGraded !== false ? `AI score: ${aiResult.totalScore}/${maxMarks}` : 'AI evaluated'} — ${b.passedTestCases}/${b.totalTestCases} test cases passed, ${b.criteria.length} criteria evaluated`);
         }
         const resultState = buildAiTestResultState({
             ai: aiResult.breakdown.ai,
@@ -3163,7 +3172,9 @@ else:
             failed: aiResult.failed,
             errorMessage: aiResult.errorMessage,
         });
-        setTestResult(resultState);
+        // A course that hides marks: no AI ratings or marks (Submit replaces
+        // this with "Submitted").
+        setTestResult(marksShown ? resultState : sampleCasesOnly(resultState));
         setSelectedCaseIndex(0);
         return {
             score: aiResult.totalScore,
@@ -3201,7 +3212,7 @@ else:
                     title: ai.failed ? 'AI grader unavailable' : 'AI evaluated',
                     message: ai.failed
                         ? 'Could not grade this run — try again, or submit for the trainer to grade.'
-                        : ((exData as any)?.isGraded !== false ? `Score ${ai.score}/${ai.maxMarks} — not submitted yet` : 'Feedback ready — not submitted yet'),
+                        : ((exData as any)?.isGraded !== false && gradesShownAfterSubmit(courseId) ? `Score ${ai.score}/${ai.maxMarks} — not submitted yet` : 'Feedback ready — not submitted yet'),
                     duration: 3500,
                 });
             } catch (err: any) {
@@ -3227,7 +3238,7 @@ else:
         try {
             const rows = await runCasesToResults(allCases);
             setTestResults(rows);
-            setTestResult(buildTestResultState(rows, { maxMarks: getCurrentQuestionMaxMarks() }));
+            setTestResult(resultForStudent(buildTestResultState(rows, { maxMarks: getCurrentQuestionMaxMarks() }), { courseId, dryRun: true }));
             setSelectedCaseIndex(0);
         } catch (err: any) {
             setTestResult({
@@ -3282,6 +3293,8 @@ else:
         }
         setIsRunning(true);
         beginEvaluating();
+        // A course that hides marks: "Submitted" in the panel and the toast.
+        const marksShown = gradesShownAfterSubmit(courseId);
         try {
             let submitScore = 0;
             let submitStatus: 'submitted' | 'solved' = 'submitted';
@@ -3298,7 +3311,7 @@ else:
                 const total = rows.length;
                 const maxMarks = getCurrentQuestionMaxMarks();
                 submitScore = total > 0 ? Math.round((passed / total) * maxMarks * 100) / 100 : 0;
-                resultState = buildTestResultState(rows, { score: submitScore, maxMarks });
+                resultState = resultForStudent(buildTestResultState(rows, { score: submitScore, maxMarks }), { courseId });
                 setTestResult(resultState);
                 setSelectedCaseIndex(0);
                 submitStatus = (total > 0 && passed === total) ? 'solved' : 'submitted';
@@ -3325,7 +3338,8 @@ else:
                 submitScore = ai.score;
                 submitStatus = 'submitted'; // AI never auto-marks 'solved' — trainer decides
                 submitBreakdown = ai.breakdown;
-                resultState = ai.resultState;
+                resultState = marksShown ? ai.resultState : SUBMITTED_ONLY_RESULT;
+                if (!marksShown) setTestResult(resultState);
                 toastMsg = ai.failed
                     ? 'Code saved — AI grader unavailable, trainer will grade.'
                     : `AI evaluated: ${submitScore}/${ai.maxMarks}`;
@@ -3351,7 +3365,7 @@ else:
             showToast({
                 type: submitBreakdown?.ai?.failed ? 'warning' : 'success',
                 title: 'Code Submitted',
-                message: toastMsg,
+                message: marksShown || method === 'manual' ? toastMsg : 'Your answer is submitted.',
                 duration: 3500,
             });
             // The student stays on this question with its Test Result showing —
