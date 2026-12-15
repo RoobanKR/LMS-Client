@@ -3,6 +3,7 @@ interface JudgeCase {
   input?: string; expectedOutput?: string; actualOutput?: string;
   verdict?: string; errorMessage?: string;
   printed?: string; // Function-based question: the code's own prints
+  notRun?: boolean; // an earlier case failed first (one by one, lib/caseGate)
 }
 export interface PreviewJudgeResult {
   score: number; status: string; passed: number; total: number;

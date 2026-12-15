@@ -46,6 +46,7 @@ import { evaluateWithAi, cachedAiTestCasesFor, AI_TESTCASE_SET_VERSION } from '@
 import { buildAiTestResultState } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/aiTestResult';
 import { withExerciseVersion, exerciseLanguageVersion } from '@/lib/pistonVersions';
 import { judgeOnServer, isFunctionJava } from '@/lib/pistonClient';
+import { runCasesOneByOne, notRunLine } from '@/lib/caseGate';
 import { functionRunPlan, runFunctionPlan } from '@/lib/functionRun';
 import { firstSampleInput } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/sampleInput';
 import { type TermLine } from '../multi-file/RunTerminal';
@@ -1705,7 +1706,8 @@ export default function CodeEditor({
                                     input: c.input ?? '',
                                     expected: c.expectedOutput ?? '',
                                     actual: c.actualOutput ?? '',
-                                    status: (c.passed ? 'passed' : 'failed') as 'passed' | 'failed',
+                                    // notRun: an earlier case failed first (one by one).
+                                    status: (c.passed ? 'passed' : c.notRun ? 'skipped' : 'failed') as 'passed' | 'failed' | 'skipped',
                                     time: '',
                                     isHidden: !!c.hidden,
                                 })), { score: data.score, maxMarks });
@@ -2864,8 +2866,9 @@ export default function CodeEditor({
         return m || 10;
     };
 
-    // Run every test case against the student's code and convert the pass
-    // ratio into marks: score = (passed / total) × maxMarks.
+    // Run the test cases against the student's code one by one (visible
+    // first, then hidden; the first failure ends the run — lib/caseGate) and
+    // convert the pass ratio into marks: score = (passed / total) × maxMarks.
     const verifyTestCasesAndScore = async (): Promise<{ passed: number; total: number; score: number; maxMarks: number; cases: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string }> }> => {
         const liveQuestion: any = exercise?.questions?.[currentProblemIndex] ?? currentQuestion;
         const testCases: any[] = liveQuestion?.testCases || [];
@@ -2875,16 +2878,19 @@ export default function CodeEditor({
         const caseLog: typeof addTerminalLog = (...args) => { if (marksShown) addTerminalLog(...args); };
         // Per-case record kept for the trainer's Review page — it shows
         // "Passed 1/2" plus WHICH cases failed (input/expected/got on hover).
-        const cases: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string }> = [];
+        const cases: Array<{ index: number; passed: boolean; hidden: boolean; input: string; expectedOutput: string; actualOutput: string; notRun?: boolean }> = [];
         if (testCases.length === 0) {
             addTerminalLog('warning', '⚠️ No test cases configured for this question — score not auto-evaluated.');
             return { passed: 0, total: 0, score: 0, maxMarks, cases };
         }
         addTerminalLog('system', `🧪 Running ${testCases.length} test case${testCases.length > 1 ? 's' : ''}...`);
         let passed = 0;
-        for (let i = 0; i < testCases.length; i++) {
+        const labelOf = (i: number) => (testCases[i].isHidden ? `Hidden test #${i + 1}` : `Test #${i + 1}`);
+        const runs = await runCasesOneByOne(testCases.map((tc) => !!tc.isHidden), async (i, step) => {
+            // Soft rate-limit guard for the public Piston API
+            if (step > 0) await new Promise(r => setTimeout(r, 300));
             const tc = testCases[i];
-            const label = tc.isHidden ? `Hidden test #${i + 1}` : `Test #${i + 1}`;
+            const label = labelOf(i);
             let ok = false;
             let actual = '';
             try {
@@ -2903,10 +2909,13 @@ export default function CodeEditor({
                 actual = '(execution error)';
                 caseLog('error', `✗ ${label} failed (execution error)`);
             }
-            cases.push({ index: i, passed: ok, hidden: !!tc.isHidden, input: tc.input ?? '', expectedOutput: tc.expectedOutput ?? '', actualOutput: actual });
-            // Soft rate-limit guard for the public Piston API
-            if (i < testCases.length - 1) await new Promise(r => setTimeout(r, 300));
-        }
+            return { ok, actual };
+        }, (r) => r.ok);
+        runs.forEach((r, i) => {
+            const tc = testCases[i];
+            if (!r) addTerminalLog('info', notRunLine(labelOf(i)));
+            cases.push({ index: i, passed: !!r?.ok, hidden: !!tc.isHidden, input: tc.input ?? '', expectedOutput: tc.expectedOutput ?? '', actualOutput: r?.actual ?? '', ...(r ? {} : { notRun: true }) });
+        });
         const score = Math.round((passed / testCases.length) * maxMarks * 100) / 100;
         caseLog(passed === testCases.length ? 'success' : 'info', `🏁 Passed ${passed}/${testCases.length}${(exData as any)?.isGraded !== false ? ` — Score: ${score}/${maxMarks}` : ''}`);
         return { passed, total: testCases.length, score, maxMarks, cases };
@@ -2990,8 +2999,9 @@ else:
                     caseNo: i + 1,
                     input: tc.input ?? '',
                     expected: tc.expectedOutput ?? '',
-                    actual: c ? (c.actualOutput || '') : '(not run)',
-                    status: (c?.passed ? 'passed' : 'failed') as 'passed' | 'failed',
+                    actual: c && !c.notRun ? (c.actualOutput || '') : '',
+                    // notRun: an earlier case failed first (the judge checks one by one).
+                    status: (c?.notRun || !c ? 'skipped' : c.passed ? 'passed' : 'failed') as 'passed' | 'failed' | 'skipped',
                     time: `${((c?.timeMs || 0) / 1000).toFixed(2)}s`,
                     isHidden: !!tc.isHidden,
                 };
@@ -3001,7 +3011,11 @@ else:
         const wrapped = isFunctionStyle(studentCode, fnName)
             ? buildHarness(studentCode, selectedLanguage, fnName)
             : null;
-        for (let i = 0; i < cases.length; i++) {
+        // One by one (lib/caseGate): visible first, then hidden; the first
+        // failure ends the run and the cases after it stay 'skipped' (not run).
+        const runs = await runCasesOneByOne(cases.map((tc) => !!tc?.isHidden), async (i, step) => {
+            // Soft rate-limit guard for the Piston API between cases
+            if (step > 0) await new Promise(r => setTimeout(r, 300));
             const tc = cases[i];
             const t0 = now();
             let actual = '';
@@ -3014,7 +3028,7 @@ else:
                 actual = '(execution error)';
                 status = 'failed';
             }
-            rows.push({
+            return {
                 caseNo: i + 1,
                 input: tc.input ?? '',
                 expected: tc.expectedOutput ?? '',
@@ -3022,10 +3036,17 @@ else:
                 status,
                 time: `${((now() - t0) / 1000).toFixed(2)}s`,
                 isHidden: !!tc.isHidden,
-            });
-            // Soft rate-limit guard for the Piston API between cases
-            if (i < cases.length - 1) await new Promise(r => setTimeout(r, 300));
-        }
+            };
+        }, (row) => row.status === 'passed');
+        runs.forEach((row, i) => rows.push(row ?? {
+            caseNo: i + 1,
+            input: cases[i].input ?? '',
+            expected: cases[i].expectedOutput ?? '',
+            actual: '',
+            status: 'skipped',
+            time: '0.00s',
+            isHidden: !!cases[i].isHidden,
+        }));
         return rows;
     };
 
@@ -3046,6 +3067,7 @@ else:
                 return {
                     index: r.caseNo - 1, hidden: false, passed, unlocked: true,
                     input: r.input ?? '', expectedOutput: r.expected ?? '', actualOutput: r.actual ?? '',
+                    ...(r.status === 'skipped' ? { notRun: true } : {}),
                 };
             }
             const unlocked = unlockNext;
@@ -3057,6 +3079,7 @@ else:
                 input: unlocked ? (r.input ?? '') : '',
                 expectedOutput: unlocked ? (r.expected ?? '') : '',
                 actualOutput: r.actual ?? '',
+                ...(r.status === 'skipped' ? { notRun: true } : {}),
             };
         });
         const passedCount = rows.filter(r => r.status === 'passed').length;
@@ -3328,6 +3351,7 @@ else:
                             input: r.input ?? '',
                             expectedOutput: r.expected ?? '',
                             actualOutput: r.actual ?? '',
+                            ...(r.status === 'skipped' ? { notRun: true } : {}),
                         })),
                     },
                 };

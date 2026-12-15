@@ -87,6 +87,8 @@ export const RunTestCasesModal: React.FC<{
           functionName: functionContract.functionName || null,
           executionType: 'function',
           functionContract,
+          // The trainer checks the solution against every case.
+          all_cases: true,
         });
         const outcomeOf = (v?: string): RunOutcomeRow['outcome'] =>
           v === 'AC' ? 'pass' : v === 'CE' ? 'compileErr' : v === 'RE' ? 'runtimeErr' : v === 'TLE' ? 'timeout' : 'fail';
