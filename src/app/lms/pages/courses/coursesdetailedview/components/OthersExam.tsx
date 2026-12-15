@@ -1204,9 +1204,12 @@ const OthersExam: React.FC<OthersExamProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 6 }}>
               {currentQuestion.questionContent.map((cb, i) => {
                 if (cb.type === 'text' && cb.value) {
+                  // Spaces and line breaks kept as the teacher typed them
+                  // (pre-wrap, like the question editor), so a pasted table or
+                  // spaced-out text reads here as it did there.
                   return (
                     <div key={cb.id || i}
-                      style={{ fontSize: 14, color: '#4b5563', lineHeight: 1.75 }}
+                      style={{ fontSize: 14, color: '#4b5563', lineHeight: 1.75, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowX: 'auto' }}
                       dangerouslySetInnerHTML={{ __html: cb.value }}
                     />
                   );
