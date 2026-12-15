@@ -62,36 +62,19 @@ export const SUBMITTED_ONLY_RESULT: TestResultState = {
 }
 
 /**
- * Run tests while the course hides marks: the visible (sample) cases with
- * their pass / fail, counted on their own; no hidden cases, no marks, no AI
- * ratings. With no sample case the judged outcome would be the hidden cases'
- * own, so it reads "Run complete". Errors and the evaluating / failed states
- * stay as they are.
+ * Run tests while the course hides marks: every test case with its pass /
+ * fail, the hidden ones too, counted together (Passed / Failed / Total) — a
+ * hidden case keeps its input and expected output concealed until it unlocks,
+ * as always. No marks, no AI ratings. Errors and the evaluating / failed
+ * states stay as they are.
  */
-export function sampleCasesOnly(result: TestResultState): TestResultState {
-  if (result.status === "evaluating" || result.status === "submission-failed" || result.status === "submitted" || result.status === "ran") return result
-  const cases = result.cases.filter((c) => !c.hidden)
-  const passed = cases.filter((c) => c.passed).length
-  const judged = result.status === "accepted" || result.status === "partial" || result.status === "wrong-answer"
-  return {
-    ...result,
-    cases,
-    passedCount: cases.length > 0 ? passed : undefined,
-    totalCount: cases.length > 0 ? cases.length : undefined,
-    status: !judged
-      ? result.status
-      : cases.length === 0
-        ? "ran"
-        : (passed === cases.length ? "accepted" : passed === 0 ? "wrong-answer" : "partial"),
-    message: judged && cases.length === 0 ? "Your code ran. This question has no sample test to show." : result.message,
-    score: null,
-    maxMarks: null,
-    ai: undefined,
-  }
+export function withoutMarks(result: TestResultState): TestResultState {
+  if (result.status === "evaluating" || result.status === "submission-failed" || result.status === "submitted") return result
+  return { ...result, score: null, maxMarks: null, ai: undefined }
 }
 
 /** What Submit (or Run tests, `dryRun`) paints for this course. */
 export function resultForStudent(result: TestResultState, opts: { courseId?: string | number | null; dryRun?: boolean }): TestResultState {
   if (gradesShownAfterSubmit(opts.courseId) || result.status === "submission-failed") return result
-  return opts.dryRun ? sampleCasesOnly(result) : SUBMITTED_ONLY_RESULT
+  return opts.dryRun ? withoutMarks(result) : SUBMITTED_ONLY_RESULT
 }

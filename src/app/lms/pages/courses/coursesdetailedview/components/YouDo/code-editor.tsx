@@ -33,7 +33,7 @@ import ExerciseInfoModals, { ExerciseInfoButtons } from './ExerciseInfoModals'
 import BottomPanel, { type SubmitStatus, type TestResultCase, type TestResultState } from '../multi-file/BottomPanel'
 // Course Setup › Student view: a course that hides marks shows only that an
 // answer is in (Run tests: the sample cases, no marks).
-import { gradesShownAfterSubmit, resultForStudent, sampleCasesOnly, SUBMITTED_ONLY_RESULT } from '../lib/studentView'
+import { gradesShownAfterSubmit, resultForStudent, withoutMarks, SUBMITTED_ONLY_RESULT } from '../lib/studentView'
 // Evaluation Method wiring — shared with the We_Do editor. `resolveEvaluationMethod`
 // gives the method with the per-tab legacy fallback; `evaluateWithAi` runs the
 // Gemini call for AI grading. Manual and AI are new for You_Do; Test Case is
@@ -3197,7 +3197,7 @@ else:
         });
         // A course that hides marks: no AI ratings or marks (Submit replaces
         // this with "Submitted").
-        setTestResult(marksShown ? resultState : sampleCasesOnly(resultState));
+        setTestResult(marksShown ? resultState : withoutMarks(resultState));
         setSelectedCaseIndex(0);
         return {
             score: aiResult.totalScore,

@@ -33,9 +33,6 @@ export type SubmitStatus =
   // Handed in on a course that hides marks (Course Setup › Student view):
   // no pass / fail, no cases, no score.
   | 'submitted'
-  // Run tests on such a course when the question has no sample (visible)
-  // case: the code ran; the hidden cases' outcome is not shown.
-  | 'ran'
 
 export interface TestResultCase {
   index: number
@@ -216,7 +213,6 @@ const STATUS_META: Record<SubmitStatus, { label: string; tone: 'ok' | 'bad' | 'w
   'time-limit':        { label: 'Time limit exceeded',     tone: 'warn', Icon: AlertTriangle },
   'submission-failed': { label: 'Submission failed',       tone: 'bad',  Icon: XCircle },
   submitted:           { label: 'Submitted',               tone: 'info', Icon: CheckCircle2 },
-  ran:                 { label: 'Run complete',            tone: 'info', Icon: CheckCircle2 },
 }
 
 const TONE: Record<'ok' | 'bad' | 'warn' | 'info', { fg: string; bg: string; border: string }> = {
