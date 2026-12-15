@@ -8,9 +8,11 @@
  * left, a large live preview on the right with a zoom + pager toolbar. A
  * sticky footer on the right holds Close · Download PDF · Print.
  *
- * A report with its own laid-out workbook (`excelView`) gets a third
- * button, Excel View: the preview then shows that workbook as Excel does —
- * the ticked fields included — and Print prints it. The PDF View stays the
+ * A third button, Excel View, shows the workbook the Excel download writes
+ * as Excel does — the ticked fields included — and Print then prints it.
+ * That is the report's own workbook when it has one (`excelView`), else the
+ * shared flat export's. A report with its own Excel download and no
+ * `excelView`, or no Export menu, has no Excel View. The PDF View stays the
  * default.
  *
  * The working format is a deep clone of the currently-active saved template
@@ -37,14 +39,14 @@ import {
     type Align, type ElementKind, type Orientation, type PaperSize,
     type ReportElement, type ReportFormat,
 } from '../../reportsettings/api/reportSettingsService'
-import { exportDesignedExcel, exportDesignedPdf, paginateReport, printDesignedReport, type ReportMeta } from '../designedExport'
+import { buildDesignedWorkbook, exportDesignedExcel, exportDesignedPdf, paginateReport, printDesignedReport, type ReportMeta } from '../designedExport'
 import {
     DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
 } from '@/components/ui/dropdown-menu'
 import { FileSpreadsheet, FileText } from 'lucide-react'
 import { PreviewPage } from './PreviewPage'
 import { ExcelSheetView } from './ExcelSheetView'
-import { printSheets, type SheetGrid } from '../excelGrid'
+import { printSheets, workbookGrids, type SheetGrid } from '../excelGrid'
 import ReportCanvas from '../../reportsettings/components/ReportCanvas'
 
 type Snapshot = { draft: unknown; rows: ServiceMapping[]; generated: string } | null
@@ -73,9 +75,11 @@ type Props = {
     exportExcel?: (table: ReportTable, meta: ReportMeta, filename: string, fieldKeys: string[]) => Promise<void>
     /** Optional: the sheets the Excel download writes, for the Excel View —
      *  the button after Customize Report Settings. It gets the same
-     *  `fieldKeys` as exportExcel, so the ticked columns show there too, and
-     *  Print in that view prints those sheets. Absent: no Excel View. */
-    excelView?: (fieldKeys: string[]) => Promise<SheetGrid[]>
+     *  `fieldKeys`, table and meta as exportExcel, so the ticked columns show
+     *  there too, and Print in that view prints those sheets. Absent: the
+     *  shared flat export's sheet, unless `exportExcel` is given (then there
+     *  is no Excel View, as its workbook is not known here). */
+    excelView?: (fieldKeys: string[], table: ReportTable, meta: ReportMeta) => Promise<SheetGrid[]>
     /** File name (no extension) for the PDF / Excel download. Absent means
      *  the generic "report-<date>". */
     filenameBase?: string
@@ -394,7 +398,8 @@ export function PrintPreviewModal({
     // writes, drawn as Excel shows it.
     const [view, setView] = useState<'pdf' | 'excel'>('pdf')
     useEffect(() => { if (open) setView('pdf') }, [open])
-    const excelMode = view === 'excel' && Boolean(excelView)
+    const hasExcelView = Boolean(excelView) || (showExport && !exportExcel)
+    const excelMode = view === 'excel' && hasExcelView
 
     /* In Settings mode the preview becomes the interactive ReportCanvas
      * and the reader can click / drag / resize elements directly. The
@@ -618,8 +623,14 @@ export function PrintPreviewModal({
 
     // ── Excel View ──
     // The sheets are rebuilt whenever the ticked fields or their order change.
-    const excelViewRef = useRef(excelView)
-    useEffect(() => { excelViewRef.current = excelView })
+    // The report's own workbook, else the one exportDesignedExcel writes.
+    const buildExcelView = (keys: string[]): Promise<SheetGrid[]> => {
+        if (!table || !effectiveFormat) return Promise.reject(new Error('The report is still loading.'))
+        if (excelView) return excelView(keys, table, meta)
+        return buildDesignedWorkbook(effectiveFormat, table, meta).then(workbookGrids)
+    }
+    const excelViewRef = useRef(buildExcelView)
+    useEffect(() => { excelViewRef.current = buildExcelView })
     const excelKeys = useMemo(() => {
         const known = new Set(effectiveFields.map((row) => row.key))
         return fieldOrder.filter((key) => known.has(key) && enabledFields.has(key))
@@ -637,7 +648,7 @@ export function PrintPreviewModal({
     }, [open, blocks])
     useEffect(() => {
         const build = excelViewRef.current
-        if (!open || view !== 'excel' || !build) return
+        if (!open || view !== 'excel' || !hasExcelView || !table) return
         let live = true
         setExcelLoading(true)
         setExcelError('')
@@ -651,7 +662,7 @@ export function PrintPreviewModal({
                 .finally(() => { if (live) setExcelLoading(false) })
         }, 150)
         return () => { live = false; clearTimeout(timer) }
-    }, [open, view, excelKeys, blocks])
+    }, [open, view, excelKeys, blocks, hasExcelView, table])
     const stepExcelZoom = (direction: -1 | 1) =>
         setExcelZoom((current) => Math.max(25, Math.min(200, current + direction * 10)))
 
@@ -732,7 +743,7 @@ export function PrintPreviewModal({
                         >
                             Customize Report Settings
                         </TabButton>
-                        {excelView && (
+                        {hasExcelView && (
                             <TabButton
                                 active={excelMode}
                                 onClick={() => {

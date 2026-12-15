@@ -1,6 +1,7 @@
 import type { ReportAppendix, ReportClientBlock, ReportColumn, ReportTable } from '@/app/lms/pages/servicemapping/components/serviceReport'
 import { groupCellSpans } from './groupSpans'
 import { saveAs } from 'file-saver'
+import type { Workbook } from 'exceljs'
 import { PAPER_MM, type ReportElement, type ReportFormat } from '@/app/lms/pages/reportsettings/api/reportSettingsService'
 
 /** One cell in a spanned data row. `text` prints; `rowSpan` merges the cell
@@ -1689,11 +1690,23 @@ export function printDesignedReport(format: ReportFormat, table: ReportTable, me
  *  pay the parse cost — Excel export is an occasional action, not the
  *  default. */
 export async function exportDesignedExcel(
-    _format: ReportFormat,
+    format: ReportFormat,
     table: ReportTable,
     meta: ReportMeta,
     filename: string,
 ) {
+    const wb = await buildDesignedWorkbook(format, table, meta)
+    const buffer = await wb.xlsx.writeBuffer()
+    saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${filename}.xlsx`)
+}
+
+/** The workbook exportDesignedExcel writes — also what Print Preview's Excel
+ *  View draws for a report without a workbook of its own. */
+export async function buildDesignedWorkbook(
+    _format: ReportFormat,
+    table: ReportTable,
+    meta: ReportMeta,
+): Promise<Workbook> {
     // ExcelJS is heavy (~500 KB), so it stays dynamically imported — the
     // modal's initial paint never pays for it. file-saver is tiny and its
     // dynamic-import interop is annoying (the `saveAs` named binding is
@@ -1829,6 +1842,5 @@ export async function exportDesignedExcel(
         ws.getColumn(i).width = width
     }
 
-    const buffer = await wb.xlsx.writeBuffer()
-    saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${filename}.xlsx`)
+    return wb
 }

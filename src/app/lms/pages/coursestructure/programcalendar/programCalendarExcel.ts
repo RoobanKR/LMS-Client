@@ -17,6 +17,7 @@
 // reader ticked, and their order, are the columns that land in the file.
 
 import { saveAs } from 'file-saver'
+import type { Workbook } from 'exceljs'
 import type { ReportColumn, ReportTable } from '@/app/lms/pages/servicemapping/components/serviceReport'
 import type { ReportMeta } from '@/app/lms/pages/businessreports/designedExport'
 import { groupCellSpans } from '@/app/lms/pages/businessreports/groupSpans'
@@ -76,6 +77,13 @@ export type CalendarSheet = { name: string; table: ReportTable; meta: ReportMeta
  *  so the reader switches views with Excel's own sheet tabs. */
 export async function exportProgramCalendarWorkbook(sheets: CalendarSheet[], filename: string) {
     if (!sheets.length) return
+    const wb = await buildProgramCalendarWorkbook(sheets)
+    const buffer = await wb.xlsx.writeBuffer()
+    saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${filename}.xlsx`)
+}
+
+/** The workbook above — also what Print Preview's Excel View draws. */
+export async function buildProgramCalendarWorkbook(sheets: CalendarSheet[]): Promise<Workbook> {
     const ExcelJS = (await import('exceljs')).default
     const wb = new ExcelJS.Workbook()
     wb.creator = sheets[0].meta.org || 'EduLMS'
@@ -88,8 +96,7 @@ export async function exportProgramCalendarWorkbook(sheets: CalendarSheet[], fil
         used.add(name.toLowerCase())
         addCalendarSheet(wb, sheet.table, sheet.meta, name)
     }
-    const buffer = await wb.xlsx.writeBuffer()
-    saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${filename}.xlsx`)
+    return wb
 }
 
 export async function exportProgramCalendarExcel(table: ReportTable, meta: ReportMeta, filename: string) {

@@ -21,8 +21,10 @@ import {
     attendancePrintBlocks,
     attendancePrintDefaults,
     attendancePrintFields,
+    buildReportWorkbook,
     downloadReportWorkbook,
 } from "@/app/lms/pages/attendancemanagement/features/attendanceReportPrint";
+import { workbookGrids } from "@/app/lms/pages/businessreports/excelGrid";
 import { MappingMultiFilter } from "@/app/lms/pages/servicemapping/components/MappingReportFilters";
 import { PrintPreviewModal } from "@/app/lms/pages/businessreports/components/PrintPreviewModal";
 import { usePrintSetup } from "@/app/lms/pages/courses/courseReport/usePrintSetup";
@@ -274,6 +276,7 @@ export default function AttendanceReportPage() {
                 filenameBase={fileBase}
                 // Excel is the team's "Attendance Summary" workbook, not the flat sheet.
                 exportExcel={() => downloadReportWorkbook(report)}
+                excelView={async () => workbookGrids(await buildReportWorkbook(report))}
                 keepBlocksTogether
                 noFillerRows
                 serialPerRow

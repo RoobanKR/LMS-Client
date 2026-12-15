@@ -18,6 +18,7 @@
 // Department is the student's department, shown when the course has any.
 
 import { saveAs } from "file-saver";
+import type { Workbook } from "exceljs";
 import { phaseOrdinal } from "@/lib/phaseGroups";
 
 export type WorkbookStatus = "P" | "A" | "H";
@@ -126,6 +127,17 @@ export function runs<T>(items: T[], key: (item: T) => string): [number, number][
 }
 
 export async function downloadAttendanceWorkbook(src: AttendanceWorkbookSource): Promise<void> {
+    const { wb, filename } = await buildAttendanceWorkbook(src);
+    const buf = await wb.xlsx.writeBuffer();
+    saveAs(
+        new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+        filename,
+    );
+}
+
+/** The workbook above and its file name — also what Print Preview's Excel
+ *  View draws. */
+export async function buildAttendanceWorkbook(src: AttendanceWorkbookSource): Promise<{ wb: Workbook; filename: string }> {
     const ExcelJS = (await import("exceljs")).default;
 
     const lines = orderedLines(src.batchGroups, src.students, src.batchIds);
@@ -434,10 +446,6 @@ export async function downloadAttendanceWorkbook(src: AttendanceWorkbookSource):
     style(tc.getCell(tcTotal, countCol), { bold: true, fill: FILL_TOTAL });
     tcHeads.forEach((h, i) => { tc.getColumn(i + 1).width = h === "Trainer/s" ? 36 : h === "S.No" ? 7 : 18; });
 
-    const buf = await wb.xlsx.writeBuffer();
     const range = src.from === src.to ? src.from : `${src.from}_to_${src.to}`;
-    saveAs(
-        new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
-        `${fileSafe(title)}-Attendance Summary-${range}.xlsx`,
-    );
+    return { wb, filename: `${fileSafe(title)}-Attendance Summary-${range}.xlsx` };
 }
