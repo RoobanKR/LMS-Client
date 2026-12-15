@@ -145,6 +145,7 @@ const QUESTION_FILTERS: QuestionFilterOption[] = [
 // student picker all resolve profile URLs identically. Kept the local alias
 // so every existing call site in this file keeps compiling with no rename.
 import { resolveAvatarUrl } from '@/lib/avatarUrl';
+import { trialIdsOf } from '@/lib/trialParticipants';
 import { submissionRank, submissionRecency } from '@/app/lms/pages/courses/liveDashboard/utils/computeStudentMarks';
 
 // Dynamically Import Monaco Editor
@@ -825,6 +826,27 @@ const isOthersQuestion = (question: ExerciseQuestion | null, submission?: Submis
   if (submission?.nodeType === 'others_notion' || submission?.nodeType === 'others_file') return true;
   if (submission?.othersFiles && submission.othersFiles.length > 0) return true;
   return false;
+};
+
+// The course's students, each once. A student enrolled in more than one of
+// the course's batches comes back under every one of them, so joining the
+// batches' lists counted them twice ("1 / 108" for 52 students), listed them
+// twice in the student switcher, and a mark saved on one copy left the other
+// copy showing the old mark when Next / Previous reached it. The answers live
+// on the user, so every copy carries the same data; the first one is kept.
+const uniqueStudents = (batches: Array<{ users?: Participant[] }> | undefined): Participant[] => {
+  const seen = new Set<string>();
+  const out: Participant[] = [];
+  for (const batch of batches || []) {
+    for (const p of batch?.users || []) {
+      if (!isStudent(p?.user)) continue;
+      const key = p.user?._id || p._id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(p);
+    }
+  }
+  return out;
 };
 
 const isStudent = (user: User | null | undefined): boolean => {
@@ -2102,9 +2124,7 @@ const isNonGraded = !!(
       setSelectedExercise(targetExercise);
       buildBreadcrumb(targetExercise);
 
-      const studentParticipants = (courseQueryData.batchAndParticipants || [])
-        .flatMap((b: any) => b?.users || [])
-        .filter((p: Participant) => isStudent(p.user));
+      const studentParticipants = uniqueStudents(courseQueryData.batchAndParticipants);
 
       const sortedParticipants = studentParticipants.sort((a: any, b: any) => {
         const aHas = getExerciseAnswersForExercise(a, targetExercise).length > 0;
@@ -2124,10 +2144,7 @@ const isNonGraded = !!(
       );
       calculateGradingStats();
     } else {
-      const studentParticipants = (courseQueryData.batchAndParticipants || [])
-        .flatMap((b: any) => b?.users || [])
-        .filter((p: Participant) => isStudent(p.user));
-      setParticipants(studentParticipants);
+      setParticipants(uniqueStudents(courseQueryData.batchAndParticipants));
     }
   }, [courseQueryData, exerciseId]);
 
@@ -3594,6 +3611,8 @@ builtins.input = _async_input
     [terminalLogs],
   );
 
+  // Trial participants are graded like anyone else and carry a Trial tag.
+  const trialIds = useMemo(() => trialIdsOf(courseQueryData), [courseQueryData]);
   const headerStudents: ConsoleStudent[] = useMemo(
     () => participants.map((p) => ({
       id: p._id,
@@ -3601,8 +3620,9 @@ builtins.input = _async_input
       role: p.user?.role?.renameRole || 'Student',
       avatarUrl: resolveAvatarUrl(p.user?.profile),
       initials: `${p.user?.firstName?.[0] || '?'}${p.user?.lastName?.[0] || ''}`.toUpperCase(),
+      isTrial: trialIds.has(String(p.user?._id || '')),
     })),
-    [participants],
+    [participants, trialIds],
   );
 
   const headerStudent = useMemo(

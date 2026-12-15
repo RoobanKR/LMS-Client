@@ -41,6 +41,8 @@ export interface ConsoleStudent {
   role: string;
   avatarUrl?: string;
   initials: string;
+  /** A trial participant (lib/trialParticipants): shown with a Trial tag. */
+  isTrial?: boolean;
 }
 
 /** One row of the Submission History table. */

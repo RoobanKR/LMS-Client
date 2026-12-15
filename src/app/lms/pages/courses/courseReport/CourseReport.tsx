@@ -15,6 +15,8 @@ import {
 } from "@/app/lms/shared/report/reportKit";
 import { phaseOrdinal } from "@/lib/phaseGroups";
 import { PrintPreviewModal, type FieldRow } from "@/app/lms/pages/businessreports/components/PrintPreviewModal";
+import { workbookGrids } from "@/app/lms/pages/businessreports/excelGrid";
+import type { Workbook } from "exceljs";
 import type { ServiceMapping } from "@/app/lms/pages/servicemapping/api/serviceMappingService";
 import type { ReportAppendix, ReportClientBlock } from "@/app/lms/pages/servicemapping/components/serviceReport";
 import {
@@ -27,10 +29,12 @@ import { fetchReportPayload, liveBatches } from "./reportApi";
 import {
   exerciseBlocks, exerciseListBlocks, exerciseQuestionColumns, exerciseQuestionFields, exerciseSummaryFields, LAYOUT_FIELDS,
   studentBlocks, studentPhone, studentTotalsBlocks, studentTotalsFields,
-  exerciseSheetLines, type PrintLayout, type PrintSources, type StudentLine,
+  exerciseSheetLines, onePerStudent, type PrintLayout, type PrintSources, type StudentLine,
 } from "./courseReportPrint";
 import { usePrintSetup } from "./usePrintSetup";
-import { exportExerciseWorkbook, exportTotalsWorkbook, type CourseExcelBase, type ExcelField } from "./courseReportExcel";
+import {
+  buildExerciseWorkbook, buildTotalsWorkbook, buildTrackerWorkbook, saveBook, type CourseExcelBase, type ExcelField,
+} from "./courseReportExcel";
 import { buildGradeScale, gradeScaleAppendix, type GradeScale } from "./gradeScale";
 import { answerAppendix, answerSections } from "./answerDetails";
 import {
@@ -90,9 +94,9 @@ interface PrintJob {
   layout: PrintLayout;
   blocks: ReportClientBlock[];
   /** The laid-out workbook for Excel (courseReportExcel.ts), with the
-   *  columns ticked in the preview; without it the modal writes its flat
-   *  table. */
-  excel?: (filename: string, fields: ExcelField[]) => Promise<void>;
+   *  columns ticked in the preview: the Excel download saves it, the Excel
+   *  View draws it. Without it the modal writes its flat table. */
+  excel?: (filename: string, fields: ExcelField[]) => Promise<Workbook>;
   /** Short on purpose — the default letterhead sets the title beside the
    *  scope line, so a long one runs into it. What the sheet is about goes
    *  in `subject`, which prints on the full-width line below. */
@@ -664,12 +668,22 @@ export default function CourseReport() {
       // Totals: one "completed / set" column per activity.
       fields: layout === "student-totals" ? studentTotalsFields(activityCols) : undefined,
       excel: layout === "student-totals"
-        ? (filename, fields) => exportTotalsWorkbook({
+        ? (filename, fields) => buildTotalsWorkbook({
           ...excelBase(filename, fields), lines: linesOf(chosen), totalsOf, exerciseCount: filteredExercises.length, activities: activityCols,
           exercises: filteredExercises,
           gradeScale: buildGradeScale(filteredExercises, pickedLines(chosen), resultOf),
         })
-        : (filename, fields) => exportExerciseWorkbook({
+        : layout === "student-exercises"
+          // The team's tracker: each student once, a column group per exercise.
+          ? (filename, fields) => buildTrackerWorkbook({
+            ...excelBase(filename, fields),
+            exercises: filteredExercises,
+            lines: onePerStudent(linesOf(chosen), appliedBatches),
+            resultOf,
+            totalsOf,
+            appliesTo,
+          })
+          : (filename, fields) => buildExerciseWorkbook({
           ...excelBase(filename, fields),
           exercises: filteredExercises,
           linesFor: (ex) => exerciseLines(ex, chosen.filter((st) => appliesTo(ex, st))),
@@ -1017,7 +1031,7 @@ export default function CourseReport() {
               fields: layout === "exercise-questions"
                 ? exerciseQuestionFields(exerciseQuestionColumns(currentExercise, chosen, printSources), currentExercise.graded)
                 : exerciseSummaryFields(currentExercise.graded),
-              excel: (filename, fields) => exportExerciseWorkbook({
+              excel: (filename, fields) => buildExerciseWorkbook({
                 ...excelBase(filename, fields),
                 exercises: [currentExercise],
                 linesFor: (ex) => exerciseLines(ex, chosen),
@@ -1062,14 +1076,23 @@ export default function CourseReport() {
           onPrint={(layout) => setPrintJob({
             layout,
             blocks: studentBlocks(layout as "student-exercises" | "student-questions", [currentStudent], filteredExercises, printSources),
-            excel: (filename, fields) => exportExerciseWorkbook({
-              ...excelBase(filename, fields),
-              exercises: filteredExercises.filter((ex) => appliesTo(ex, currentStudent)),
-              linesFor: (ex) => exerciseLines(ex, [currentStudent]),
-              resultOf,
-              questionsOf,
-              totalsOf,
-            }),
+            excel: layout === "student-exercises"
+              ? (filename, fields) => buildTrackerWorkbook({
+                ...excelBase(filename, fields),
+                exercises: filteredExercises.filter((ex) => appliesTo(ex, currentStudent)),
+                lines: onePerStudent(linesOf([currentStudent]), appliedBatches),
+                resultOf,
+                totalsOf,
+                appliesTo,
+              })
+              : (filename, fields) => buildExerciseWorkbook({
+                ...excelBase(filename, fields),
+                exercises: filteredExercises.filter((ex) => appliesTo(ex, currentStudent)),
+                linesFor: (ex) => exerciseLines(ex, [currentStudent]),
+                resultOf,
+                questionsOf,
+                totalsOf,
+              }),
             title: "Student Report",
             subject: `Student: ${currentStudent.name}${currentStudent.regNo ? ` (${currentStudent.regNo})` : ""}`,
             byExercise: false,
@@ -1099,7 +1122,7 @@ export default function CourseReport() {
             fields: withAnswers
               ? exerciseSummaryFields(exercise.graded)
               : exerciseQuestionFields(exerciseQuestionColumns(exercise, [student], printSources), exercise.graded),
-            excel: (filename, fields) => exportExerciseWorkbook({
+            excel: (filename, fields) => buildExerciseWorkbook({
               ...excelBase(filename, fields),
               exercises: [exercise],
               linesFor: (ex) => exerciseLines(ex, [student]),
@@ -1144,7 +1167,13 @@ export default function CourseReport() {
         appendix={printAppendix}
         // Student sheets download as the laid-out workbook, with the
         // columns ticked here — the same as the PDF.
-        exportExcel={printJob?.excel ? (_table, _meta, filename, keys) => printJob.excel!(filename, excelFields(keys)) : undefined}
+        exportExcel={printJob?.excel
+          ? async (_table, _meta, filename, keys) => saveBook(await printJob.excel!(filename, excelFields(keys)), filename)
+          : undefined}
+        // The same workbook, drawn in the preview's Excel View.
+        excelView={printJob?.excel
+          ? async (keys) => workbookGrids(await printJob.excel!(printJob.fileBase, excelFields(keys)))
+          : undefined}
       />
     </div>
   );

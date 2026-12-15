@@ -59,7 +59,11 @@ export function useLiveDashboard({
   const batchScopedRef = useRef(false);
   // Trial participants the server left out of the list: their live events are
   // ignored so starting the test does not add them back (utils/trialUsers).
+  // This page asks for them (withTrial=1), so the set is empty here; the
+  // server names them in `trialIds` instead, and a trial learner who starts
+  // the test is added with their Trial tag.
   const excludedRef = useRef<Set<string>>(new Set());
+  const trialRef = useRef<Set<string>>(new Set());
   // Bumped to re-read the list quietly (after an Unlock, or a reconnect that
   // may have missed events); the spinner shows only on a page's first load.
   const [reloadTick, setReloadTick] = useState(0);
@@ -98,8 +102,9 @@ export function useLiveDashboard({
       // A trainer's list holds their batches only — a learner from another
       // batch starting the test must not appear in it.
       if (batchScopedRef.current) return prev;
-      setTotalStudents(t => t + 1);
-      return [...prev, p];
+      const isTrial = trialRef.current.has(String(p.id));
+      if (!isTrial) setTotalStudents(t => t + 1);
+      return [...prev, isTrial ? { ...p, isTrial: true } : p];
     });
   }, []);
 
@@ -187,6 +192,8 @@ export function useLiveDashboard({
         if (nodeId) qs.set("nodeId", nodeId);
         if (nodeType) qs.set("nodeType", nodeType);
         if (tabType) qs.set("category", tabType);
+        // Trial participants listed too, marked `isTrial` (see SessionDetail).
+        qs.set("withTrial", "1");
 
         const res = await fetch(`${API_URL}/api/assessment/live-dashboard?${qs.toString()}`, {
           method: "GET",
@@ -197,6 +204,7 @@ export function useLiveDashboard({
         if (cancelled) return;
         batchScopedRef.current = !!data.batchScoped;
         excludedRef.current = new Set((data.excludedIds || []).map(String));
+        trialRef.current = new Set((data.trialIds || []).map(String));
         setBatchScoped(!!data.batchScoped);
         // The timer fields were read just now — the countdown runs from here.
         const receivedAt = Date.now();

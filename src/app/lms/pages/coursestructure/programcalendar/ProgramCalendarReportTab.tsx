@@ -36,7 +36,8 @@ import { PrintPreviewModal, type FieldRow } from '@/app/lms/pages/businessreport
 import { GROUP_SPAN_KEY, groupCellSpans } from '@/app/lms/pages/businessreports/groupSpans'
 import ProgramCalendarModeViewToggles from './ProgramCalendarModeViewToggles'
 import ProgramCalendarTeachingElements from './ProgramCalendarTeachingElements'
-import { exportProgramCalendarWorkbook, isoKeyFor, ROW_TYPE_KEY, type CalendarSheet } from './programCalendarExcel'
+import { buildProgramCalendarWorkbook, exportProgramCalendarWorkbook, isoKeyFor, ROW_TYPE_KEY, type CalendarSheet } from './programCalendarExcel'
+import { workbookGrids } from '@/app/lms/pages/businessreports/excelGrid'
 import type { ReportTable } from '@/app/lms/pages/servicemapping/components/serviceReport'
 import { FilterLabel, NextStepGlow, REPORT_PRIMARY_BTN, ReportHeading } from '@/app/lms/shared/report/reportKit'
 
@@ -820,6 +821,10 @@ export default function ProgramCalendarReportTab({
                     setExcelModes(new Set([calendarMode]))
                     setExcelChooser({ table })
                 }}
+                // Excel View: the calendar on screen, as its sheet in that workbook.
+                excelView={async (_keys, table) => workbookGrids(await buildProgramCalendarWorkbook([
+                    { name: modeLabel, table, meta: { ...printMeta, title: calendarTitle(modeLabel) } },
+                ]))}
             />
         </div>
     )

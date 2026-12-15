@@ -4,6 +4,9 @@ export interface StudentProgress {
   id: string;
   studentName: string;
   email: string;
+  /** A trial participant (lib/trialParticipants): listed with a Trial tag,
+   *  left out of the counts, question analysis and Export report. */
+  isTrial?: boolean;
   /** Raw User.profile image value — resolved through resolveAvatarUrl. */
   profile?: string | null;
   totalQuestions: number;
@@ -119,6 +122,8 @@ export interface LiveDashboardResponse {
   batches?: string[];
   /** Trial participants left out of `students` (their live events are ignored). */
   excludedIds?: string[];
+  /** With `withTrial=1`: the trial participants, listed in `students` too. */
+  trialIds?: string[];
 }
 
 // ─── Student details (per-student question view) ─────────────────────────────

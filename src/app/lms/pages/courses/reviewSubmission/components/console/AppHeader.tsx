@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Home } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TrialBadge } from "@/components/TrialBadge";
 import type { ConsoleBreadcrumb, ConsoleStudent } from "./types";
 
 interface AppHeaderProps {
@@ -183,8 +184,9 @@ export default function AppHeader({
               <span className="block max-w-[130px] truncate text-[12.5px] font-bold text-[#0B1437]">
                 {student?.name || "No student"}
               </span>
-              <span className="mt-[2px] block text-[10.5px] font-medium text-[#8090AF]">
+              <span className="mt-[2px] flex items-center gap-1 text-[10.5px] font-medium text-[#8090AF]">
                 {student?.role || "Student"}
+                {student?.isTrial && <TrialBadge className="!h-[15px] !px-1 !text-[9px]" />}
               </span>
             </span>
             <ChevronDown className="h-[14px] w-[14px] shrink-0 text-[#8090AF]" />
@@ -214,6 +216,7 @@ export default function AppHeader({
                   >
                     <StudentAvatar student={s} size={22} />
                     <span className="truncate">{s.name}</span>
+                    {s.isTrial && <TrialBadge className="ml-auto" />}
                   </button>
                 </li>
               ))}

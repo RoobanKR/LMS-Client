@@ -217,6 +217,12 @@ const timeText = (d: Date) => {
   return `${pad2(h % 12 || 12)}:${pad2(d.getMinutes())} ${h < 12 ? "AM" : "PM"}`;
 };
 
+/** "09-Dec-2026"; "" without a (valid) date. */
+export const startDay = (iso: string | null | undefined): string => {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? "" : dayText(new Date(t));
+};
+
 /** "09-Dec-2026, 10:00 AM"; "" without a (valid) date. */
 export const startDateTime = (iso: string | null | undefined): string => {
   const t = iso ? Date.parse(iso) : NaN;

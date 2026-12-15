@@ -12,8 +12,10 @@ import { parseKey, toDayKey, type Student } from "@/app/lms/pages/attendancemana
 import type { useAttendanceReport } from "@/app/lms/pages/attendancemanagement/features/useAttendanceReport";
 import { attendanceApi } from "@/app/lms/pages/attendancemanagement/api/attendanceApi";
 import {
-    batchCaption, downloadAttendanceWorkbook, orderedLines, runs,
+    batchCaption, buildAttendanceWorkbook, downloadAttendanceWorkbook, orderedLines, runs,
+    type AttendanceWorkbookSource,
 } from "@/app/lms/pages/attendancemanagement/features/attendanceWorkbook";
+import type { Workbook } from "exceljs";
 
 type Report = ReturnType<typeof useAttendanceReport>;
 
@@ -92,11 +94,20 @@ export function attendancePrintBlocks(r: Report): ReportClientBlock[] {
  *  cells (with their leave reasons) are fetched for exactly these students
  *  and dates, rather than read off the screen's grid. */
 export async function downloadReportWorkbook(r: Report): Promise<void> {
+    await downloadAttendanceWorkbook(await workbookSource(r));
+}
+
+/** The same workbook, for Print Preview's Excel View. */
+export async function buildReportWorkbook(r: Report): Promise<Workbook> {
+    return (await buildAttendanceWorkbook(await workbookSource(r))).wb;
+}
+
+async function workbookSource(r: Report): Promise<AttendanceWorkbookSource> {
     const ids = r.filteredStudents.map((s) => s._id);
     const records = ids.length
         ? await attendanceApi.list(r.courseId, r.appliedFrom, r.appliedTo, undefined, undefined, ids)
         : [];
-    await downloadAttendanceWorkbook({
+    return {
         courseName: r.course?.courseName || "Course",
         clientName: r.rosterInfo?.clientName,
         degree: r.rosterInfo?.degree,
@@ -113,7 +124,7 @@ export async function downloadReportWorkbook(r: Report): Promise<void> {
             status: rec.status,
             reason: rec.reason,
         })),
-    });
+    };
 }
 
 /** The line under the sheet's title, in plain words:
