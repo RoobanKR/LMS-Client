@@ -1738,6 +1738,7 @@ export default function Assessment({
   const topicCards: ModuleAssessmentCardData[] = moduleSlot ? [] : currentAssessments.map(asm => {
     const ex = rawExercises.find((e: any) => (e._id || e.id) === (asm._id || asm.id));
     const saved = cardTopics(ex);
+    const status = SLOT_STATUS[asm.status] ?? "draft";
     return {
       id: String(asm._id || asm.id),
       name: asm.name,
@@ -1748,9 +1749,12 @@ export default function Assessment({
       startsAt: scheduleStartMs(ex),
       questions: asm.setup.maxQ || (Array.isArray(ex?.questions) ? ex.questions.length : 0) || asm.questions,
       durationLabel: durationLabel(ex),
-      status: SLOT_STATUS[asm.status] ?? "draft",
+      status,
       facts: cardFacts(ex),
       badges: <>{asm.hiddenFromStudents && <HiddenFromStudentsBadge />}<ApprovalPill asm={asm} /><SetupStatusBadge setup={asm.setup} /></>,
+      // A finished test: the set-up "Complete" after the name is enough, no
+      // second "Completed" beside ⋮. Incomplete set-up keeps the status.
+      hideStatus: status === "completed" && asm.setup.isComplete,
     };
   });
 
