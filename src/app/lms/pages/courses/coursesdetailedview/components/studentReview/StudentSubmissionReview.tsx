@@ -9,9 +9,12 @@
 // beside it and the program output under it; MCQ choices, uploads and written
 // pages in a card); the Overall Marks and this question's mark on the right.
 // Nothing here changes anything: no mark override, feedback box or Save.
-// Marks and test results show only while Course Setup › Student view ›
-// View grade is on (`showGrades`); feedback and the reference solution never
-// do, and a hidden test case keeps its input and output hidden.
+// Marks and test results show only when the exercise's Student settings tick
+// "Show marks too" and Course Setup › Student view › View grade is on
+// (`showGrades`); feedback and the reference solution never do, and a hidden
+// test case keeps its input and output hidden.
+// `mode="marks"` (Student settings › Show marks only) is View my marks
+// instead: the total and each question's mark, no questions or answers.
 // Data: reviewData.ts.
 // ════════════════════════════════════════════════════════════════════════════
 
@@ -27,11 +30,12 @@ import QuestionHeader from "@/app/lms/pages/courses/reviewSubmission/components/
 import CodeWorkspace from "@/app/lms/pages/courses/reviewSubmission/components/console/CodeWorkspace"
 import OverallMarksCard from "@/app/lms/pages/courses/reviewSubmission/components/console/OverallMarksCard"
 import type { QuestionFilterOption } from "@/app/lms/pages/courses/reviewSubmission/components/console/DifficultySelect"
-import { CARD } from "@/app/lms/pages/courses/reviewSubmission/components/console/tokens"
+import { CARD, DIFFICULTY_PILL } from "@/app/lms/pages/courses/reviewSubmission/components/console/tokens"
 import type {
   CodeTabId, ConsoleQuestion, ConsoleTestCase, Difficulty, QuestionKind,
 } from "@/app/lms/pages/courses/reviewSubmission/components/console/types"
 import BottomPanel from "../multi-file/BottomPanel"
+import type { StudentReviewMode } from "../lib/studentView"
 import type { TermLine } from "../multi-file/RunTerminal"
 import {
   buildReviewItems, isGradedExercise, overallMarks, questionMark, runOutputLines, submittedAtOf, testResultOf,
@@ -422,21 +426,28 @@ function AnswerCard({ item }: { item: ReviewItem }) {
   )
 }
 
+/** How a question's mark came about, in a few words. */
+function markNote(item: ReviewItem): string {
+  const a = item.answer
+  const bd = a?.evaluationBreakdown
+  if (!answered(a)) return "Not answered"
+  if (a?.status === "evaluated") return "Marked by your trainer"
+  if (item.kind === "mcq") return a?.isCorrect == null ? "Not marked yet" : a.isCorrect ? "Correct answer" : "Not the correct answer"
+  if (bd?.method === "testcase" && bd.testcase) {
+    const total = Number(bd.testcase.total ?? (Array.isArray(bd.testcase.cases) ? bd.testcase.cases.length : 0))
+    const passed = Number(bd.testcase.passed ?? 0)
+    return total > 0 ? `${passed} of ${total} test cases passed` : "Marked by the test cases"
+  }
+  if (bd?.method === "ai") return "Marked by the AI grader"
+  return "Not marked yet"
+}
+
+const TYPE_LABEL = (it: ReviewItem): string =>
+  it.kind === "mcq" ? "MCQ" : it.kind === "code" ? "Coding" : it.question?.othersQuestionType === "notion" ? "Written answer" : "File upload"
+
 /** This question's mark, read-only: where the trainer's mark override sits. */
 function QuestionMarkCard({ item, earned, max }: { item: ReviewItem; earned: number; max: number }) {
-  const a = item.answer
-  const method = a?.evaluationBreakdown?.method
-  const note = !answered(a)
-    ? "You did not answer this question."
-    : a?.status === "evaluated"
-      ? "Marked by your trainer."
-      : item.kind === "mcq"
-        ? (a?.isCorrect == null ? "Not marked yet." : a.isCorrect ? "Correct answer." : "Not the correct answer.")
-        : method === "testcase"
-          ? "Marked by the test cases."
-          : method === "ai"
-            ? "Marked by the AI grader."
-            : "Not marked yet."
+  const note = `${markNote(item)}.`
   return (
     <section className={`${CARD} px-4 py-3.5`}>
       <h2 className="text-[14px] font-bold tracking-[-0.01em] text-[#0B1437]">This Question</h2>
@@ -456,13 +467,15 @@ export interface StudentSubmissionReviewProps {
   context: StudentReviewContext
   /** An assessment's review opens once nobody can still write it. */
   lockedUntilMs?: number | null
-  /** Course Setup › Student view › View grade: the marks and test results. */
+  /** Marks and test results beside the answers (Show marks too + View grade). */
   showGrades?: boolean
+  /** "answers" = Review my answers; "marks" = View my marks (Show marks only). */
+  mode?: StudentReviewMode
   onClose?: () => void
 }
 
 export default function StudentSubmissionReview({
-  exercise, answerEntries, context, lockedUntilMs, showGrades = true, onClose,
+  exercise, answerEntries, context, lockedUntilMs, showGrades = true, mode = "answers", onClose,
 }: StudentSubmissionReviewProps) {
   const items = useMemo(() => buildReviewItems(exercise, answerEntries), [exercise, answerEntries])
   const [index, setIndex] = useState(0)
@@ -543,7 +556,7 @@ export default function StudentSubmissionReview({
         )}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
-        <h1 style={{ fontSize: 17, fontWeight: 700, margin: 0, lineHeight: 1.35 }}>Review: {name}</h1>
+        <h1 style={{ fontSize: 17, fontWeight: 700, margin: 0, lineHeight: 1.35 }}>{mode === "marks" ? "Marks" : "Review"}: {name}</h1>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           <span className="sr-chip ro"><Lock size={12} /> Read only</span>
           {info.exerciseId && <span className="sr-chip">{info.exerciseId}</span>}
@@ -573,6 +586,91 @@ export default function StudentSubmissionReview({
             </div>
           ) : (
             <div className="sr-empty">This exercise has no questions to show.</div>
+          )}
+        </main>
+      </div>
+    )
+  }
+
+  // ── View my marks: the total and each question's mark, nothing else ──────
+  if (mode === "marks") {
+    const pct = overall.total > 0 ? Math.round((overall.earned / overall.total) * 100) : 0
+    const marked = items.filter((it) => it.answer?.status === "evaluated").length
+    const stat = (label: string, value: React.ReactNode) => (
+      <div className="flex items-center justify-between gap-3 border-b border-[#EDF2F9] py-2.5 last:border-b-0">
+        <span className="text-[13px] font-medium text-[#53658C]">{label}</span>
+        <span className="text-[14px] font-bold tabular-nums text-[#0B1437]">{value}</span>
+      </div>
+    )
+    return (
+      <div className={`sr-root ${inter.className}`} style={{ minHeight: "100vh", background: C.page }}>
+        <style>{CSS}</style>
+        {header}
+        <main className="mx-auto grid max-w-[1100px] gap-4 px-4 py-5 sm:px-5">
+          {!isGradedExercise(exercise) ? (
+            <div className="sr-empty">This exercise records no marks.</div>
+          ) : (
+            <>
+              <div className="grid gap-4 md:grid-cols-[280px_minmax(0,1fr)]">
+                <OverallMarksCard earned={overall.earned} total={overall.total} attempted={overall.attempted} />
+                <section className={`${CARD} px-4 py-3.5`}>
+                  <h2 className="text-[14px] font-bold tracking-[-0.01em] text-[#0B1437]">Summary</h2>
+                  <div className="mt-1.5">
+                    {stat("Your marks", `${overall.earned} / ${overall.total}`)}
+                    {stat("Percentage", `${pct}%`)}
+                    {stat("Questions answered", `${answeredCount} of ${items.length}`)}
+                    {stat("Marked by your trainer", `${marked} of ${items.length}`)}
+                  </div>
+                </section>
+              </div>
+
+              <section className={`${CARD} overflow-hidden`}>
+                <div className="flex items-center justify-between border-b border-[#E7EEF8] px-4 py-3">
+                  <h2 className="text-[14px] font-bold tracking-[-0.01em] text-[#0B1437]">Marks by question</h2>
+                  <span className="text-[12px] font-medium text-[#8090AF]">{items.length} {items.length === 1 ? "question" : "questions"}</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] border-collapse text-left">
+                    <thead className="bg-[#F8FAFE]">
+                      <tr className="text-[11.5px] font-semibold uppercase tracking-wide text-[#66789C]">
+                        <th className="w-[52px] px-4 py-2.5">#</th>
+                        <th className="px-2 py-2.5">Question</th>
+                        <th className="w-[120px] px-2 py-2.5">Type</th>
+                        <th className="w-[100px] px-2 py-2.5">Difficulty</th>
+                        <th className="w-[100px] px-2 py-2.5 text-right">Marks</th>
+                        <th className="w-[200px] px-4 py-2.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((it, i) => {
+                        const m = questionMark(exercise, it)
+                        const diff = difficultyOf(it.question)
+                        return (
+                          <tr key={String(it.question?._id || i)} className="border-t border-[#EDF2F9] text-[13px] text-[#39496B]">
+                            <td className="px-4 py-3 font-bold tabular-nums text-[#8090AF]">{i + 1}</td>
+                            <td className="px-2 py-3 font-semibold text-[#0B1437]">
+                              <span className="line-clamp-2">{listTitleOf(it, i)}</span>
+                            </td>
+                            <td className="px-2 py-3">{TYPE_LABEL(it)}</td>
+                            <td className="px-2 py-3">
+                              {diff ? (
+                                <span className={`inline-flex h-[20px] items-center rounded-[4px] px-1.5 text-[11px] font-semibold ${DIFFICULTY_PILL[diff] || "bg-[#EEF2F8] text-[#66789C]"}`}>
+                                  {diff}
+                                </span>
+                              ) : "—"}
+                            </td>
+                            <td className="px-2 py-3 text-right font-bold tabular-nums text-[#0B1437]">
+                              {m.earned} <span className="font-semibold text-[#8090AF]">/ {m.max}</span>
+                            </td>
+                            <td className="px-4 py-3 text-[12.5px] font-medium text-[#66789C]">{markNote(it)}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
           )}
         </main>
       </div>

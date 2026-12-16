@@ -10,7 +10,7 @@ import {
   Calendar, Hourglass, Lock, CheckCircle, Code,
   Info, Target, Settings, FileText, BarChart2, Shield, Cpu,
   Search, SlidersHorizontal, Filter, ChevronDown, ChevronLeft, ChevronRight, Eye,
-  MoreVertical, ArrowUpDown, ArrowUp, ArrowDown, RotateCcw,
+  MoreVertical, ArrowUpDown, ArrowUp, ArrowDown, RotateCcw, ClipboardCheck,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 // The exercise description is trainer-authored TipTap HTML, so it is sanitised
@@ -36,7 +36,7 @@ import {
 } from "@/app/lms/pages/courses/coursesdetailedview/components/assignmentState"
 import { useTickAtNextStart } from "./useTickAtNextStart"
 import { openStudentReview } from "./studentReview/reviewData"
-import { STUDENT_VIEW_ALL, type StudentView } from "./lib/studentView"
+import { STUDENT_VIEW_ALL, studentReviewAccess, type StudentView } from "./lib/studentView"
 
 // Shared Poppins-first font stack for this roster-style list.
 const LIST_FONT = "'Poppins','Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
@@ -1639,27 +1639,31 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
   }
   const hasAnyExercises = !!exercises && exercises.filter(ex => isExerciseFullyConfigured(ex)).length > 0
 
-  // ⋮ › Review my answers on a submitted row: a read-only copy of the
-  // questions and the student's own answers (no marks), in a new tab. The ⋮
+  // ⋮ on a submitted row, as the exercise's Notifications › Student settings
+  // allow: Review my answers (a read-only copy of the questions and the
+  // student's own answers, with the marks when ticked) or View my marks, in a
+  // new tab. Neither ticked = no ⋮. The
   // has its own narrow column at the row end, shown while the page has such a
   // row. Inside the fixed-width Action cell it covered the end of the label
   // ("Complete▮"). While it shows, four columns give up 1% each for it.
-  const canReview = (ex: Exercise) => {
-    if (!studentView.reviewAnswers) return false
+  const reviewAccess = (ex: Exercise) => {
     const k = stateOf(ex).kind
-    return k === 'submitted' || k === 'graded'
+    return k === 'submitted' || k === 'graded' ? studentReviewAccess(ex, studentView) : null
   }
+  const canReview = (ex: Exercise) => reviewAccess(ex) !== null
   const pageHasReview = pagedExercises.some(canReview)
   const width = (full: string, withMenu: string) => (pageHasReview ? withMenu : full)
   const reviewColumn: DTColumn<Exercise> = {
     key: 'more',
     label: '',
     className: 'w-[4%] px-1 text-center align-middle',
-    render: (ex) => canReview(ex) ? (
+    render: (ex) => {
+      const access = reviewAccess(ex)
+      return access ? (
       <RowActionsMenu items={[{
         key: 'review',
-        label: 'Review my answers',
-        icon: <Eye size={14} />,
+        label: access.label,
+        icon: access.mode === 'marks' ? <ClipboardCheck size={14} /> : <Eye size={14} />,
         onSelect: () => openStudentReview(ex, studentAnswers, {
           courseId: courseId != null ? String(courseId) : '',
           courseName: courseName || (ex as any)?.courseName || '',
@@ -1669,7 +1673,8 @@ const handleStartClick = (exercise: Exercise, e: React.MouseEvent) => {
           nodeName: (selectedItem as any)?.title || topic || '',
         }),
       }]} />
-    ) : null,
+      ) : null
+    },
   }
 
   // ── Columns for the shared DataTable (matches Client Management styling) ──

@@ -3,13 +3,16 @@
 // ════════════════════════════════════════════════════════════════════════════
 // Student › Review my answers (new tab from ⋮ on a submitted exercise).
 // ----------------------------------------------------------------------------
-// Read-only, laid out like the trainer's review console: the questions and the
-// student's own submitted answers, and — while Course Setup › Student view ›
-// View grade is on — the marks and test results. Never feedback or the
-// solution. The list stashed the exercise and the student's answers
+// Read-only. The exercise's Notifications › Student settings pick the screen:
+// Review my answers (laid out like the trainer's review console: the
+// questions and the student's own answers, with the marks and test results
+// when "Show marks too" is ticked) or View my marks (each question's mark and
+// the total). Course Setup › Student view still decides: Review code answer
+// for the answers, View grade for any marks. Never feedback or the solution.
+// The list stashed the exercise and the student's answers
 // (reviewData.openStudentReview); without that stash (another browser, a
 // bookmark) the student's own course payload is loaded and searched instead.
-// A You Do test's review opens once nobody can still write it.
+// A You Do test's answers open once nobody can still write it.
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, { Suspense, useEffect, useState } from "react"
@@ -22,10 +25,12 @@ import {
   collectAnswerEntries, findExerciseInCourse, isAssessmentReview, ownAnswersInCourse, readReviewStash,
   reviewOpensAtMs, trimAnswerEntry, trimExercise, type StudentReviewStash,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/studentReview/reviewData"
-import { studentViewFor, studentViewOf } from "@/app/lms/pages/courses/coursesdetailedview/components/lib/studentView"
+import {
+  studentReviewAccess, studentViewFor, studentViewOf, type StudentReviewAccess, type StudentView,
+} from "@/app/lms/pages/courses/coursesdetailedview/components/lib/studentView"
 
-// Course Setup › Student view with Review code answer unticked.
-const REVIEW_OFF = "Review is not available for this course."
+// Course Setup › Student view, or the exercise's Student settings, allow nothing.
+const REVIEW_OFF = "Review is not available for this exercise."
 
 const FONT = "'Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
 
@@ -60,31 +65,31 @@ function ReviewPage() {
   const qSubcategory = sp.get("subcategory") || ""
   const [data, setData] = useState<StudentReviewStash | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Course Setup › Student view › View grade: marks and test results.
-  const [showGrades, setShowGrades] = useState(true)
+  // Which screen, and whether it shows marks.
+  const [access, setAccess] = useState<StudentReviewAccess | null>(null)
 
   useEffect(() => {
     let cancelled = false
     const stash = readReviewStash(exerciseId)
     const view = studentViewFor(courseId || stash?.context?.courseId)
-    if (!view.reviewAnswers) { setError(REVIEW_OFF); return }
-    setShowGrades(view.viewGrade)
-    if (stash) { setData(stash); return }
+    if (!view.reviewAnswers && !view.viewGrade) { setError(REVIEW_OFF); return }
+    const open = (next: StudentReviewStash, courseView: StudentView) => {
+      const allowed = studentReviewAccess(next.exercise, courseView)
+      if (!allowed) { setError(REVIEW_OFF); return }
+      setAccess(allowed)
+      setData(next)
+    }
+    if (stash) { open(stash, view); return }
     if (!exerciseId || !courseId) { setError("This review link is incomplete. Open Review again from your course."); return }
     ;(async () => {
       try {
         const res: any = await fetchCourseDetail(courseId)
         const course = res?.data?.modules ? res.data : res?.modules ? res : res?.data?.data ?? null
-        if (course && !studentViewOf(course).reviewAnswers) {
-          if (!cancelled) setError(REVIEW_OFF)
-          return
-        }
         const hit = findExerciseInCourse(course, exerciseId)
         if (!hit) throw new Error("not found")
         const answers = ownAnswersInCourse(course, courseId, currentUserId())
         if (cancelled) return
-        if (course) setShowGrades(studentViewOf(course).viewGrade)
-        setData({
+        open({
           v: 1,
           savedAt: Date.now(),
           exercise: trimExercise(hit.exercise),
@@ -96,7 +101,7 @@ function ReviewPage() {
             subcategory: qSubcategory || hit.subcategory,
             hierarchy: hit.hierarchy,
           },
-        })
+        }, course ? studentViewOf(course) : view)
       } catch {
         if (!cancelled) setError("Could not load your answers for this exercise. Open Review again from your course.")
       }
@@ -106,8 +111,8 @@ function ReviewPage() {
 
   useEffect(() => {
     const name = data?.exercise?.exerciseInformation?.exerciseName
-    if (name) document.title = `Review · ${name}`
-  }, [data])
+    if (name) document.title = `${access?.mode === "marks" ? "Marks" : "Review"} · ${name}`
+  }, [data, access])
 
   const close = () => {
     try { window.close() } catch { /* not closable */ }
@@ -128,7 +133,7 @@ function ReviewPage() {
       </Centered>
     )
   }
-  if (!data) {
+  if (!data || !access) {
     return (
       <Centered>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "#5B6275", fontSize: 14 }}>
@@ -138,14 +143,16 @@ function ReviewPage() {
     )
   }
 
-  const opensAt = isAssessmentReview(data.context) ? reviewOpensAtMs(data.exercise) : null
+  // The answers wait for the test to close for everyone; the marks do not.
+  const opensAt = access.mode === "answers" && isAssessmentReview(data.context) ? reviewOpensAtMs(data.exercise) : null
   return (
     <StudentSubmissionReview
       exercise={data.exercise}
       answerEntries={data.answerEntries}
       context={data.context}
       lockedUntilMs={opensAt != null && Date.now() < opensAt ? opensAt : null}
-      showGrades={showGrades}
+      mode={access.mode}
+      showGrades={access.showMarks}
       onClose={close}
     />
   )

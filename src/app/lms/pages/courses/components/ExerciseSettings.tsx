@@ -68,6 +68,7 @@ import {
 // unchanged. Same component the youdo Create Assessment modal uses.
 import { QuestionSourcePicker } from '../uploadcourseresources/components/youdo/assessments/questionsource/QuestionSourcePicker';
 import { API_ORIGIN } from '@/lib/apiBase'
+import { readStudentReview, STUDENT_REVIEW_NONE } from '../coursesdetailedview/components/lib/studentView'
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 export interface ExercisePayload {
@@ -642,6 +643,8 @@ const ExerciseSettings: React.FC<ExerciseSettingsProps> = ({
       notifyGradersLateSubmissionsChannels: { dashboard: false, gmail: false, whatsapp: false },
       notifyStudent: true,
 notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
+      // Student settings: no ⋮ button until the trainer picks one.
+      studentReview: { ...STUDENT_REVIEW_NONE },
     },
     grades: {
       mcqGrade: null as number | null,
@@ -887,6 +890,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
           gmail: notif.notifyStudentChannels?.gmail ?? false,
           whatsapp: notif.notifyStudentChannels?.whatsapp ?? false,
         },
+        studentReview: readStudentReview(notif.studentReview),
       },
       grades: { mcqGrade: ex.gradeSettings?.mcqGrade ?? null, mcqGradeToPass: ex.gradeSettings?.mcqGradeToPass ?? null, programmingGrade: ex.gradeSettings?.programmingGrade ?? null, programmingGradeToPass: ex.gradeSettings?.programmingGradeToPass ?? null, combinedGrade: ex.gradeSettings?.combinedGrade ?? null, combinedGradeToPass: ex.gradeSettings?.combinedGradeToPass ?? null, separateMarks: ex.gradeSettings?.separateMarks ?? false, difficultyPassEnabled: ex.gradeSettings?.difficultyPassEnabled ?? false, easyPassMark: ex.gradeSettings?.easyPassMark ?? null, mediumPassMark: ex.gradeSettings?.mediumPassMark ?? null, hardPassMark: ex.gradeSettings?.hardPassMark ?? null, mcqEasyPassMark: ex.gradeSettings?.mcqEasyPassMark ?? null, mcqMediumPassMark: ex.gradeSettings?.mcqMediumPassMark ?? null, mcqHardPassMark: ex.gradeSettings?.mcqHardPassMark ?? null, overallMarkToPassEnabled: ex.gradeSettings?.overallMarkToPassEnabled ?? false, overallMarkToPass: ex.gradeSettings?.overallMarkToPass ?? null, gradeBands: Array.isArray(ex.gradeSettings?.gradeBands) ? ex.gradeSettings.gradeBands : undefined },
       additionalOptions: { anonymousSubmissions: ex.additionalOptions?.anonymousSubmissions ?? false, hideGraderIdentity: ex.additionalOptions?.hideGraderIdentity ?? false },
@@ -1111,6 +1115,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
   gmail: notif.notifyStudentChannels?.gmail ?? false,
   whatsapp: notif.notifyStudentChannels?.whatsapp ?? false,
 },
+        studentReview: readStudentReview(notif.studentReview),
       },
       grades: { mcqGrade: ex.gradeSettings?.mcqGrade ?? null, mcqGradeToPass: ex.gradeSettings?.mcqGradeToPass ?? null, programmingGrade: ex.gradeSettings?.programmingGrade ?? null, programmingGradeToPass: ex.gradeSettings?.programmingGradeToPass ?? null, combinedGrade: ex.gradeSettings?.combinedGrade ?? null, combinedGradeToPass: ex.gradeSettings?.combinedGradeToPass ?? null, separateMarks: ex.gradeSettings?.separateMarks ?? false, difficultyPassEnabled: ex.gradeSettings?.difficultyPassEnabled ?? false, easyPassMark: ex.gradeSettings?.easyPassMark ?? null, mediumPassMark: ex.gradeSettings?.mediumPassMark ?? null, hardPassMark: ex.gradeSettings?.hardPassMark ?? null, mcqEasyPassMark: ex.gradeSettings?.mcqEasyPassMark ?? null, mcqMediumPassMark: ex.gradeSettings?.mcqMediumPassMark ?? null, mcqHardPassMark: ex.gradeSettings?.mcqHardPassMark ?? null, overallMarkToPassEnabled: ex.gradeSettings?.overallMarkToPassEnabled ?? false, overallMarkToPass: ex.gradeSettings?.overallMarkToPass ?? null, gradeBands: Array.isArray(ex.gradeSettings?.gradeBands) ? ex.gradeSettings.gradeBands : undefined },
       additionalOptions: { anonymousSubmissions: ex.additionalOptions?.anonymousSubmissions ?? false, hideGraderIdentity: ex.additionalOptions?.hideGraderIdentity ?? false },
@@ -2395,6 +2400,9 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
           gmail: formData.notifications.notifyStudentChannels?.gmail ?? false,
           whatsapp: formData.notifications.notifyStudentChannels?.whatsapp ?? false,
         },
+
+        // Student settings: what students open from ⋮ after handing in
+        studentReview: readStudentReview(formData.notifications.studentReview),
       },
       // FIXED: always send all grade fields, never conditionally strip difficulty pass marks
       gradeSettings: {

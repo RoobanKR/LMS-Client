@@ -24,6 +24,63 @@ export function studentViewOf(course: unknown): StudentView {
 
 const keyFor = (courseId: string) => `lms_student_view_${courseId}`
 
+// ─── One exercise: Notifications › Student settings ─────────────────────────
+// What a student may open from ⋮ once they have handed the exercise in. One of
+// two: their answers ("Review my answers", with the marks too when showMarks),
+// or the marks alone ("View my marks"). Neither = no button; an exercise saved
+// before this existed has neither. The course switches above still decide:
+// Review code answer for the answers, View grade for any marks.
+
+export interface ExerciseStudentReview {
+  showAnswers: boolean
+  /** Only with showAnswers: the marks and test results beside the answers. */
+  showMarks: boolean
+  /** Only without showAnswers: each question's mark and the total. */
+  marksOnly: boolean
+}
+
+export const STUDENT_REVIEW_NONE: ExerciseStudentReview = { showAnswers: false, showMarks: false, marksOnly: false }
+
+/** A stored or typed setting, made consistent (the two never both hold). */
+export function readStudentReview(raw: unknown): ExerciseStudentReview {
+  const s = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof ExerciseStudentReview, unknown>>
+  const showAnswers = s.showAnswers === true
+  return { showAnswers, showMarks: showAnswers && s.showMarks === true, marksOnly: !showAnswers && s.marksOnly === true }
+}
+
+/** The setting saved on an exercise. */
+export function studentReviewOf(exercise: unknown): ExerciseStudentReview {
+  const ex = exercise as { notificationSettings?: { studentReview?: unknown } | null } | null | undefined
+  return readStudentReview(ex?.notificationSettings?.studentReview)
+}
+
+export type StudentReviewMode = "answers" | "marks"
+
+export const STUDENT_REVIEW_LABEL: Record<StudentReviewMode, string> = {
+  answers: "Review my answers",
+  marks: "View my marks",
+}
+
+export interface StudentReviewAccess {
+  mode: StudentReviewMode
+  label: string
+  /** Marks on the answers screen (always on the marks screen). */
+  showMarks: boolean
+}
+
+/** The ⋮ button a student gets on this exercise, or null for none. A
+ *  non-graded exercise records no marks, so it never offers any. */
+export function studentReviewAccess(exercise: unknown, view: StudentView): StudentReviewAccess | null {
+  const s = studentReviewOf(exercise)
+  const graded = (exercise as { isGraded?: unknown } | null | undefined)?.isGraded !== false
+  const marks = graded && view.viewGrade
+  if (s.showAnswers && view.reviewAnswers) {
+    return { mode: "answers", label: STUDENT_REVIEW_LABEL.answers, showMarks: s.showMarks && marks }
+  }
+  if (s.marksOnly && marks) return { mode: "marks", label: STUDENT_REVIEW_LABEL.marks, showMarks: true }
+  return null
+}
+
 /** The course page's copy, for the pages it opens. */
 export function rememberStudentView(courseId: string | number | null | undefined, view: StudentView): void {
   if (courseId == null || courseId === "" || typeof window === "undefined") return

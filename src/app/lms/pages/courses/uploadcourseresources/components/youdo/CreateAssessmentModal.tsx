@@ -37,6 +37,7 @@ import {
 // so both forms share one date picker and one "Notify via" channel picker.
 import { ScheduleStep as AssignmentScheduleStep } from '@/app/lms/component/ExerciseSettings/steps/ScheduleStep';
 import { NotificationsStep as AssignmentNotificationsStep } from '@/app/lms/component/ExerciseSettings/steps/NotificationsStep';
+import { readStudentReview, STUDENT_REVIEW_NONE } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/studentView';
 import { levelAllocationIssue } from './assessments/MarksMeter';
 
 // Dashboard / Gmail / WhatsApp flags for one notification toggle. A missing
@@ -289,6 +290,8 @@ const CreateAssessmentModal: React.FC<ExerciseSettingsProps> = ({
       notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       notifyGradersSubmissionsChannels: { dashboard: false, gmail: false, whatsapp: false },
       notifyGradersLateSubmissionsChannels: { dashboard: false, gmail: false, whatsapp: false },
+      // Student settings: no ⋮ button until the trainer picks one.
+      studentReview: { ...STUDENT_REVIEW_NONE },
     },
     grades: {
       mcqGrade: null, mcqGradeToPass: null,
@@ -1022,6 +1025,7 @@ const CreateAssessmentModal: React.FC<ExerciseSettingsProps> = ({
         notifyStudentChannels: readChannels(notifications.notifyStudentChannels, true),
         notifyGradersSubmissionsChannels: readChannels(notifications.notifyGradersSubmissionsChannels),
         notifyGradersLateSubmissionsChannels: readChannels(notifications.notifyGradersLateSubmissionsChannels),
+        studentReview: readStudentReview(notifications.studentReview),
       },
 
       // ── Grades / Grade Settings ─────────────────────────────────────
@@ -1480,6 +1484,7 @@ const buildFullPayload = useCallback((overrideSectionConfigs?: Record<string, an
       notifyStudentChannels: readChannels(formData.notifications.notifyStudentChannels),
       notifyGradersSubmissionsChannels: readChannels(formData.notifications.notifyGradersSubmissionsChannels),
       notifyGradersLateSubmissionsChannels: readChannels(formData.notifications.notifyGradersLateSubmissionsChannels),
+      studentReview: readStudentReview(formData.notifications.studentReview),
     },
     gradeSettings: {
       // Master toggle. When false, downstream consumers should treat the

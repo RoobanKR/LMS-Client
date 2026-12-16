@@ -23,6 +23,7 @@ import { classCloseMs, resumeDeadlineMs } from "../YouDo/resumeWindow"
 import { buildAiTestResultState } from "../lib/aiTestResult"
 import type { TestResultCase, TestResultState } from "../multi-file/BottomPanel"
 import type { TermLine } from "../multi-file/RunTerminal"
+import { studentReviewOf } from "../lib/studentView"
 import {
   getDynamicExerciseTotal, getQuestionMaxScore, submissionRank, submissionRecency,
 } from "@/app/lms/pages/courses/liveDashboard/utils/computeStudentMarks"
@@ -459,6 +460,8 @@ export function trimQuestion(q: any): any {
 export function trimExercise(ex: any): any {
   return {
     ...pick(ex, ["_id", "exerciseType", "isSectionBased", "availabilityPeriod", "questionConfiguration", "scoreSettings", "isGraded", "evaluationMethod"]),
+    // Notifications › Student settings: which screen the review opens.
+    notificationSettings: { studentReview: studentReviewOf(ex) },
     exerciseInformation: pick(ex?.exerciseInformation, [
       "exerciseId", "exerciseName", "exerciseLevel", "totalDuration", "isTimeBased", "selectedModule", "selectedLanguages", "testType", "totalMarks",
     ]),

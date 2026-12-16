@@ -11,7 +11,7 @@ import {
   Info, Target, Settings, FileText, BarChart2, Shield, Cpu,
   Search, Filter, ChevronDown, ChevronLeft, ChevronRight, LayoutList,
   RotateCcw, ArrowUpDown, ArrowUp, ArrowDown,
-  SlidersHorizontal, Eye,
+  SlidersHorizontal, Eye, ClipboardCheck,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { retestApi } from "@/app/lms/pages/courses/coursesdetailedview/api/retest"
@@ -25,7 +25,7 @@ import type {
   AsmtStatus, CardMenuItem, ModuleAssessmentCardData, StudentAction, StudentButtonKey,
 } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
 import { openStudentReview, reviewOpensAtMs } from "./studentReview/reviewData"
-import { STUDENT_VIEW_ALL, type StudentView } from "./lib/studentView"
+import { STUDENT_VIEW_ALL, studentReviewAccess, type StudentView } from "./lib/studentView"
 import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
@@ -1756,21 +1756,24 @@ export default function Assessments({
     onCardStart?.(row.exercise)
     handleStartClick(row.exercise, cardEvent)
   }
-  // ⋮ › Review my answers on a submitted test: a read-only copy of the
-  // questions and the student's own answers (no marks). It opens once nobody
-  // can still write the test (its close, plus one test-length for an attempt
-  // still under way), so questions do not travel while classmates write.
+  // ⋮ on a submitted test, as the test's Notifications › Student settings
+  // allow: Review my answers (a read-only copy of the questions and the
+  // student's own answers, with the marks when ticked) or View my marks.
+  // Neither ticked = no ⋮. The answers open once nobody can still write the
+  // test (its close, plus one test-length for an attempt still under way), so
+  // questions do not travel while classmates write; the marks need no wait.
   const reviewMenuFor = (item: ModuleAssessmentCardData): CardMenuItem[] => {
     const row = cardRows.find(r => r.exercise._id === item.id)
     const kind = row?.card.student?.kind
-    if (!studentView.reviewAnswers || !row || (kind !== 'result' && kind !== 'submitted')) return []
+    const access = row ? studentReviewAccess(row.exercise, studentView) : null
+    if (!access || !row || (kind !== 'result' && kind !== 'submitted')) return []
     const nowMs = serverNow().getTime()
-    const opensAt = reviewOpensAtMs(row.exercise)
+    const opensAt = access.mode === 'answers' ? reviewOpensAtMs(row.exercise) : null
     const waiting = opensAt != null && nowMs < opensAt
     return [{
       key: 'review',
-      label: waiting ? `Review opens ${whenLabel(opensAt as number, nowMs)}` : 'Review my answers',
-      icon: <Eye size={15} />,
+      label: waiting ? `Review opens ${whenLabel(opensAt as number, nowMs)}` : access.label,
+      icon: access.mode === 'marks' ? <ClipboardCheck size={15} /> : <Eye size={15} />,
       disabled: waiting,
       hint: waiting ? 'Opens after the test closes for everyone' : undefined,
       onSelect: () => openStudentReview(row.exercise, studentAnswers, {

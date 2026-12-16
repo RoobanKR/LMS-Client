@@ -694,7 +694,7 @@ export default function CourseSetupForm({
                     default (and for courses saved before this section). With
                     both unticked a finished test shows only "Submitted". */}
                 <Section title="Student view" open={open.studentview} onToggle={toggle('studentview')} readOnly={readOnly}>
-                    <FieldRow label="View grade" tooltip="Students see their marks: View Result, View submission / View feedback, the Grades page, and the marks and test results after Submit">
+                    <FieldRow label="View grade" tooltip="Students see their marks: View Result, View submission / View feedback, the Grades page, the marks and test results after Submit, and ⋮ › View my marks or the marks in Review my answers where an exercise's Student settings allow them">
                         <label className="inline-flex items-center gap-2 min-h-9 text-[13px] text-body cursor-pointer">
                             <input
                                 type="checkbox"
@@ -705,7 +705,7 @@ export default function CourseSetupForm({
                             Students can see their marks and results
                         </label>
                     </FieldRow>
-                    <FieldRow label="Review code answer" tooltip="Students reopen what they handed in (code, MCQ choice, uploads) from ⋮ › Review my answers. It shows no marks">
+                    <FieldRow label="Review code answer" tooltip="Students reopen what they handed in (code, MCQ choice, uploads) from ⋮ › Review my answers, on the exercises whose Notifications › Student settings tick Show answers after the test">
                         <label className="inline-flex items-center gap-2 min-h-9 text-[13px] text-body cursor-pointer">
                             <input
                                 type="checkbox"
