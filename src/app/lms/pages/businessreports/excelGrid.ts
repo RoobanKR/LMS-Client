@@ -35,6 +35,8 @@ export interface GridCell {
   /** The line on the cell's right / bottom: its own, else its neighbour's. */
   right?: GridEdge;
   bottom?: GridEdge;
+  /** A header of the sheet's filter range: Excel draws a dropdown on it. */
+  filter?: boolean;
 }
 
 export interface SheetGrid {
@@ -70,12 +72,31 @@ const percentText = (n: number, numFmt?: string): string | null => {
   return `${Number((n * 100).toPrecision(12)).toFixed(m[1]?.length || 0)}%`;
 };
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A date format ("d-mmm-yy" → 7-Dec-26, "dd/mm/yyyy") as Excel shows it —
+ *  the stored instant's UTC day, as Excel reads it; null for any other format. */
+const dateText = (d: Date, numFmt?: string): string | null => {
+  const f = String(numFmt || "").trim();
+  if (!f || Number.isNaN(d.getTime()) || !/^(?:yyyy|yy|mmm|mm|dd|d|[-/ .])+$/i.test(f)) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return f.replace(/yyyy|yy|mmm|mm|dd|d/gi, (t) => {
+    switch (t.toLowerCase()) {
+      case "yyyy": return String(d.getUTCFullYear());
+      case "yy": return pad(d.getUTCFullYear() % 100);
+      case "mmm": return MONTHS[d.getUTCMonth()];
+      case "mm": return pad(d.getUTCMonth() + 1);
+      case "dd": return pad(d.getUTCDate());
+      default: return String(d.getUTCDate());
+    }
+  });
+};
+
 function textOf(value: CellValue, numFmt?: string): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
   if (typeof value === "number") return percentText(value, numFmt) ?? String(Math.round(value * 1e6) / 1e6);
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
-  if (value instanceof Date) return value.toLocaleDateString();
+  if (value instanceof Date) return dateText(value, numFmt) ?? value.toLocaleDateString();
   if ("richText" in value) return value.richText.map((r) => r.text).join("");
   if ("formula" in value || "sharedFormula" in value) return textOf((value as { result?: CellValue }).result ?? null, numFmt);
   if ("hyperlink" in value) return String(value.text ?? value.hyperlink);
@@ -98,7 +119,26 @@ export function columnLetters(col: number): string {
   return out;
 }
 
+/** The header row and columns of the sheet's filter range, if it has one. */
+function filterHead(ws: Worksheet): { row: number; c1: number; c2: number } | null {
+  const af = ws.autoFilter as unknown;
+  const pos = (v: unknown) =>
+    typeof v === "string" ? decode(v)
+      : v && typeof v === "object" && "row" in v ? { row: Number((v as { row: number }).row), col: Number((v as { column?: number }).column) }
+      : null;
+  let from: { row: number; col: number } | null = null;
+  let to: { row: number; col: number } | null = null;
+  if (typeof af === "string") [from, to] = af.split(":").map(decode);
+  else if (af && typeof af === "object") {
+    from = pos((af as { from?: unknown }).from);
+    to = pos((af as { to?: unknown }).to);
+  }
+  if (!from?.row || !from.col) return null;
+  return { row: from.row, c1: from.col, c2: to?.col || from.col };
+}
+
 export function sheetGrid(ws: Worksheet): SheetGrid {
+  const filter = filterHead(ws);
   // Merged ranges: the top-left cell's span, and every cell they cover.
   const spans = new Map<string, { rowSpan: number; colSpan: number }>();
   const covered = new Set<string>();
@@ -163,6 +203,7 @@ export function sheetGrid(ws: Worksheet): SheetGrid {
         left: c === 1 ? edge(own.left) : undefined,
         right: edge(own.right) || edge(borderOf(masterAt.get(`${r},${c + colSpan}`))?.left),
         bottom: edge(own.bottom) || edge(borderOf(masterAt.get(`${r + rowSpan},${c}`))?.top),
+        ...(filter && r === filter.row && c >= filter.c1 && c <= filter.c2 ? { filter: true } : {}),
       });
     }
     rows.push(line);
