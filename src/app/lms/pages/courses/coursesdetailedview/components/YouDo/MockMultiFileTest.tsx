@@ -103,8 +103,8 @@ export default function MockMultiFileTest({
   // the editor is covered and frozen at once and violations stop counting,
   // while the answer is handed in behind the cover.
   const [ending, setEnding] = useState<string | null>(null);
-  // Fullscreen is required and the student left it: the test is covered
-  // until they go back in.
+  // Fullscreen is required and the page is out of it (held Esc, a tab
+  // switch): the test takes no input until it is back in.
   const [fsLost, setFsLost] = useState(false);
   const autoReasonRef = useRef<string | null>(null);
   const endingRef = useRef(false);
@@ -383,9 +383,14 @@ export default function MockMultiFileTest({
     if (running && sec.preventTabSwitch && tabSwitches > 0 && tabSwitches >= maxTabs) void autoSubmitRef.current(TAB_LIMIT);
   }, [running, sec.preventTabSwitch, tabSwitches, maxTabs]);
 
-  // Fullscreen required: leaving it (Esc, or a switch that drops it) covers
-  // the test until the student goes back in. A browser only enters fullscreen
-  // from a click, so the cover carries the button.
+  // Fullscreen required: the test stays in fullscreen until it is handed in.
+  //  • Esc belongs to the page (Keyboard Lock), so pressing it no longer
+  //    leaves fullscreen. Chrome / Edge on https only; the browser itself
+  //    still lets the student out by holding Esc for 2 seconds.
+  //  • Out of fullscreen anyway there is no cover or button: the next click
+  //    or key anywhere takes the test straight back into fullscreen and does
+  //    nothing else, and the editor takes no input until it is back (a
+  //    browser enters fullscreen only from a click or a key press).
   useEffect(() => {
     if (!running || !sec.requireFullscreen) { setFsLost(false); return; }
     const check = () => setFsLost(!document.fullscreenElement);
@@ -393,11 +398,41 @@ export default function MockMultiFileTest({
     document.addEventListener("fullscreenchange", check);
     return () => document.removeEventListener("fullscreenchange", check);
   }, [running, sec.requireFullscreen]);
-  const backToFullscreen = () => {
+  useEffect(() => {
+    if (!running || !sec.requireFullscreen) return;
+    const kb = (navigator as Navigator & { keyboard?: { lock?: (keys?: string[]) => Promise<void>; unlock?: () => void } }).keyboard;
+    if (!kb?.lock) return;
+    // The lock acts only in fullscreen: take it again each time the page is back in.
+    const lock = () => { if (document.fullscreenElement) kb.lock?.(["Escape"]).catch(() => { /* not https / refused */ }); };
+    lock();
+    document.addEventListener("fullscreenchange", lock);
+    return () => {
+      document.removeEventListener("fullscreenchange", lock);
+      try { kb.unlock?.(); } catch { /* ignore */ }
+    };
+  }, [running, sec.requireFullscreen]);
+  const fsBack = running && fsLost;
+  const backToFullscreen = (fromClick: boolean) => {
+    if (document.fullscreenElement) return;
     document.documentElement.requestFullscreen().catch(() => {
-      toast.error("Allow fullscreen to continue the test.", { id: "mock-fs" });
+      if (fromClick) toast.error("Allow fullscreen to continue the test.", { id: "mock-fs" });
     });
   };
+  const backToFullscreenRef = useRef(backToFullscreen);
+  backToFullscreenRef.current = backToFullscreen;
+  useEffect(() => {
+    if (!fsBack) return;
+    // Keys: swallowed, and any real key (not Esc, a modifier or a held key)
+    // goes back into fullscreen. Clicks land on the layer rendered below.
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat || e.key === "Escape" || ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"].includes(e.key)) return;
+      backToFullscreenRef.current(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [fsBack]);
 
   useFaceProctor({
     isActive: running && cameraOn,
@@ -633,7 +668,6 @@ export default function MockMultiFileTest({
 
   // The editor stays mounted under a cover (its submit still has to run) but
   // takes no clicks or keys while the test is ending or out of fullscreen.
-  const showFsCover = !ending && running && fsLost;
   const cover = (children: ReactNode) => (
     <div role="alertdialog" aria-modal="true" style={{
       position: "fixed", inset: 0, zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center",
@@ -655,7 +689,7 @@ export default function MockMultiFileTest({
         courseId={courseId}
         waitForSharedStream={screenOn}
       />
-      <div className="w-full h-full" inert={!!ending || showFsCover}>
+      <div className="w-full h-full" inert={!!ending || fsBack}>
         <MultiFileCodeEditor
           exercise={exercise}
           courseId={courseId}
@@ -699,17 +733,16 @@ export default function MockMultiFileTest({
           )}
         </>,
       )}
-      {showFsCover && cover(
-        <>
-          <Monitor size={30} style={{ color: "#F97316", margin: "0 auto 12px" }} />
-          <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>Fullscreen required</h3>
-          <p style={{ fontSize: 13, color: "#475467", marginTop: 8, lineHeight: 1.6 }}>
-            This test runs in fullscreen. Go back to fullscreen to continue.
-          </p>
-          <button type="button" onClick={backToFullscreen} style={{ marginTop: 16, padding: "10px 18px", borderRadius: 6, border: "none", background: "#F97316", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-            Return to fullscreen
-          </button>
-        </>,
+      {/* Out of fullscreen: an invisible layer over everything (the editor's
+          drawers and dialogs too). Its click only goes back into fullscreen. */}
+      {fsBack && (
+        <div
+          aria-hidden="true"
+          data-fullscreen-return=""
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); backToFullscreen(true); }}
+          onContextMenu={(e) => e.preventDefault()}
+          style={{ position: "fixed", inset: 0, zIndex: 2147483646, background: "transparent", cursor: "default" }}
+        />
       )}
     </div>
   );

@@ -5,12 +5,33 @@
 // problems, the button opens a drawer listing every problem with its status
 // and difficulty — search, difficulty filter and sort live there too. In a
 // controlled flow a problem stays locked until the ones before it are
-// submitted (or skipped).
+// submitted (or skipped): Next stays off with a hover tooltip until the open
+// problem is submitted, and a locked problem in the list answers with a toast.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import toast from "react-hot-toast";
 import { ArrowUpDown, Check, ChevronLeft, ChevronRight, ListOrdered, Lock, Search, SkipForward, X } from "lucide-react";
 
 export type NavProblem = { id: string | number; title: string; difficulty?: string };
+
+/** Controlled flow: the first problem not yet submitted (or skipped). */
+export function flowFrontier(count: number, solved: Set<number>, skipped?: Set<number>): number {
+    for (let i = 0; i < count; i++) if (!solved.has(i) && !skipped?.has(i)) return i;
+    return count;
+}
+
+/** Controlled flow: problems after the frontier (and after the open one) wait. */
+export function isFlowLocked(
+    i: number,
+    o: { freeFlow: boolean; count: number; currentIndex: number; solved: Set<number>; skipped?: Set<number> },
+): boolean {
+    return !o.freeFlow && i > Math.max(flowFrontier(o.count, o.solved, o.skipped), o.currentIndex);
+}
+
+/** The toast for a locked problem: which one to submit first. */
+export function lockedProblemToast(target: number, frontier: number) {
+    toast(`Submit problem ${frontier + 1} before you open problem ${target + 1}.`, { icon: "🔒", id: "pn-locked" });
+}
 
 type Props = {
     // The exercise's name, the drawer's heading.
@@ -69,19 +90,23 @@ export default function ProblemNavigator({
     const [query, setQuery] = useState("");
     const [difficulty, setDifficulty] = useState<string>("all");
     const [sortBy, setSortBy] = useState<"default" | "difficulty" | "title">("default");
+    const [nextTip, setNextTip] = useState(false);
     const listRef = useRef<HTMLDivElement>(null);
 
     const last = problems.length - 1;
     const done = (i: number) => solved.has(i) || Boolean(skipped?.has(i));
     // Controlled flow: everything up to the first problem not yet submitted
     // (or skipped) is open; the rest waits.
-    const frontier = useMemo(() => {
-        for (let i = 0; i < problems.length; i++) if (!solved.has(i) && !skipped?.has(i)) return i;
-        return problems.length;
-    }, [problems.length, solved, skipped]);
+    const frontier = useMemo(() => flowFrontier(problems.length, solved, skipped), [problems.length, solved, skipped]);
     const isLocked = (i: number) => !freeFlow && i > Math.max(frontier, currentIndex);
     const prevDisabled = prevOff ?? currentIndex <= 0;
-    const nextDisabled = nextOff ?? (currentIndex >= last || (!freeFlow && !solved.has(currentIndex)));
+    const flowWaits = !freeFlow && !solved.has(currentIndex);
+    const nextDisabled = nextOff ?? (currentIndex >= last || flowWaits);
+    // Next is off because the open problem is not submitted yet (controlled flow): the button
+    // looks off but still takes the pointer, so hovering shows why (a disabled button gets no
+    // hover in every browser) and a click explains with a toast instead of moving on.
+    const flowLocked = nextDisabled && flowWaits && (currentIndex < last || Boolean(nextTitle));
+    useEffect(() => { if (!flowLocked) setNextTip(false); }, [flowLocked]);
     const solvedCount = problems.filter((_, i) => solved.has(i)).length;
 
     const counts = useMemo(() => {
@@ -139,7 +164,7 @@ export default function ProblemNavigator({
     });
 
     const pick = (i: number) => {
-        if (isLocked(i)) return;
+        if (isLocked(i)) { lockedProblemToast(i, frontier); return; }
         setOpen(false);
         if (i !== currentIndex) onSelect(i);
     };
@@ -327,15 +352,46 @@ export default function ProblemNavigator({
                 <button type="button" onClick={onPrev} disabled={prevDisabled} title="Previous problem" style={textBtn(prevDisabled)}>
                     <ChevronLeft size={16} /> Previous
                 </button>
-                <button
-                    type="button"
-                    onClick={onNext}
-                    disabled={nextDisabled}
-                    title={!freeFlow && !solved.has(currentIndex) ? "Submit this problem before moving on" : nextTitle || "Next problem"}
-                    style={textBtn(nextDisabled)}
+                <span
+                    style={{ position: "relative", display: "inline-flex" }}
+                    onMouseEnter={() => { if (flowLocked) setNextTip(true); }}
+                    onMouseLeave={() => setNextTip(false)}
                 >
-                    {nextTitle || "Next"} <ChevronRight size={16} />
-                </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            if (flowLocked) {
+                                toast(`Submit problem ${currentIndex + 1} to unlock the next one.`, { icon: "🔒", id: "pn-locked" });
+                                return;
+                            }
+                            if (!nextDisabled) onNext();
+                        }}
+                        onFocus={() => { if (flowLocked) setNextTip(true); }}
+                        onBlur={() => setNextTip(false)}
+                        disabled={nextDisabled && !flowLocked}
+                        aria-disabled={nextDisabled}
+                        aria-describedby={flowLocked ? "pn-next-tip" : undefined}
+                        title={flowLocked ? undefined : nextTitle || "Next problem"}
+                        style={textBtn(nextDisabled)}
+                    >
+                        {nextTitle || "Next"} <ChevronRight size={16} />
+                    </button>
+                    {flowLocked && nextTip && (
+                        <span
+                            id="pn-next-tip"
+                            role="tooltip"
+                            style={{
+                                position: "absolute", top: "calc(100% + 8px)", right: 0, zIndex: 60, pointerEvents: "none",
+                                display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 10px", borderRadius: 6,
+                                background: "#101B3B", color: "#FFFFFF", fontSize: 12, fontWeight: 500, lineHeight: 1.35,
+                                whiteSpace: "nowrap", boxShadow: "0 6px 18px rgba(16,27,59,0.28)", fontFamily: font,
+                            }}
+                        >
+                            <Lock size={12} style={{ color: "#F5B94A", flexShrink: 0 }} />
+                            Submit this problem to unlock Next
+                        </span>
+                    )}
+                </span>
                 {onSkip && (
                     <button
                         type="button"
