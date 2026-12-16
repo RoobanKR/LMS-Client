@@ -804,16 +804,19 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
   });
 
   // Tab switches already used in this attempt survive a reload, so reloading
-  // never resets the budget (same key as the You Do code editor test).
+  // never resets the budget (same key as the You Do code editor test). The
+  // server's count covers another device or a cleared browser.
   const secExerciseId = String((propExercise as any)?._id || urlExerciseId || '');
   const tabKey = !embedded && secExerciseId && attemptSession.attempt?.id ? `yd_tabs_${secExerciseId}_${attemptSession.attempt.id}` : '';
+  const serverTabSwitches = attemptSession.tabSwitchesAtOpen;
   useEffect(() => {
     tabKeyRef.current = tabKey;
     if (!tabKey) return;
     let saved = 0;
     try { saved = Number(localStorage.getItem(tabKey) || 0) || 0; } catch { /* ignore */ }
+    saved = Math.max(saved, serverTabSwitches);
     if (saved > secTabRef.current) { secTabRef.current = saved; setTabSwitchCount(saved); }
-  }, [tabKey, secTabRef]);
+  }, [tabKey, secTabRef, serverTabSwitches]);
   // The budget is used up (also right after a reload at the limit) → end it.
   useEffect(() => {
     if (secRunning && securityConfig.preventTabSwitch && tabSwitchCount > 0 && tabSwitchCount >= maxTabs) endByLimitRef.current(TAB_LIMIT);

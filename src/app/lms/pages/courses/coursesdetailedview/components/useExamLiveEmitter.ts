@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { getSocket } from "@/apiServices/socketClient";
 import { useAuthStore } from "@/stores/authStore";
-import { ASSESSMENT_TAB_SWITCH_EVENT, type AssessmentTabSwitchDetail } from "./YouDo/useAssessmentSecurity";
+import { ASSESSMENT_LOCK_DISABLED, ASSESSMENT_TAB_SWITCH_EVENT, type AssessmentTabSwitchDetail } from "./YouDo/useAssessmentSecurity";
 
 // The last tab switch sent, by its browser-event time: a page that mounts
 // this hook (or the security hook) twice still sends each switch once.
@@ -67,7 +67,9 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
       const d = (e as CustomEvent<AssessmentTabSwitchDetail>).detail;
       if (!d || d.stamp === lastTabSwitchStamp) return;
       lastTabSwitchStamp = d.stamp;
-      emit("student:tab_switch", { count: d.count, max: d.max, timestamp: Date.now() });
+      // lockDisabled: test mode — the server then counts the switch but
+      // doesn't end the attempt at the limit (Server utils/attemptSecurityEnd.js).
+      emit("student:tab_switch", { count: d.count, max: d.max, timestamp: Date.now(), lockDisabled: ASSESSMENT_LOCK_DISABLED });
     };
 
     socket.on("reconnect", onReconnect);

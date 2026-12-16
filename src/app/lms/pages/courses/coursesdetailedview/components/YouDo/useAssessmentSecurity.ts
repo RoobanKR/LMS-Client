@@ -169,7 +169,17 @@ interface UseAssessmentSecurityOptions {
    * submit the same attempt.
    */
   externalSecondsLeft?: number | null;
-  /** Called every time the tab-switch count increases. */
+  /**
+   * Tab switches the attempt had already used before this page opened
+   * (useAttemptSession.tabSwitchesAtOpen). The count goes on from here, so a
+   * reload doesn't give a fresh allowance. May arrive after the hook is active.
+   */
+  initialTabSwitches?: number;
+  /**
+   * Called every time the tab-switch count increases. Also called once, with
+   * no new switch, when `initialTabSwitches` is already at the limit, so the
+   * page ends the test the way it ends one at the limit.
+   */
   onTabSwitchViolation?: (count: number, max: number) => void;
   /** Called when the hook-owned timer expires. */
   onTimeUp?: () => void;
@@ -191,6 +201,7 @@ export function useAssessmentSecurity({
   durationMinutes,
   secondsUsed,
   externalSecondsLeft,
+  initialTabSwitches,
   onTabSwitchViolation,
   onTimeUp,
   onTimeWarning,
@@ -198,6 +209,8 @@ export function useAssessmentSecurity({
   const tabCountRef  = useRef(0);
   const timerRef     = useRef<NodeJS.Timeout | null>(null);
   const warnedRef    = useRef(false);
+  const usedUpFiredRef = useRef(false);
+  const tabSeed = Math.max(0, Math.floor(Number(initialTabSwitches) || 0));
 
   // Latest-value refs for callbacks — keep deps stable so effects don't restart
   const onTabSwitchRef  = useRef(onTabSwitchViolation);
@@ -330,6 +343,22 @@ export function useAssessmentSecurity({
     return () => document.removeEventListener('visibilitychange', handler);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive, config.preventTabSwitch, config.maxTabSwitches]);
+
+  // ── Switches used before this page opened (a reload) ──────────────────────
+  // Never lowers the count: switches made here since it opened stay counted.
+  useEffect(() => {
+    if (tabSeed > tabCountRef.current) tabCountRef.current = tabSeed;
+  }, [tabSeed]);
+
+  // Already at the limit when it opened: end the test the way the page ends
+  // one at the limit — once, and without counting (or sending) a new switch.
+  useEffect(() => {
+    if (!isActive || !config.preventTabSwitch || usedUpFiredRef.current) return;
+    const max = config.maxTabSwitches ?? 3;
+    if (tabSeed <= 0 || tabSeed < max) return;
+    usedUpFiredRef.current = true;
+    onTabSwitchRef.current?.(Math.max(tabCountRef.current, tabSeed), max);
+  }, [isActive, config.preventTabSwitch, config.maxTabSwitches, tabSeed]);
 
   // ── Countdown, mode A: the hook owns it ───────────────────────────────────
   // Only for pages with no timer of their own (currently the SQL/DB editor).

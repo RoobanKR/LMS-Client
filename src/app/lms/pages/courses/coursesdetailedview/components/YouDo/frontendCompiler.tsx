@@ -2,7 +2,7 @@
 import { getToken } from "@/lib/session";
 import { uploadRecordingToVps } from '@/lib/uploadRecording';
 import { applyFrontendLibraries, isBootstrapEnabled, BOOTSTRAP_LABEL } from "@/lib/frontendLibraries";
-import { useAttemptSession } from "./useAttemptSession";
+import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axios from 'axios';
@@ -1299,6 +1299,8 @@ console.log('Project utilities available at window.projectUtils');`,
   useAssessmentSecurity({
     config: (activeSecurity as any)._norm || normalizeSecurityConfig(security),
     isActive: isAssessmentMode && hasStarted,
+    // A reload carries on from the switches this attempt already used.
+    initialTabSwitches: attemptSession.tabSwitchesAtOpen,
     onTabSwitchViolation: (count, max) => {
       toast.warning(`⚠️ Tab switch ${count}/${max}`, { toastId: 'fc-tab-sw' });
       if (count >= max) handleTermination('Maximum tab switches exceeded', 'terminated');
@@ -1310,6 +1312,11 @@ console.log('Project utilities available at window.projectUtils');`,
     // only fires the warning — it must not submit a second time.
     externalSecondsLeft: timeLeft,
   });
+  // The page's own counter (the "Tab switches" badge) carries on too.
+  const tabSwitchesAtOpen = attemptSession.tabSwitchesAtOpen;
+  useEffect(() => {
+    if (tabSwitchesAtOpen > 0) setTabSwitchCount(c => Math.max(c, tabSwitchesAtOpen));
+  }, [tabSwitchesAtOpen]);
 
   // Helper function to get question ID
   const getQuestionId = useCallback(() => {
@@ -1634,6 +1641,16 @@ console.log('Project utilities available at window.projectUtils');`,
       console.error("Failed to mark exercise as completed:", err);
     }
   }, [isAssessmentMode, courseId, exerciseId, category, subcategory, cleanupAllMedia]);
+
+  // The server ended the attempt (a security limit this page's own count
+  // missed, or its time-up sweep): end it here too. The page's own submit
+  // leaves it `submitted`, so that never comes here.
+  const serverEnded = attemptSession.attempt?.status === 'terminated';
+  const serverEndText = serverEndMessage(attemptSession.attempt);
+  useEffect(() => {
+    if (!serverEnded || embedded || !isAssessmentMode || !hasStarted || isTerminated) return;
+    void handleTermination(serverEndText);
+  }, [serverEnded, serverEndText, embedded, isAssessmentMode, hasStarted, isTerminated, handleTermination]);
 
   // ── Face proctoring: warn on no-face / multiple persons, then auto-submit ──
   const _faceSec: any = (activeSecurity as any)._norm || normalizeSecurityConfig(security);

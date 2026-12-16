@@ -1,6 +1,6 @@
 "use client"
 import { getToken } from "@/lib/session";
-import { useAttemptSession } from "./useAttemptSession";
+import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react"
 import {
@@ -297,6 +297,8 @@ export default function SectionBasedTestPage({
     // Mode B), so the hook only fires the timeout warning — never a second
     // submit on top of the one the timers below already do.
     externalSecondsLeft: hasSectionDurations ? sectionTimeLeft : totalTimeLeft,
+    // A reload carries on from the switches this attempt already used.
+    initialTabSwitches: attemptSession.tabSwitchesAtOpen,
     // The parent terminates, not the children: child components suppress their
     // own tab handling while embedded, so without this nothing enforced the
     // limit on a section test.
@@ -494,6 +496,19 @@ export default function SectionBasedTestPage({
       setIsSubmitting(false)
     }
   }
+
+  // The server ended the attempt (a security limit this page's own count
+  // missed, or its time-up sweep): leave the test the way a submit does, so
+  // the list shows it done. The page's own submit leaves it `submitted`.
+  const serverEnded = attemptSession.attempt?.status === "terminated"
+  const serverEndText = serverEndMessage(attemptSession.attempt)
+  const serverEndHandledRef = useRef(false)
+  useEffect(() => {
+    if (!serverEnded || !isYouDo || !securityAgreed || serverEndHandledRef.current) return
+    serverEndHandledRef.current = true
+    toast.error(`${serverEndText} — your test has ended.`, { toastId: "sec-server-end" })
+    onSubmit({})
+  }, [serverEnded, serverEndText, isYouDo, securityAgreed, onSubmit])
 
   // ── Reopened attempt: same section, with the time that was left ──────────
   // The clock runs only while the test is open (useAttemptSession). Set once

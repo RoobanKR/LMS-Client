@@ -66,6 +66,18 @@ export interface AttemptShape {
   resumeState: ResumeState;
   resumeRequestedAt: string | null;
   resumeApprovedAt: string | null;
+  /** Tab switches the attempt has used so far, by the server's count
+   *  (ExamSession.tabSwitchCount — kept across reloads). */
+  tabSwitchCount?: number;
+  /** Set when the server ended the attempt while the page was open
+   *  (attempt:ended): what to tell the student, e.g. "Tab switch limit reached". */
+  endReason?: string;
+}
+
+/** Why the server ended an attempt, as the page tells the student. */
+export function serverEndMessage(a: Pick<AttemptShape, "terminationReason" | "endReason"> | null | undefined): string {
+  if (a?.endReason) return a.endReason;
+  return a?.terminationReason === "timer" ? "Time Limit Exceeded" : "This test was ended for a security reason";
 }
 
 export interface SavedAnswer {
@@ -116,6 +128,10 @@ export interface UseAttemptSessionResult {
   /** Seconds the attempt had already run when this page opened (0 on a first
    *  start). Pages that run their own timer start it at duration − this. */
   elapsedAtOpenSeconds: number;
+  /** Tab switches the attempt had already used when this page opened (0 on a
+   *  first start). Pages pass it to useAssessmentSecurity's
+   *  `initialTabSwitches`, so a reload doesn't give a fresh allowance. */
+  tabSwitchesAtOpen: number;
   timeLeftSeconds: number | null;  // null when the exercise has no timer
   hasTimer: boolean;
   netStatus: NetStatus;
@@ -207,6 +223,7 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   const [questionStatuses, setQuestionStatuses] = useState<QuestionStatusRich[]>([]);
   const [resumeQuestionId, setResumeQuestionId] = useState<string | null>(null);
   const [elapsedAtOpenSeconds, setElapsedAtOpenSeconds] = useState(0);
+  const [tabSwitchesAtOpen, setTabSwitchesAtOpen] = useState(0);
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0); // serverNow - clientNow
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number | null>(null);
   const [netStatus, setNetStatus] = useState<NetStatus>(
@@ -257,6 +274,8 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       const reopened = !!startResp.canResume && startResp.attempt?.status === "active";
       setResumeQuestionId(reopened ? startResp.attempt?.currentQuestionId || null : null);
       setElapsedAtOpenSeconds(reopened ? Math.max(0, Math.floor(Number(startResp.attempt?.elapsedSeconds) || 0)) : 0);
+      // The server counts every tab switch of the attempt, across reloads.
+      setTabSwitchesAtOpen(startResp.attempt?.status === "active" ? Math.max(0, Math.floor(Number(startResp.attempt?.tabSwitchCount) || 0)) : 0);
       setRequiresApproval(!!startResp.requiresApproval);
       setServerClockOffsetMs(new Date(startResp.serverNow).getTime() - Date.now());
 
@@ -375,16 +394,17 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
     const beat = async () => {
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       try {
-        const resp = await jsonFetch<{ remainingSeconds?: number | null; attemptStatus?: AttemptStatus }>(HEARTBEAT, {
+        const resp = await jsonFetch<{ remainingSeconds?: number | null; attemptStatus?: AttemptStatus; terminationReason?: TerminationReason }>(HEARTBEAT, {
           method: "PATCH",
           body: JSON.stringify({ exerciseId }),
         });
         if (stopped) return;
-        // Ended on the server (time up, a trainer, another tab): the pages
-        // watch attempt.status and close the test.
+        // Ended on the server (time up, a security limit, a trainer, another
+        // tab): the pages watch attempt.status and close the test.
         if (resp?.attemptStatus && resp.attemptStatus !== "active") {
           const ended = resp.attemptStatus;
-          setAttempt((prev) => (prev ? { ...prev, status: ended } : prev));
+          const why = resp.terminationReason;
+          setAttempt((prev) => (prev ? { ...prev, status: ended, terminationReason: why ?? prev.terminationReason } : prev));
           return;
         }
         if (typeof resp?.remainingSeconds === "number") {
@@ -688,9 +708,21 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
           // gates the student any more — when Start is offered, Start works.
           if (payload.resumeState) setRequiresApproval(false);
         };
+        // The server ended the attempt (a security limit the page's own count
+        // missed): at once, not at the next heartbeat. The pages watch
+        // attempt.status and close the test.
+        const onEnded = (payload: { attemptStatus?: AttemptStatus; terminationReason?: TerminationReason; reason?: string | null }) => {
+          const ended = payload?.attemptStatus && payload.attemptStatus !== "active" ? payload.attemptStatus : "terminated";
+          setAttempt((prev) => (prev && prev.status === "active"
+            ? { ...prev, status: ended, terminationReason: payload?.terminationReason ?? "security", endReason: payload?.reason || undefined }
+            : prev));
+        };
         sock.emit("student:join_attempt_room", { exerciseId });
         sock.on("attempt:resume_state", handler);
-        cleanup = () => { try { sock.off("attempt:resume_state", handler); } catch { /* */ } };
+        sock.on("attempt:ended", onEnded);
+        cleanup = () => {
+          try { sock.off("attempt:resume_state", handler); sock.off("attempt:ended", onEnded); } catch { /* */ }
+        };
       } catch (e) {
         // Socket unavailable — the /state poll on the ResumeGate is the fallback.
       }
@@ -700,13 +732,13 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
 
   const value: UseAttemptSessionResult = useMemo(() => ({
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
-    resumeQuestionId, elapsedAtOpenSeconds,
+    resumeQuestionId, elapsedAtOpenSeconds, tabSwitchesAtOpen,
     timeLeftSeconds, hasTimer, netStatus: authLost ? "unauthorized" : netStatus, queueCount: queueSize,
     saveAnswer, setCurrentQuestion, submit, flushPending, refresh: load, requestResume,
     notStarted: notStarted ? { startsAt: notStarted.startsAt } : null,
   }), [
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
-    resumeQuestionId, elapsedAtOpenSeconds,
+    resumeQuestionId, elapsedAtOpenSeconds, tabSwitchesAtOpen,
     timeLeftSeconds, hasTimer, netStatus, authLost, queueSize,
     saveAnswer, setCurrentQuestion, submit, flushPending, load, requestResume, notStarted,
   ]);

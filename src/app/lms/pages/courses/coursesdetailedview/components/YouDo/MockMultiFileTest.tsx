@@ -37,7 +37,7 @@ import { getToken } from "@/lib/session";
 import { API_ORIGIN } from "@/lib/apiBase";
 import MultiFileCodeEditor, { type FinalSubmitOutcome, type MultiFileExamHooks } from "../multi-file-code-editor";
 import { AUTH_LOST_EVENT } from "@/lib/tokenKeeper";
-import { useAttemptSession } from "./useAttemptSession";
+import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
 import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLED } from "./useAssessmentSecurity";
 import { useScreenRecording } from "./useScreenRecording";
 import { useFaceProctor } from "./useFaceProctor";
@@ -363,16 +363,19 @@ export default function MockMultiFileTest({
     },
   });
 
-  // After a reload: carry on from the switches already used in this attempt.
+  // After a reload: carry on from the switches already used in this attempt
+  // (the server's count covers another device or a cleared browser).
+  const serverTabSwitches = attempt.tabSwitchesAtOpen;
   useEffect(() => {
     if (!tabKey) return;
     let saved = 0;
     try { saved = Number(localStorage.getItem(tabKey) || 0) || 0; } catch { /* ignore */ }
+    saved = Math.max(saved, serverTabSwitches);
     if (saved > tabSwitchCount.current) {
       tabSwitchCount.current = saved;
       setTabSwitches(saved);
     }
-  }, [tabKey, tabSwitchCount]);
+  }, [tabKey, tabSwitchCount, serverTabSwitches]);
 
   // The budget is used up (also right after a reload at the limit) → end it.
   // Called through a ref: autoSubmit is a new function on every render (the
@@ -446,12 +449,14 @@ export default function MockMultiFileTest({
     if (attempt.timeLeftSeconds <= 0 && sec.autoSubmitOnTimeout !== false) void autoSubmit(TIME_UP);
   }, [running, attempt.hasTimer, attempt.timeLeftSeconds, sec.autoSubmitOnTimeout, autoSubmit]);
 
-  // The server closed the attempt (its own expiry sweep) → end here too.
+  // The server closed the attempt (its expiry sweep, or a security limit
+  // this page's own count missed) → end here too, with the server's reason.
+  const serverEndText = attempt.attempt?.terminationReason === "timer" ? TIME_UP : serverEndMessage(attempt.attempt);
   useEffect(() => {
     const st = attempt.attempt?.status;
     if (!running || !st || st === "active") return;
-    void autoSubmit(TIME_UP);
-  }, [running, attempt.attempt?.status, autoSubmit]);
+    void autoSubmit(st === "terminated" ? serverEndText : TIME_UP);
+  }, [running, attempt.attempt?.status, serverEndText, autoSubmit]);
 
   // A hand-in that has not reached the server tries again by itself: every
   // 15 s, as soon as the connection is back, and right after the student logs

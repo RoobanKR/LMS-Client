@@ -389,6 +389,11 @@ function getTestSubmissions(
       if (counter > 0) return counter
       const parentStatus = String(entry?.status || '').toLowerCase()
       if (parentStatus === 'completed' || parentStatus === 'submitted' || parentStatus === 'solved') return 1
+      // Ended by a security limit (tab switches, face detection) or time-up
+      // and locked (POST /exercise/lock, Server utils/attemptSecurityEnd.js):
+      // the attempt is over — done, never Start or Resume. An Unlock or a
+      // Retest sets the record back to in-progress.
+      if (parentStatus === 'terminated') return 1
       // A coordinator Unlock resets the attempt but KEEPS the previous answers
       // (with their submitted statuses) so the retake opens pre-filled. Those
       // must not count, or the row stays "Submitted" with no Start button —

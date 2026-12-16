@@ -2,7 +2,7 @@
 import { skillList } from '@/lib/skillLabels';
 import { exerciseLanguages } from '@/lib/codeLanguages';
 import { getToken } from "@/lib/session";
-import { useAttemptSession } from "./useAttemptSession";
+import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
 import { hostOf } from "@/lib/frameEmbed";
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react"
@@ -1162,6 +1162,8 @@ export default function CodeEditor({
         // This editor runs its own exercise-level countdown, so the hook only
         // fires the warning — the effect on exerciseTimeLeft owns the submit.
         externalSecondsLeft: exerciseTimeLeft,
+        // A reload carries on from the switches this attempt already used.
+        initialTabSwitches: attemptSession.tabSwitchesAtOpen,
         onTabSwitchViolation: (count, max) => {
             // Warn on every switch, not just the last one: terminating without
             // warning gave the student no chance to correct course.
@@ -2606,6 +2608,19 @@ export default function CodeEditor({
             console.error('Failed to lock exercise:', error);
         }
     }, [courseId, exercise, subcategory, securitySettings.screenRecordingEnabled, studentId]);
+
+    // The server ended the attempt (a security limit this page's own count
+    // missed, or its time-up sweep): end it here too. The page's own submit
+    // leaves it `submitted`, so that never comes here.
+    const serverEnded = attemptSession.attempt?.status === 'terminated';
+    const serverEndText = serverEndMessage(attemptSession.attempt);
+    useEffect(() => {
+        if (!serverEnded || embedded || !isAssessmentMode || !hasStarted || isTerminated) return;
+        // The page's own time-up hand-in is under way: it ends the test (and
+        // scores it), so a second, locking ending must not race it.
+        if (timeUpHandledRef.current) return;
+        void handleTermination(serverEndText, 'terminated');
+    }, [serverEnded, serverEndText, embedded, isAssessmentMode, hasStarted, isTerminated, handleTermination]);
 
     // Add this helper function to properly stop all recordings
     const stopAllRecordingsAndStreams = async () => {

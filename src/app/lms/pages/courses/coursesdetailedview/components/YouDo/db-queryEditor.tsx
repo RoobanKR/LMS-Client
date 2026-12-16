@@ -1,6 +1,6 @@
 "use client";
 import { getToken } from "@/lib/session";
-import { useAttemptSession } from "./useAttemptSession";
+import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useExamLiveEmitter } from "../useExamLiveEmitter"
@@ -943,6 +943,16 @@ export default function DBQueryEditorPage({
         } catch (e) { console.warn('SQL lock failed', e); }
     }, [courseId, exercise, category, subcategory]);
 
+    // The server ended the attempt (a security limit this page's own count
+    // missed, or its time-up sweep): end it here too. The page's own submit
+    // leaves it `submitted`, so that never comes here.
+    const serverEnded = attemptSession.attempt?.status === 'terminated';
+    const serverEndText = serverEndMessage(attemptSession.attempt);
+    useEffect(() => {
+        if (!serverEnded || embedded || !assessmentActive || !securityAgreed) return;
+        void terminateAssessment(serverEndText);
+    }, [serverEnded, serverEndText, embedded, assessmentActive, securityAgreed, terminateAssessment]);
+
     useAssessmentSecurity({
         config: securityConfig,
         isActive: assessmentActive && securityAgreed,
@@ -951,6 +961,8 @@ export default function DBQueryEditorPage({
         durationMinutes: (exercise as any)?.exerciseInformation?.totalDuration,
         // A reopened attempt counts down from the time it had left.
         secondsUsed: attemptSession.elapsedAtOpenSeconds,
+        // ...and from the tab switches it had already used.
+        initialTabSwitches: attemptSession.tabSwitchesAtOpen,
         onTabSwitchViolation: (count, max) => {
             toast.warning(`⚠️ Tab switch ${count}/${max}. Continued violations will end the test.`, { toastId: 'sql-tab' });
             if (count >= max) terminateAssessment('Maximum tab switches exceeded');
