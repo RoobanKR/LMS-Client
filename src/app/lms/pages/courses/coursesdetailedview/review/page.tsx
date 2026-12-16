@@ -3,11 +3,13 @@
 // ════════════════════════════════════════════════════════════════════════════
 // Student › Review my answers (new tab from ⋮ on a submitted exercise).
 // ----------------------------------------------------------------------------
-// Read-only: the questions and the student's own submitted answers — no marks,
-// results, feedback, test cases or solution. The list stashed the exercise and
-// the student's answers (reviewData.openStudentReview); without that stash
-// (another browser, a bookmark) the student's own course payload is loaded and
-// searched instead. A You Do test's review opens once nobody can still write it.
+// Read-only, laid out like the trainer's review console: the questions and the
+// student's own submitted answers, and — while Course Setup › Student view ›
+// View grade is on — the marks and test results. Never feedback or the
+// solution. The list stashed the exercise and the student's answers
+// (reviewData.openStudentReview); without that stash (another browser, a
+// bookmark) the student's own course payload is loaded and searched instead.
+// A You Do test's review opens once nobody can still write it.
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, { Suspense, useEffect, useState } from "react"
@@ -58,11 +60,15 @@ function ReviewPage() {
   const qSubcategory = sp.get("subcategory") || ""
   const [data, setData] = useState<StudentReviewStash | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Course Setup › Student view › View grade: marks and test results.
+  const [showGrades, setShowGrades] = useState(true)
 
   useEffect(() => {
     let cancelled = false
     const stash = readReviewStash(exerciseId)
-    if (!studentViewFor(courseId || stash?.context?.courseId).reviewAnswers) { setError(REVIEW_OFF); return }
+    const view = studentViewFor(courseId || stash?.context?.courseId)
+    if (!view.reviewAnswers) { setError(REVIEW_OFF); return }
+    setShowGrades(view.viewGrade)
     if (stash) { setData(stash); return }
     if (!exerciseId || !courseId) { setError("This review link is incomplete. Open Review again from your course."); return }
     ;(async () => {
@@ -77,6 +83,7 @@ function ReviewPage() {
         if (!hit) throw new Error("not found")
         const answers = ownAnswersInCourse(course, courseId, currentUserId())
         if (cancelled) return
+        if (course) setShowGrades(studentViewOf(course).viewGrade)
         setData({
           v: 1,
           savedAt: Date.now(),
@@ -138,6 +145,7 @@ function ReviewPage() {
       answerEntries={data.answerEntries}
       context={data.context}
       lockedUntilMs={opensAt != null && Date.now() < opensAt ? opensAt : null}
+      showGrades={showGrades}
       onClose={close}
     />
   )

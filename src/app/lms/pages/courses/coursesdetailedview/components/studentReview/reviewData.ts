@@ -6,7 +6,10 @@
 // After a student submits, the We Do practical / You Do practice rows and the
 // You Do assessment cards offer ⋮ › "Review my answers": a read-only copy of
 // the questions and what the student handed in (code, MCQ choices, uploads,
-// written pages). No marks, results, feedback, test cases or solutions.
+// written pages), laid out like the trainer's review console. The marks and
+// test results show only while the course's Student view › View grade is on;
+// feedback and the reference solution never do, and a hidden test case keeps
+// its input and output hidden.
 //
 // Everything comes from the student's own course payload
 // (/getAll/courses-data/:courseId already holds the exercise and the caller's
@@ -17,6 +20,16 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 import { classCloseMs, resumeDeadlineMs } from "../YouDo/resumeWindow"
+import { buildAiTestResultState } from "../lib/aiTestResult"
+import type { TestResultCase, TestResultState } from "../multi-file/BottomPanel"
+import type { TermLine } from "../multi-file/RunTerminal"
+import {
+  getDynamicExerciseTotal, getQuestionMaxScore, submissionRank, submissionRecency,
+} from "@/app/lms/pages/courses/liveDashboard/utils/computeStudentMarks"
+
+/** A stored record as the payload hands it over (exercise, question, answer). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Loose = Record<string, any>
 
 export const REVIEW_STASH_PREFIX = "student_review_"
 export const REVIEW_PAGE = "/lms/pages/courses/coursesdetailedview/review"
@@ -55,8 +68,17 @@ export interface ReviewAnswer {
   files: ReviewFile[]
   othersFiles: { name: string; url: string; mimeType: string }[]
   notionPages?: any
+  /** The graded copy's status ("evaluated" = the trainer saved a mark). */
   status: string
   submittedAt?: string
+  /** The mark saved with the answer (auto-graded or the trainer's). */
+  score: number | null
+  /** MCQ: right or wrong. */
+  isCorrect?: boolean | null
+  /** The stored grading: test cases or AI. */
+  evaluationBreakdown?: Loose
+  /** What the program printed, saved at submit. */
+  runOutput?: Loose
 }
 
 export type ReviewQuestionKind = "code" | "mcq" | "others"
@@ -147,6 +169,17 @@ function pickWork(entries: any[], questionId: string): any | null {
   return byNewest.find(hasWork) || byNewest[0]
 }
 
+/** The copy that carries the mark: evaluated > solved > submitted > attempted,
+ *  newest first (as the trainer's console reads it). */
+function pickGraded(entries: Loose[], questionId: string): Loose | null {
+  const copies: Loose[] = []
+  entries.forEach((e) => (Array.isArray(e?.questions) ? e.questions : []).forEach((q: Loose) => {
+    if (idOf(q?.questionId) === questionId) copies.push(q)
+  }))
+  if (!copies.length) return null
+  return [...copies].sort((a, b) => submissionRank(b) - submissionRank(a) || submissionRecency(b).localeCompare(submissionRecency(a)))[0]
+}
+
 const ext = (name: string) => (name.split(".").pop() || "").toLowerCase()
 const BY_EXT: Record<string, string> = {
   java: "java", py: "python", js: "javascript", jsx: "javascript", mjs: "javascript", ts: "typescript", tsx: "typescript",
@@ -205,6 +238,8 @@ export function buildReviewItems(exercise: any, answerEntries: any[]): ReviewIte
   const answerFor = (q: any): ReviewAnswer | null => {
     const sub = pickWork(answerEntries, idOf(q._id))
     if (!sub) return null
+    const graded = pickGraded(answerEntries, idOf(q._id)) || sub
+    const score = graded.score ?? sub.score
     return {
       questionId: idOf(q._id),
       codeAnswer: typeof sub.codeAnswer === "string" ? sub.codeAnswer : "",
@@ -212,8 +247,12 @@ export function buildReviewItems(exercise: any, answerEntries: any[]): ReviewIte
       files: filesOf(sub),
       othersFiles: Array.isArray(sub.othersFiles) ? sub.othersFiles.filter((f: any) => f && f.url) : [],
       notionPages: sub.notionPages,
-      status: String(sub.status || ""),
+      status: String(graded.status || sub.status || ""),
       submittedAt: sub.submittedAt || sub.updatedAt,
+      score: score == null || score === "" || Number.isNaN(Number(score)) ? null : Number(score),
+      isCorrect: sub.isCorrect ?? graded.isCorrect ?? null,
+      evaluationBreakdown: sub.evaluationBreakdown || graded.evaluationBreakdown,
+      runOutput: sub.runOutput,
     }
   }
   const items = all.map((q) => {
@@ -227,6 +266,134 @@ export function buildReviewItems(exercise: any, answerEntries: any[]): ReviewIte
     if (got.length) return got
   }
   return items
+}
+
+// ─── Marks, test results, program output ────────────────────────────────────
+
+/** The exercise as the mark helpers read it: section questions included. */
+const withAllQuestions = (exercise: Loose) => ({ ...exercise, questions: questionsOf(exercise) })
+
+/** A question's full marks (the Live Dashboard's and the trainer's rules). */
+export function questionMaxMarks(exercise: Loose, q: Loose): number {
+  return getQuestionMaxScore(withAllQuestions(exercise), q)
+}
+
+/** Does this exercise record marks at all? */
+export function isGradedExercise(exercise: Loose): boolean {
+  return exercise?.isGraded !== false && getDynamicExerciseTotal(withAllQuestions(exercise)) > 0
+}
+
+/** The student's mark for one question: an MCQ by its key, anything else as saved. */
+export function questionMark(exercise: Loose, item: ReviewItem): { earned: number; max: number } {
+  const max = questionMaxMarks(exercise, item.question)
+  const a = item.answer
+  if (!a) return { earned: 0, max }
+  if (a.status !== "evaluated" && item.kind === "mcq") return { earned: a.isCorrect ? max : 0, max }
+  return { earned: Math.min(Number(a.score) || 0, max), max }
+}
+
+/** The Overall Marks ring: the questions this student got, against the exercise total. */
+export function overallMarks(exercise: Loose, items: ReviewItem[]): { earned: number; total: number; attempted: boolean } {
+  const total = getDynamicExerciseTotal(withAllQuestions(exercise))
+  const attempted = items.some((it) => {
+    const a = it.answer
+    return !!a && (hasWork(a) || a.isCorrect != null || a.status === "evaluated" || (Number(a.score) || 0) > 0)
+  })
+  const earned = attempted ? items.reduce((sum, it) => sum + questionMark(exercise, it).earned, 0) : 0
+  return { earned: Math.round(earned * 100) / 100, total, attempted }
+}
+
+/**
+ * The stored grading as the Test Result panel shows it. Hidden cases open as
+ * they did after Submit: once every visible case passed, one at a time up to
+ * the first that failed; the rest stay hidden (pass / fail only).
+ */
+export function testResultOf(exercise: Loose, item: ReviewItem): TestResultState | null {
+  const bd = item.answer?.evaluationBreakdown
+  if (!bd) return null
+  const maxMarks = questionMaxMarks(exercise, item.question)
+  const score = Number(item.answer?.score) || 0
+  if (bd.method === "ai" && bd.ai) return buildAiTestResultState({ ai: bd.ai, score, maxMarks })
+  if (bd.method !== "testcase" || !bd.testcase) return null
+  const qCases: Loose[] = Array.isArray(item.question?.testCases) ? item.question.testCases : []
+  const raw: Loose[] = Array.isArray(bd.testcase.cases) ? bd.testcase.cases : []
+  let unlockNext = raw.filter((c) => !c?.hidden).every((c) => !!c?.passed)
+  const cases: TestResultCase[] = raw.map((c) => {
+    const index = Number(c?.index ?? 0)
+    const passed = !!c?.passed
+    const src = qCases[index] || {}
+    const extra = c?.notRun ? { notRun: true } : {}
+    if (!c?.hidden) {
+      return {
+        index, hidden: false, passed, unlocked: true, runtimeMs: null, ...extra,
+        input: String(c?.input || src.input || ""),
+        expectedOutput: String(c?.expectedOutput || src.expectedOutput || ""),
+        actualOutput: String(c?.actualOutput ?? ""),
+        errorMessage: c?.errorMessage,
+      } as TestResultCase
+    }
+    const unlocked = unlockNext
+    if (unlocked && !passed) unlockNext = false
+    return {
+      index, hidden: true, passed, unlocked, runtimeMs: null, ...extra,
+      input: unlocked ? String(c?.input ?? "") : "",
+      expectedOutput: unlocked ? String(c?.expectedOutput ?? "") : "",
+      actualOutput: unlocked ? String(c?.actualOutput ?? "") : "",
+      errorMessage: unlocked ? c?.errorMessage : undefined,
+    } as TestResultCase
+  })
+  const passed = typeof bd.testcase.passed === "number" ? bd.testcase.passed : cases.filter((c) => c.passed).length
+  const total = typeof bd.testcase.total === "number" ? bd.testcase.total : cases.length
+  return {
+    status: total > 0 && passed === total ? "accepted" : passed === 0 ? "wrong-answer" : "partial",
+    cases, passedCount: passed, totalCount: total, score, maxMarks,
+  }
+}
+
+const TERM_KINDS = new Set(["stdout", "stderr", "system", "error", "success", "info", "stdin"])
+
+/** What the program printed, saved with the answer at submit, for the Console. */
+export function runOutputLines(answer: ReviewAnswer | null): TermLine[] {
+  const out: TermLine[] = []
+  const add = (kind: string, text: string) =>
+    out.push({ id: `r${out.length}`, kind: (TERM_KINDS.has(kind) ? kind : "stdout") as TermLine["kind"], text: text.replace(/\n$/, "") })
+  const ro = answer?.runOutput
+  if (ro && Array.isArray(ro.lines) && ro.lines.length) {
+    const when = ro.ranAt
+      ? new Date(ro.ranAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" })
+      : ""
+    add("system", ro.source === "auto"
+      ? `Output of your submitted code, run once with the sample input${when ? ` · ${when}` : ""}`
+      : `Output of your last run before submitting${when ? ` · ${when}` : ""}`)
+    if (ro.stale) add("info", "The code was changed after this run, so this output may not match the submitted code.")
+    if (ro.source === "auto" && ro.stdin) {
+      add("system", "Input:")
+      String(ro.stdin).split("\n").forEach((l) => add("stdin", l))
+      add("system", "Output:")
+    }
+    // A live console saved its output in pieces: join them back into lines.
+    let buf: { kind: string; text: string } | null = null
+    const flush = () => {
+      if (!buf) return
+      const { kind, text } = buf
+      const parts = text.split("\n")
+      parts.forEach((l, i) => { if (i < parts.length - 1 || l) add(kind, l) })
+      buf = null
+    }
+    for (const l of ro.lines) {
+      const kind = String(l?.kind || "stdout")
+      const text = String(l?.text ?? "")
+      if (l?.inline) {
+        if (buf && buf.kind === kind) buf.text += text
+        else { flush(); buf = { kind, text } }
+      } else { flush(); add(kind, text) }
+    }
+    flush()
+    if (ro.truncated) add("info", "… output trimmed.")
+  } else {
+    add("info", answer && hasWork(answer) ? "No program output was saved with this answer." : "Nothing was handed in for this question.")
+  }
+  return out
 }
 
 /** When the student last handed this in. */
@@ -265,11 +432,12 @@ const pick = (o: any, keys: string[]) => {
   return out
 }
 
-/** A question with only what the review shows: never solutions, test cases,
- *  correct options, expected answers or marks. */
+/** A question with only what the review shows: never solutions, correct
+ *  options, expected answers or a hidden test case's input and output. */
 export function trimQuestion(q: any): any {
   const out = pick(q, [
     "_id", "questionType", "sequence", "sectionId", "title", "description", "sampleInput", "sampleOutput", "constraints",
+    "difficulty", "mcqQuestionDifficulty", "score", "points", "mcqQuestionScore",
     "isDatabase", "databaseType", "codeSetupLanguage",
     "mcqQuestionTitle", "mcqQuestionDescription", "mcqQuestionType",
     "mcqQuestionImageUrl", "mcqQuestionImageAlignment", "mcqQuestionImageSizePercent",
@@ -280,14 +448,19 @@ export function trimQuestion(q: any): any {
   if (Array.isArray(q?.mcqQuestionOptions)) out.mcqQuestionOptions = q.mcqQuestionOptions.map((o: any) => pick(o, ["_id", "text", "imageUrl"]))
   if (Array.isArray(q?.matchingPairs)) out.matchingPairs = q.matchingPairs.map((p: any) => pick(p, ["_id", "left"]))
   if (Array.isArray(q?.orderingItems)) out.orderingItems = q.orderingItems.map((it: any) => pick(it, ["_id", "text"]))
+  if (Array.isArray(q?.testCases)) {
+    out.testCases = q.testCases.map((tc: Loose) => (tc?.isHidden
+      ? { isHidden: true, input: "", expectedOutput: "" }
+      : { ...pick(tc, ["input", "expectedOutput", "explanation"]), isHidden: false }))
+  }
   return out
 }
 
 export function trimExercise(ex: any): any {
   return {
-    ...pick(ex, ["_id", "exerciseType", "isSectionBased", "availabilityPeriod", "questionConfiguration"]),
+    ...pick(ex, ["_id", "exerciseType", "isSectionBased", "availabilityPeriod", "questionConfiguration", "scoreSettings", "isGraded", "evaluationMethod"]),
     exerciseInformation: pick(ex?.exerciseInformation, [
-      "exerciseId", "exerciseName", "exerciseLevel", "totalDuration", "isTimeBased", "selectedModule", "selectedLanguages", "testType",
+      "exerciseId", "exerciseName", "exerciseLevel", "totalDuration", "isTimeBased", "selectedModule", "selectedLanguages", "testType", "totalMarks",
     ]),
     programmingSettings: pick(ex?.programmingSettings, ["selectedModule", "selectedLanguages"]),
     questions: (Array.isArray(ex?.questions) ? ex.questions : []).map(trimQuestion),
@@ -298,12 +471,16 @@ export function trimExercise(ex: any): any {
   }
 }
 
-/** An answer record with only the student's work: no marks, feedback or results. */
+/** An answer record with the student's work, its mark, its stored grading and
+ *  program output: no feedback. */
 export function trimAnswerEntry(e: any): any {
   return {
     ...pick(e, ["exerciseId", "testSubmissions", "lastTestSubmittedAt", "updatedAt", "status"]),
     questions: (Array.isArray(e?.questions) ? e.questions : []).map((q: any) => ({
-      ...pick(q, ["questionId", "codeAnswer", "language", "othersFiles", "notionPages", "status", "submittedAt", "updatedAt"]),
+      ...pick(q, [
+        "questionId", "codeAnswer", "language", "othersFiles", "notionPages", "status", "submittedAt", "updatedAt", "evaluatedAt",
+        "score", "isCorrect", "evaluationBreakdown", "runOutput",
+      ]),
       files: (Array.isArray(q?.files) ? q.files : []).map((f: any) => pick(f, ["path", "filename", "content", "language", "isEntryPoint"])),
     })),
   }

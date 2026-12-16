@@ -64,6 +64,11 @@ interface CodeWorkspaceProps {
   editorHeight: number;
   expanded: boolean;
   onToggleExpand: () => void;
+
+  /** Which tabs, and their labels (the student's review has no Solution). */
+  tabs?: { id: CodeTabId; label: string }[];
+  /** What the code pane says when there is no code. */
+  noCode?: { title: string; hint: string };
 }
 
 // The Test Result panel's width is the trainer's — dragged, then remembered
@@ -130,6 +135,8 @@ export default function CodeWorkspace({
   editorHeight,
   expanded,
   onToggleExpand,
+  tabs,
+  noCode = { title: "No code submitted", hint: "The student has not submitted any code for this question yet." },
 }: CodeWorkspaceProps) {
   // DOMPurify touches `window`, so keep the raw string until the client mounts.
   const [mounted, setMounted] = useState(false);
@@ -211,7 +218,7 @@ export default function CodeWorkspace({
 
   return (
     <section className="flex flex-none flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
-      <CodeTabs active={activeTab} onChange={onTabChange} />
+      <CodeTabs active={activeTab} onChange={onTabChange} tabs={tabs} />
 
       {activeTab === "editor" && (
         <>
@@ -380,10 +387,10 @@ export default function CodeWorkspace({
                 <Code className="h-6 w-6 text-[#6C8099]" />
               </span>
               <span className="text-[13.5px] font-semibold text-[#A9BBCE]">
-                No code submitted
+                {noCode.title}
               </span>
               <span className="max-w-[340px] text-[12.5px] font-medium text-[#6C8099]">
-                The student has not submitted any code for this question yet.
+                {noCode.hint}
               </span>
             </div>
           )}
@@ -461,7 +468,7 @@ export default function CodeWorkspace({
                         Input
                       </dt>
                       <dd className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] text-[#39496B]">
-                        {tc.input || "—"}
+                        {tc.input || (tc.isHidden ? "Hidden" : "—")}
                       </dd>
                     </div>
                     <div className="min-w-0 px-3 py-2">
@@ -469,7 +476,7 @@ export default function CodeWorkspace({
                         Expected Output
                       </dt>
                       <dd className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] text-[#39496B]">
-                        {tc.expectedOutput || "—"}
+                        {tc.expectedOutput || (tc.isHidden ? "Hidden" : "—")}
                       </dd>
                     </div>
                   </dl>

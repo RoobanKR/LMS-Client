@@ -198,6 +198,13 @@ function CaseDetailDialog({
           </button>
         </div>
         <div className="flex flex-col gap-3 overflow-y-auto p-4">
+          {/* A hidden case not yet revealed (the student's own review): pass / fail only. */}
+          {c.hidden && c.unlocked === false ? (
+            <p className="m-0 flex items-center gap-2 text-[12.5px] font-medium text-[#66789C]">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              This is a hidden test case: its input and output are not shown.
+            </p>
+          ) : (<>
           <DetailBlock label="Input" value={c.input} />
           <DetailBlock label="Expected output" value={c.expectedOutput} />
           {ai
@@ -206,6 +213,7 @@ function CaseDetailDialog({
               ? <p className="m-0 text-[12.5px] font-medium text-[#66789C]">{NOT_RUN_NOTE}</p>
               : <DetailBlock label="Student output" value={c.actualOutput} tone={c.passed ? "ok" : "bad"} />}
           {c.errorMessage && <DetailBlock label="Error" value={c.errorMessage} tone="bad" />}
+          </>)}
         </div>
       </div>
     </div>
