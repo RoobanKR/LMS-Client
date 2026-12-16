@@ -103,8 +103,9 @@ export default function MockMultiFileTest({
   // the editor is covered and frozen at once and violations stop counting,
   // while the answer is handed in behind the cover.
   const [ending, setEnding] = useState<string | null>(null);
-  // Fullscreen is required and the page is out of it (held Esc, a tab
-  // switch): the test takes no input until it is back in.
+  // Fullscreen is required and the page is out of it (a held Esc, Firefox, an
+  // http address): the "Fullscreen required" box covers the test until it is
+  // back in.
   const [fsLost, setFsLost] = useState(false);
   const autoReasonRef = useRef<string | null>(null);
   const endingRef = useRef(false);
@@ -387,13 +388,14 @@ export default function MockMultiFileTest({
   }, [running, sec.preventTabSwitch, tabSwitches, maxTabs]);
 
   // Fullscreen required: the test stays in fullscreen until it is handed in.
-  //  • Esc belongs to the page (Keyboard Lock), so pressing it no longer
-  //    leaves fullscreen. Chrome / Edge on https only; the browser itself
-  //    still lets the student out by holding Esc for 2 seconds.
-  //  • Out of fullscreen anyway there is no cover or button: the next click
-  //    or key anywhere takes the test straight back into fullscreen and does
-  //    nothing else, and the editor takes no input until it is back (a
-  //    browser enters fullscreen only from a click or a key press).
+  //  • Esc belongs to the page (Keyboard Lock), so pressing it does not leave
+  //    fullscreen. Chrome / Edge on https only: the browser itself still lets
+  //    the student out by holding Esc for 2 seconds, and Firefox and http
+  //    addresses have no lock at all.
+  //  • Out of fullscreen anyway, the "Fullscreen required" box covers the
+  //    test and the editor takes no input. Its button, or any real key, takes
+  //    the test back into fullscreen (a browser enters fullscreen only from a
+  //    click or a key press).
   useEffect(() => {
     if (!running || !sec.requireFullscreen) { setFsLost(false); return; }
     const check = () => setFsLost(!document.fullscreenElement);
@@ -426,7 +428,7 @@ export default function MockMultiFileTest({
   useEffect(() => {
     if (!fsBack) return;
     // Keys: swallowed, and any real key (not Esc, a modifier or a held key)
-    // goes back into fullscreen. Clicks land on the layer rendered below.
+    // goes back into fullscreen. Clicks go to the box's button below.
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -738,16 +740,18 @@ export default function MockMultiFileTest({
           )}
         </>,
       )}
-      {/* Out of fullscreen: an invisible layer over everything (the editor's
-          drawers and dialogs too). Its click only goes back into fullscreen. */}
-      {fsBack && (
-        <div
-          aria-hidden="true"
-          data-fullscreen-return=""
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); backToFullscreen(true); }}
-          onContextMenu={(e) => e.preventDefault()}
-          style={{ position: "fixed", inset: 0, zIndex: 2147483646, background: "transparent", cursor: "default" }}
-        />
+      {/* Out of fullscreen: the "Fullscreen required" box. */}
+      {fsBack && cover(
+        <>
+          <Monitor size={30} style={{ color: "#F97316", margin: "0 auto 12px" }} />
+          <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>Fullscreen required</h3>
+          <p style={{ fontSize: 13, color: "#475467", marginTop: 8, lineHeight: 1.6 }}>
+            This test runs in fullscreen. Go back to fullscreen to continue.
+          </p>
+          <button type="button" onClick={() => backToFullscreen(true)} style={{ marginTop: 16, padding: "10px 18px", borderRadius: 6, border: "none", background: "#F97316", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+            Return to fullscreen
+          </button>
+        </>,
       )}
     </div>
   );
