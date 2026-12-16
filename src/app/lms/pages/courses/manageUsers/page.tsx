@@ -2,13 +2,13 @@
 
 // Manage Users — proctor view for a single You_Do assessment.
 //
-// The LOOK is a mirror of User Management (/lms/pages/usermanagement): same
-// slim heading, same compact `h-9` search + Filter toolbar, same inline
-// expanding filter panel + removable chip strip, same table metrics
-// (h-9 header on bg-canvas / h-12 body rows, sticky header, hover fill), same
-// StatusPill for status, same `bg-brand-strong text-white` primary button and
-// `border-hairline-strong bg-surface` secondary buttons, same shared
-// TableFooter for pagination. Nothing about the underlying flow changed —
+// The LOOK is a mirror of User Management (/lms/pages/usermanagement):
+// PageHeader-style title with the test-wide actions on the right (Reports ·
+// Message All · Live Screens), the segmented tab strip, the shared
+// OverviewTiles count tiles (Total / Not started / In progress / Completed —
+// each tile is the Status filter), the compact `h-8` search toolbar with a
+// Batch dropdown, the same table metrics (h-9 header on bg-canvas, sticky
+// header, hover fill), StatusPill for status, and the shared TableFooter. Nothing about the underlying flow changed —
 // this remains the retest / live-controls surface it was: Reports, Message
 // All, Live Screens, per-row Check Answer / Send Message / Unlock, and a
 // second "Request List" tab for retest requests.
@@ -29,7 +29,13 @@ import {
   ArrowLeft, Users, ClipboardList, MoreVertical, Lock, X, AlertTriangle,
   Search, RefreshCw, CheckCircle, Send, MonitorPlay, ClipboardCheck,
   MessageSquare, Info, Loader2, FileText, RotateCcw, SearchX,
+  ChevronDown, Layers, CircleCheck, CircleDashed, Timer, CalendarClock,
 } from "lucide-react";
+import {
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel,
+  DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { OverviewTiles, type OverviewTile } from "@/app/lms/shared/listing/OverviewTiles";
 import { retestApi, type RetestRequestRecord, type EnrolledStudent } from "@/app/lms/pages/courses/coursesdetailedview/api/retest";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { exerciseApi } from "@/app/lms/pages/courses/api/exercise";
@@ -64,9 +70,18 @@ const toLocalInput = (d: Date): string => {
 // Row status (./attemptStatus) → StatusPill tone + label.
 const STATUS_PILL: Record<RowStatus, { tone: StatusPillTone; label: string }> = {
   completed:   { tone: "success", label: "Completed" },
-  in_progress: { tone: "brand",   label: "In Progress" },
+  in_progress: { tone: "info",    label: "In Progress" },
   not_started: { tone: "neutral", label: "Not Started" },
 };
+
+// The count tiles above the list — the same OverviewTiles Client Management,
+// Feedback and Attendance carry. Each tile is the Status filter.
+const STATUS_TILES: Omit<OverviewTile<"all" | RowStatus>, "value">[] = [
+  { key: "all",         label: "Total students", icon: Users,        chip: "bg-brand-wash text-brand-strong",  tint: "#fff4e9", tintOn: "#ffe7d2", ring: "#c2540f" },
+  { key: "not_started", label: "Not started",    icon: CircleDashed, chip: "bg-ink-100 text-subtle",           tint: "#f3f4f6", tintOn: "#e5e7eb", ring: "#6b7280" },
+  { key: "in_progress", label: "In progress",    icon: Timer,        chip: "bg-blue-50 text-blue-600",         tint: "#edf5ff", tintOn: "#dbeafe", ring: "#2563eb" },
+  { key: "completed",   label: "Completed",      icon: CircleCheck,  chip: "bg-emerald-50 text-emerald-600",   tint: "#e6f7f0", tintOn: "#d0efe2", ring: "#059669" },
+];
 
 // "11 Dec, 02:30 pm" — the unlock-window note under a row's status.
 const formatShort = (d?: string | null): string => {
@@ -309,21 +324,21 @@ function emitWithAck(event: string, payload: Record<string, any>) {
 
 // ─── Status filter options ────────────────────────────────────────────────────
 // The same three statuses the table shows (./attemptStatus).
+// Set from the count tiles above the list.
 type StatusFilterValue = "all" | RowStatus;
-const STATUS_FILTER_OPTIONS: { value: StatusFilterValue; label: string }[] = [
-  { value: "all",          label: "All statuses" },
-  { value: "not_started",  label: "Not Started" },
-  { value: "in_progress",  label: "In Progress" },
-  { value: "completed",    label: "Completed"   },
-];
 
 // Batch filter value for students who are on no batch of the course.
 const NO_BATCH = "__no_batch__";
 
-const FILTER_SELECT =
-  "h-9 w-auto min-w-[140px] max-w-[200px] pl-3 pr-8 rounded-control border border-hairline-strong bg-surface text-sm text-body focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150";
-// A dropdown with a filter set reads as on, like the old Filter button did.
-const FILTER_ON = "border-brand text-brand-strong bg-brand-wash";
+// Toolbar controls — the h-8 / text-xs metrics of User Management's toolbar.
+const TOOL_BTN =
+  "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-hairline-strong bg-surface text-xs font-medium text-body hover:bg-row-hover hover:text-heading transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25";
+// A control with a filter set reads as on, like User Management's Filter.
+const TOOL_BTN_ON =
+  "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-brand bg-brand-wash text-xs font-medium text-brand-strong transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25";
+// Header actions — PageHeader's h-9 buttons.
+const HEAD_BTN =
+  "inline-flex items-center gap-1.5 h-9 px-3 rounded-control border border-hairline-strong bg-surface text-sm font-medium text-body shadow-xs hover:bg-row-hover hover:text-heading transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25";
 
 // The Live Dashboard's socket events that can move a row (see the effect in
 // ManageUsersInner). `dashboard:student_reset` comes from Unlock.
@@ -332,6 +347,7 @@ type StudentJoinedEvent = LiveEvent & { id?: string };
 
 // One empty list for "not loaded yet", so memos keyed on it stay put.
 const NO_STUDENTS: EnrolledStudent[] = [];
+const NO_REQUESTS: RetestRequestRecord[] = [];
 
 // setTimeout fires at once past ~24.8 days; a far-off flip is re-checked hourly.
 const MAX_WAIT_MS = 60 * 60 * 1000;
@@ -343,11 +359,13 @@ const PAGE_SIZE = 10;
 // ─── Shared column widths (Users List table) ─────────────────────────────────
 // `table-layout: fixed`, percentages sum to 100. Same shape as User
 // Management's UsersTable: checkbox column dropped (no bulk actions here),
-// Actions column matches the same 8% kebab slot.
+// Actions column matches the same 8% kebab slot. Status sits left, next to
+// the student, so a row reads in one sweep.
 const USERS_COL = {
-  user:    "w-[32%] pl-4 sm:pl-5 pr-3 text-left",
-  email:   "w-[36%] px-3 text-left",
-  status:  "w-[24%] px-3 text-right whitespace-nowrap",
+  user:    "w-[30%] pl-4 sm:pl-5 pr-3 text-left",
+  email:   "w-[28%] px-3 text-left",
+  batch:   "w-[16%] px-3 text-left",
+  status:  "w-[18%] px-3 text-left whitespace-nowrap",
   actions: "w-[8%]  pl-2 pr-4 sm:pr-5 text-right",
 };
 
@@ -364,7 +382,7 @@ const REQ_COL = {
 
 const HEAD_CELL =
   "h-9 text-xs font-semibold uppercase tracking-wider text-subtle align-middle bg-canvas border-b border-hairline whitespace-nowrap";
-const BODY_CELL = "h-12 align-middle";
+const BODY_CELL = "h-14 align-middle";
 
 // ─── Main inner component ─────────────────────────────────────────────────────
 function ManageUsersInner() {
@@ -428,7 +446,7 @@ function ManageUsersInner() {
     refetchOnWindowFocus: false,
   });
   const students = studentsQuery.data ?? NO_STUDENTS;
-  const requests = requestsQuery.data ?? [];
+  const requests = requestsQuery.data ?? NO_REQUESTS;
   // Only show the loader on the FIRST fetch (no data yet). Background
   // refetches keep the previous rows on screen — no spinner flicker.
   const loadingStudents = studentsQuery.isPending;
@@ -598,12 +616,11 @@ function ManageUsersInner() {
     }
   };
 
-  const filteredStudents = useMemo(() => {
+  // Batch + search first: the count tiles count this set, so they always
+  // say how the picked batch is doing. Then the Status tile narrows it.
+  const scopedStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
     let rows = students;
-    if (statusFilter !== "all") {
-      rows = rows.filter(s => statusOf.get(s._id)?.status === statusFilter);
-    }
     if (batchFilter !== "all") {
       rows = rows.filter(s => batchFilter === NO_BATCH
         ? !(s.batches || []).length
@@ -615,7 +632,32 @@ function ManageUsersInner() {
       );
     }
     return rows;
-  }, [students, search, statusFilter, batchFilter, statusOf]);
+  }, [students, search, batchFilter]);
+
+  const statusCounts = useMemo(() => {
+    const c: Record<StatusFilterValue, number> = { all: scopedStudents.length, not_started: 0, in_progress: 0, completed: 0 };
+    for (const s of scopedStudents) {
+      const st = statusOf.get(s._id)?.status;
+      if (st) c[st] += 1;
+    }
+    return c;
+  }, [scopedStudents, statusOf]);
+
+  const filteredStudents = useMemo(
+    () => statusFilter === "all"
+      ? scopedStudents
+      : scopedStudents.filter(s => statusOf.get(s._id)?.status === statusFilter),
+    [scopedStudents, statusFilter, statusOf],
+  );
+
+  // The Request List's search box filters it too (name, email or message).
+  const filteredRequests = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return requests;
+    return requests.filter(r =>
+      [r.studentName, r.studentEmail, r.message].some(v => String(v || "").toLowerCase().includes(q))
+    );
+  }, [requests, search]);
 
   // ── Pagination (client-side; enrolment lists are small) ──
   const totalFiltered = filteredStudents.length;
@@ -753,162 +795,93 @@ function ManageUsersInner() {
       animate="visible"
       className="min-h-screen bg-surface-sunken"
     >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 md:px-8 pt-3 pb-6">
+      <div className="px-4 sm:px-6 md:px-8 pt-3 pb-6">
 
-        {/* Back link — matches the tone/size of secondary navigation buttons
-            used elsewhere; no bespoke coloured link. */}
-        <button
-          type="button"
-          onClick={() => router.back()}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-subtle hover:text-heading transition-colors duration-150 mb-3"
-        >
-          <ArrowLeft size={13} /> Back to Assessments
-        </button>
-
-        {/* Slim heading — same weight and scale as User Management's H1. */}
-        <div className="flex items-center justify-between gap-4 flex-wrap">
+        {/* Header — PageHeader's layout: back link as the eyebrow, title and
+            the test's name on the left, the test-wide actions on the right. */}
+        <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-semibold text-heading tracking-[-0.01em]">
-              Manage Users
-            </h1>
-            <p className="mt-0.5 text-xs text-subtle truncate">
-              {assessmentName}
-            </p>
-          </div>
-        </div>
-
-        {/* One toolbar — search, then the Status and Batch filters (always
-            shown, like the Live Dashboard's), then Refresh + Reports + Message
-            All + Live Screens on the right. */}
-        <div className="mt-3 flex items-center gap-2 flex-wrap min-w-0">
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-faint pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={tab === "users" ? "Search students…" : "Search requests…"}
-              className="w-full h-9 pl-8 pr-8 rounded-control border border-hairline-strong bg-surface text-sm text-body placeholder:text-faint focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150"
-            />
-            {search && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setSearch("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-chip text-faint hover:bg-ink-100 hover:text-heading transition-colors duration-150"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-
-          {tab === "users" && (
-            <>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as StatusFilterValue)}
-                aria-label="Filter by status"
-                className={`${FILTER_SELECT} ${statusFilter !== "all" ? FILTER_ON : ""}`}
-              >
-                {STATUS_FILTER_OPTIONS.map(o => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-              <select
-                value={batchFilter}
-                onChange={(e) => setBatchFilter(e.target.value)}
-                disabled={batchOptions.length === 0}
-                aria-label="Filter by batch"
-                className={`${FILTER_SELECT} ${batchFilter !== "all" ? FILTER_ON : ""} disabled:opacity-60 disabled:cursor-not-allowed`}
-              >
-                <option value="all">{batchOptions.length ? "All batches" : "No batches"}</option>
-                {batchOptions.map(o => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-              {activeFilterCount > 0 && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="inline-flex items-center gap-1 h-9 px-2 rounded-control text-xs font-medium text-subtle hover:text-heading hover:bg-row-hover transition-colors duration-150"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Clear
-                </button>
-              )}
-            </>
-          )}
-
-          <div className="ml-auto flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
-              onClick={() => { fetchStudents(); fetchRequests(); }}
-              aria-label="Refresh"
-              className="inline-flex items-center justify-center h-9 w-9 rounded-control border border-hairline-strong bg-surface text-body hover:bg-row-hover hover:text-heading transition-colors duration-150"
+              onClick={() => router.back()}
+              className="inline-flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wider text-faint hover:text-heading transition-colors duration-150"
             >
-              <RefreshCw size={14} className={loadingStudents || loadingRequests ? "animate-spin" : ""} />
+              <ArrowLeft size={12} /> Assessments
             </button>
+            <h1 className="mt-1.5 text-xl sm:text-2xl font-semibold text-heading tracking-[-0.01em]">
+              Manage Users
+            </h1>
+            <div className="mt-0.5 flex items-center gap-2 flex-wrap min-w-0">
+              <p className="text-sm text-subtle truncate max-w-full" title={assessmentName}>{assessmentName}</p>
+              {endMs != null && (
+                <StatusPill tone={assessmentEnded ? "neutral" : "success"} dot={!assessmentEnded} className="h-[22px] px-2 text-[11px]">
+                  <CalendarClock size={11} className="shrink-0" />
+                  <span className="truncate">
+                    {assessmentEnded ? `Ended ${formatShort(new Date(endMs).toISOString())}` : `Open until ${formatShort(new Date(endMs).toISOString())}`}
+                  </span>
+                </StatusPill>
+              )}
+            </div>
+          </div>
 
-
-            {tab === "users" && (
-              <>
-                <button
-                  type="button"
-                  onClick={openReports}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-control border border-hairline-strong bg-surface text-sm font-medium text-body hover:bg-row-hover hover:text-heading transition-colors duration-150"
-                >
-                  <FileText size={14} />
-                  <span className="hidden sm:inline">Reports</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBroadcastOpen(true)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-control border border-hairline-strong bg-surface text-sm font-medium text-body hover:bg-row-hover hover:text-heading transition-colors duration-150"
-                >
-                  <Send size={14} />
-                  <span className="hidden sm:inline">Message All</span>
-                </button>
-                <span className="hidden sm:inline-block h-5 w-px bg-hairline-strong mx-0.5" aria-hidden />
-                <motion.button
-                  type="button"
-                  onClick={openLiveScreens}
-                  whileTap={{ scale: 0.98 }}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-control bg-brand-strong text-white text-sm font-semibold shadow-xs hover:bg-brand-800 transition-colors duration-150 ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-                >
-                  <MonitorPlay size={14} />
-                  <span className="hidden sm:inline">Live Screens</span>
-                </motion.button>
-              </>
-            )}
+          <div className="flex items-center gap-2 flex-wrap max-w-full">
+            <button type="button" onClick={openReports} className={HEAD_BTN}>
+              <FileText size={15} />
+              <span className="hidden sm:inline">Reports</span>
+            </button>
+            <button type="button" onClick={() => setBroadcastOpen(true)} className={HEAD_BTN}>
+              <Send size={15} />
+              <span className="hidden sm:inline">Message All</span>
+            </button>
+            <span className="hidden sm:inline-block h-6 w-px bg-hairline-strong mx-0.5" aria-hidden />
+            <motion.button
+              type="button"
+              onClick={openLiveScreens}
+              whileTap={{ scale: 0.98 }}
+              className="inline-flex items-center gap-2 h-9 px-3.5 rounded-control bg-brand-strong text-white text-sm font-semibold shadow-xs hover:bg-brand-800 transition-colors duration-150 ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 focus-visible:ring-offset-2"
+            >
+              <MonitorPlay size={15} />
+              <span className="hidden sm:inline">Live Screens</span>
+            </motion.button>
           </div>
         </div>
 
-
-
-        {/* Tabs — same underline strip as before but retuned to the brand
-            palette: idle = text-subtle, active = text-brand-strong with a
-            2px brand-strong underline. */}
-        <div className="mt-4 flex items-center gap-1 border-b border-hairline">
+        {/* Tabs — User Management's segmented strip. */}
+        <div
+          role="tablist"
+          aria-label="Manage Users sections"
+          className="mt-4 inline-flex h-9 w-fit max-w-full items-center gap-1 rounded-tile bg-ink-100 p-[3px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {([
-            { key: "users",    label: "Users List",   icon: <Users size={14} /> },
-            { key: "requests", label: "Request List", icon: <ClipboardList size={14} /> },
+            { key: "users",    label: "Users List",   icon: <Users size={15} className="shrink-0" /> },
+            { key: "requests", label: "Request List", icon: <ClipboardList size={15} className="shrink-0" /> },
           ] as const).map(t => {
             const active = tab === t.key;
+            const count = t.key === "users" ? (loadingStudents ? null : students.length) : (pendingCount || null);
             return (
               <button
                 key={t.key}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setTab(t.key)}
-                className={`inline-flex items-center gap-2 h-10 px-4 text-sm font-semibold transition-colors duration-150 -mb-px border-b-2 ${
+                className={`inline-flex h-full items-center gap-2 whitespace-nowrap rounded-chip px-3.5 text-sm font-bold tracking-tight transition-[color,background,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 ${
                   active
-                    ? "text-brand-strong border-brand-strong"
-                    : "text-subtle hover:text-heading border-transparent"
+                    ? "bg-brand-wash text-brand-strong shadow-xs"
+                    : "text-subtle hover:bg-row-hover hover:text-heading"
                 }`}
               >
                 {t.icon}{t.label}
-                {t.key === "requests" && pendingCount > 0 && (
-                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-2xs font-semibold bg-warn-50 text-warn-700 ring-1 ring-inset ring-warn-500/20">
-                    {pendingCount}
+                {count != null && (
+                  <span
+                    className={`inline-flex items-center justify-center min-w-[20px] h-[18px] px-1.5 rounded-full text-2xs font-semibold tabular-nums ${
+                      t.key === "requests"
+                        ? "bg-warn-50 text-warn-700 ring-1 ring-inset ring-warn-500/25"
+                        : active ? "bg-white/80 text-brand-strong" : "bg-surface text-subtle"
+                    }`}
+                    title={t.key === "requests" ? `${count} pending` : undefined}
+                  >
+                    {count}
                   </span>
                 )}
               </button>
@@ -916,15 +889,111 @@ function ManageUsersInner() {
           })}
         </div>
 
+        {/* Count tiles — each one is the Status filter for the list below. */}
+        {tab === "users" && (
+          <div className="mt-4">
+            <OverviewTiles<StatusFilterValue>
+              ariaLabel="Students by status"
+              allKey="all"
+              active={statusFilter}
+              onSelect={setStatusFilter}
+              tiles={STATUS_TILES.map(t => ({ ...t, value: loadingStudents ? undefined : statusCounts[t.key] }))}
+            />
+          </div>
+        )}
+
+        {/* Toolbar — User Management's: search grows left, filters and
+            Refresh on the right. */}
+        <div className="mt-3 flex items-center gap-2 flex-wrap min-w-0">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-faint pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={tab === "users" ? "Search by name or email…" : "Search requests by name, email or message…"}
+              className="w-full h-8 pl-8 pr-7 rounded-control border border-hairline-strong bg-surface text-[13px] text-body placeholder:text-faint focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors duration-150"
+            />
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+                className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-chip text-faint hover:bg-ink-100 hover:text-heading transition-colors duration-150"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+
+          <div className="ml-auto flex items-center gap-1.5 flex-wrap">
+            {tab === "users" && batchOptions.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Filter by batch"
+                    className={`${batchFilter !== "all" ? TOOL_BTN_ON : TOOL_BTN} max-w-[220px]`}
+                  >
+                    <Layers className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {batchFilter === "all"
+                        ? "All batches"
+                        : batchOptions.find(o => o.value === batchFilter)?.label || "Batch"}
+                    </span>
+                    <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" sideOffset={6} className="w-52 max-h-80 overflow-y-auto">
+                  <DropdownMenuLabel className="text-2xs font-semibold uppercase tracking-wider text-subtle">
+                    Batch
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuRadioGroup value={batchFilter} onValueChange={setBatchFilter}>
+                    <DropdownMenuRadioItem value="all" className="cursor-pointer">All batches</DropdownMenuRadioItem>
+                    {batchOptions.map(o => (
+                      <DropdownMenuRadioItem key={o.value} value={o.value} className="cursor-pointer">
+                        <span className="truncate">{o.label}</span>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+
+            {tab === "users" && activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 h-8 px-2 rounded-control text-xs font-medium text-subtle hover:text-heading hover:bg-row-hover transition-colors duration-150"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Clear filters
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => { fetchStudents(); fetchRequests(); }}
+              aria-label="Refresh"
+              title="Refresh"
+              className={`${TOOL_BTN} w-8 justify-center px-0`}
+            >
+              <RefreshCw size={14} className={studentsQuery.isFetching || requestsQuery.isFetching ? "animate-spin" : ""} />
+            </button>
+          </div>
+        </div>
+
         {/* ── Users List body ── */}
         {tab === "users" && (
-          <div className="mt-3 flex flex-col rounded-xl border border-hairline bg-surface overflow-hidden">
-            <div className="overflow-y-auto overflow-x-auto sm:overflow-x-hidden">
-              <table className="w-full min-w-[560px] sm:min-w-0 border-collapse" style={{ tableLayout: "fixed" }}>
+          <div className="mt-3 flex flex-col rounded-xl border border-hairline bg-surface shadow-xs overflow-hidden">
+            <div className="overflow-y-auto overflow-x-auto lg:overflow-x-hidden">
+              <table className="w-full min-w-[720px] lg:min-w-0 border-collapse" style={{ tableLayout: "fixed" }}>
                 <thead className="sticky top-0 z-sticky">
                   <tr>
                     <th className={`${HEAD_CELL} ${USERS_COL.user}`}>Student</th>
                     <th className={`${HEAD_CELL} ${USERS_COL.email}`}>Email</th>
+                    <th className={`${HEAD_CELL} ${USERS_COL.batch}`}>Batch</th>
                     <th className={`${HEAD_CELL} ${USERS_COL.status}`}>Status</th>
                     <th className={`${HEAD_CELL} ${USERS_COL.actions}`}>Actions</th>
                   </tr>
@@ -932,13 +1001,13 @@ function ManageUsersInner() {
                 <tbody>
                   {loadingStudents ? (
                     <tr>
-                      <td colSpan={4} className="py-16">
+                      <td colSpan={5} className="py-16">
                         <Loading label="Loading students…" size="size-10" />
                       </td>
                     </tr>
                   ) : pageStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-12">
+                      <td colSpan={5} className="py-12">
                         {usersEmpty}
                       </td>
                     </tr>
@@ -960,11 +1029,16 @@ function ManageUsersInner() {
                         >
                           <td className={`${USERS_COL.user} ${BODY_CELL} text-sm font-medium text-heading`}>
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <UserAvatar name={s.name} size="xs" />
-                              <span className="truncate" title={s.isTrial ? `${s.name || ""} (Trial) — left out of reports and attendance` : s.name || undefined}>
-                                {s.name || "—"}
-                                {s.isTrial && <span className="ml-1 font-semibold text-amber-700">(Trial)</span>}
-                              </span>
+                              <UserAvatar name={s.name} size="sm" />
+                              <span className="truncate" title={s.name || undefined}>{s.name || "—"}</span>
+                              {s.isTrial && (
+                                <span
+                                  className="inline-flex shrink-0 items-center h-[18px] px-1.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-warn-50 text-warn-700 ring-1 ring-inset ring-warn-500/25"
+                                  title="Trial participant — left out of reports and attendance"
+                                >
+                                  Trial
+                                </span>
+                              )}
                             </div>
                           </td>
                           <td className={`${USERS_COL.email} ${BODY_CELL}`}>
@@ -972,8 +1046,22 @@ function ManageUsersInner() {
                               {s.email || "—"}
                             </span>
                           </td>
+                          <td className={`${USERS_COL.batch} ${BODY_CELL}`}>
+                            {(s.batches || []).length ? (
+                              <div className="flex items-center gap-1 min-w-0" title={(s.batches || []).join(", ")}>
+                                <span className="inline-flex min-w-0 items-center h-[22px] px-2 rounded-chip border border-hairline bg-canvas text-[11px] font-medium text-body">
+                                  <span className="truncate">{s.batches![0]}</span>
+                                </span>
+                                {s.batches!.length > 1 && (
+                                  <span className="shrink-0 text-[11px] font-medium text-subtle tabular-nums">+{s.batches!.length - 1}</span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-sm text-faint">—</span>
+                            )}
+                          </td>
                           <td className={`${USERS_COL.status} ${BODY_CELL}`}>
-                            <div className="flex flex-col items-end gap-0.5 min-w-0">
+                            <div className="flex flex-col items-start gap-0.5 min-w-0">
                               <span
                                 className="max-w-full"
                                 title={row.closed ? "Not submitted — closed when the window ended" : undefined}
@@ -1024,7 +1112,7 @@ function ManageUsersInner() {
 
         {/* ── Request List body ── */}
         {tab === "requests" && (
-          <div className="mt-3 flex flex-col rounded-xl border border-hairline bg-surface overflow-hidden">
+          <div className="mt-3 flex flex-col rounded-xl border border-hairline bg-surface shadow-xs overflow-hidden">
             <div className="overflow-y-auto overflow-x-auto lg:overflow-x-hidden">
               <table className="w-full min-w-[760px] lg:min-w-0 border-collapse" style={{ tableLayout: "fixed" }}>
                 <thead className="sticky top-0 z-sticky">
@@ -1044,18 +1132,18 @@ function ManageUsersInner() {
                         <Loading label="Loading requests…" size="size-10" />
                       </td>
                     </tr>
-                  ) : requests.length === 0 ? (
+                  ) : filteredRequests.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-12">
                         <EmptyState
                           icon={ClipboardList}
-                          title="No retest requests yet"
-                          message="Requests from students will appear here once they submit them."
+                          title={requests.length ? "No requests match your search" : "No retest requests yet"}
+                          message={requests.length ? "Try a different name, email or message." : "Requests from students will appear here once they submit them."}
                         />
                       </td>
                     </tr>
                   ) : (
-                    requests.map(r => {
+                    filteredRequests.map(r => {
                       const pill = requestStatusPill(r.status);
                       const isPending = r.status === "Pending";
                       return (
@@ -1065,7 +1153,7 @@ function ManageUsersInner() {
                         >
                           <td className={`${REQ_COL.user} ${BODY_CELL} text-sm font-medium text-heading`}>
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <UserAvatar name={r.studentName || ""} size="xs" />
+                              <UserAvatar name={r.studentName || ""} size="sm" />
                               <span className="truncate" title={r.studentName || undefined}>{r.studentName || "—"}</span>
                             </div>
                           </td>
