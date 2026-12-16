@@ -40,6 +40,11 @@ export interface StudentProgress {
   tabSwitchCount?: number;
   tabSwitchLimit?: number | null;
   lastTabSwitchAt?: string | null;
+  /** The other security settings: how often the learner tried what an
+   *  enabled one blocks, or failed a face check, by kind, and the latest. */
+  securityViolations?: Partial<Record<SecurityViolationType, number>>;
+  lastViolationAt?: string | null;
+  lastViolationType?: SecurityViolationType | null;
   /** Resume permission-gate state (see attemptController.js). Drives the
    *  Approve / Reject action in the dashboard row's kebab. */
   resumeState?: 'active' | 'awaiting_approval' | 'approved_for_resume' | 'rejected';
@@ -207,12 +212,40 @@ export interface DashboardStudentTabSwitch {
   lastTabSwitchAt: string;
 }
 
-/** One alert on the dashboard for a tab switch (useLiveDashboard). */
-export interface TabSwitchAlert {
+/** The security settings other than tab switching, as the test page
+ *  reports them (useAssessmentSecurity's AssessmentViolationType) and the
+ *  server counts them on the attempt. */
+export type SecurityViolationType =
+  | "copyPaste" | "devTools" | "print" | "refresh" | "screenshot"
+  | "backNavigation" | "fullscreenExit" | "multipleFaces" | "noFace";
+
+/** "dashboard:student_security_violation" — a learner just tried what an
+ *  enabled security setting blocks, or failed a face check. */
+export interface DashboardStudentSecurityViolation {
+  studentId: string;
+  type: SecurityViolationType;
+  /** This attempt's tries of this kind, this one included. */
+  count: number;
+  /** Face checks: the warnings allowed. Else null. */
+  limit: number | null;
+  /** Face checks: past the limit, so the test ends. */
+  ended?: boolean;
+  securityViolations: Partial<Record<SecurityViolationType, number>>;
+  lastViolationAt: string;
+}
+
+/** One alert card on the dashboard (useLiveDashboard): a tab switch or
+ *  another security setting, one card per learner and kind. */
+export interface SecurityAlert {
+  /** `${studentId}:${kind}` */
+  key: string;
   studentId: string;
   studentName: string;
+  kind: "tabSwitch" | SecurityViolationType;
   count: number;
   limit: number | null;
+  /** The limit is used up. */
+  limitReached: boolean;
   /** When the dashboard heard of it (ms). */
   at: number;
 }

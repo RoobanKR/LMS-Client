@@ -7,7 +7,8 @@ import type {
   DashboardStudentUpdate,
   DashboardStudentJoined,
   DashboardStudentTabSwitch,
-  TabSwitchAlert,
+  DashboardStudentSecurityViolation,
+  SecurityAlert,
 } from "../types/liveDashboard.types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com";
@@ -39,9 +40,10 @@ interface UseLiveDashboardResult {
   error: string | null;
   /** The list is a trainer's own batches only (see getLiveDashboard). */
   batchScoped: boolean;
-  /** Learners who just left the test tab, newest first (one per learner). */
-  tabAlerts: TabSwitchAlert[];
-  dismissTabAlert: (studentId: string) => void;
+  /** Security alerts just now — a tab switch, or another security setting —
+   *  newest first, one per learner and kind. */
+  securityAlerts: SecurityAlert[];
+  dismissSecurityAlert: (key: string) => void;
 }
 
 export function useLiveDashboard({
@@ -79,9 +81,14 @@ export function useLiveDashboard({
   const onUpdateRef = useRef<(p: DashboardStudentUpdate) => void>(() => {});
   const onJoinedRef = useRef<(p: DashboardStudentJoined) => void>(() => {});
   const onTabSwitchRef = useRef<(p: DashboardStudentTabSwitch) => void>(() => {});
+  const onViolationRef = useRef<(p: DashboardStudentSecurityViolation) => void>(() => {});
   const studentsRef = useRef<StudentProgress[]>([]);
   useEffect(() => { studentsRef.current = students; }, [students]);
-  const [tabAlerts, setTabAlerts] = useState<TabSwitchAlert[]>([]);
+  const [securityAlerts, setSecurityAlerts] = useState<SecurityAlert[]>([]);
+  // One card per learner and kind, the newest on top, four at most.
+  const pushAlert = useCallback((a: SecurityAlert) => {
+    setSecurityAlerts(prev => [a, ...prev.filter(x => x.key !== a.key)].slice(0, 4));
+  }, []);
 
   // Update ONLY the matching row (functional update keeps other rows' refs).
   const handleStudentUpdate = useCallback((p: DashboardStudentUpdate) => {
@@ -118,7 +125,7 @@ export function useLiveDashboard({
   }, []);
 
   // A learner left the test tab: count it on their row (which flashes) and
-  // raise an alert — one per learner, the newest on top.
+  // raise an alert.
   const handleTabSwitch = useCallback((p: DashboardStudentTabSwitch) => {
     const row = studentsRef.current.find(s => s.id === p.studentId);
     // Not on this list (another trainer's batch, or left out): nothing to show.
@@ -135,22 +142,56 @@ export function useLiveDashboard({
       };
       return next;
     });
-    const alert: TabSwitchAlert = {
+    const limit = p.tabSwitchLimit;
+    pushAlert({
+      key: `${p.studentId}:tabSwitch`,
       studentId: p.studentId,
       studentName: row.studentName || "A learner",
+      kind: "tabSwitch",
       count: p.tabSwitchCount,
-      limit: p.tabSwitchLimit,
+      limit,
+      limitReached: limit != null && limit > 0 && p.tabSwitchCount >= limit,
       at: Date.now(),
-    };
-    setTabAlerts(prev => [alert, ...prev.filter(a => a.studentId !== p.studentId)].slice(0, 4));
-  }, []);
-  const dismissTabAlert = useCallback((studentId: string) => {
-    setTabAlerts(prev => prev.filter(a => a.studentId !== studentId));
+    });
+  }, [pushAlert]);
+
+  // A learner tried what another security setting blocks, or failed a face
+  // check: the same — their row's counts, and an alert.
+  const handleViolation = useCallback((p: DashboardStudentSecurityViolation) => {
+    const row = studentsRef.current.find(s => s.id === p.studentId);
+    if (!row) return;
+    setStudents(prev => {
+      const idx = prev.findIndex(s => s.id === p.studentId);
+      if (idx === -1) return prev;
+      const next = prev.slice();
+      next[idx] = {
+        ...next[idx],
+        securityViolations: p.securityViolations,
+        lastViolationAt: p.lastViolationAt,
+        lastViolationType: p.type,
+      };
+      return next;
+    });
+    pushAlert({
+      key: `${p.studentId}:${p.type}`,
+      studentId: p.studentId,
+      studentName: row.studentName || "A learner",
+      kind: p.type,
+      count: p.count,
+      limit: p.limit,
+      limitReached: !!p.ended,
+      at: Date.now(),
+    });
+  }, [pushAlert]);
+
+  const dismissSecurityAlert = useCallback((key: string) => {
+    setSecurityAlerts(prev => prev.filter(a => a.key !== key));
   }, []);
 
   useEffect(() => { onUpdateRef.current = handleStudentUpdate; }, [handleStudentUpdate]);
   useEffect(() => { onJoinedRef.current = handleStudentJoined; }, [handleStudentJoined]);
   useEffect(() => { onTabSwitchRef.current = handleTabSwitch; }, [handleTabSwitch]);
+  useEffect(() => { onViolationRef.current = handleViolation; }, [handleViolation]);
 
   // ── Timer + Present refresh ───────────────────────────────────────────────
   // Every student's clock reading and "I've read the instructions" tick, read
@@ -282,6 +323,7 @@ export function useLiveDashboard({
       scheduleTimerRefresh();
     };
     const tabSwitchListener = (p: DashboardStudentTabSwitch) => onTabSwitchRef.current(p);
+    const violationListener = (p: DashboardStudentSecurityViolation) => onViolationRef.current(p);
 
     let reloadTimer: ReturnType<typeof setTimeout> | undefined;
     const reload = () => {
@@ -303,6 +345,7 @@ export function useLiveDashboard({
     socket.on("dashboard:student_update", updateListener);
     socket.on("dashboard:student_joined", joinedListener);
     socket.on("dashboard:student_tab_switch", tabSwitchListener);
+    socket.on("dashboard:student_security_violation", violationListener);
     // A trainer unlocked a student (retest.js): their row starts over.
     socket.on("dashboard:student_reset", reload);
 
@@ -314,13 +357,14 @@ export function useLiveDashboard({
       socket.off("dashboard:student_update", updateListener);
       socket.off("dashboard:student_joined", joinedListener);
       socket.off("dashboard:student_tab_switch", tabSwitchListener);
+      socket.off("dashboard:student_security_violation", violationListener);
       socket.off("dashboard:student_reset", reload);
     };
   }, [assessmentId, scheduleTimerRefresh]);
 
   return {
     students, totalStudents, assessmentName, courseName, startDate, endDate, isLoading, error, batchScoped,
-    tabAlerts, dismissTabAlert,
+    securityAlerts, dismissSecurityAlert,
   };
 }
 

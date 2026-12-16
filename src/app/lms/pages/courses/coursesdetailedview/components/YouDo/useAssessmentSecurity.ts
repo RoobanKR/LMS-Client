@@ -24,9 +24,71 @@ export const ASSESSMENT_LOCK_DISABLED =
 export const ASSESSMENT_TAB_SWITCH_EVENT = "assessment:tab-switch";
 export interface AssessmentTabSwitchDetail { count: number; max: number; stamp: number }
 
+/**
+ * Fired on `window` each time the student tries something an enabled
+ * security setting blocks, or a face check fails. useExamLiveEmitter sends it
+ * to the trainer's live dashboard, which raises an alert and highlights the
+ * row, as it does for a tab switch (that one keeps its own event, above).
+ */
+export const ASSESSMENT_VIOLATION_EVENT = "assessment:violation";
+export type AssessmentViolationType =
+  | "copyPaste"       // Prevent Copy & Paste
+  | "devTools"        // Prevent Developer Tools: F12, Ctrl+Shift+I / J / C, Ctrl+U
+  | "print"           // Prevent Printing: Ctrl+P
+  | "refresh"         // Prevent Page Refresh: F5, Ctrl+R
+  | "screenshot"      // Prevent Screenshot: the Print Screen key
+  | "backNavigation"  // Prevent Back Navigation
+  | "fullscreenExit"  // Require Fullscreen Mode
+  | "multipleFaces"   // Multiple Face Detection
+  | "noFace";         // Face Monitoring Detection
+export interface AssessmentViolationDetail {
+  type: AssessmentViolationType;
+  /** The browser event's own time: the same for every listener of one event. */
+  stamp: number;
+  /** Face checks only: this warning's number, and the warnings allowed. */
+  count?: number;
+  limit?: number;
+  /** Face checks only: past the limit, so the page ends the test. */
+  ended?: boolean;
+}
+export function reportAssessmentViolation(detail: AssessmentViolationDetail): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(ASSESSMENT_VIOLATION_EVENT, { detail }));
+}
+
+// The page leaves fullscreen itself when the test ends (submit, time up, a
+// rule ending it). That is not the student leaving it, so it is not reported:
+// while a test needs fullscreen, document.exitFullscreen notes when the page
+// called it. One wrapper however many tests watch, put back when none do.
+const PAGE_FS_EXIT_MS = 2000;
+let pageFsExitAt = 0;
+let fsWatchers = 0;
+let restoreExitFullscreen: (() => void) | null = null;
+function watchPageFullscreenExit(): () => void {
+  if (fsWatchers++ === 0 && typeof document.exitFullscreen === "function") {
+    const native = document.exitFullscreen;
+    const hadOwn = Object.prototype.hasOwnProperty.call(document, "exitFullscreen");
+    document.exitFullscreen = () => { pageFsExitAt = Date.now(); return native.call(document); };
+    restoreExitFullscreen = () => {
+      if (hadOwn) document.exitFullscreen = native;
+      else Reflect.deleteProperty(document, "exitFullscreen");
+    };
+  }
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    if (--fsWatchers === 0 && restoreExitFullscreen) {
+      restoreExitFullscreen();
+      restoreExitFullscreen = null;
+    }
+  };
+}
+
 export interface AssessmentSecurityConfig {
   // Content protection
   preventCopyPaste?: boolean;
+  /** Retired: always false (see normalizeSecurityConfig). */
   preventRightClick?: boolean;
   preventPrinting?: boolean;
   preventScreenshot?: boolean;
@@ -35,6 +97,7 @@ export interface AssessmentSecurityConfig {
   // Navigation locks
   requireFullscreen?: boolean;
   preventTabSwitch?: boolean;
+  /** Retired: always false (see normalizeSecurityConfig). */
   preventBrowserClose?: boolean;
   preventDevTools?: boolean;
   preventBackNavigation?: boolean;
@@ -102,13 +165,15 @@ export function normalizeSecurityConfig(raw: Record<string, any> = {}): Assessme
   return {
     // ── Student-restriction flags ──────────────────────────────────────────
     preventCopyPaste:         raw.preventCopyPaste         ?? raw.disableClipboard        ?? false,
-    preventRightClick:        raw.preventRightClick        ?? false,
+    // Retired: Prevent Right Click and Prevent Browser Close are no longer
+    // offered, and a test saved with either on no longer applies it.
+    preventRightClick:        false,
     preventPrinting:          raw.preventPrinting          ?? false,
     preventScreenshot:        raw.preventScreenshot        ?? false,
     preventScreenRecording:   raw.preventScreenRecording   ?? false,   // block student captures
     requireFullscreen:        raw.requireFullscreen        ?? raw.fullScreenMode           ?? false,
     preventTabSwitch:         raw.preventTabSwitch         ?? (raw.tabSwitchAllowed === false) ?? false,
-    preventBrowserClose:      raw.preventBrowserClose      ?? false,
+    preventBrowserClose:      false,
     preventDevTools:          raw.preventDevTools          ?? false,
     preventBackNavigation:    raw.preventBackNavigation    ?? false,
     preventRefresh:           raw.preventRefresh           ?? false,
@@ -223,7 +288,10 @@ export function useAssessmentSecurity({
   // ── Copy / Cut / Paste ────────────────────────────────────────────────────
   useEffect(() => {
     if (!isActive || !config.preventCopyPaste) return;
-    const block = (e: ClipboardEvent) => { e.preventDefault(); };
+    const block = (e: ClipboardEvent) => {
+      e.preventDefault();
+      reportAssessmentViolation({ type: 'copyPaste', stamp: e.timeStamp });
+    };
     document.addEventListener('copy',  block);
     document.addEventListener('cut',   block);
     document.addEventListener('paste', block);
@@ -234,23 +302,20 @@ export function useAssessmentSecurity({
     };
   }, [isActive, config.preventCopyPaste]);
 
-  // ── Right-click ───────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!isActive || !config.preventRightClick) return;
-    const block = (e: MouseEvent) => { e.preventDefault(); };
-    document.addEventListener('contextmenu', block);
-    return () => document.removeEventListener('contextmenu', block);
-  }, [isActive, config.preventRightClick]);
-
   // ── Keyboard guards (print / refresh / devtools / screenshot) ─────────────
   useEffect(() => {
     if (!isActive) return;
     const onKey = (e: KeyboardEvent) => {
       const ctrl = e.ctrlKey || e.metaKey;
+      // A key held down repeats: it is one try.
+      const report = (type: AssessmentViolationType) => {
+        if (!e.repeat) reportAssessmentViolation({ type, stamp: e.timeStamp });
+      };
 
       if (config.preventPrinting && ctrl && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault();
         e.stopPropagation();
+        report('print');
       }
       if (config.preventRefresh && (
         e.key === 'F5' ||
@@ -258,6 +323,7 @@ export function useAssessmentSecurity({
       )) {
         e.preventDefault();
         e.stopPropagation();
+        report('refresh');
       }
       if (config.preventDevTools && (
         e.key === 'F12' ||
@@ -266,9 +332,11 @@ export function useAssessmentSecurity({
       )) {
         e.preventDefault();
         e.stopPropagation();
+        report('devTools');
       }
       if (config.preventScreenshot && e.key === 'PrintScreen') {
         e.preventDefault();
+        report('screenshot');
       }
     };
     window.addEventListener('keydown', onKey, true); // capture phase
@@ -281,22 +349,14 @@ export function useAssessmentSecurity({
     config.preventScreenshot,
   ]);
 
-  // ── Before-unload warning ─────────────────────────────────────────────────
-  useEffect(() => {
-    if (!isActive || !config.preventBrowserClose) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = 'Assessment in progress — are you sure you want to leave?';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [isActive, config.preventBrowserClose]);
-
   // ── Back-navigation lock ──────────────────────────────────────────────────
   useEffect(() => {
     if (!isActive || !config.preventBackNavigation) return;
     window.history.pushState(null, '', window.location.href);
-    const handler = () => window.history.pushState(null, '', window.location.href);
+    const handler = (e: PopStateEvent) => {
+      window.history.pushState(null, '', window.location.href);
+      reportAssessmentViolation({ type: 'backNavigation', stamp: e.timeStamp });
+    };
     window.addEventListener('popstate', handler);
     return () => window.removeEventListener('popstate', handler);
   }, [isActive, config.preventBackNavigation]);
@@ -311,15 +371,20 @@ export function useAssessmentSecurity({
       }
     };
     requestFs();
+    const stopWatching = watchPageFullscreenExit();
 
-    const onChange = () => {
+    const onChange = (e: Event) => {
       if (!document.fullscreenElement) {
+        if (Date.now() - pageFsExitAt > PAGE_FS_EXIT_MS) {
+          reportAssessmentViolation({ type: 'fullscreenExit', stamp: e.timeStamp });
+        }
         setTimeout(requestFs, 800);
       }
     };
     document.addEventListener('fullscreenchange', onChange);
     return () => {
       document.removeEventListener('fullscreenchange', onChange);
+      stopWatching();
       // Exit fullscreen when assessment ends
       if (document.fullscreenElement) {
         document.exitFullscreen().catch(() => {});

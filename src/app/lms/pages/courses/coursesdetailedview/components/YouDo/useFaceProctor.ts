@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { getActiveCameraStream } from './mediaRegistry';
+import { reportAssessmentViolation, type AssessmentViolationType } from './useAssessmentSecurity';
 
 interface UseFaceProctorOptions {
   /** Run detection only while the assessment is active. */
@@ -26,6 +27,11 @@ interface UseFaceProctorOptions {
 
 const NO_FACE = 'Face not detected';
 const MULTI_FACE = 'Multiple person detected';
+
+/** Sent to the trainer's live dashboard (useExamLiveEmitter). */
+function reportFace(type: AssessmentViolationType, count: number, limit: number, ended: boolean) {
+  reportAssessmentViolation({ type, stamp: Date.now(), count, limit, ended });
+}
 
 /**
  * Webcam face proctoring with two INDEPENDENT monitors, each its own toggle +
@@ -164,6 +170,7 @@ export function useFaceProctor({
             multiCountRef.current += 1;
             const count = multiCountRef.current;
             // Show every warning up to and including limit/limit, THEN submit.
+            reportFace('multipleFaces', count, multiLimit, count > multiLimit);
             if (count > multiLimit) {
               firedRef.current = true;
               onLimitRef.current?.(MULTI_FACE);
@@ -175,6 +182,7 @@ export function useFaceProctor({
             noFaceCountRef.current += 1;
             const count = noFaceCountRef.current;
             // Show every warning up to and including limit/limit, THEN submit.
+            reportFace('noFace', count, noFaceLim, count > noFaceLim);
             if (count > noFaceLim) {
               firedRef.current = true;
               onLimitRef.current?.(NO_FACE);

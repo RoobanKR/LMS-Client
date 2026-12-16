@@ -38,7 +38,7 @@ import { API_ORIGIN } from "@/lib/apiBase";
 import MultiFileCodeEditor, { type FinalSubmitOutcome, type MultiFileExamHooks } from "../multi-file-code-editor";
 import { AUTH_LOST_EVENT } from "@/lib/tokenKeeper";
 import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
-import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLED } from "./useAssessmentSecurity";
+import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLED, reportAssessmentViolation } from "./useAssessmentSecurity";
 import { useScreenRecording } from "./useScreenRecording";
 import { useFaceProctor } from "./useFaceProctor";
 import { useExamLiveEmitter } from "../useExamLiveEmitter";
@@ -423,11 +423,15 @@ export default function MockMultiFileTest({
     const blockClipboard = !!sec.preventCopyPaste;
     const blockMenu = !!sec.preventRightClick || blockClipboard;
     if (!blockClipboard && !blockMenu) return;
-    const notify = () => toast.error("Copy and paste are disabled in this test.", { id: "mock-clipboard" });
-    const onClip = (e: Event) => { e.preventDefault(); e.stopPropagation(); notify(); };
+    // The try also goes to the trainer's live dashboard.
+    const notify = (e: Event) => {
+      toast.error("Copy and paste are disabled in this test.", { id: "mock-clipboard" });
+      reportAssessmentViolation({ type: "copyPaste", stamp: e.timeStamp });
+    };
+    const onClip = (e: Event) => { e.preventDefault(); e.stopPropagation(); notify(e); };
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && ["c", "v", "x"].includes(e.key.toLowerCase())) {
-        e.preventDefault(); e.stopPropagation(); notify();
+        e.preventDefault(); e.stopPropagation(); notify(e);
       }
     };
     const onMenu = (e: Event) => { e.preventDefault(); e.stopPropagation(); };

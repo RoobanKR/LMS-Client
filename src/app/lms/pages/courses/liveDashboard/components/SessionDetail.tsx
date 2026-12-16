@@ -22,7 +22,7 @@ import StudentsResultTable from "./StudentsResultTable";
 import MessageStudentModal from "./MessageStudentModal";
 import LearnerDetailModal from "./LearnerDetailModal";
 import ReportGenerateModal from "./ReportGenerateModal";
-import TabSwitchAlerts from "./TabSwitchAlerts";
+import SecurityAlerts from "./SecurityAlerts";
 import { useLiveDashboard } from "../hooks/useLiveDashboard";
 import { getSocket } from "@/apiServices/socketClient";
 import { withoutTrial, searchesTrial } from "@/lib/trialParticipants";
@@ -223,7 +223,7 @@ export default function SessionDetail() {
   const {
     students, assessmentName: apiAssessmentName, startDate, endDate,
     isLoading: liveLoading, error: liveError, batchScoped,
-    tabAlerts, dismissTabAlert,
+    securityAlerts, dismissSecurityAlert,
   } = useLiveDashboard({ assessmentId, courseId, nodeId, nodeType, tabType });
 
   // URL param wins over the API's derived name. Falls back to the API name
@@ -634,8 +634,9 @@ export default function SessionDetail() {
     // assessment summary; the search+filter row and the table header are the
     // two sticky layers.
     <div className="min-h-full bg-[#f6f8ff]">
-      {/* A learner left the test tab (Security › Prevent Tab Switching). */}
-      <TabSwitchAlerts alerts={tabAlerts} onDismiss={dismissTabAlert} />
+      {/* A learner broke an enabled security setting: left the test tab,
+          tried to copy or paste, left fullscreen, a face check failed… */}
+      <SecurityAlerts alerts={securityAlerts} onDismiss={dismissSecurityAlert} />
       <div className="flex items-center gap-2.5 px-3 py-2.5 sm:px-6">
         <button
           type="button"

@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
-  Zap, CircleCheck, ArrowLeftRight, X,
+  Zap, CircleCheck, ArrowLeftRight, ShieldAlert, X,
 } from "lucide-react";
 
 import type { StudentProgress } from "../types/liveDashboard.types";
@@ -16,6 +16,7 @@ import { attendanceOf, liveTimer, formatClock, formatClockTime } from "../utils/
 import { resolveAvatarUrl, initialsOfName } from "@/lib/avatarUrl";
 import { searchesTrial } from "@/lib/trialParticipants";
 import { TrialBadge } from "@/components/TrialBadge";
+import { violationCounts, violationMeta, violationTotal } from "../utils/securityViolations";
 
 // ── Overview tab — the learner list ─────────────────────────────────────────
 //
@@ -87,14 +88,15 @@ const COMPLETION_STYLES: Record<string, { label: string; bg: string; text: strin
   "not-started": { label: "Not Started", bg: "bg-slate-100", text: "text-slate-600", dot: "bg-slate-400" },
 };
 
-// ── Tab switches (Security › Prevent Tab Switching) ────────────────────────
-// A learner who left the test tab keeps their row highlighted red, with the
-// count beside the name, until the trainer clears it with the ✕ there; their
-// next switch highlights it again. A switch just now also flashes the row
-// for a few seconds (useLiveDashboard hears it over the socket). The flash
-// keyframes come in two copies, picked by the count's parity, so a second
-// switch during the flash starts it again; they name only the middle colour,
-// so the row fades back to its highlight.
+// ── Security tries (Prevent Tab Switching and the other security settings) ──
+// A learner who left the test tab, or tried what another enabled setting
+// blocks (copy / paste, developer tools, leaving fullscreen, a face check…),
+// keeps their row highlighted red, with the counts beside the name, until the
+// trainer clears it with the ✕ there; their next try highlights it again. A
+// try just now also flashes the row for a few seconds (useLiveDashboard hears
+// it over the socket). The flash keyframes come in two copies, picked by the
+// count's parity, so a second try during the flash starts it again; they
+// name only the middle colour, so the row fades back to its highlight.
 const TAB_FLASH_MS = 12000;
 const TAB_FLASH_CSS = `
 @keyframes ld-tab-flash-a { 50% { background-color: #FECACA; } }
@@ -109,9 +111,9 @@ tr.ld-tab-flash-b > td { animation: ld-tab-flash-b 1s ease-in-out 6; }
 }
 `;
 
-// Which switches this trainer has cleared: learner id → the lastTabSwitchAt
-// they cleared, per assessment, in this browser. Kept by time, not count, so
-// an unlocked learner's fresh attempt (count from 1 again) still shows.
+// Which tries this trainer has cleared: learner id → the time of the latest
+// try they cleared, per assessment, in this browser. Kept by time, not count,
+// so an unlocked learner's fresh attempt (count from 1 again) still shows.
 type TabSeen = Record<string, string>;
 const tabSeenKey = (assessmentId: string) => `ld-tab-seen:${assessmentId}`;
 
@@ -137,68 +139,90 @@ function useTabSwitchSeen(assessmentId: string) {
   return { seen, markSeen };
 }
 
-/** The learner switched tabs since the trainer last cleared their row. */
-function tabAlertActive(s: StudentProgress, seen: TabSeen): boolean {
-  if (!s.tabSwitchCount || !s.lastTabSwitchAt) return false;
-  const at = Date.parse(s.lastTabSwitchAt);
+/** When the learner last left the test tab or tried what another security
+ *  setting blocks (ms), or 0. */
+function securityTime(s: StudentProgress): number {
+  const tab = s.tabSwitchCount && s.lastTabSwitchAt ? Date.parse(s.lastTabSwitchAt) || 0 : 0;
+  const other = s.lastViolationAt && violationTotal(s) > 0 ? Date.parse(s.lastViolationAt) || 0 : 0;
+  return Math.max(tab, other);
+}
+
+/** A try since the trainer last cleared the learner's row. */
+function securityAlertActive(s: StudentProgress, seen: TabSeen): boolean {
+  const at = securityTime(s);
+  if (!at) return false;
   const seenAt = seen[s.id] ? Date.parse(seen[s.id]) : NaN;
-  return !Number.isFinite(seenAt) || !Number.isFinite(at) || at > seenAt;
+  return !Number.isFinite(seenAt) || at > seenAt;
 }
 
-/** When the learner last left the test tab (ms), or 0. */
-function tabTime(s: StudentProgress): number {
-  return s.lastTabSwitchAt ? Date.parse(s.lastTabSwitchAt) || 0 : 0;
+/** The row's flash class while the latest try is recent, else "". */
+function securityFlashClass(s: StudentProgress, nowMs: number): string {
+  const at = securityTime(s);
+  if (!at || nowMs - at > TAB_FLASH_MS) return "";
+  return ((s.tabSwitchCount || 0) + violationTotal(s)) % 2 ? "ld-tab-flash-a" : "ld-tab-flash-b";
 }
 
-/** The row's flash class while the last tab switch is recent, else "". */
-function tabFlashClass(s: StudentProgress, nowMs: number): string {
-  if (!s.tabSwitchCount || !s.lastTabSwitchAt) return "";
-  const at = new Date(s.lastTabSwitchAt).getTime();
-  if (!Number.isFinite(at) || nowMs - at > TAB_FLASH_MS) return "";
-  return s.tabSwitchCount % 2 ? "ld-tab-flash-a" : "ld-tab-flash-b";
-}
-
-function TabSwitchBadge({
+function SecurityBadge({
   student, active, flashing, onClear,
 }: {
   student: StudentProgress;
-  /** Not cleared yet: red, with the ✕ that clears it. Else a quiet count. */
+  /** Not cleared yet: red, with the ✕ that clears it. Else quiet counts. */
   active: boolean;
   flashing: boolean;
   onClear: () => void;
 }) {
-  const count = student.tabSwitchCount || 0;
-  if (count <= 0) return null;
+  const tabs = student.tabSwitchCount || 0;
+  const kinds = violationCounts(student);
+  const other = kinds.reduce((n, k) => n + k.count, 0);
+  if (tabs <= 0 && other <= 0) return null;
   const limit = student.tabSwitchLimit && student.tabSwitchLimit > 0 ? student.tabSwitchLimit : null;
-  const reached = limit != null && count >= limit;
-  const title = `Left the test tab ${count} ${count === 1 ? "time" : "times"}${limit != null ? ` (${limit} allowed)` : ""}`;
-  const label = limit != null ? `${count}/${limit}` : `${count}×`;
+  const reached = tabs > 0 && limit != null && tabs >= limit;
+  // Tab switches as "2/3", the other settings' tries together; the tooltip
+  // lists them by kind.
+  const lines: string[] = [];
+  if (tabs > 0) lines.push(`Left the test tab ${tabs} ${tabs === 1 ? "time" : "times"}${limit != null ? ` (${limit} allowed)` : ""}`);
+  for (const k of kinds) lines.push(`${violationMeta(k.type).short}: ${k.count}`);
+  const title = lines.join("\n");
+  const counts = (
+    <>
+      {tabs > 0 && (
+        <span className="inline-flex items-center gap-1">
+          <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
+          {limit != null ? `${tabs}/${limit}` : `${tabs}×`}
+        </span>
+      )}
+      {other > 0 && (
+        <span className="inline-flex items-center gap-1">
+          <ShieldAlert size={10} strokeWidth={2.5} aria-hidden="true" />
+          {other}
+        </span>
+      )}
+    </>
+  );
   if (!active) {
     return (
       <span
         title={title}
         aria-label={title}
-        className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-full bg-gray-50 px-1.5 text-[10.5px] font-semibold tabular-nums text-gray-500 ring-1 ring-inset ring-gray-200"
+        className="inline-flex h-[18px] shrink-0 items-center gap-1.5 rounded-full bg-gray-50 px-1.5 text-[10.5px] font-semibold tabular-nums text-gray-500 ring-1 ring-inset ring-gray-200"
       >
-        <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
-        {label}
+        {counts}
       </span>
     );
   }
   return (
     <span
       title={title}
-      className={`inline-flex h-[20px] shrink-0 items-center gap-1 rounded-full pl-1.5 pr-0.5 text-[10.5px] font-semibold tabular-nums ${reached
+      className={`inline-flex h-[20px] shrink-0 items-center gap-1.5 rounded-full pl-1.5 pr-0.5 text-[10.5px] font-semibold tabular-nums ${reached
         ? "bg-red-600 text-white"
         : "bg-red-100 text-red-700 ring-1 ring-inset ring-red-300"} ${flashing ? "animate-pulse" : ""}`}
     >
-      <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
-      <span aria-label={title}>{label}</span>
+      <span aria-label={title} className="inline-flex items-center gap-1.5">{counts}</span>
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); onClear(); }}
-        title="Clear the highlight. It comes back if they switch tabs again."
-        aria-label={`Clear the tab switch highlight for ${student.studentName || "this learner"}`}
+        title="Clear the highlight. It comes back if they break a security setting again."
+        aria-label={`Clear the security highlight for ${student.studentName || "this learner"}`}
         className={`ml-0.5 flex h-4 w-4 items-center justify-center rounded-full ${reached ? "hover:bg-red-700" : "hover:bg-red-200"}`}
       >
         <X size={11} strokeWidth={2.75} aria-hidden="true" />
@@ -465,7 +489,7 @@ export default function StudentsResultTable({
   // learner's test clock runs.
   const anyClockRunning = useMemo(() => students.some((s) => s.clockRunning && !s.endedAt), [students]);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  // Tab-switch highlights this trainer has cleared (TabSwitchBadge's ✕).
+  // Security highlights this trainer has cleared (SecurityBadge's ✕).
   const { seen: tabSeen, markSeen: markTabSeen } = useTabSwitchSeen(assessmentId);
   useEffect(() => {
     setNowMs(Date.now());
@@ -611,19 +635,19 @@ export default function StudentsResultTable({
     return arr;
   }, [filteredStudents, sortKey, sortDir, bands, bandIndexOf]);
 
-  // Learners whose tab-switch highlight is not cleared go first, the latest
-  // switch on top; everyone else follows in the order above. Clearing a row
+  // Learners whose security highlight is not cleared go first, the latest
+  // try on top; everyone else follows in the order above. Clearing a row
   // (✕) puts it back in its place.
   const orderedStudents = useMemo(() => {
-    const flagged = sortedStudents.filter((s) => tabAlertActive(s, tabSeen));
+    const flagged = sortedStudents.filter((s) => securityAlertActive(s, tabSeen));
     if (!flagged.length) return sortedStudents;
-    flagged.sort((a, b) => tabTime(b) - tabTime(a));
+    flagged.sort((a, b) => securityTime(b) - securityTime(a));
     const ids = new Set(flagged.map((s) => s.id));
     return [...flagged, ...sortedStudents.filter((s) => !ids.has(s.id))];
   }, [sortedStudents, tabSeen]);
 
-  // A new switch: back to page 1, where that learner now sits on top.
-  const latestTabSwitch = orderedStudents.length && tabAlertActive(orderedStudents[0], tabSeen) ? tabTime(orderedStudents[0]) : 0;
+  // A new try: back to page 1, where that learner now sits on top.
+  const latestTabSwitch = orderedStudents.length && securityAlertActive(orderedStudents[0], tabSeen) ? securityTime(orderedStudents[0]) : 0;
   const latestTabSwitchRef = useRef(latestTabSwitch);
   useEffect(() => {
     if (latestTabSwitch > latestTabSwitchRef.current) setPage(1);
@@ -756,8 +780,8 @@ export default function StudentsResultTable({
                   : null;
                 const scaleLabel = percent != null ? scaleForPercent(percent, bands) : "";
                 const bandIndex = scaleLabel ? bandIndexOf(scaleLabel) : -1;
-                const tabAlert = tabAlertActive(s, tabSeen);
-                const flash = tabAlert ? tabFlashClass(s, nowMs) : "";
+                const tabAlert = securityAlertActive(s, tabSeen);
+                const flash = tabAlert ? securityFlashClass(s, nowMs) : "";
                 return (
                   <tr
                     key={s.id}
@@ -797,11 +821,11 @@ export default function StudentsResultTable({
                               {s.studentName}
                             </div>
                             {s.isTrial && <TrialBadge />}
-                            <TabSwitchBadge
+                            <SecurityBadge
                               student={s}
                               active={tabAlert}
                               flashing={!!flash}
-                              onClear={() => { if (s.lastTabSwitchAt) markTabSeen(s.id, s.lastTabSwitchAt); }}
+                              onClear={() => { const at = securityTime(s); if (at) markTabSeen(s.id, new Date(at).toISOString()); }}
                             />
                           </div>
                           {/* Reg No lives in its own column now, so the
