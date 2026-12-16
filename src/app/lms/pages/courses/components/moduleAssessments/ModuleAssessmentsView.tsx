@@ -62,9 +62,6 @@ export interface ModuleAssessmentCardData {
   facts?: AssessmentFacts | null
   /** Small pills after the name (a topic list's approval / set-up state). */
   badges?: React.ReactNode
-  /** The pills after the name already say it (a finished test whose set-up
-   *  reads Complete): no status pill beside ⋮, so it shows once. */
-  hideStatus?: boolean
   /** Scheduled start (ms). Trainer: from then on the Live dashboard takes Manage Questions' place. */
   startsAt?: number | null
 }
@@ -441,7 +438,7 @@ export default function ModuleAssessmentsView({
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                  {!item.hideStatus && <StatusBadge status={item.status} />}
+                  <StatusBadge status={item.status} />
                   {menuFor && <CardMenu items={menuFor(item)} />}
                 </div>
               </div>
