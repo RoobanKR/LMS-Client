@@ -14,7 +14,8 @@
 // (`showGrades`); feedback and the reference solution never do, and a hidden
 // test case keeps its input and output hidden.
 // `mode="marks"` (Student settings › Show marks only) is View my marks
-// instead: the total and each question's mark, no questions or answers.
+// instead: a table of each question's name and mark, the overall mark at its
+// foot; no question text or answers.
 // Data: reviewData.ts.
 // ════════════════════════════════════════════════════════════════════════════
 
@@ -30,7 +31,7 @@ import QuestionHeader from "@/app/lms/pages/courses/reviewSubmission/components/
 import CodeWorkspace from "@/app/lms/pages/courses/reviewSubmission/components/console/CodeWorkspace"
 import OverallMarksCard from "@/app/lms/pages/courses/reviewSubmission/components/console/OverallMarksCard"
 import type { QuestionFilterOption } from "@/app/lms/pages/courses/reviewSubmission/components/console/DifficultySelect"
-import { CARD, DIFFICULTY_PILL } from "@/app/lms/pages/courses/reviewSubmission/components/console/tokens"
+import { CARD } from "@/app/lms/pages/courses/reviewSubmission/components/console/tokens"
 import type {
   CodeTabId, ConsoleQuestion, ConsoleTestCase, Difficulty, QuestionKind,
 } from "@/app/lms/pages/courses/reviewSubmission/components/console/types"
@@ -442,9 +443,6 @@ function markNote(item: ReviewItem): string {
   return "Not marked yet"
 }
 
-const TYPE_LABEL = (it: ReviewItem): string =>
-  it.kind === "mcq" ? "MCQ" : it.kind === "code" ? "Coding" : it.question?.othersQuestionType === "notion" ? "Written answer" : "File upload"
-
 /** This question's mark, read-only: where the trainer's mark override sits. */
 function QuestionMarkCard({ item, earned, max }: { item: ReviewItem; earned: number; max: number }) {
   const note = `${markNote(item)}.`
@@ -592,85 +590,61 @@ export default function StudentSubmissionReview({
     )
   }
 
-  // ── View my marks: the total and each question's mark, nothing else ──────
+  // ── View my marks: each question's mark, the overall mark under them ────
   if (mode === "marks") {
     const pct = overall.total > 0 ? Math.round((overall.earned / overall.total) * 100) : 0
-    const marked = items.filter((it) => it.answer?.status === "evaluated").length
-    const stat = (label: string, value: React.ReactNode) => (
-      <div className="flex items-center justify-between gap-3 border-b border-[#EDF2F9] py-2.5 last:border-b-0">
-        <span className="text-[13px] font-medium text-[#53658C]">{label}</span>
-        <span className="text-[14px] font-bold tabular-nums text-[#0B1437]">{value}</span>
-      </div>
-    )
     return (
       <div className={`sr-root ${inter.className}`} style={{ minHeight: "100vh", background: C.page }}>
         <style>{CSS}</style>
         {header}
-        <main className="mx-auto grid max-w-[1100px] gap-4 px-4 py-5 sm:px-5">
+        <main className="mx-auto max-w-[820px] px-4 py-5 sm:px-5">
           {!isGradedExercise(exercise) ? (
             <div className="sr-empty">This exercise records no marks.</div>
           ) : (
-            <>
-              <div className="grid gap-4 md:grid-cols-[280px_minmax(0,1fr)]">
-                <OverallMarksCard earned={overall.earned} total={overall.total} attempted={overall.attempted} />
-                <section className={`${CARD} px-4 py-3.5`}>
-                  <h2 className="text-[14px] font-bold tracking-[-0.01em] text-[#0B1437]">Summary</h2>
-                  <div className="mt-1.5">
-                    {stat("Your marks", `${overall.earned} / ${overall.total}`)}
-                    {stat("Percentage", `${pct}%`)}
-                    {stat("Questions answered", `${answeredCount} of ${items.length}`)}
-                    {stat("Marked by your trainer", `${marked} of ${items.length}`)}
-                  </div>
-                </section>
+            <section className={`${CARD} overflow-hidden`}>
+              <div className="flex items-center justify-between border-b border-[#E7EEF8] px-4 py-3">
+                <h2 className="text-[14px] font-bold tracking-[-0.01em] text-[#0B1437]">Marks by question</h2>
+                <span className="text-[12px] font-medium text-[#8090AF]">{items.length} {items.length === 1 ? "question" : "questions"}</span>
               </div>
-
-              <section className={`${CARD} overflow-hidden`}>
-                <div className="flex items-center justify-between border-b border-[#E7EEF8] px-4 py-3">
-                  <h2 className="text-[14px] font-bold tracking-[-0.01em] text-[#0B1437]">Marks by question</h2>
-                  <span className="text-[12px] font-medium text-[#8090AF]">{items.length} {items.length === 1 ? "question" : "questions"}</span>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[640px] border-collapse text-left">
-                    <thead className="bg-[#F8FAFE]">
-                      <tr className="text-[11.5px] font-semibold uppercase tracking-wide text-[#66789C]">
-                        <th className="w-[52px] px-4 py-2.5">#</th>
-                        <th className="px-2 py-2.5">Question</th>
-                        <th className="w-[120px] px-2 py-2.5">Type</th>
-                        <th className="w-[100px] px-2 py-2.5">Difficulty</th>
-                        <th className="w-[100px] px-2 py-2.5 text-right">Marks</th>
-                        <th className="w-[200px] px-4 py-2.5">Status</th>
+              <table className="w-full border-collapse text-left">
+                <thead className="bg-[#F8FAFE]">
+                  <tr className="text-[11.5px] font-semibold uppercase tracking-wide text-[#66789C]">
+                    <th className="w-[56px] px-4 py-2.5">#</th>
+                    <th className="px-2 py-2.5">Question</th>
+                    <th className="w-[130px] px-4 py-2.5 text-right">Marks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((it, i) => {
+                    const m = questionMark(exercise, it)
+                    return (
+                      <tr key={String(it.question?._id || i)} className="border-t border-[#EDF2F9] text-[13.5px] text-[#39496B]">
+                        <td className="px-4 py-3 font-bold tabular-nums text-[#8090AF]">{i + 1}</td>
+                        <td className="px-2 py-3 font-semibold text-[#0B1437]">
+                          <span className="line-clamp-2">{listTitleOf(it, i)}</span>
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold tabular-nums text-[#0B1437]">
+                          {m.earned} <span className="font-semibold text-[#8090AF]">/ {m.max}</span>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((it, i) => {
-                        const m = questionMark(exercise, it)
-                        const diff = difficultyOf(it.question)
-                        return (
-                          <tr key={String(it.question?._id || i)} className="border-t border-[#EDF2F9] text-[13px] text-[#39496B]">
-                            <td className="px-4 py-3 font-bold tabular-nums text-[#8090AF]">{i + 1}</td>
-                            <td className="px-2 py-3 font-semibold text-[#0B1437]">
-                              <span className="line-clamp-2">{listTitleOf(it, i)}</span>
-                            </td>
-                            <td className="px-2 py-3">{TYPE_LABEL(it)}</td>
-                            <td className="px-2 py-3">
-                              {diff ? (
-                                <span className={`inline-flex h-[20px] items-center rounded-[4px] px-1.5 text-[11px] font-semibold ${DIFFICULTY_PILL[diff] || "bg-[#EEF2F8] text-[#66789C]"}`}>
-                                  {diff}
-                                </span>
-                              ) : "—"}
-                            </td>
-                            <td className="px-2 py-3 text-right font-bold tabular-nums text-[#0B1437]">
-                              {m.earned} <span className="font-semibold text-[#8090AF]">/ {m.max}</span>
-                            </td>
-                            <td className="px-4 py-3 text-[12.5px] font-medium text-[#66789C]">{markNote(it)}</td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </>
+                    )
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-[#DDE5F1] bg-[#F8FAFE]">
+                    <td className="px-4 py-3.5" />
+                    <td className="px-2 py-3.5 text-[14px] font-bold text-[#0B1437]">Overall marks</td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="tabular-nums">
+                        <span className="text-[17px] font-bold text-[#0B1437]">{overall.earned}</span>
+                        <span className="text-[13.5px] font-semibold text-[#8090AF]"> / {overall.total}</span>
+                      </div>
+                      <div className="text-[12px] font-semibold tabular-nums text-[#12A15C]">{pct}%</div>
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </section>
           )}
         </main>
       </div>
