@@ -10,8 +10,8 @@
 // pages in a card); the Overall Marks and this question's mark on the right.
 // Nothing here changes anything: no mark override, feedback box or Save.
 // Marks and test results show only when the exercise's Student settings tick
-// "Show marks too" and Course Setup › Student view › View grade is on
-// (`showGrades`); feedback and the reference solution never do, and a hidden
+// "Show marks too" (`showGrades`), whatever the course's View grade says;
+// feedback and the reference solution never do, and a hidden
 // test case keeps its input and output hidden.
 // `mode="marks"` (Student settings › Show marks only) is View my marks
 // instead: a table of each question's name and mark, the overall mark at its

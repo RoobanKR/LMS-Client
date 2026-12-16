@@ -7,8 +7,9 @@
 // Review my answers (laid out like the trainer's review console: the
 // questions and the student's own answers, with the marks and test results
 // when "Show marks too" is ticked) or View my marks (each question's mark and
-// the total). Course Setup › Student view still decides: Review code answer
-// for the answers, View grade for any marks. Never feedback or the solution.
+// the total). Course Setup › Student view › Review code answer can still turn
+// the answers off; the marks follow the exercise's own setting, even while
+// the course's View grade is off. Never feedback or the solution.
 // The list stashed the exercise and the student's answers
 // (reviewData.openStudentReview) and the page paints that at once; the
 // student's own course payload is then loaded and searched, so the settings
@@ -30,7 +31,7 @@ import {
   studentReviewAccess, studentViewFor, studentViewOf, type StudentReviewAccess, type StudentView,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/lib/studentView"
 
-// Course Setup › Student view, or the exercise's Student settings, allow nothing.
+// The exercise's Student settings (or Review code answer, for the answers) allow nothing.
 const REVIEW_OFF = "Review is not available for this exercise."
 
 const FONT = "'Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
@@ -75,7 +76,7 @@ function ReviewPage() {
     const cid = courseId || stash?.context?.courseId || ""
     const view = studentViewFor(cid)
     const allowedBy = (next: StudentReviewStash, courseView: StudentView) =>
-      courseView.reviewAnswers || courseView.viewGrade ? studentReviewAccess(next.exercise, courseView) : null
+      studentReviewAccess(next.exercise, courseView)
     const show = (next: StudentReviewStash, allowed: StudentReviewAccess) => {
       setError(null)
       setAccess(allowed)

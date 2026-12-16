@@ -28,8 +28,11 @@ const keyFor = (courseId: string) => `lms_student_view_${courseId}`
 // What a student may open from ⋮ once they have handed the exercise in. One of
 // two: their answers ("Review my answers", with the marks too when showMarks),
 // or the marks alone ("View my marks"). Neither = no button; an exercise saved
-// before this existed has neither. The course switches above still decide:
-// Review code answer for the answers, View grade for any marks.
+// before this existed has neither. Course Setup › Student view › Review code
+// answer can still turn the answers off for the whole course. The marks are
+// the exercise's own choice: they show here even while View grade is off,
+// which keeps hiding the course's other marks (View Result, the Grades page,
+// the marks after Submit).
 
 export interface ExerciseStudentReview {
   showAnswers: boolean
@@ -69,15 +72,15 @@ export interface StudentReviewAccess {
 }
 
 /** The ⋮ button a student gets on this exercise, or null for none. A
- *  non-graded exercise records no marks, so it never offers any. */
+ *  non-graded exercise records no marks, so it never offers any. The course's
+ *  View grade does not hide marks the exercise itself chose to show. */
 export function studentReviewAccess(exercise: unknown, view: StudentView): StudentReviewAccess | null {
   const s = studentReviewOf(exercise)
   const graded = (exercise as { isGraded?: unknown } | null | undefined)?.isGraded !== false
-  const marks = graded && view.viewGrade
   if (s.showAnswers && view.reviewAnswers) {
-    return { mode: "answers", label: STUDENT_REVIEW_LABEL.answers, showMarks: s.showMarks && marks }
+    return { mode: "answers", label: STUDENT_REVIEW_LABEL.answers, showMarks: s.showMarks && graded }
   }
-  if (s.marksOnly && marks) return { mode: "marks", label: STUDENT_REVIEW_LABEL.marks, showMarks: true }
+  if (s.marksOnly && graded) return { mode: "marks", label: STUDENT_REVIEW_LABEL.marks, showMarks: true }
   return null
 }
 
