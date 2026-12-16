@@ -235,7 +235,7 @@ export const NotificationsStep: React.FC<NotificationsStepProps> = ({
 
   const studentSettings = (
     <>
-      <SectionTitle>Student settings</SectionTitle>
+      <SectionTitle>Student Answer Review</SectionTitle>
       <div className={styles.generalFields}>
         <FormRow
           label="After submitting"
