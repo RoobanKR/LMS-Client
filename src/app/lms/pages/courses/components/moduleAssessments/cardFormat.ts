@@ -28,6 +28,12 @@ export function scheduleTimeLabel(ex: any): string | null {
   return `${time(start)} – ${sameDay ? "" : end.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) + ", "}${time(end)}`;
 }
 
+/** The scheduled start (ms), null when not scheduled. Trainer cards show the Live dashboard from then on. */
+export function scheduleStartMs(ex: any): number | null {
+  const start = toDate(ex?.availabilityPeriod?.startDate);
+  return start ? start.getTime() : null;
+}
+
 /** Minutes → "45 mins" / "2 hrs" / "1 hr 30 mins". */
 export function minutesLabel(minutes: number): string | null {
   const m = Math.round(Number(minutes) || 0);

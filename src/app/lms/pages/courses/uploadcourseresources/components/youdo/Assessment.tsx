@@ -32,10 +32,10 @@ import QuestionsTest from "./QuestionsTest";
 // Module Assessments (the course sidebar's "Assessment" item) — the same
 // records and actions as this list, laid out as cards.
 import ModuleAssessmentsView, {
-  type AsmtStatus, type CardMenuItem, type ModuleAssessmentCardData,
+  assessmentStarted, type AsmtStatus, type CardMenuItem, type ModuleAssessmentCardData,
 } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView";
 import {
-  cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel,
+  cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleStartMs, scheduleTimeLabel,
 } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat";
 import { groupKeyForExercise, type AssessmentGroup } from "@/apiServices/moduleAssessments";
 import {
@@ -1150,6 +1150,7 @@ export default function Assessment({
         topics: cardTopics(ex, moduleSlot.group),
         dateLabel: scheduleDateLabel(ex),
         timeLabel: scheduleTimeLabel(ex),
+        startsAt: scheduleStartMs(ex),
         // What the test asks for; before that is configured, what was added.
         questions: asm.setup.maxQ || (Array.isArray(ex?.questions) ? ex.questions.length : 0) || asm.questions,
         durationLabel: durationLabel(ex),
@@ -1659,6 +1660,10 @@ export default function Assessment({
     toast("Set how many questions this assessment has first.");
     openSlotEditor(asm, rawEx?.isSectionBased ? "Section Details" : "Question Configuration");
   };
+  const openCardDashboard = (card: ModuleAssessmentCardData) => {
+    const asm = slotAsm(card);
+    if (asm) openAssessmentReport(asm);
+  };
   const slotMenu = (card: ModuleAssessmentCardData): CardMenuItem[] => {
     const asm = slotAsm(card);
     if (!asm) return [];
@@ -1669,9 +1674,12 @@ export default function Assessment({
       { key: "info", label: "View details", icon: <Info size={15} />, onSelect: () => setDetailsAsm(asm) },
       { key: "edit", label: "Edit", icon: <Edit2 size={15} />, onSelect: () => openSlotEditor(asm) },
       { key: "reschedule", label: "Reschedule", icon: <CalendarClock size={15} />, onSelect: () => openSlotEditor(asm, "Schedule") },
-      // The Live Dashboard — named "dashboard" so it can't be mistaken for View details above.
-      { key: "details", label: "View dashboard", icon: <Eye size={15} />, onSelect: () => openAssessmentReport(asm) },
     ];
+    // The Live dashboard is not in this menu: from the scheduled start on it is the card's own button, in
+    // Manage Questions' place (user 2026-12-16), and Manage Questions moves in here.
+    if (assessmentStarted(card)) {
+      items.push({ key: "questions", label: "Manage Questions", icon: <Settings size={15} />, onSelect: () => manageSlotQuestions(card) });
+    }
     if (asm.hasParticipants) {
       items.push({
         key: "grade", label: "Grade", icon: <GraduationCap size={15} />,
@@ -1719,7 +1727,7 @@ export default function Assessment({
     const asm = slotAsm(card);
     const items = slotMenu(card);
     if (!asm) return items;
-    const at = items.findIndex(i => i.key === "details") + 1;
+    const at = Math.max(items.findIndex(i => i.key === "questions"), items.findIndex(i => i.key === "reschedule")) + 1;
     items.splice(at, 0, { key: "users", label: "Manage Users", icon: <Users size={15} />, onSelect: () => openManageUsers(asm) });
     return items;
   };
@@ -1737,6 +1745,7 @@ export default function Assessment({
       topics: saved.length ? saved : (nodeName ? [{ id: String(nodeId), title: nodeName }] : []),
       dateLabel: scheduleDateLabel(ex),
       timeLabel: scheduleTimeLabel(ex),
+      startsAt: scheduleStartMs(ex),
       questions: asm.setup.maxQ || (Array.isArray(ex?.questions) ? ex.questions.length : 0) || asm.questions,
       durationLabel: durationLabel(ex),
       status: SLOT_STATUS[asm.status] ?? "draft",
@@ -1768,6 +1777,7 @@ export default function Assessment({
             onRetry={() => { refetchExercises(); }}
             onAdd={() => openSlotEditor(null)}
             onManageQuestions={manageSlotQuestions}
+            onLiveDashboard={openCardDashboard}
             menuFor={slotMenu}
           />
         </div>
@@ -1973,6 +1983,7 @@ export default function Assessment({
               items={topicCards}
               highlightId={highlightAsm ? String(highlightAsm._id || highlightAsm.id) : null}
               onManageQuestions={manageSlotQuestions}
+              onLiveDashboard={openCardDashboard}
               menuFor={topicMenu}
             />
           )}

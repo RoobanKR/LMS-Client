@@ -16,7 +16,7 @@ import React, { useEffect, useRef, useState } from "react"
 import {
   Award, ClipboardList, CalendarDays, Clock, CircleHelp, Hourglass, Settings,
   MoreVertical, Plus, CheckCircle2, PlayCircle, Pencil, CalendarX, Lock,
-  RotateCcw, Eye, AlertCircle, RefreshCw, BadgeCheck,
+  RotateCcw, Eye, AlertCircle, RefreshCw, BadgeCheck, LayoutDashboard,
 } from "lucide-react"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -62,6 +62,29 @@ export interface ModuleAssessmentCardData {
   facts?: AssessmentFacts | null
   /** Small pills after the name (a topic list's approval / set-up state). */
   badges?: React.ReactNode
+  /** Scheduled start (ms). Trainer: from then on the Live dashboard takes Manage Questions' place. */
+  startsAt?: number | null
+}
+
+/**
+ * Trainer cards: has the test reached its scheduled start? From then on, and after it ends, the card's
+ * button is the Live dashboard instead of Manage Questions (user 2026-12-16: not before the start).
+ */
+export function assessmentStarted(item: Pick<ModuleAssessmentCardData, "startsAt">, now: number = Date.now()): boolean {
+  return item.startsAt != null && now >= item.startsAt
+}
+
+/** Re-renders the list when the next scheduled start passes, so a card swaps its button without a reload. */
+function useStartTick(items: ModuleAssessmentCardData[], on: boolean) {
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    if (!on) return
+    const now = Date.now()
+    const next = items.reduce((m, i) => (i.startsAt != null && i.startsAt > now && i.startsAt < m ? i.startsAt : m), Infinity)
+    if (next === Infinity) return
+    const t = setTimeout(() => setTick(k => k + 1), Math.min(next - now + 500, 2 ** 31 - 1))
+    return () => clearTimeout(t)
+  }, [items, on, tick])
 }
 
 export interface CardMenuItem {
@@ -84,8 +107,10 @@ interface Props {
   onAdd?: () => void
   canAdd?: boolean
   addDisabledHint?: string
-  /** Trainer: the card's Manage Questions. */
+  /** Trainer: the card's Manage Questions (before the scheduled start). */
   onManageQuestions?: (item: ModuleAssessmentCardData) => void
+  /** Trainer: the card's Live dashboard, in Manage Questions' place from the scheduled start on. */
+  onLiveDashboard?: (item: ModuleAssessmentCardData) => void
   /** The card's ⋮ menu (hidden when it has no items). */
   menuFor?: (item: ModuleAssessmentCardData) => CardMenuItem[]
   /** Student: Start / Resume / View Result ("main") or the second button ("again"). */
@@ -345,9 +370,10 @@ function SkeletonCard() {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function ModuleAssessmentsView({
   role, items, loading, error, onRetry, onAdd, canAdd = true, addDisabledHint,
-  onManageQuestions, menuFor, onStudentAction, busyId, hideHeader, highlightId,
+  onManageQuestions, onLiveDashboard, menuFor, onStudentAction, busyId, hideHeader, highlightId,
 }: Props) {
   const trainer = role === "trainer"
+  useStartTick(items, trainer && !!onLiveDashboard)
   return (
     <div className="ma-wrap" style={{ containerType: "inline-size", containerName: "ma" } as React.CSSProperties}>
       <style>{CSS}</style>
@@ -429,7 +455,11 @@ export default function ModuleAssessmentsView({
                 </Detail>
                 <div className="ma-action-cell" style={{ display: "flex", flexDirection: "column", alignItems: "stretch" }}>
                   {trainer ? (
-                    onManageQuestions && (
+                    onLiveDashboard && assessmentStarted(item) ? (
+                      <button className="ma-act ma-act-outline" onClick={() => onLiveDashboard(item)}>
+                        <LayoutDashboard size={15} />Live dashboard
+                      </button>
+                    ) : onManageQuestions && (
                       <button className="ma-act ma-act-outline" onClick={() => onManageQuestions(item)}>
                         <Settings size={15} />Manage Questions
                       </button>
