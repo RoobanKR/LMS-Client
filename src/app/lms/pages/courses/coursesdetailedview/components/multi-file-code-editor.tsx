@@ -47,7 +47,7 @@ import {
   AlertTriangle, MinusCircle, CloudUpload, Check,
   NotebookPen,
 } from "lucide-react"
-import ProblemNavigator from "./ProblemNavigator"
+import ProblemNavigator, { flowFrontier, isFlowLocked, lockedProblemToast } from "./ProblemNavigator"
 import {
   LANGUAGE_CONFIG, STARTER_CODE,
   normalizeLanguage, detectLanguageFromFilename, exerciseLanguages, starterFitsLanguage,
@@ -2614,9 +2614,28 @@ export default function MultiFileCodeEditor({
   }, [])
 
   // ─── Question filtering / nav (unchanged behaviour) ─────────────────────────
+  // Exercise Settings › Question Flow. "controlled": Next stays off until the
+  // open question is submitted, and the Problem list (or the Submit dialog)
+  // won't jump past the first question not submitted yet. Old exercises kept
+  // the choice in questionBehavior.allowNext; nothing set = free flow.
+  const freeFlow = useMemo(() => {
+    const flow = [exData, exercise].map((e: any) => e?.questionConfiguration?.programmingQuestionConfiguration?.questionFlow).find(Boolean)
+    if (flow === "freeFlow") return true
+    if (flow === "controlled") return false
+    return (exData?.questionBehavior?.allowNext ?? exercise?.questionBehavior?.allowNext) !== false
+  }, [exData, exercise])
+  // Controlled flow only: refuse (with a toast) a question that is still locked.
+  const flowRefuses = (idx: number) => {
+    if (!isFlowLocked(idx, { freeFlow, count: questions.length, currentIndex: currentQuestionIndex, solved: solvedQuestions })) return false
+    lockedProblemToast(idx, flowFrontier(questions.length, solvedQuestions))
+    return true
+  }
   const goPrev = () => { if (currentQuestionIndex > 0) setCurrentQuestionIndex((i) => i - 1) }
-  const goNext = () => { if (currentQuestionIndex < questions.length - 1) setCurrentQuestionIndex((i) => i + 1) }
-  const selectQuestion = (idx: number) => setCurrentQuestionIndex(idx)
+  const goNext = () => {
+    if (currentQuestionIndex >= questions.length - 1 || flowRefuses(currentQuestionIndex + 1)) return
+    setCurrentQuestionIndex((i) => i + 1)
+  }
+  const selectQuestion = (idx: number) => { if (!flowRefuses(idx)) setCurrentQuestionIndex(idx) }
 
   // Examples = ALL non-hidden testCases (matches code-editor.tsx logic — the
   // forms only flag the first case isSample, so preferring flagged samples
@@ -3071,7 +3090,7 @@ export default function MultiFileCodeEditor({
                 problems={questions.map((q: any, i: number) => ({ id: q?._id ?? i, title: q?.title || `Problem ${i + 1}`, difficulty: q?.difficulty }))}
                 currentIndex={currentQuestionIndex}
                 solved={solvedQuestions}
-                freeFlow
+                freeFlow={freeFlow}
                 onSelect={selectQuestion}
                 onPrev={goPrev}
                 onNext={goNext}
@@ -3493,6 +3512,7 @@ export default function MultiFileCodeEditor({
             ].sort((x, y) => x.index - y.index)
         const exerciseName = exercise?.exerciseInformation?.exerciseName || `this ${activityNoun}`
         const goToQuestion = (idx: number) => {
+          if (flowRefuses(idx)) return
           setShowSubmitConfirm(false)
           setCurrentQuestionIndex(idx)
         }
