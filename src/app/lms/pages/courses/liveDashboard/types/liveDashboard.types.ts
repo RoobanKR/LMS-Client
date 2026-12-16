@@ -35,6 +35,11 @@ export interface StudentProgress {
   closedByWindow?: boolean;
   /** Why a `terminated`/`submitted` attempt ended. Null while active. */
   terminationReason?: 'submit' | 'timer' | 'security' | null;
+  /** Security › Prevent Tab Switching: how often the test tab was left, the
+   *  test's "Allow up to" and when it last happened (ISO). */
+  tabSwitchCount?: number;
+  tabSwitchLimit?: number | null;
+  lastTabSwitchAt?: string | null;
   /** Resume permission-gate state (see attemptController.js). Drives the
    *  Approve / Reject action in the dashboard row's kebab. */
   resumeState?: 'active' | 'awaiting_approval' | 'approved_for_resume' | 'rejected';
@@ -192,6 +197,24 @@ export interface DashboardStudentUpdate {
   elapsedSeconds?: number | null;
   clockRunning?: boolean;
   endedAt?: string | null;
+}
+
+/** "dashboard:student_tab_switch" — a learner left the test tab just now. */
+export interface DashboardStudentTabSwitch {
+  studentId: string;
+  tabSwitchCount: number;
+  tabSwitchLimit: number | null;
+  lastTabSwitchAt: string;
+}
+
+/** One alert on the dashboard for a tab switch (useLiveDashboard). */
+export interface TabSwitchAlert {
+  studentId: string;
+  studentName: string;
+  count: number;
+  limit: number | null;
+  /** When the dashboard heard of it (ms). */
+  at: number;
 }
 
 /** "dashboard:student_joined" — a full new student row. */

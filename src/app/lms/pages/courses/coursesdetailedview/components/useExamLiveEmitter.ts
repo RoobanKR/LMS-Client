@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef } from "react";
 import { getSocket } from "@/apiServices/socketClient";
 import { useAuthStore } from "@/stores/authStore";
+import { ASSESSMENT_TAB_SWITCH_EVENT, type AssessmentTabSwitchDetail } from "./YouDo/useAssessmentSecurity";
+
+// The last tab switch sent, by its browser-event time: a page that mounts
+// this hook (or the security hook) twice still sends each switch once.
+let lastTabSwitchStamp: number | null = null;
 
 // ─── Student → Live Dashboard emitter ───────────────────────────────────────
 // Fire-and-forget emissions over the ONE shared socket connection. Handles
 // join (mount), reconnect, and beforeunload automatically; exposes helpers the
 // exam components call from their existing save/navigate/submit functions.
+//
+// It also sends each tab switch (Security › Prevent Tab Switching, reported by
+// useAssessmentSecurity) so the trainer's dashboard can flag the row live.
 //
 // It also tracks per-question time internally: the question currently in view
 // accrues seconds; navigating away banks them, and answering reports the
@@ -55,12 +63,21 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
     const onReconnect = () => emit("student:reconnected", { timestamp: Date.now() });
     const onUnload = () => emit("student:disconnected", { timestamp: Date.now() });
 
+    const onTabSwitch = (e: Event) => {
+      const d = (e as CustomEvent<AssessmentTabSwitchDetail>).detail;
+      if (!d || d.stamp === lastTabSwitchStamp) return;
+      lastTabSwitchStamp = d.stamp;
+      emit("student:tab_switch", { count: d.count, max: d.max, timestamp: Date.now() });
+    };
+
     socket.on("reconnect", onReconnect);
     window.addEventListener("beforeunload", onUnload);
+    window.addEventListener(ASSESSMENT_TAB_SWITCH_EVENT, onTabSwitch);
 
     return () => {
       socket.off("reconnect", onReconnect);
       window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener(ASSESSMENT_TAB_SWITCH_EVENT, onTabSwitch);
     };
   }, [assessmentId, studentId, totalQuestions, emit]);
 

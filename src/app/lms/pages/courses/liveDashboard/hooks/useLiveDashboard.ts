@@ -6,6 +6,8 @@ import type {
   StudentProgress,
   DashboardStudentUpdate,
   DashboardStudentJoined,
+  DashboardStudentTabSwitch,
+  TabSwitchAlert,
 } from "../types/liveDashboard.types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com";
@@ -37,6 +39,9 @@ interface UseLiveDashboardResult {
   error: string | null;
   /** The list is a trainer's own batches only (see getLiveDashboard). */
   batchScoped: boolean;
+  /** Learners who just left the test tab, newest first (one per learner). */
+  tabAlerts: TabSwitchAlert[];
+  dismissTabAlert: (studentId: string) => void;
 }
 
 export function useLiveDashboard({
@@ -73,6 +78,10 @@ export function useLiveDashboard({
   //    listeners never read stale closures. ──────────────────────────────────
   const onUpdateRef = useRef<(p: DashboardStudentUpdate) => void>(() => {});
   const onJoinedRef = useRef<(p: DashboardStudentJoined) => void>(() => {});
+  const onTabSwitchRef = useRef<(p: DashboardStudentTabSwitch) => void>(() => {});
+  const studentsRef = useRef<StudentProgress[]>([]);
+  useEffect(() => { studentsRef.current = students; }, [students]);
+  const [tabAlerts, setTabAlerts] = useState<TabSwitchAlert[]>([]);
 
   // Update ONLY the matching row (functional update keeps other rows' refs).
   const handleStudentUpdate = useCallback((p: DashboardStudentUpdate) => {
@@ -108,8 +117,40 @@ export function useLiveDashboard({
     });
   }, []);
 
+  // A learner left the test tab: count it on their row (which flashes) and
+  // raise an alert — one per learner, the newest on top.
+  const handleTabSwitch = useCallback((p: DashboardStudentTabSwitch) => {
+    const row = studentsRef.current.find(s => s.id === p.studentId);
+    // Not on this list (another trainer's batch, or left out): nothing to show.
+    if (!row) return;
+    setStudents(prev => {
+      const idx = prev.findIndex(s => s.id === p.studentId);
+      if (idx === -1) return prev;
+      const next = prev.slice();
+      next[idx] = {
+        ...next[idx],
+        tabSwitchCount: p.tabSwitchCount,
+        tabSwitchLimit: p.tabSwitchLimit,
+        lastTabSwitchAt: p.lastTabSwitchAt,
+      };
+      return next;
+    });
+    const alert: TabSwitchAlert = {
+      studentId: p.studentId,
+      studentName: row.studentName || "A learner",
+      count: p.tabSwitchCount,
+      limit: p.tabSwitchLimit,
+      at: Date.now(),
+    };
+    setTabAlerts(prev => [alert, ...prev.filter(a => a.studentId !== p.studentId)].slice(0, 4));
+  }, []);
+  const dismissTabAlert = useCallback((studentId: string) => {
+    setTabAlerts(prev => prev.filter(a => a.studentId !== studentId));
+  }, []);
+
   useEffect(() => { onUpdateRef.current = handleStudentUpdate; }, [handleStudentUpdate]);
   useEffect(() => { onJoinedRef.current = handleStudentJoined; }, [handleStudentJoined]);
+  useEffect(() => { onTabSwitchRef.current = handleTabSwitch; }, [handleTabSwitch]);
 
   // ── Timer + Present refresh ───────────────────────────────────────────────
   // Every student's clock reading and "I've read the instructions" tick, read
@@ -240,6 +281,7 @@ export function useLiveDashboard({
       onJoinedRef.current(p);
       scheduleTimerRefresh();
     };
+    const tabSwitchListener = (p: DashboardStudentTabSwitch) => onTabSwitchRef.current(p);
 
     let reloadTimer: ReturnType<typeof setTimeout> | undefined;
     const reload = () => {
@@ -260,6 +302,7 @@ export function useLiveDashboard({
     socket.on("disconnect", onDisconnect);
     socket.on("dashboard:student_update", updateListener);
     socket.on("dashboard:student_joined", joinedListener);
+    socket.on("dashboard:student_tab_switch", tabSwitchListener);
     // A trainer unlocked a student (retest.js): their row starts over.
     socket.on("dashboard:student_reset", reload);
 
@@ -270,11 +313,15 @@ export function useLiveDashboard({
       socket.off("disconnect", onDisconnect);
       socket.off("dashboard:student_update", updateListener);
       socket.off("dashboard:student_joined", joinedListener);
+      socket.off("dashboard:student_tab_switch", tabSwitchListener);
       socket.off("dashboard:student_reset", reload);
     };
   }, [assessmentId, scheduleTimerRefresh]);
 
-  return { students, totalStudents, assessmentName, courseName, startDate, endDate, isLoading, error, batchScoped };
+  return {
+    students, totalStudents, assessmentName, courseName, startDate, endDate, isLoading, error, batchScoped,
+    tabAlerts, dismissTabAlert,
+  };
 }
 
 function stripStudentId(p: DashboardStudentUpdate): Partial<StudentProgress> {

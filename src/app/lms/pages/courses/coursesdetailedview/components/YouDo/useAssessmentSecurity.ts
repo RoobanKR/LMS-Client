@@ -14,6 +14,16 @@ export const ASSESSMENT_LOCK_DISABLED =
   process.env.NEXT_PUBLIC_DISABLE_ASSESSMENT_LOCK === '1';
 
 // ─── Canonical security config (matches backend securitySettings shape) ────────
+/**
+ * Fired on `window` each time the test tab is hidden while Prevent Tab
+ * Switching is on: `detail` = { count, max, stamp }. useExamLiveEmitter sends
+ * it to the trainer's live dashboard. `stamp` is the browser event's own
+ * time, the same for every listener, so one switch is sent once even when a
+ * page runs this hook twice.
+ */
+export const ASSESSMENT_TAB_SWITCH_EVENT = "assessment:tab-switch";
+export interface AssessmentTabSwitchDetail { count: number; max: number; stamp: number }
+
 export interface AssessmentSecurityConfig {
   // Content protection
   preventCopyPaste?: boolean;
@@ -309,10 +319,12 @@ export function useAssessmentSecurity({
     if (!isActive || !config.preventTabSwitch) return;
     const max = config.maxTabSwitches ?? 3;
 
-    const handler = () => {
+    const handler = (e: Event) => {
       if (!document.hidden) return;
       tabCountRef.current += 1;
       onTabSwitchRef.current?.(tabCountRef.current, max);
+      const detail: AssessmentTabSwitchDetail = { count: tabCountRef.current, max, stamp: e.timeStamp };
+      window.dispatchEvent(new CustomEvent(ASSESSMENT_TAB_SWITCH_EVENT, { detail }));
     };
     document.addEventListener('visibilitychange', handler);
     return () => document.removeEventListener('visibilitychange', handler);

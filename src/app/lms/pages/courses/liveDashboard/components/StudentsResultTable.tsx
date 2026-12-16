@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
-  Zap, CircleCheck,
+  Zap, CircleCheck, ArrowLeftRight,
 } from "lucide-react";
 
 import type { StudentProgress } from "../types/liveDashboard.types";
@@ -86,6 +86,51 @@ const COMPLETION_STYLES: Record<string, { label: string; bg: string; text: strin
   terminated: { label: "Terminated", bg: "bg-red-50", text: "text-red-700", dot: "bg-red-500" },
   "not-started": { label: "Not Started", bg: "bg-slate-100", text: "text-slate-600", dot: "bg-slate-400" },
 };
+
+// ── Tab switches (Security › Prevent Tab Switching) ────────────────────────
+// A row flashes red for a few seconds when its learner leaves the test tab
+// (useLiveDashboard hears it over the socket), and keeps a count beside the
+// name. The keyframes come in two copies, picked by the count's parity, so a
+// second switch during the flash starts it again.
+const TAB_FLASH_MS = 12000;
+const TAB_FLASH_CSS = `
+@keyframes ld-tab-flash-a { 0%, 100% { background-color: transparent; } 50% { background-color: #FEE2E2; } }
+@keyframes ld-tab-flash-b { 0%, 100% { background-color: transparent; } 50% { background-color: #FEE2E2; } }
+tr.ld-tab-flash-a > td { animation: ld-tab-flash-a 1s ease-in-out 6; }
+tr.ld-tab-flash-b > td { animation: ld-tab-flash-b 1s ease-in-out 6; }
+tr.ld-tab-flash-a > td:first-child, tr.ld-tab-flash-b > td:first-child { box-shadow: inset 3px 0 0 #EF4444; }
+@media (prefers-reduced-motion: reduce) {
+  tr.ld-tab-flash-a > td, tr.ld-tab-flash-b > td { animation: none; background-color: #FEF2F2; }
+}
+`;
+
+/** The row's flash class while the last tab switch is recent, else "". */
+function tabFlashClass(s: StudentProgress, nowMs: number): string {
+  if (!s.tabSwitchCount || !s.lastTabSwitchAt) return "";
+  const at = new Date(s.lastTabSwitchAt).getTime();
+  if (!Number.isFinite(at) || nowMs - at > TAB_FLASH_MS) return "";
+  return s.tabSwitchCount % 2 ? "ld-tab-flash-a" : "ld-tab-flash-b";
+}
+
+function TabSwitchBadge({ student, flashing }: { student: StudentProgress; flashing: boolean }) {
+  const count = student.tabSwitchCount || 0;
+  if (count <= 0) return null;
+  const limit = student.tabSwitchLimit && student.tabSwitchLimit > 0 ? student.tabSwitchLimit : null;
+  const reached = limit != null && count >= limit;
+  const title = `Left the test tab ${count} ${count === 1 ? "time" : "times"}${limit != null ? ` (${limit} allowed)` : ""}`;
+  return (
+    <span
+      title={title}
+      aria-label={title}
+      className={`inline-flex h-[18px] shrink-0 items-center gap-1 rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums ${reached
+        ? "bg-red-600 text-white"
+        : "bg-red-50 text-red-700 ring-1 ring-inset ring-red-200"} ${flashing ? "animate-pulse" : ""}`}
+    >
+      <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
+      {limit != null ? `${count}/${limit}` : `${count}×`}
+    </span>
+  );
+}
 
 function TestStatusPill({ status, closedByWindow }: { status: string; closedByWindow?: boolean }) {
   const s = COMPLETION_STYLES[status] || COMPLETION_STYLES["not-started"];
@@ -524,6 +569,7 @@ export default function StudentsResultTable({
           drops <tr> backgrounds and border-radii on WebKit, which showed as
           the "white corner behind the gray header" glitch and as rows whose
           first-column bottom border went missing after a hover repaint. */}
+      <style>{TAB_FLASH_CSS}</style>
       <div className="border border-indigo-100 rounded-lg bg-white overflow-visible">
         {toolbar}
         <div className="overflow-x-auto xl:overflow-visible">
@@ -614,6 +660,7 @@ export default function StudentsResultTable({
                   : null;
                 const scaleLabel = percent != null ? scaleForPercent(percent, bands) : "";
                 const bandIndex = scaleLabel ? bandIndexOf(scaleLabel) : -1;
+                const flash = tabFlashClass(s, nowMs);
                 return (
                   <tr
                     key={s.id}
@@ -623,7 +670,7 @@ export default function StudentsResultTable({
                     // which is what left every first-column bottom edge
                     // missing after the layout change. Hover tint stays on
                     // the row so all cells wash together on hover.
-                    className="group cursor-pointer h-[46px] hover:bg-indigo-50/40 [&>td]:border-b [&>td]:border-gray-100"
+                    className={`group cursor-pointer h-[46px] hover:bg-indigo-50/40 [&>td]:border-b [&>td]:border-gray-100 ${flash}`}
                     onClick={() => handleRowClick(s)}
                     title="Open the review submission for this learner in a new tab"
                   >
@@ -653,6 +700,7 @@ export default function StudentsResultTable({
                               {s.studentName}
                             </div>
                             {s.isTrial && <TrialBadge />}
+                            <TabSwitchBadge student={s} flashing={!!flash} />
                           </div>
                           {/* Reg No lives in its own column now, so the
                               secondary line drops to email-only. Kept as an
