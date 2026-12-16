@@ -145,6 +145,11 @@ function tabAlertActive(s: StudentProgress, seen: TabSeen): boolean {
   return !Number.isFinite(seenAt) || !Number.isFinite(at) || at > seenAt;
 }
 
+/** When the learner last left the test tab (ms), or 0. */
+function tabTime(s: StudentProgress): number {
+  return s.lastTabSwitchAt ? Date.parse(s.lastTabSwitchAt) || 0 : 0;
+}
+
 /** The row's flash class while the last tab switch is recent, else "". */
 function tabFlashClass(s: StudentProgress, nowMs: number): string {
   if (!s.tabSwitchCount || !s.lastTabSwitchAt) return "";
@@ -606,12 +611,31 @@ export default function StudentsResultTable({
     return arr;
   }, [filteredStudents, sortKey, sortDir, bands, bandIndexOf]);
 
-  const totalFiltered = sortedStudents.length;
+  // Learners whose tab-switch highlight is not cleared go first, the latest
+  // switch on top; everyone else follows in the order above. Clearing a row
+  // (✕) puts it back in its place.
+  const orderedStudents = useMemo(() => {
+    const flagged = sortedStudents.filter((s) => tabAlertActive(s, tabSeen));
+    if (!flagged.length) return sortedStudents;
+    flagged.sort((a, b) => tabTime(b) - tabTime(a));
+    const ids = new Set(flagged.map((s) => s.id));
+    return [...flagged, ...sortedStudents.filter((s) => !ids.has(s.id))];
+  }, [sortedStudents, tabSeen]);
+
+  // A new switch: back to page 1, where that learner now sits on top.
+  const latestTabSwitch = orderedStudents.length && tabAlertActive(orderedStudents[0], tabSeen) ? tabTime(orderedStudents[0]) : 0;
+  const latestTabSwitchRef = useRef(latestTabSwitch);
+  useEffect(() => {
+    if (latestTabSwitch > latestTabSwitchRef.current) setPage(1);
+    latestTabSwitchRef.current = latestTabSwitch;
+  }, [latestTabSwitch]);
+
+  const totalFiltered = orderedStudents.length;
   const pageCount = Math.max(1, Math.ceil(totalFiltered / pageSize));
   const safePage = Math.min(page, pageCount);
   const startIdx = (safePage - 1) * pageSize;
   const endIdx = Math.min(startIdx + pageSize, totalFiltered);
-  const pagedStudents = sortedStudents.slice(startIdx, endIdx);
+  const pagedStudents = orderedStudents.slice(startIdx, endIdx);
 
   const handleRowClick = useCallback((student: StudentProgress) => {
     if (onOpenReview) onOpenReview(student.id);
