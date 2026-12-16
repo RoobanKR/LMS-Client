@@ -14,12 +14,16 @@
 //   · Leave Reason — every absence by date: Date · Name · Department · Batch
 //     (and the reason, when one was given).
 //   · Total Count — students and trainers per batch.
+//   · Module Wise — each student's attendance module by module, over the days
+//     the Program Calendar teaches that module to their batch (in the report's
+//     dates): Days · Present · Absent · Percentage per module, then Overall.
 // Batch & Trainers merges down its students, like the sample. Specialization /
 // Department is the student's department, shown when the course has any.
 
 import { saveAs } from "file-saver";
 import type { Workbook } from "exceljs";
 import { phaseOrdinal } from "@/lib/phaseGroups";
+import type { ModuleSchedule } from "@/app/lms/pages/attendancemanagement/api/attendanceApi";
 
 export type WorkbookStatus = "P" | "A" | "H";
 
@@ -54,6 +58,9 @@ export interface AttendanceWorkbookSource {
     /** The working days — one column each (UTC midnight). */
     days: Date[];
     records: { studentId: string; date: string; status: string; reason?: string }[];
+    /** The Program Calendar's module per day (Module Wise sheet); null when it
+     *  could not be loaded. */
+    moduleSchedule?: ModuleSchedule | null;
 }
 
 // ── Look (taken off the sample workbook) ───────────────────────────────────
@@ -69,6 +76,7 @@ const FILL_HALF = "FFFFFF00";
 const FILL_LATE = "FFD7FC7E";
 const FILL_STATUS_DATE = "FF9BC2E6";
 const FILL_TOTAL = "FFE39696";
+const FILL_COURSE_ALT = "FFFCE4D6";
 const THIN = { style: "thin" as const, color: { argb: "FF000000" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
 const solid = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
@@ -446,6 +454,209 @@ export async function buildAttendanceWorkbook(src: AttendanceWorkbookSource): Pr
     style(tc.getCell(tcTotal, countCol), { bold: true, fill: FILL_TOTAL });
     tcHeads.forEach((h, i) => { tc.getColumn(i + 1).width = h === "Trainer/s" ? 36 : h === "S.No" ? 7 : 18; });
 
+    addModuleWiseSheet(wb, { src, lines, dayKeys, marks, showDept, title, period, style });
+
     const range = src.from === src.to ? src.from : `${src.from}_to_${src.to}`;
     return { wb, filename: `${fileSafe(title)}-Attendance Summary-${range}.xlsx` };
+}
+
+// ── Sheet 4 · Module Wise ──────────────────────────────────────────────────
+// One row per student, as on Attendance. Per module of the Program Calendar
+// (in teaching order): Days — the report's working days the calendar teaches
+// that module to the student's batch — then Present, Absent and Percentage
+// over those days, counted the way the Attendance sheet counts (a half day is
+// ½ present, ½ absent). A day that teaches two modules counts in both. Marked
+// days the calendar gives no module get their own group; Overall closes the
+// row with the Attendance sheet's own totals.
+type MarkMap = Map<string, Map<string, { status: WorkbookStatus; reason: string }>>;
+type StyleFn = (
+    cell: import("exceljs").Cell,
+    opts?: { bold?: boolean; size?: number; fill?: string; color?: string; h?: "left" | "center"; wrap?: boolean; fmt?: string },
+) => void;
+
+const OTHER_GROUP = "\u0000other";
+const ALL_GROUP = "\u0000all";
+
+function addModuleWiseSheet(
+    wb: Workbook,
+    ctx: {
+        src: AttendanceWorkbookSource; lines: SheetLine[]; dayKeys: string[]; marks: MarkMap;
+        showDept: boolean; title: string; period: string; style: StyleFn;
+    },
+): void {
+    const { src, lines, dayKeys, marks, showDept, title, period, style } = ctx;
+    const mw = wb.addWorksheet("Module Wise", {
+        views: [{ state: "frozen", xSplit: 2, ySplit: 3, zoomScale: 75, showGridLines: false }],
+        pageSetup: {
+            orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+            printTitlesRow: "1:3",
+            margins: { left: 0.5, right: 0.5, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
+        },
+    });
+    const band = (r1: number, c1: number, r2: number, c2: number, value: string, fill: string, opts: { size?: number; color?: string } = {}) => {
+        if (r2 > r1 || c2 > c1) mw.mergeCells(r1, c1, r2, c2);
+        for (let r = r1; r <= r2; r++) {
+            for (let c = c1; c <= c2; c++) style(mw.getCell(r, c), { bold: true, size: opts.size ?? 14, fill, color: opts.color, wrap: true });
+        }
+        mw.getCell(r1, c1).value = value;
+    };
+
+    // Each student's batch calendar: day → modules. A batch the server does
+    // not know reads the common calendar.
+    const schedule = src.moduleSchedule;
+    const byBatch = new Map((schedule?.batches || []).map((b) => [b.batchId, b.days]));
+    const daysOf = (l: SheetLine) => byBatch.get(l.batch.id) || byBatch.get("") || {};
+    const inRange = new Set(dayKeys);
+
+    // Per student: module → its day keys in range, and the days with no module.
+    const perLine = lines.map((l) => {
+        const bd = daysOf(l);
+        const byModule = new Map<string, string[]>();
+        const other: string[] = [];
+        for (const dk of dayKeys) {
+            const names = bd[dk] || [];
+            if (!names.length) other.push(dk);
+            for (const n of names) {
+                const list = byModule.get(n);
+                if (list) list.push(dk);
+                else byModule.set(n, [dk]);
+            }
+        }
+        return { byModule, other };
+    });
+    // Each module's first and last day in range, over the batches on the sheet.
+    const span = new Map<string, { first: string; last: string }>();
+    for (const bd of new Set(lines.map(daysOf))) {
+        for (const [dk, names] of Object.entries(bd)) {
+            if (!inRange.has(dk)) continue;
+            for (const n of names) {
+                const s = span.get(n);
+                if (!s) span.set(n, { first: dk, last: dk });
+                else {
+                    if (dk < s.first) s.first = dk;
+                    if (dk > s.last) s.last = dk;
+                }
+            }
+        }
+    }
+    const ordered = [...(schedule?.modules || []), ...[...span.keys()].filter((n) => !(schedule?.modules || []).includes(n))];
+    const modules = ordered.filter((n) => span.has(n));
+    const hasOther = lines.some((l, i) => perLine[i].other.some((dk) => marks.get(l.s._id)?.has(dk)));
+
+    const infoHeads = ["S.NO", "Student Name", ...(showDept ? ["Specialization"] : []), "Batch & Trainers"];
+    const nInfo = infoHeads.length;
+    const col = { sno: 1, name: 2, dept: showDept ? 3 : 0, batch: showDept ? 4 : 3 };
+    const groups = [
+        ...modules.map((m) => ({ key: m, text: `${m}\n${dateWords(span.get(m)!.first)} – ${dateWords(span.get(m)!.last)}` })),
+        ...(hasOther ? [{ key: OTHER_GROUP, text: "Not in Program Calendar" }] : []),
+        { key: ALL_GROUP, text: `Overall\n${dateWords(src.from)} – ${dateWords(src.to)}` },
+    ];
+    const lastCol = nInfo + groups.length * 4;
+
+    band(1, 1, 1, Math.max(lastCol, nInfo + 4), `${title}\nModule Wise Attendance\n${period}`, FILL_TITLE);
+    mw.getRow(1).height = 56.25;
+    const widths = () => {
+        mw.getColumn(col.sno).width = 7;
+        mw.getColumn(col.name).width = 24;
+        if (col.dept) mw.getColumn(col.dept).width = 14.5;
+        mw.getColumn(col.batch).width = 20;
+    };
+
+    // Nothing to divide the days by: say why, rather than an empty table.
+    if (!modules.length) {
+        const why = schedule === null || schedule === undefined
+            ? "The Program Calendar could not be loaded — download again to see attendance by module."
+            : "No module of the Program Calendar falls in these dates. Save the calendar's start date, sessions and module hours to see attendance by module.";
+        band(2, 1, 2, nInfo + 4, why, "FFFFFFFF", { size: 12 });
+        mw.getRow(2).height = 40;
+        widths();
+        for (let c = nInfo + 1; c <= nInfo + 4; c++) mw.getColumn(c).width = 14;
+        return;
+    }
+
+    // Row 2 — "Module" over the student columns, each module over its four.
+    band(2, 1, 2, nInfo, "Module", FILL_MODULE);
+    groups.forEach((g, i) => {
+        const c1 = nInfo + 1 + i * 4;
+        const overall = g.key === ALL_GROUP;
+        band(2, c1, 2, c1 + 3, g.text, overall ? FILL_SUMMARY : i % 2 ? FILL_COURSE_ALT : FILL_COURSE, { size: 12, color: overall ? "FFFFFFFF" : undefined });
+    });
+    mw.getRow(2).height = 48.75;
+    // Row 3 — headers.
+    infoHeads.forEach((h, i) => {
+        const cell = mw.getCell(3, i + 1);
+        cell.value = h;
+        style(cell, { bold: true, fill: FILL_HEAD, wrap: true });
+    });
+    groups.forEach((g, i) => {
+        const overall = g.key === ALL_GROUP;
+        ["Days", "Present", "Absent", "Percentage"].forEach((h, k) => {
+            const cell = mw.getCell(3, nInfo + 1 + i * 4 + k);
+            cell.value = h;
+            style(cell, { bold: true, size: 11, fill: overall ? FILL_SUMMARY : FILL_HEAD, color: overall ? "FFFFFFFF" : undefined, wrap: true });
+        });
+    });
+    mw.getRow(3).height = 36;
+
+    // Students.
+    const FIRST_ROW = 4;
+    lines.forEach((l, i) => {
+        const r = FIRST_ROW + i;
+        mw.getRow(r).height = 17.1;
+        const put = (c: number, value: import("exceljs").CellValue, opts: Parameters<StyleFn>[1] = {}) => {
+            const cell = mw.getCell(r, c);
+            cell.value = value;
+            style(cell, opts);
+        };
+        put(col.sno, i + 1);
+        put(col.name, l.name, { h: "left", wrap: true });
+        if (col.dept) put(col.dept, (l.s.department || "").trim(), { bold: true, wrap: true });
+        put(col.batch, l.batch.trainers.length ? `${batchCaption(l.batch)}\n${l.batch.trainers.join(" & ")}` : batchCaption(l.batch), { bold: true, wrap: true });
+
+        const mine = marks.get(l.s._id);
+        groups.forEach((g, gi) => {
+            const keys = g.key === ALL_GROUP ? dayKeys : g.key === OTHER_GROUP ? perLine[i].other : perLine[i].byModule.get(g.key) || [];
+            const c1 = nInfo + 1 + gi * 4;
+            if (!keys.length) {
+                for (let k = 0; k < 4; k++) put(c1 + k, "-");
+                return;
+            }
+            let p = 0, a = 0, h = 0;
+            for (const dk of keys) {
+                const mark = mine?.get(dk)?.status;
+                if (mark === "P") p++;
+                else if (mark === "A") a++;
+                else if (mark === "H") h++;
+            }
+            put(c1, keys.length);
+            put(c1 + 1, p + h * 0.5);
+            put(c1 + 2, a + h * 0.5, { bold: a > 0, color: a > 0 ? "FFC00000" : undefined });
+            put(c1 + 3, (p + h * 0.5) / keys.length, { bold: true, fmt: "0%" });
+        });
+    });
+    // Batch & Trainers merges down its students, as on Attendance.
+    for (const [start, len] of runs(lines, (l) => l.batch.id || l.batch.name)) {
+        if (len > 1) mw.mergeCells(FIRST_ROW + start, col.batch, FIRST_ROW + start + len - 1, col.batch);
+        if (len === 1 && lines[start].batch.trainers.length) mw.getRow(FIRST_ROW + start).height = 34;
+    }
+
+    // How the days were counted, under the table.
+    const noteRow = FIRST_ROW + lines.length + 1;
+    mw.mergeCells(noteRow, 1, noteRow, lastCol);
+    const note = mw.getCell(noteRow, 1);
+    note.value =
+        "Days = the working days in this date range that the Program Calendar teaches the module to the student's batch. " +
+        "A day that teaches two modules counts in both. A half day counts ½ present and ½ absent.";
+    note.font = { name: FONT, size: 10, italic: true, color: { argb: "FF555555" } };
+    note.alignment = { horizontal: "left", vertical: "middle", wrapText: true };
+    mw.getRow(noteRow).height = 30;
+
+    widths();
+    for (let gi = 0; gi < groups.length; gi++) {
+        const c1 = nInfo + 1 + gi * 4;
+        mw.getColumn(c1).width = 9;
+        mw.getColumn(c1 + 1).width = 10;
+        mw.getColumn(c1 + 2).width = 10;
+        mw.getColumn(c1 + 3).width = 12.6;
+    }
 }

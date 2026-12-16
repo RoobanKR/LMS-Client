@@ -62,14 +62,22 @@ const edge = (b?: Partial<Border>): GridEdge | undefined => {
   return { width, color: colour(b.color) || "#000000" };
 };
 
-function textOf(value: CellValue): string {
+/** A percent format ("0%", "0.0%") as Excel shows it — 0.875 → "88%"; null
+ *  for any other format, which keeps the plain number. */
+const percentText = (n: number, numFmt?: string): string | null => {
+  const m = /^0(?:\.(0+))?%$/.exec(String(numFmt || "").trim());
+  if (!m) return null;
+  return `${Number((n * 100).toPrecision(12)).toFixed(m[1]?.length || 0)}%`;
+};
+
+function textOf(value: CellValue, numFmt?: string): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
-  if (typeof value === "number") return String(Math.round(value * 1e6) / 1e6);
+  if (typeof value === "number") return percentText(value, numFmt) ?? String(Math.round(value * 1e6) / 1e6);
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   if (value instanceof Date) return value.toLocaleDateString();
   if ("richText" in value) return value.richText.map((r) => r.text).join("");
-  if ("formula" in value || "sharedFormula" in value) return textOf((value as { result?: CellValue }).result ?? null);
+  if ("formula" in value || "sharedFormula" in value) return textOf((value as { result?: CellValue }).result ?? null, numFmt);
   if ("hyperlink" in value) return String(value.text ?? value.hyperlink);
   if ("error" in value) return String(value.error);
   return "";
@@ -139,7 +147,7 @@ export function sheetGrid(ws: Worksheet): SheetGrid {
         : al.horizontal === "centerContinuous" ? "center" : undefined;
       line.push({
         row: r, col: c, rowSpan, colSpan,
-        text: textOf(cell.value),
+        text: textOf(cell.value, cell.numFmt),
         numeric: typeof cell.value === "number",
         fill,
         color: colour(font.color),

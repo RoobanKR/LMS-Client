@@ -104,6 +104,8 @@ export async function buildReportWorkbook(r: Report): Promise<Workbook> {
 
 async function workbookSource(r: Report): Promise<AttendanceWorkbookSource> {
     const ids = r.filteredStudents.map((s) => s._id);
+    // The Module Wise sheet's calendar, alongside; the other sheets don't wait on it.
+    const moduleSchedule = attendanceApi.moduleSchedule(r.courseId, r.appliedBatches).catch(() => null);
     const records = ids.length
         ? await attendanceApi.list(r.courseId, r.appliedFrom, r.appliedTo, undefined, undefined, ids)
         : [];
@@ -124,6 +126,7 @@ async function workbookSource(r: Report): Promise<AttendanceWorkbookSource> {
             status: rec.status,
             reason: rec.reason,
         })),
+        moduleSchedule: await moduleSchedule,
     };
 }
 
