@@ -2125,7 +2125,8 @@ if (formData.exerciseType === 'MCQ') {
     'Question Source': 'Question sources',
     'Schedule': 'Availability',
     'Security Settings': 'Security',
-    'Notifications': 'Notifications',
+    // Holds the Student settings too: what students open after submitting.
+    'Notifications': 'Notification & Student Answer Review',
     'Grade Settings': 'Grade',
     'Select Assessment Content': 'Assessment content',
   };
