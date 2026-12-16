@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
-  Zap, CircleCheck, ArrowLeftRight,
+  Zap, CircleCheck, ArrowLeftRight, X,
 } from "lucide-react";
 
 import type { StudentProgress } from "../types/liveDashboard.types";
@@ -88,21 +88,62 @@ const COMPLETION_STYLES: Record<string, { label: string; bg: string; text: strin
 };
 
 // ── Tab switches (Security › Prevent Tab Switching) ────────────────────────
-// A row flashes red for a few seconds when its learner leaves the test tab
-// (useLiveDashboard hears it over the socket), and keeps a count beside the
-// name. The keyframes come in two copies, picked by the count's parity, so a
-// second switch during the flash starts it again.
+// A learner who left the test tab keeps their row highlighted red, with the
+// count beside the name, until the trainer clears it with the ✕ there; their
+// next switch highlights it again. A switch just now also flashes the row
+// for a few seconds (useLiveDashboard hears it over the socket). The flash
+// keyframes come in two copies, picked by the count's parity, so a second
+// switch during the flash starts it again; they name only the middle colour,
+// so the row fades back to its highlight.
 const TAB_FLASH_MS = 12000;
 const TAB_FLASH_CSS = `
-@keyframes ld-tab-flash-a { 0%, 100% { background-color: transparent; } 50% { background-color: #FEE2E2; } }
-@keyframes ld-tab-flash-b { 0%, 100% { background-color: transparent; } 50% { background-color: #FEE2E2; } }
+@keyframes ld-tab-flash-a { 50% { background-color: #FECACA; } }
+@keyframes ld-tab-flash-b { 50% { background-color: #FECACA; } }
+tr.ld-tab-alert > td { background-color: #FEF2F2; }
+tr.ld-tab-alert:hover > td { background-color: #FEE2E2; }
+tr.ld-tab-alert > td:first-child { box-shadow: inset 3px 0 0 #EF4444; }
 tr.ld-tab-flash-a > td { animation: ld-tab-flash-a 1s ease-in-out 6; }
 tr.ld-tab-flash-b > td { animation: ld-tab-flash-b 1s ease-in-out 6; }
-tr.ld-tab-flash-a > td:first-child, tr.ld-tab-flash-b > td:first-child { box-shadow: inset 3px 0 0 #EF4444; }
 @media (prefers-reduced-motion: reduce) {
-  tr.ld-tab-flash-a > td, tr.ld-tab-flash-b > td { animation: none; background-color: #FEF2F2; }
+  tr.ld-tab-flash-a > td, tr.ld-tab-flash-b > td { animation: none; }
 }
 `;
+
+// Which switches this trainer has cleared: learner id → the lastTabSwitchAt
+// they cleared, per assessment, in this browser. Kept by time, not count, so
+// an unlocked learner's fresh attempt (count from 1 again) still shows.
+type TabSeen = Record<string, string>;
+const tabSeenKey = (assessmentId: string) => `ld-tab-seen:${assessmentId}`;
+
+function readTabSeen(assessmentId: string): TabSeen {
+  if (typeof window === "undefined" || !assessmentId) return {};
+  try {
+    const v = JSON.parse(window.localStorage.getItem(tabSeenKey(assessmentId)) || "{}");
+    return v && typeof v === "object" ? (v as TabSeen) : {};
+  } catch {
+    return {};
+  }
+}
+
+function useTabSwitchSeen(assessmentId: string) {
+  const [state, setState] = useState<{ id: string; seen: TabSeen }>(() => ({ id: assessmentId, seen: readTabSeen(assessmentId) }));
+  // Another assessment in the same table: read its own list.
+  const seen = state.id === assessmentId ? state.seen : readTabSeen(assessmentId);
+  const markSeen = useCallback((studentId: string, at: string) => {
+    const next = { ...readTabSeen(assessmentId), [studentId]: at };
+    try { window.localStorage.setItem(tabSeenKey(assessmentId), JSON.stringify(next)); } catch { /* private mode */ }
+    setState({ id: assessmentId, seen: next });
+  }, [assessmentId]);
+  return { seen, markSeen };
+}
+
+/** The learner switched tabs since the trainer last cleared their row. */
+function tabAlertActive(s: StudentProgress, seen: TabSeen): boolean {
+  if (!s.tabSwitchCount || !s.lastTabSwitchAt) return false;
+  const at = Date.parse(s.lastTabSwitchAt);
+  const seenAt = seen[s.id] ? Date.parse(seen[s.id]) : NaN;
+  return !Number.isFinite(seenAt) || !Number.isFinite(at) || at > seenAt;
+}
 
 /** The row's flash class while the last tab switch is recent, else "". */
 function tabFlashClass(s: StudentProgress, nowMs: number): string {
@@ -112,22 +153,51 @@ function tabFlashClass(s: StudentProgress, nowMs: number): string {
   return s.tabSwitchCount % 2 ? "ld-tab-flash-a" : "ld-tab-flash-b";
 }
 
-function TabSwitchBadge({ student, flashing }: { student: StudentProgress; flashing: boolean }) {
+function TabSwitchBadge({
+  student, active, flashing, onClear,
+}: {
+  student: StudentProgress;
+  /** Not cleared yet: red, with the ✕ that clears it. Else a quiet count. */
+  active: boolean;
+  flashing: boolean;
+  onClear: () => void;
+}) {
   const count = student.tabSwitchCount || 0;
   if (count <= 0) return null;
   const limit = student.tabSwitchLimit && student.tabSwitchLimit > 0 ? student.tabSwitchLimit : null;
   const reached = limit != null && count >= limit;
   const title = `Left the test tab ${count} ${count === 1 ? "time" : "times"}${limit != null ? ` (${limit} allowed)` : ""}`;
+  const label = limit != null ? `${count}/${limit}` : `${count}×`;
+  if (!active) {
+    return (
+      <span
+        title={title}
+        aria-label={title}
+        className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-full bg-gray-50 px-1.5 text-[10.5px] font-semibold tabular-nums text-gray-500 ring-1 ring-inset ring-gray-200"
+      >
+        <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
+        {label}
+      </span>
+    );
+  }
   return (
     <span
       title={title}
-      aria-label={title}
-      className={`inline-flex h-[18px] shrink-0 items-center gap-1 rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums ${reached
+      className={`inline-flex h-[20px] shrink-0 items-center gap-1 rounded-full pl-1.5 pr-0.5 text-[10.5px] font-semibold tabular-nums ${reached
         ? "bg-red-600 text-white"
-        : "bg-red-50 text-red-700 ring-1 ring-inset ring-red-200"} ${flashing ? "animate-pulse" : ""}`}
+        : "bg-red-100 text-red-700 ring-1 ring-inset ring-red-300"} ${flashing ? "animate-pulse" : ""}`}
     >
       <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
-      {limit != null ? `${count}/${limit}` : `${count}×`}
+      <span aria-label={title}>{label}</span>
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); onClear(); }}
+        title="Clear the highlight. It comes back if they switch tabs again."
+        aria-label={`Clear the tab switch highlight for ${student.studentName || "this learner"}`}
+        className={`ml-0.5 flex h-4 w-4 items-center justify-center rounded-full ${reached ? "hover:bg-red-700" : "hover:bg-red-200"}`}
+      >
+        <X size={11} strokeWidth={2.75} aria-hidden="true" />
+      </button>
     </span>
   );
 }
@@ -390,6 +460,8 @@ export default function StudentsResultTable({
   // learner's test clock runs.
   const anyClockRunning = useMemo(() => students.some((s) => s.clockRunning && !s.endedAt), [students]);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // Tab-switch highlights this trainer has cleared (TabSwitchBadge's ✕).
+  const { seen: tabSeen, markSeen: markTabSeen } = useTabSwitchSeen(assessmentId);
   useEffect(() => {
     setNowMs(Date.now());
     if (!anyClockRunning) return;
@@ -660,7 +732,8 @@ export default function StudentsResultTable({
                   : null;
                 const scaleLabel = percent != null ? scaleForPercent(percent, bands) : "";
                 const bandIndex = scaleLabel ? bandIndexOf(scaleLabel) : -1;
-                const flash = tabFlashClass(s, nowMs);
+                const tabAlert = tabAlertActive(s, tabSeen);
+                const flash = tabAlert ? tabFlashClass(s, nowMs) : "";
                 return (
                   <tr
                     key={s.id}
@@ -670,7 +743,7 @@ export default function StudentsResultTable({
                     // which is what left every first-column bottom edge
                     // missing after the layout change. Hover tint stays on
                     // the row so all cells wash together on hover.
-                    className={`group cursor-pointer h-[46px] hover:bg-indigo-50/40 [&>td]:border-b [&>td]:border-gray-100 ${flash}`}
+                    className={`group cursor-pointer h-[46px] hover:bg-indigo-50/40 [&>td]:border-b [&>td]:border-gray-100 ${tabAlert ? "ld-tab-alert" : ""} ${flash}`}
                     onClick={() => handleRowClick(s)}
                     title="Open the review submission for this learner in a new tab"
                   >
@@ -700,7 +773,12 @@ export default function StudentsResultTable({
                               {s.studentName}
                             </div>
                             {s.isTrial && <TrialBadge />}
-                            <TabSwitchBadge student={s} flashing={!!flash} />
+                            <TabSwitchBadge
+                              student={s}
+                              active={tabAlert}
+                              flashing={!!flash}
+                              onClear={() => { if (s.lastTabSwitchAt) markTabSeen(s.id, s.lastTabSwitchAt); }}
+                            />
                           </div>
                           {/* Reg No lives in its own column now, so the
                               secondary line drops to email-only. Kept as an
