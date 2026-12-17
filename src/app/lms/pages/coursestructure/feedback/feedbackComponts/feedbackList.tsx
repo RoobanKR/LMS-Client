@@ -3,7 +3,7 @@
 // The Feedback page's container. Owns the course's forms, the roster, the
 // delete / publish mutations and the per-form modals, and shows one of two
 // levels laid out like Client Management:
-//  - FeedbackBatchTable — one row per batch, with a "Manage" button;
+//  - FeedbackBatchTable — one row per batch, with a ⋮ menu (Manage · Update · Delete);
 //  - FeedbackBatchView  — that batch's own forms (cards, list, Report).
 // The open batch is the page's ?batch= when the page drives it (so refresh
 // and browser Back work), else local state. Every print goes through the
@@ -11,13 +11,17 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
 import {
+  feedbackKeys,
   useGetAllFeedback,
   useDeleteFeedback,
   useToggleFeedbackStatus,
 } from '../hooks/useFeedback';
+import { feedbackService } from '../api/feedbackService';
 import { Feedback } from '../types/feedback';
-import { Trash2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Trash2, AlertCircle, RefreshCw, Loader2 } from 'lucide-react';
 import { FeedbackViewModal } from './FeedbackViewModal';
 import { FeedbackResponsesModal } from './FeedbackResponsesModal';
 import { useCourseRosterQuery } from '@/queries/courseRoster';
@@ -53,7 +57,10 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
 }) => {
   const router = useRouter();
   const [selectedFeedback, setSelectedFeedback] = useState<Feedback | null>(null);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  // The forms the Delete dialog is asking about — one from a form's menu or
+  // a batch with one form, several from a batch's "All N forms".
+  const [deleteTargets, setDeleteTargets] = useState<Feedback[] | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
   const [showResponsesModal, setShowResponsesModal] = useState(false);
   // Built once per click — the print modal resets its column picks whenever
@@ -98,13 +105,40 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
     ? `${roster.courseName}${roster.courseCode ? ` (${roster.courseCode})` : ''}`
     : 'Course';
 
+  const queryClient = useQueryClient();
   const deleteMutation = useDeleteFeedback();
   const toggleStatusMutation = useToggleFeedbackStatus();
   const togglingId = toggleStatusMutation.isPending ? toggleStatusMutation.variables?.id : undefined;
 
-  const handleDelete = (id: string) => {
-    deleteMutation.mutate(id);
-    setShowDeleteModal(false);
+  const closeDelete = () => {
+    if (!deleting) setDeleteTargets(null);
+  };
+
+  const handleDelete = async () => {
+    const targets = deleteTargets;
+    if (!targets?.length) return;
+    // One form: the shared mutation (its own toast + list refresh).
+    if (targets.length === 1) {
+      deleteMutation.mutate(targets[0]._id);
+      setDeleteTargets(null);
+      return;
+    }
+    // Several: one after another, then one refresh and one toast.
+    setDeleting(true);
+    const failed: string[] = [];
+    for (const f of targets) {
+      try {
+        await feedbackService.deleteFeedback(f._id);
+      } catch {
+        failed.push(f.feedbackTitle || 'Untitled');
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey: feedbackKeys.lists() });
+    const done = targets.length - failed.length;
+    if (done) toast.success(`${done} feedback form${done === 1 ? '' : 's'} deleted`);
+    if (failed.length) toast.error(`Couldn't delete ${failed.join(', ')}`);
+    setDeleting(false);
+    setDeleteTargets(null);
   };
 
   const handleToggleStatus = (id: string, isActive: boolean) => {
@@ -177,10 +211,7 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
             view: handleViewFeedback,
             edit: onEdit,
             toggle: (f) => handleToggleStatus(f._id, f.isActive),
-            remove: (f) => {
-              setSelectedFeedback(f);
-              setShowDeleteModal(true);
-            },
+            remove: (f) => setDeleteTargets([f]),
           }}
           onReport={(forms, filtersText) =>
             setPrintSpec(buildFormsPrintSpec(forms, activeRow, { courseLabel, filtersText }))
@@ -194,37 +225,67 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
           onRefresh={() => refetch()}
           onCreate={onCreate}
           onManage={(r) => changeBatch(r.key)}
+          onEdit={onEdit}
+          onDelete={(forms) => setDeleteTargets(forms)}
           onReport={(rs, filtersText) => setPrintSpec(buildBatchesPrintSpec(rs, { courseLabel, filtersText }))}
         />
       )}
 
       {/* Delete Modal */}
-      {showDeleteModal && selectedFeedback && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-900 rounded-xl max-w-md w-full p-6 shadow-xl">
+      {deleteTargets && deleteTargets.length > 0 && (
+        <div
+          className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          onClick={closeDelete}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="feedback-delete-title"
+            className="bg-white dark:bg-gray-900 rounded-xl max-w-md w-full p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center gap-3 mb-4">
               <div className="p-2 bg-red-50 dark:bg-red-900/20 rounded-full">
                 <Trash2 className="h-5 w-5 text-red-600 dark:text-red-400" />
               </div>
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                Delete Feedback
+              <h3 id="feedback-delete-title" className="text-lg font-semibold text-gray-900 dark:text-white">
+                {deleteTargets.length === 1 ? 'Delete Feedback' : `Delete ${deleteTargets.length} Feedback Forms`}
               </h3>
             </div>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
-              Are you sure you want to delete "<span className="font-medium text-gray-900 dark:text-white">{selectedFeedback.feedbackTitle}</span>"? This action cannot be undone.
-            </p>
+            {deleteTargets.length === 1 ? (
+              <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
+                Are you sure you want to delete &ldquo;<span className="font-medium text-gray-900 dark:text-white">{deleteTargets[0].feedbackTitle || 'Untitled'}</span>&rdquo;? This action cannot be undone.
+              </p>
+            ) : (
+              <>
+                <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
+                  Are you sure you want to delete these {deleteTargets.length} feedback forms, with their questions and responses? This action cannot be undone.
+                </p>
+                <ul className="mb-6 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 p-2 text-xs dark:border-gray-700 dark:bg-gray-800/60">
+                  {deleteTargets.map((f) => (
+                    <li key={f._id} className="flex items-center gap-2 text-gray-700 dark:text-gray-300">
+                      <Trash2 className="h-3 w-3 shrink-0 text-red-500" />
+                      <span className="truncate" title={f.feedbackTitle || 'Untitled'}>{f.feedbackTitle || 'Untitled'}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <div className="flex justify-end gap-2">
               <button
-                onClick={() => setShowDeleteModal(false)}
-                className="px-4 py-1.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
+                onClick={closeDelete}
+                disabled={deleting}
+                className="px-4 py-1.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
-                onClick={() => handleDelete(selectedFeedback._id)}
-                className="px-4 py-1.5 text-sm bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+                onClick={handleDelete}
+                disabled={deleting}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-sm bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors disabled:opacity-70"
               >
-                Delete
+                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {deleting ? 'Deleting…' : deleteTargets.length === 1 ? 'Delete' : `Delete ${deleteTargets.length}`}
               </button>
             </div>
           </div>
