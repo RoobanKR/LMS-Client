@@ -6,7 +6,10 @@
 // Input is plain text with its line structure intact; `docTextExtract.ts` turns
 // an uploaded .txt / .docx / .pdf into that.
 //
-// Expected format (one blank line between questions):
+// MCQ documents come in two layouts; parseQuestionsTxt reads both and keeps
+// whichever finds more questions.
+//
+// 1. Blocks, one blank line between questions:
 //
 //   Q: What is 2 + 2?
 //   A) 3
@@ -16,8 +19,21 @@
 //   Answer: B
 //   Difficulty: Easy
 //
-// Tolerant of: "Question:" instead of "Q:", "A." / "1)" option markers,
-// multi-answer ("Answer: B, C"), and a missing Difficulty (defaults to medium).
+//    Tolerant of: "Question:" instead of "Q:", "A." / "1)" option markers,
+//    multi-answer ("Answer: B, C"), and a missing Difficulty (defaults to medium).
+//
+// 2. A numbered question paper with an answer key at the end (see
+//    parseNumberedPaper below):
+//
+//   PART A: MCQ (50 x 1: 50 Marks)
+//   1. Which process pours molten metal into a mould cavity?
+//   A) Forging
+//   B) Casting
+//   …
+//   Answer Key
+//   Q.No. | Answer | Q.No. | Answer
+//   1     | B      | 26    | B
+//
 // The output shape matches the `GeneratedQuestion` objects the forms already
 // consume via `handleAIGeneratedQuestions`, so parsed questions drop straight
 // into the editor by difficulty.
@@ -33,11 +49,16 @@ export interface ParsedQuestionOption {
 }
 
 export interface ParsedQuestion {
-  type: 'multiple-choice';
+  /** 'multiple-select' only from a numbered paper whose answer names two or more options. */
+  type: 'multiple-choice' | 'multiple-select';
   title: string;
   description: string;          // the question text (plain)
   options: ParsedQuestionOption[];
   difficulty: 'easy' | 'medium' | 'hard';
+  /** True when the document itself states the level ("Difficulty: Easy"). */
+  difficultyDeclared?: boolean;
+  /** Marks the document gives the question ("(50 x 1: 50 Marks)", "Marks: 2", "(2 Marks)"). */
+  points?: number;
   explanation?: string;
 }
 
@@ -70,7 +91,13 @@ const nid = (p: string) => `${p}-${Date.now()}-${uid++}`;
  */
 export function parseQuestionsTxt(raw: string): ParsedQuestion[] {
   if (!raw || !raw.trim()) return [];
+  const numbered = parseNumberedPaper(raw);
+  const blocks = parseBlankLineBlocks(raw);
+  return numbered.length && numbered.length >= blocks.length ? numbered : blocks;
+}
 
+/** Layout 1: one question per blank-line-separated block. */
+function parseBlankLineBlocks(raw: string): ParsedQuestion[] {
   // Split into blocks on one-or-more blank lines.
   const blocks = raw
     .replace(/\r\n/g, '\n')
@@ -137,10 +164,239 @@ export function parseQuestionsTxt(raw: string): ParsedQuestion[] {
       description: questionText,
       options,
       difficulty: normalizeDifficulty(difficultyRaw),
+      difficultyDeclared: !!DIFF_MAP[difficultyRaw.trim().toLowerCase()],
       ...(explanation ? { explanation } : {}),
     });
   }
 
+  return out;
+}
+
+// ─── Layout 2: numbered question papers ──────────────────────────────────────
+// The layout trainers write their papers in (e.g. the Janatics "Technical
+// Assessment" series):
+//
+//   PART A: MCQ (50 x 1: 50 Marks)
+//   1. Which process pours molten metal into a mould cavity?
+//   A) Forging
+//   B) Casting
+//   C) Extrusion
+//   D) Rolling
+//   2. Which type of casting …
+//   …
+//   Answer Key
+//   Q.No. | Answer | Q.No. | Answer          (a Word table: one cell per line)
+//   1     | B      | 26    | B
+//
+// No blank line between questions and no "Answer:" line. A question starts at
+// its number; its options are the A) … lines under it (several may share one
+// line: "A) 3   B) 4   C) 5   D) 6"); its answer comes from the key at the end,
+// and its marks from the part heading ("50 x 1" → 1 each). "Answer:",
+// "Difficulty:", "Explanation:" and "Marks:" lines under a question still win,
+// and so does an option the paper marks itself: "(correct)", ✓ or a leading *.
+
+/** "1. Which…" / "Q1) Which…" / "Question 1: Which…" → number + the question's first line. */
+const NUM_Q_RE = /^(?:q(?:uestion)?\s*\.?\s*(?:no\.?\s*)?)?(\d{1,3})\s*[.):](?:\s+|(?=[A-Za-z"'“‘(]))(\S.*)$/i;
+/** "A) Forging" / "(a) Forging" / "A. Forging" / "A: Forging" → letter + text (the text may be on the next line). */
+const OPT_RE = /^\(?([A-Ha-h])(?:\s*\)\s*|\s*[.:](?:\s+|$))(.*)$/;
+/** The heading the answer key sits under ("Answer Key", "ANSWERS", "Key to answers – Part A"). */
+const KEY_HEADING_RE = /^(?:answer\s*keys?|answers?\s*key|key\s*(?:to\s*)?(?:the\s*)?answers?|keys?|answers|answer\s*sheet|correct\s*answers)\b[\s:.\-–—()]*(?:(?:for\s+)?(?:part|section)\s*[A-Z0-9]+[\s:.\-–—()]*)?$/i;
+/** One number → answer pair of the key: "1 B", "1. B", "1-B", "Q1: B, C", "1) (b)". */
+const KEY_PAIR_RE = /(?:^|[^\w.])(?:q\.?\s*)?(\d{1,3})\s*[).:\-–—=]?\s*\(?\s*([A-H](?:\s*(?:,|&|\/|and)\s*[A-H])*)\s*\)?(?!\w)/gi;
+/** Marks per question in a part / paper heading: "(50 x 1: 50 Marks)", "20 × 2 = 40". */
+const MARKS_EACH_RE = /(\d+)\s*[x×*]\s*(\d+(?:\.\d+)?)(?=\s*(?:[:=)\]]|marks?\b|$))/i;
+/** "… ? (2 Marks)" / "[1 mark]" at the end of a question. */
+const TRAIL_MARKS_RE = /\s*[([]\s*(\d+(?:\.\d+)?)\s*(?:marks?|pts?|points?)\s*[)\]]\s*$/i;
+/** "PART A …" / "Section B …" / "SECTION – II": a heading between questions. */
+const SECTION_RE = /^(?:part|section)\s*[-–—:]?\s*(?:[A-Z]|[IVX]+|\d+)\b/i;
+/** An option the paper itself marks as the answer. */
+const CORRECT_MARK_RE = /\s*(?:\(\s*(?:correct|right|answer|ans)\s*\)|\[\s*(?:correct|right|answer|ans)\s*\]|[✓✔☑])\s*$/i;
+const ANSWER_TAG_RE = /^(?:answer|ans|correct(?:\s*answer)?)\s*[:.)\-]\s*(.+)$/i;
+const DIFF_TAG_RE = /^(?:difficulty|level)\s*[:.)\-]\s*(.+)$/i;
+const EXPL_TAG_RE = /^(?:explanation|explain|reason)\s*[:.)\-]\s*(.+)$/i;
+const MARKS_TAG_RE = /^(?:marks?|score|points?)\s*[:.)\-]\s*(\d+(?:\.\d+)?)\b/i;
+
+interface PaperOption { letter: string; text: string; correct: boolean }
+
+/** "A) 3   B) 4   C) 5" → its options (one line may hold several); null when it is no option line. */
+function splitOptionLine(line: string): PaperOption[] | null {
+  const starred = /^\*\s*/.test(line);
+  const m = line.replace(/^\*\s*/, '').match(OPT_RE);
+  if (!m) return null;
+  const out: PaperOption[] = [{ letter: m[1], text: m[2], correct: starred }];
+  // Later options on the same line: the next letters in order, after a tab or
+  // two spaces (any marker) or after one space when the marker has a ")".
+  for (;;) {
+    const last = out[out.length - 1];
+    const next = String.fromCharCode(last.letter.charCodeAt(0) + 1);
+    const hit = new RegExp(`(?:\\t|\\s{2,})\\*?\\(?${next}\\s*[).:]\\s*|\\s\\*?\\(?${next}\\)\\s*`).exec(last.text);
+    if (!hit) break;
+    out.push({ letter: next, text: last.text.slice(hit.index + hit[0].length), correct: hit[0].includes('*') });
+    last.text = last.text.slice(0, hit.index);
+  }
+  return out.map(o => ({
+    letter: o.letter.toUpperCase(),
+    text: o.text.replace(CORRECT_MARK_RE, '').trim(),
+    correct: o.correct || CORRECT_MARK_RE.test(o.text),
+  }));
+}
+
+/** The answer key's lines → question number → its answer ("B", "B, C"). The first entry for a number wins. */
+function parseAnswerKey(lines: string[]): Map<number, string> {
+  const key = new Map<number, string>();
+  const text = lines.join(' ').replace(/\|/g, ' ');
+  for (const m of text.matchAll(KEY_PAIR_RE)) {
+    const n = Number(m[1]);
+    if (!key.has(n)) key.set(n, m[2]);
+  }
+  return key;
+}
+
+/** "B", "B, C", "2", "B) Casting" or the option's own text → 0-based option indexes. */
+function answerIndexes(answer: string, options: PaperOption[]): number[] {
+  const out = new Set<number>();
+  for (const tok of answer.split(/\s*(?:,|&|\/|\band\b|\s)\s*/i)) {
+    const t = tok.replace(/[^A-Za-z0-9]/g, '');
+    if (/^[A-Ha-h]$/.test(t)) out.add(t.toUpperCase().charCodeAt(0) - 65);
+    else if (/^\d{1,2}$/.test(t)) out.add(Number(t) - 1);
+  }
+  const found = [...out].filter(i => i >= 0 && i < options.length);
+  if (found.length) return found;
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
+  const wanted = norm(answer.replace(OPT_RE, '$2'));
+  const byText = options.findIndex(o => norm(o.text) === wanted);
+  return byText >= 0 ? [byText] : [];
+}
+
+/**
+ * Layout 2 (see above). Returns [] when the text holds no numbered questions
+ * with options. Which numbered lines start a question is decided over the
+ * whole paper: the longest run of rising numbers (a gap of up to two missing
+ * questions is allowed) where every question has at least two options before
+ * the next. So an instructions list ("1. Answer all questions") or a list
+ * inside a question ("Consider: 1. … 2. …") is read as text, not as questions.
+ */
+function parseNumberedPaper(raw: string): ParsedQuestion[] {
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(LIST_LEVEL_MARK, '').trim());
+  const optCount = lines.map(l => splitOptionLine(l)?.length ?? 0);
+
+  // The answer key: the first key heading after the first option line with no
+  // option line after it, when it gives at least two answers.
+  let end = lines.length;
+  let key = new Map<number, string>();
+  const firstOpt = optCount.findIndex(c => c > 0);
+  if (firstOpt < 0) return [];
+  for (let i = firstOpt + 1; i < lines.length; i++) {
+    if (!KEY_HEADING_RE.test(lines[i])) continue;
+    if (optCount.slice(i + 1).some(c => c > 0)) continue; // questions follow: not the key
+    const k = parseAnswerKey(lines.slice(i + 1));
+    if (k.size >= 2) { key = k; end = i; }
+    break;
+  }
+
+  // pre[i] = options on lines 0 … i-1. A part heading ends what a numbered
+  // line can own, so "2. Each question carries 2 marks." above "PART A" never
+  // takes the options of the first question below it.
+  const pre = [0];
+  for (let i = 0; i < end; i++) pre.push(pre[i] + optCount[i]);
+  const nextSection: number[] = new Array(end + 1).fill(end);
+  for (let i = end - 1; i >= 0; i--) nextSection[i] = SECTION_RE.test(lines[i]) ? i : nextSection[i + 1];
+  const optsBetween = (a: number, b: number) => pre[Math.min(b, nextSection[a + 1])] - pre[a + 1]; // lines a+1 … b-1
+
+  const cands: { i: number; n: number }[] = [];
+  for (let i = 0; i < end; i++) {
+    const m = lines[i].match(NUM_Q_RE);
+    if (m) cands.push({ i, n: Number(m[1]) });
+  }
+  const score = cands.map(() => 1);
+  const prev = cands.map(() => -1);
+  for (let j = 0; j < cands.length; j++) {
+    for (let k = 0; k < j; k++) {
+      const gap = cands[j].n - cands[k].n;
+      if (gap < 1 || gap > 3 || optsBetween(cands[k].i, cands[j].i) < 2) continue;
+      const s = score[k] + 1 - (gap - 1) * 0.5;
+      if (s > score[j]) { score[j] = s; prev[j] = k; }
+    }
+  }
+  let last = -1;
+  cands.forEach((c, j) => {
+    if (optsBetween(c.i, end) >= 2 && (last < 0 || score[j] > score[last])) last = j;
+  });
+  if (last < 0) return [];
+  const chain: { i: number; n: number }[] = [];
+  for (let j = last; j >= 0; j = prev[j]) chain.unshift(cands[j]);
+
+  // Marks per question: the latest "N x M" in the header or a part heading.
+  const marksAt: { i: number; v: number }[] = [];
+  for (let i = 0; i < end; i++) {
+    if (i >= chain[0].i && !SECTION_RE.test(lines[i])) continue;
+    const me = lines[i].match(MARKS_EACH_RE);
+    if (me) marksAt.push({ i, v: Number(me[2]) });
+  }
+  const marksBefore = (i: number) => marksAt.filter(m => m.i < i).pop()?.v;
+
+  const out: ParsedQuestion[] = [];
+  chain.forEach((c, ci) => {
+    const stop = ci + 1 < chain.length ? chain[ci + 1].i : end;
+    const text = [lines[c.i].match(NUM_Q_RE)![2]];
+    let options: PaperOption[] = [];
+    let optionSrc: string[] = [];
+    let answer = '';
+    let difficulty = '';
+    let explanation = '';
+    let points: number | undefined;
+
+    for (let li = c.i + 1; li < stop; li++) {
+      const line = lines[li];
+      if (!line) continue;
+      if (SECTION_RE.test(line)) break; // a new part: the rest is its heading
+      let t: RegExpMatchArray | null;
+      if ((t = line.match(ANSWER_TAG_RE))) { answer = t[1].trim(); continue; }
+      if ((t = line.match(DIFF_TAG_RE))) { difficulty = t[1].trim(); continue; }
+      if ((t = line.match(EXPL_TAG_RE))) { explanation = t[1].trim(); continue; }
+      if ((t = line.match(MARKS_TAG_RE))) { points = Number(t[1]); continue; }
+      const opts = splitOptionLine(line);
+      if (opts) {
+        const at = opts[0].letter.charCodeAt(0) - 65;
+        if (at === options.length) { options.push(...opts); optionSrc.push(line); continue; }
+        if (at === 0) {
+          // The letters start again: what looked like options was a list in the question.
+          text.push(...optionSrc);
+          options = [...opts];
+          optionSrc = [line];
+          continue;
+        }
+      }
+      if (options.length) options[options.length - 1].text += ` ${line}`;
+      else text.push(line);
+    }
+    if (options.length < 2) return;
+
+    let question = text.join('\n').trim();
+    const tm = question.match(TRAIL_MARKS_RE);
+    if (tm) {
+      points ??= Number(tm[1]);
+      question = question.replace(TRAIL_MARKS_RE, '').trim();
+    }
+    points ??= marksBefore(c.i);
+
+    let correct = options.flatMap((o, i) => (o.correct ? [i] : []));
+    if (answer || !correct.length) {
+      const src = answer || key.get(c.n) || '';
+      if (src) correct = answerIndexes(src, options);
+    }
+
+    out.push({
+      type: correct.length > 1 ? 'multiple-select' : 'multiple-choice',
+      title: question.replace(/\s+/g, ' ').slice(0, 80),
+      description: question,
+      options: options.map((o, i) => ({ id: nid('opt'), text: o.text.trim(), isCorrect: correct.includes(i) })),
+      difficulty: normalizeDifficulty(difficulty),
+      difficultyDeclared: !!DIFF_MAP[difficulty.toLowerCase()],
+      ...(points !== undefined && points > 0 ? { points } : {}),
+      ...(explanation ? { explanation } : {}),
+    });
+  });
   return out;
 }
 

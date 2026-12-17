@@ -29,7 +29,7 @@ import toast from 'react-hot-toast';
 import AddQuestionViaDocument from './AddQuestionViaDocument';
 
 import RichTextDisplay from '../../../component/RichTextDisplay';
-import { parseProgrammingFile } from './questionforms/parseQuestionsTxt';
+import { parseProgrammingFile, parseQuestionsFile } from './questionforms/parseQuestionsTxt';
 import { DOC_ACCEPT, DOC_ACCEPT_LABEL } from './questionforms/docTextExtract';
 import {
   AQ, QuotaFullChip, AddQuestionModalShell, AddQuestionSourceRow,
@@ -343,11 +343,14 @@ const [showDocumentUpload, setShowDocumentUpload] = useState(false);
       </div>
     ), { duration: 5000, position: 'top-center' });
   }, [playTrapDing, flashViewport]);
-  // Programming upload-via-document: parsed questions awaiting the trainer's
-  // quota-capped selection (DocQuestionPicker). MCQ keeps its own
-  // AddQuestionViaDocument flow, which has a server-backed selection stage.
+  // Upload-via-document: parsed questions awaiting the trainer's quota-capped
+  // selection (DocQuestionPicker). Programming and MCQ papers both go this way;
+  // a JSON / CSV question file (or a .txt the browser can't read) still goes to
+  // the server-backed AddQuestionViaDocument, which reads those formats.
   const [docPickerQuestions, setDocPickerQuestions] = useState<any[] | null>(null);
   const progDocInputRef = useRef<HTMLInputElement>(null);
+  const mcqDocInputRef = useRef<HTMLInputElement>(null);
+  const [docUploadFile, setDocUploadFile] = useState<File | null>(null);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const [autoItemsPerPage, setAutoItemsPerPage] = useState(10);
@@ -1394,11 +1397,17 @@ const addBtnDisabled = isAddingQuestions || (() => {
   // would hand the picks to a form that drops them.
   const docProgEligible = isPureProg && progBankFilterType === 'programming';
 
+  // MCQ: the paper is read in the browser (numbered questions + answer key, or
+  // Q:/Answer: blocks), the trainer ticks what to take, and each pick opens in
+  // the MCQ form already filled in, answer marked, for Save & Next.
   const openDocFlow = () => {
     setShowAddOption(false);
     if (docProgEligible) {
       setBankSourceTag('scratch-manual');
       progDocInputRef.current?.click();
+    } else if (isPureMCQ) {
+      setBankSourceTag('scratch-manual');
+      mcqDocInputRef.current?.click();
     } else {
       setShowDocumentUpload(true);
     }
@@ -1469,6 +1478,78 @@ const addBtnDisabled = isAddingQuestions || (() => {
     } catch (err: any) {
       toast.error(err?.message || 'Could not read the document');
     }
+  };
+
+  /** Hand a file to the server-backed import (JSON / CSV and the .txt layouts only the server reads). */
+  const openServerDocImport = (file: File) => {
+    setDocUploadFile(file);
+    setShowDocumentUpload(true);
+  };
+
+  const handleMcqDocSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-picking the same file
+    if (!file) return;
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    if (ext === 'json' || ext === 'csv') { openServerDocImport(file); return; }
+    try {
+      const parsed = await parseQuestionsFile(file);
+      if (!parsed.length) {
+        if (ext === 'txt') { openServerDocImport(file); return; }
+        toast.error('No questions found in that document. Number each question (1. 2. 3. …) with its options A) B) C) D) under it and an Answer Key table at the end, or write Q: / A) … D) / Answer: blocks.', { duration: 7000 });
+        return;
+      }
+      setDocPickerQuestions(parsed.map((q, i) => ({
+        ...q,
+        // The whole question, so "Already added" can match it against saved titles.
+        title: q.description.replace(/\s+/g, ' ').trim() || q.title,
+        ...(addFlowDiff && !q.difficultyDeclared ? { difficulty: addFlowDiff } : {}),
+        _previewId: `doc-${i}`,
+        _mcq: true,
+      })));
+      const noAnswer = parsed.filter(q => !q.options.some(o => o.isCorrect)).length;
+      if (noAnswer) {
+        toast(`${noAnswer} question${noAnswer === 1 ? ' has' : 's have'} no answer in the document — tick the right option before Save & Next.`, { icon: '⚠️', duration: 6000 });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not read the document');
+    }
+  };
+
+  /** A question read from an MCQ paper → the DB-shaped row the MCQ form's review queue loads. */
+  const mcqFromDocument = (q: any, i: number): Question => {
+    const html = `<p>${String(q.description || q.title || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+      .split('\n').join('<br>')}</p>`;
+    const options = (q.options || []).map((o: any, oi: number) => ({
+      text: String(o.text ?? ''),
+      isCorrect: !!o.isCorrect,
+      imageUrl: null,
+      imageAlignment: '',
+      imageSizePercent: 0,
+      _id: `doc-opt-${i}-${oi}`,
+    }));
+    const correct = options.filter((o: any) => o.isCorrect);
+    // No _id: a document question has no bank row, so nothing should be
+    // recorded as its bank origin.
+    return {
+      questionType: 'mcq',
+      source: 'scratch-manual',
+      mcqQuestionTitle: html,
+      mcqQuestionDescription: String(q.explanation || ''),
+      mcqQuestionType: correct.length > 1 ? 'multiple_select' : 'multiple_choice',
+      mcqQuestionDifficulty: q.difficulty || 'medium',
+      // The paper's marks; an equal-distribution exercise re-stamps its own on save.
+      mcqQuestionScore: Number(q.points) || calcMarksPerQ() || 1,
+      mcqQuestionTimeLimit: 2000,
+      mcqQuestionOptions: options,
+      mcqQuestionCorrectAnswers: correct.map((o: any) => o.text),
+      mcqQuestionOptionsPerRow: 1,
+      mcqQuestionRequired: false,
+      isActive: true,
+      sequence: questions.length + i + 1,
+    } as unknown as Question;
   };
 
   const AddQuestionOptions = () => <QuestionAllocationChooser
@@ -2460,7 +2541,8 @@ const addBtnDisabled = isAddingQuestions || (() => {
     tabType={tabType}
     breadcrumbs={breadcrumbs}
     sliceRemaining={sourceRemaining ? sourceRemaining.scratch : undefined}
-    onClose={() => { setShowDocumentUpload(false); backToAddOptions(); }}
+    initialFile={docUploadFile}
+    onClose={() => { setShowDocumentUpload(false); setDocUploadFile(null); backToAddOptions(); }}
     onInserted={async (count) => {
       await fetchQuestions();
       toast.success(`${count} question${count !== 1 ? 's' : ''} added via document`);
@@ -2478,6 +2560,13 @@ const addBtnDisabled = isAddingQuestions || (() => {
         className="hidden"
         onChange={handleProgDocSelected}
       />
+      <input
+        ref={mcqDocInputRef}
+        type="file"
+        accept={`${DOC_ACCEPT},.json,.csv,application/json,text/csv`}
+        className="hidden"
+        onChange={handleMcqDocSelected}
+      />
       {docPickerQuestions && (
         <DocQuestionPicker
           questions={docPickerQuestions}
@@ -2487,6 +2576,13 @@ const addBtnDisabled = isAddingQuestions || (() => {
           onConfirm={(selected) => {
             setDocPickerQuestions(null);
             setNextFormAutoOpen('manual');
+            if (selected[0]?._mcq) {
+              const mapped = selected.map((q: any, i: number) => mcqFromDocument(q, i));
+              setBankReviewQuestions(mapped);
+              setShowAddQuestion(true);
+              toast.success(`${mapped.length} question${mapped.length === 1 ? '' : 's'} ready, answers marked — check each one and click Save & Next.`, { duration: 5000 });
+              return;
+            }
             setBankReviewQuestions(selected as any);
             setShowAddQuestion(true);
           }}

@@ -4458,10 +4458,11 @@ const buildBlockFromDbQuestion = (q: any): QuestionBlock => {
       }
     }
     // Question-specific scoring: marks start empty (shown as 0) so the trainer
-    // must enter them — no auto-distribution, no carried-over AI points.
+    // must enter them — no auto-distribution, no carried-over AI points. A
+    // document that states its marks ("50 x 1", "(2 Marks)") keeps them.
     const autoScore: number | undefined = undefined;
     const applyScore = (block: Partial<QuestionBlock>): Partial<QuestionBlock> =>
-      ({ ...block, source: sourceTag, score: scoringType === 'questionSpecific' ? undefined : block.score });
+      ({ ...block, source: sourceTag, score: scoringType === 'questionSpecific' && sourceTag !== 'scratch-manual' ? undefined : block.score });
 
     const currentIsFillable = currentBlock && currentBlock.origin !== 'db' && !isBlockComplete(currentBlock);
     if (currentIsFillable && generatedQuestions.length > 0) {
@@ -4478,7 +4479,8 @@ const buildBlockFromDbQuestion = (q: any): QuestionBlock => {
       setQuestionBlocks(prev => [...prev, ...blocks]);
       setCurrentIndex(questionBlocks.length);
     }
-    toast.success(`${generatedQuestions.length} question${generatedQuestions.length > 1 ? 's' : ''} generated`, 'AI questions have been added.');
+    // A document import says so itself (handleDocumentSelected).
+    if (sourceTag === 'ai') toast.success(`${generatedQuestions.length} question${generatedQuestions.length > 1 ? 's' : ''} generated`, 'AI questions have been added.');
     if (autoScore !== undefined) toast.info('Marks distributed', `Each question assigned ${autoScore} mark${autoScore !== 1 ? 's' : ''} from remaining balance.`);
   };
 
@@ -4500,11 +4502,20 @@ const buildBlockFromDbQuestion = (q: any): QuestionBlock => {
     try {
       const parsed = await parseQuestionsFile(file);
       if (!parsed.length) {
-        toast.warning('No questions found', 'Could not read any questions from that document — it needs Q:, A) … D), Answer: and Difficulty: lines.');
+        toast.warning('No questions found', 'Number each question (1. 2. 3. …) with its options A) B) C) D) under it and an Answer Key table at the end, or write Q: / A) … D) / Answer: blocks.');
         return;
       }
-      handleAIGeneratedQuestions(parsed as unknown as GeneratedQuestion[], 'scratch-manual');
-      toast.success(`${parsed.length} question${parsed.length > 1 ? 's' : ''} imported`, 'Parsed from the document and added by difficulty.');
+      // The question text goes into the editor as HTML: keep its line breaks
+      // and show a "<" in it as text.
+      const asHtml = (t: string) => t
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+        .split('\n').join('<br>');
+      handleAIGeneratedQuestions(parsed.map(q => ({ ...q, description: asHtml(q.description) })) as unknown as GeneratedQuestion[], 'scratch-manual');
+      const noAnswer = parsed.filter(q => !q.options.some(o => o.isCorrect)).length;
+      toast.success(`${parsed.length} question${parsed.length > 1 ? 's' : ''} imported`, noAnswer
+        ? `${noAnswer} without an answer in the document — tick the right option before saving.`
+        : 'Answers are marked — check each one and click Save & Next.');
     } catch (err: any) {
       toast.error('Upload failed', err?.message || 'Could not read the file.');
     }
