@@ -4,29 +4,20 @@
  *
  * One row per batch of the course, laid out like Client Management / the L&D
  * console's feedback list: overview tiles that double as filters, a toolbar
- * (search · refresh · Report · Add Feedback), a sortable table and a pager.
- * "Manage" (or a row click) opens that batch's own management view — the old
- * nested "View / Hide feedback" dropdown is gone. "Report" prints the listed
- * batches through the shared Print / Preview modal.
- *
- * The row's ⋮ menu (portalled, so the table never clips it) holds Manage,
- * Update and Delete. A batch with one form updates / deletes that form; one
- * with several lists them in a sub-menu (Delete adds "All N forms"). */
+ * (search · refresh · Report), a sortable table and a pager. "Manage" (or a
+ * row click) opens that batch's own management view, which is where forms
+ * are added, updated and deleted — this level only lists batches. "Report"
+ * prints the listed batches through the shared Print / Preview modal. */
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  FileText, Inbox, Layers, MessageSquare, MoreVertical, Pencil, Plus, Printer, RefreshCw, Search, Settings2, Trash2, Users, X,
+  ChevronRight, FileText, Inbox, Layers, MessageSquare, Printer, RefreshCw, Search, Settings2, Users, X,
 } from 'lucide-react';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator,
-  DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import DataTable, { type Column, type SortDir } from '@/app/lms/shared/listing/DataTable';
 import TableFooter from '@/app/lms/shared/listing/TableFooter';
 import { OverviewTiles, type OverviewTile } from '@/app/lms/shared/listing/OverviewTiles';
 import { useAutoFitPageSize } from '@/app/lms/shared/listing/useAutoFitPageSize';
-import type { Feedback } from '../types/feedback';
-import { FORM_STATUS_META, filtersLine, formStatus, responsesOf, type BatchRow } from './feedbackListModel';
+import { filtersLine, formStatus, responsesOf, type BatchRow } from './feedbackListModel';
 
 type TileKey = 'all' | 'live' | 'drafts' | 'empty';
 
@@ -37,32 +28,15 @@ const TILE_LABEL: Record<TileKey, string> = {
   empty: 'No forms yet',
 };
 
-// Same kebab trigger + menu look as one batch's forms table (FeedbackBatchView).
-const ICON_BUTTON_CLASS =
-  'w-8 h-8 rounded-lg border border-transparent bg-transparent text-subtle inline-flex items-center ' +
-  'justify-center hover:text-heading hover:border-hairline hover:bg-row-hover ' +
-  'data-[state=open]:bg-row-hover data-[state=open]:border-hairline data-[state=open]:text-heading ' +
-  'transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30';
-const ACTION_ITEM_CLASS = 'min-h-9 gap-3 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer [&_svg]:size-4 [&_svg]:stroke-[1.6]';
-const FORM_ITEM_CLASS = 'min-h-8 gap-2 rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer';
-const MENU_CLASS = 'rounded-2xl border border-hairline bg-surface p-1.5 shadow-[0_12px_40px_-12px_rgba(15,23,42,0.25),0_2px_8px_rgba(15,23,42,0.06)]';
-
-const formName = (f: Feedback) => f.feedbackTitle || 'Untitled';
-
 const matchesTile = (r: BatchRow, tile: TileKey) =>
   tile === 'live' ? r.published > 0 : tile === 'drafts' ? r.drafts > 0 : tile === 'empty' ? r.forms.length === 0 : true;
 
-export default function FeedbackBatchTable({ rows, loading, refreshing, onRefresh, onCreate, onManage, onEdit, onDelete, onReport }: {
+export default function FeedbackBatchTable({ rows, loading, refreshing, onRefresh, onManage, onReport }: {
   rows: BatchRow[];
   loading: boolean;
   refreshing: boolean;
   onRefresh: () => void;
-  onCreate?: () => void;
   onManage: (row: BatchRow) => void;
-  /** The row menu's Update — opens the form editor. Omitted = no Update item. */
-  onEdit?: (form: Feedback) => void;
-  /** The row menu's Delete — asks to delete these forms. Omitted = no Delete item. */
-  onDelete?: (forms: Feedback[], row: BatchRow) => void;
   /** The listed batches (after every filter) and the "Filtered by" line. */
   onReport: (rows: BatchRow[], filtersText: string) => void;
 }) {
@@ -157,7 +131,7 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
     },
     {
       key: 'batch', label: 'Batch', sortKey: 'batch',
-      className: 'w-[27%] px-3 text-left align-middle',
+      className: 'w-[22%] px-3 text-left align-middle',
       skeletonWidth: '70%',
       render: (r) => (
         <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-info-50 px-2.5 py-0.5 text-[11px] font-semibold text-info-700" title={r.label}>
@@ -205,102 +179,20 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
     },
     {
       key: 'action', label: 'Action',
-      className: 'no-print w-[7%] pl-2 pr-4 text-right align-middle whitespace-nowrap',
-      skeletonWidth: '32px',
-      render: (r) => {
-        const forms = r.forms;
-        const only = forms.length === 1 ? forms[0] : null;
-        const many = forms.length > 1;
-        const noForms = (
-          <span className="ml-auto text-[10px] font-normal text-faint">No forms</span>
-        );
-        // One sub-menu row per form: its title and status.
-        const formItems = (pick: (f: Feedback) => void, destructive?: boolean) =>
-          forms.map((f) => (
-            <DropdownMenuItem
-              key={f._id}
-              variant={destructive ? 'destructive' : 'default'}
-              onSelect={() => pick(f)}
-              className={FORM_ITEM_CLASS}
-            >
-              <span className="min-w-0 flex-1 truncate" title={formName(f)}>{formName(f)}</span>
-              <span className="shrink-0 text-[10px] font-normal text-faint">{FORM_STATUS_META[formStatus(f)].label}</span>
-            </DropdownMenuItem>
-          ));
-        const subLabel = (text: string) => (
-          <DropdownMenuLabel className="px-3 pb-1.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-faint">{text}</DropdownMenuLabel>
-        );
-        return (
-          // The menu portals, but React still bubbles its clicks and keys
-          // through here — keep them off the row (a row click opens Manage).
-          <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button type="button" title="Actions" aria-label={`Actions for ${r.label}`} className={ICON_BUTTON_CLASS}>
-                  <MoreVertical size={14} />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={4} collisionPadding={8} className={`w-52 ${MENU_CLASS}`}>
-                <DropdownMenuItem onSelect={() => onManage(r)} className={ACTION_ITEM_CLASS}>
-                  <Settings2 /> Manage
-                </DropdownMenuItem>
-
-                {onEdit && (many ? (
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger className={ACTION_ITEM_CLASS}>
-                      <Pencil /> Update
-                      <span className="ml-auto text-[10px] font-normal tabular-nums text-faint">{forms.length}</span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuPortal>
-                      <DropdownMenuSubContent sideOffset={6} collisionPadding={8} className={`w-64 ${MENU_CLASS}`}>
-                        {subLabel('Pick the form to update')}
-                        {formItems(onEdit)}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuPortal>
-                  </DropdownMenuSub>
-                ) : (
-                  <DropdownMenuItem disabled={!only} onSelect={() => { if (only) onEdit(only); }} className={ACTION_ITEM_CLASS}>
-                    <Pencil /> Update {!only && noForms}
-                  </DropdownMenuItem>
-                ))}
-
-                {onDelete && (
-                  <>
-                    <DropdownMenuSeparator className="mx-1 my-1.5" />
-                    {many ? (
-                      <DropdownMenuSub>
-                        <DropdownMenuSubTrigger className={`${ACTION_ITEM_CLASS} text-danger-700 focus:bg-danger-50 focus:text-danger-700 data-[state=open]:bg-danger-50 data-[state=open]:text-danger-700 [&_svg]:!text-danger-700`}>
-                          <Trash2 /> Delete
-                          <span className="ml-auto text-[10px] font-normal tabular-nums">{forms.length}</span>
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuPortal>
-                          <DropdownMenuSubContent sideOffset={6} collisionPadding={8} className={`w-64 ${MENU_CLASS}`}>
-                            {subLabel('Pick the form to delete')}
-                            {formItems((f) => onDelete([f], r), true)}
-                            <DropdownMenuSeparator className="mx-1 my-1.5" />
-                            <DropdownMenuItem variant="destructive" onSelect={() => onDelete(forms, r)} className={ACTION_ITEM_CLASS}>
-                              <Trash2 /> All {forms.length} forms
-                            </DropdownMenuItem>
-                          </DropdownMenuSubContent>
-                        </DropdownMenuPortal>
-                      </DropdownMenuSub>
-                    ) : (
-                      <DropdownMenuItem
-                        variant="destructive"
-                        disabled={!only}
-                        onSelect={() => { if (only) onDelete([only], r); }}
-                        className={ACTION_ITEM_CLASS}
-                      >
-                        <Trash2 /> Delete {!only && noForms}
-                      </DropdownMenuItem>
-                    )}
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        );
-      },
+      className: 'no-print w-[12%] pl-2 pr-4 text-right align-middle whitespace-nowrap',
+      skeletonWidth: '60px',
+      render: (r) => (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onManage(r); }}
+          // The row also opens on Enter / Space — keep the key off it so one press opens once.
+          onKeyDown={(e) => e.stopPropagation()}
+          title={`Manage ${r.label}'s feedback forms`}
+          className="inline-flex h-7 items-center gap-1.5 rounded-control border border-brand-300 bg-surface px-2.5 text-xs font-semibold text-brand-strong transition-colors hover:border-brand-400 hover:bg-brand-wash"
+        >
+          <Settings2 className="size-3.5" /> Manage <ChevronRight className="size-3.5" />
+        </button>
+      ),
     },
   ];
 
@@ -374,15 +266,6 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
           >
             <Printer className="size-3.5" /> Report
           </button>
-          {onCreate && (
-            <button
-              type="button"
-              onClick={onCreate}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control bg-brand-strong px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-800"
-            >
-              <Plus className="size-3.5" /> Add Feedback
-            </button>
-          )}
         </div>
       </div>
 
@@ -404,7 +287,7 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
             emptyTitle={hasActiveFilters ? 'No batches match' : 'No batches yet'}
             emptyHint={hasActiveFilters
               ? 'Try widening or clearing the filters to see more.'
-              : "Add batches to this course's enrollment, or create a feedback form."}
+              : "Add batches to this course's enrollment, then open a batch to add its feedback forms."}
             emptyAction={hasActiveFilters ? 'Clear filters' : undefined}
             onEmptyAction={hasActiveFilters ? clearFilters : undefined}
           />

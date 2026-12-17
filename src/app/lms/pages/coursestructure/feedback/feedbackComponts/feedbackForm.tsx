@@ -9,7 +9,7 @@
 // Custom. One save at the end persists the form AND its questions together;
 // edit reopens the same two steps pre-filled.
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Calendar,
   Plus,
@@ -31,6 +31,9 @@ import TipTapEditor from '../../../../component/tiptopEditor';
 interface FeedbackFormProps {
   courseId: string;
   feedback?: Feedback | null;
+  /** A new form's batch, picked up front: the batch row's label
+   *  ("Phase I · Batch A" or "Batch A") it was added from. */
+  defaultBatch?: string | null;
   onSuccess?: () => void;
   onCancel?: () => void;
 }
@@ -195,6 +198,7 @@ const labelsToMap = (
 export const FeedbackForm: React.FC<FeedbackFormProps> = ({
   courseId,
   feedback,
+  defaultBatch,
   onSuccess,
   onCancel,
 }) => {
@@ -465,6 +469,27 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       setFormData((prev) => ({ ...prev, phase: resolved.phase }));
     }
   }, [isPhased, allBatches, formData.phase, formData.batchId, formData.batchName]);
+
+  // A new form added from inside a batch starts with that batch (and its
+  // phase) picked — matched the way the batches table labels its rows. Once
+  // only, so changing the batch afterwards sticks.
+  const defaultBatchApplied = useRef(false);
+  useEffect(() => {
+    if (feedback || !defaultBatch || defaultBatchApplied.current || !allBatches.length) return;
+    defaultBatchApplied.current = true;
+    const want = defaultBatch.trim().toLowerCase();
+    const b = allBatches.find(
+      (x) => [x.phase, x.batchName].filter(Boolean).join(' · ').toLowerCase() === want
+    );
+    if (!b) return;
+    setFormData((prev) => ({
+      ...prev,
+      phase: b.phase,
+      batchId: b._id || '',
+      batchName: b.batchName,
+      trainerIds: [],
+    }));
+  }, [feedback, defaultBatch, allBatches]);
 
   // Resolve the chosen batch by id, falling back to the stored name so forms
   // saved before batches had ids (or after a re-import) still match up.

@@ -271,6 +271,7 @@ function FeedbackPageContent() {
                 <FeedbackForm
                   courseId={courseId}
                   feedback={editingFeedback}
+                  defaultBatch={editingFeedback ? null : batchKey}
                   onSuccess={closeFormModal}
                   onCancel={closeFormModal}
                 />
