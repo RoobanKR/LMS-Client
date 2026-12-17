@@ -219,10 +219,14 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     phase: '' as string,
     batchId: '' as string,
     batchName: '' as string,
-    trainerId: '' as string,
-    trainerName: '' as string,
-    trainerEmail: '' as string,
+    // Every trainer the form is about — a batch can have several.
+    trainerIds: [] as string[],
   });
+  // The trainers an edited form was saved with, so one no longer enrolled in
+  // the batch still shows (ticked) with its name.
+  const [savedTrainers, setSavedTrainers] = useState<
+    { trainerId: string; trainerName: string; trainerEmail: string }[]
+  >([]);
 
   // ── Form-level rating scale ────────────────────────────────────────────────
   const [scaleMin, setScaleMin] = useState(1);
@@ -471,6 +475,27 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     ) ||
     null;
   const trainers = selectedBatch?.trainers ?? [];
+  // The checkbox list: the batch's trainers, then any trainer the edited form
+  // was saved with who is no longer in the batch (still ticked, so saving
+  // does not silently drop them).
+  const trainerOptions = [
+    ...trainers.map((t) => ({
+      trainerId: t._id,
+      trainerName: `${t.firstName} ${t.lastName}`.trim(),
+      trainerEmail: t.email || '',
+      inBatch: true,
+    })),
+    ...savedTrainers
+      .filter((s) => formData.trainerIds.includes(s.trainerId) && !trainers.some((t) => t._id === s.trainerId))
+      .map((s) => ({ ...s, inBatch: false })),
+  ];
+  const allTrainersPicked =
+    trainerOptions.length > 0 && trainerOptions.every((t) => formData.trainerIds.includes(t.trainerId));
+  // In the order they were ticked.
+  const pickedTrainers = formData.trainerIds
+    .map((id) => trainerOptions.find((t) => t.trainerId === id))
+    .filter((t): t is (typeof trainerOptions)[number] => Boolean(t))
+    .map(({ trainerId, trainerName, trainerEmail }) => ({ trainerId, trainerName, trainerEmail }));
 
   const createMutation = useCreateFeedback();
   const updateMutation = useUpdateFeedback();
@@ -494,6 +519,21 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     if (feedback) {
       const startDateTime = feedback.startDate ? new Date(feedback.startDate) : null;
       const endDateTime = feedback.endDate ? new Date(feedback.endDate) : null;
+      // Its trainers: the stored list, or — a form saved before a form could
+      // have several — its one trainer.
+      const f = feedback as any;
+      const savedList: { trainerId: string; trainerName: string; trainerEmail: string }[] =
+        Array.isArray(f.trainers) && f.trainers.length
+          ? f.trainers
+              .filter((t: any) => t?.trainerId)
+              .map((t: any) => ({
+                trainerId: String(t.trainerId),
+                trainerName: t.trainerName || '',
+                trainerEmail: t.trainerEmail || '',
+              }))
+          : f.trainerId
+            ? [{ trainerId: String(f.trainerId), trainerName: f.trainerName || '', trainerEmail: f.trainerEmail || '' }]
+            : [];
 
       setTitleChoice(
         TITLE_PRESETS.includes(feedback.feedbackTitle)
@@ -519,10 +559,9 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
         phase: (feedback as any).phase || '',
         batchId: (feedback as any).batchId?.toString?.() || (feedback as any).batchId || '',
         batchName: (feedback as any).batchName || '',
-        trainerId: (feedback as any).trainerId?.toString?.() || (feedback as any).trainerId || '',
-        trainerName: (feedback as any).trainerName || '',
-        trainerEmail: (feedback as any).trainerEmail || '',
+        trainerIds: savedList.map((t) => t.trainerId),
       });
+      setSavedTrainers(savedList);
 
       const min = feedback.ratingScale?.minRating ?? 1;
       const max = feedback.ratingScale?.maxRating ?? 5;
@@ -570,8 +609,8 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       return false;
     }
 
-    if (!formData.trainerId) {
-      toast.error('Please select a trainer for this feedback');
+    if (formData.trainerIds.length === 0) {
+      toast.error('Please select at least one trainer for this feedback');
       return false;
     }
 
@@ -730,9 +769,12 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       phase: isPhased ? formData.phase.trim() : '',
       batchId: formData.batchId || null,
       batchName: formData.batchName.trim(),
-      trainerId: formData.trainerId || null,
-      trainerName: formData.trainerName || '',
-      trainerEmail: formData.trainerEmail || '',
+      // The list is what the server stores; the single fields stay filled
+      // (first trainer, every name joined) for readers that use them.
+      trainers: pickedTrainers,
+      trainerId: pickedTrainers[0]?.trainerId || null,
+      trainerName: pickedTrainers.map((t) => t.trainerName).filter(Boolean).join(', '),
+      trainerEmail: pickedTrainers[0]?.trainerEmail || '',
     };
 
     // The server auto-publishes when the window starts and closes it when
@@ -984,9 +1026,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
                     phase: e.target.value,
                     batchId: '',
                     batchName: '',
-                    trainerId: '',
-                    trainerName: '',
-                    trainerEmail: '',
+                    trainerIds: [],
                   });
                 }}
                 className={`${inputCls} ${formData.phase ? '' : 'text-gray-400'}`}
@@ -1027,15 +1067,13 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
                 onChange={(e) => {
                   const v = e.target.value;
                   const b = batches.find((x) => (x._id || x.batchName) === v);
-                  // Changing batch clears the trainer — the dropdown below
+                  // Changing batch clears the trainers — the list below
                   // only offers the new batch's trainers.
                   setFormData({
                     ...formData,
                     batchId: b?._id || '',
                     batchName: b?.batchName || '',
-                    trainerId: '',
-                    trainerName: '',
-                    trainerEmail: '',
+                    trainerIds: [],
                   });
                 }}
                 className={`${inputCls} ${selectedBatch ? '' : 'text-gray-400'}`}
@@ -1063,10 +1101,15 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             )}
           </div>
 
-          {/* Trainer — only trainers of the selected batch */}
+          {/* Trainers — only trainers of the selected batch; one or more */}
           <div className="md:col-span-3">
             <label className={labelCls}>
-              Select trainer <span className="text-red-500">*</span>
+              Select trainers <span className="text-red-500">*</span>
+              {trainerOptions.length > 1 && (
+                <span className="ml-1.5 normal-case tracking-normal font-normal text-gray-400">
+                  (one or more)
+                </span>
+              )}
             </label>
             {batchesLoading ? (
               <div className={`${inputCls} flex items-center text-gray-400`}>Loading trainers…</div>
@@ -1074,47 +1117,75 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
               <div className={`${inputCls} flex items-center text-gray-400`}>
                 Select a batch first — trainers come from the chosen batch.
               </div>
-            ) : trainers.length === 0 ? (
+            ) : trainerOptions.length === 0 ? (
               <div
                 className={`${inputCls} flex items-center text-red-600 border-red-200 bg-red-50/40`}
               >
                 No trainers enrolled in this batch — assign a trainer to the batch first.
               </div>
             ) : (
-              <select
-                required
-                value={formData.trainerId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  const t = trainers.find((tr) => tr._id === id);
-                  setFormData({
-                    ...formData,
-                    trainerId: id,
-                    trainerName: t ? `${t.firstName} ${t.lastName}`.trim() : '',
-                    trainerEmail: t?.email || '',
-                  });
-                }}
-                className={`${inputCls} ${
-                  formData.trainerId ? '' : 'text-gray-400'
-                }`}
+              <div
+                role="group"
+                aria-label="Trainers"
+                className="max-h-48 overflow-y-auto rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800"
               >
-                <option value="">— Select trainer —</option>
-                {trainers.map((t) => {
-                  const name = `${t.firstName} ${t.lastName}`.trim() || 'Unnamed trainer';
+                {trainerOptions.length > 1 && (
+                  <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[12px] font-medium text-gray-600 dark:text-gray-300 bg-gray-50/70 dark:bg-gray-800/40 hover:bg-gray-50">
+                    <input
+                      type="checkbox"
+                      checked={allTrainersPicked}
+                      onChange={() =>
+                        setFormData({
+                          ...formData,
+                          trainerIds: allTrainersPicked ? [] : trainerOptions.map((t) => t.trainerId),
+                        })
+                      }
+                      className="size-3.5 cursor-pointer accent-indigo-600"
+                    />
+                    Select all ({trainerOptions.length})
+                  </label>
+                )}
+                {trainerOptions.map((t) => {
+                  const checked = formData.trainerIds.includes(t.trainerId);
                   return (
-                    <option key={t._id} value={t._id} className="text-gray-900">
-                      {name}
-                      {t.email ? ` · ${t.email}` : ''}
-                    </option>
+                    <label
+                      key={t.trainerId}
+                      className={`flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px] transition-colors ${
+                        checked ? 'bg-indigo-50/60 dark:bg-indigo-900/20' : 'hover:bg-gray-50 dark:hover:bg-gray-800/40'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setFormData({
+                            ...formData,
+                            trainerIds: checked
+                              ? formData.trainerIds.filter((id) => id !== t.trainerId)
+                              : [...formData.trainerIds, t.trainerId],
+                          })
+                        }
+                        className="size-3.5 cursor-pointer accent-indigo-600"
+                      />
+                      <span className="min-w-0 truncate font-medium text-gray-900 dark:text-white">
+                        {t.trainerName || 'Unnamed trainer'}
+                      </span>
+                      {t.trainerEmail && (
+                        <span className="min-w-0 truncate text-[11px] text-gray-400">{t.trainerEmail}</span>
+                      )}
+                      {!t.inBatch && (
+                        <span className="ml-auto shrink-0 text-[10px] text-amber-600">not in this batch now</span>
+                      )}
+                    </label>
                   );
                 })}
-              </select>
+              </div>
             )}
-            {formData.trainerId && (
+            {pickedTrainers.length > 0 && (
               <p className="text-[10px] text-gray-400 mt-1">
                 This feedback is about{' '}
                 <span className="font-medium text-gray-600 dark:text-gray-300">
-                  {formData.trainerName}
+                  {pickedTrainers.map((t) => t.trainerName || 'Unnamed trainer').join(', ')}
                 </span>
                 .
               </p>

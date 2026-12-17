@@ -1,12 +1,13 @@
 import { getToken } from "@/lib/session";
 // components/FeedbackStudentModal.tsx
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   X, Send, CheckCircle, MessageSquare,
   ChevronLeft, ChevronRight,
-  Star, Pencil,
+  Star, Pencil, RotateCcw,
 } from 'lucide-react';
+import { readStoredUserData } from '@/app/lms/shared/ui/navItems';
 import { Poppins } from 'next/font/google';
 import { Feedback } from '@/app/lms/pages/coursestructure/feedback/types/feedback';
 import toast from 'react-hot-toast';
@@ -43,6 +44,15 @@ interface AnswerData {
   reason: string;
 }
 
+/** The fields of a stored response this form reads back. */
+interface MyResponse {
+  studentId?: string;
+  attemptCount?: number;
+  submittedAt?: string;
+  overallReason?: string;
+  answers?: { questionText?: string; answer?: unknown; reason?: string }[];
+}
+
 const thinScroll =
   '[scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent] ' +
   '[&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent ' +
@@ -57,13 +67,18 @@ interface RatingInputProps {
   question: any;
   selectedAnswer: any;
   onAnswer: (qText: string, value: any) => void;
+  /** All attempts used: the student's answer is shown, not changeable. */
+  readOnly?: boolean;
 }
+
+// A read-only scale keeps its look but takes no clicks or hover.
+const RO_BUTTON = 'disabled:pointer-events-none';
 
 // Emoji ladder — worst → best. We pick a slice that fits the question's value
 // range so a 1–3 scale uses the first three and 1–5 uses all five.
 const EMOJI_LADDER = ['😞', '🙁', '😐', '🙂', '😀', '🤩'];
 
-const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onAnswer }) => {
+const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onAnswer, readOnly = false }) => {
   const min = question.ratingConfig?.minRating ?? 1;
   const max = question.ratingConfig?.maxRating ?? 5;
   const labels = question.ratingConfig?.ratingLabels ?? [];
@@ -87,9 +102,10 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
             return (
               <button
                 key={val}
+                disabled={readOnly}
                 onClick={() => onAnswer(question.questionText, val)}
                 aria-label={`Rate ${val} of ${max}`}
-                className="p-0.5 transition-transform hover:scale-110"
+                className={`p-0.5 transition-transform hover:scale-110 ${RO_BUTTON}`}
               >
                 <Star
                   className={`w-7 h-7 ${
@@ -132,9 +148,10 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
             return (
               <button
                 key={val}
+                disabled={readOnly}
                 onClick={() => onAnswer(question.questionText, val)}
                 aria-label={`Rate ${val} of ${max}`}
-                className={`w-11 h-11 rounded-full border text-[22px] leading-none flex items-center justify-center transition-all
+                className={`${RO_BUTTON} w-11 h-11 rounded-full border text-[22px] leading-none flex items-center justify-center transition-all
                   ${
                     active
                       ? 'bg-indigo-50 border-indigo-400 scale-110'
@@ -162,8 +179,9 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
           return (
             <button
               key={val}
+              disabled={readOnly}
               onClick={() => onAnswer(question.questionText, val)}
-              className={`w-9 h-9 rounded-md text-sm font-medium border transition-colors
+              className={`${RO_BUTTON} w-9 h-9 rounded-md text-sm font-medium border transition-colors
                 ${
                   active
                     ? 'bg-indigo-600 text-white border-indigo-600'
@@ -187,14 +205,18 @@ interface TextInputProps {
   question: any;
   value: string;
   onAnswer: (qText: string, value: any) => void;
+  readOnly?: boolean;
 }
 
-const TextInput: React.FC<TextInputProps> = ({ question, value, onAnswer }) => {
+const TextInput: React.FC<TextInputProps> = ({ question, value, onAnswer, readOnly = false }) => {
   const max = question.maxLength || 500;
   const textLen = htmlTextLength(value || '');
   return (
     <div className="mt-2.5 feedback-tiptap">
       <TipTapEditor
+        // The editor reads `editable` once, when it mounts — remount it when
+        // the answer locks.
+        key={readOnly ? 'ro' : 'rw'}
         value={value || ''}
         onChange={(html: string) => {
           // Treat an editor with only whitespace / empty tags as truly empty
@@ -205,8 +227,8 @@ const TextInput: React.FC<TextInputProps> = ({ question, value, onAnswer }) => {
         placeholder={question.placeholder || 'Type your answer here…'}
         minHeight="140px"
         maxHeight="260px"
-        showToolbar={true}
-        editable={true}
+        showToolbar={!readOnly}
+        editable={!readOnly}
       />
       <p
         className={`text-2xs text-right mt-1 ${
@@ -224,6 +246,7 @@ interface QuestionCardProps {
   index: number;
   answerData: AnswerData | undefined;
   onAnswer: (qText: string, value: any) => void;
+  readOnly?: boolean;
 }
 
 const QuestionCard: React.FC<QuestionCardProps> = ({
@@ -231,6 +254,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
   index,
   answerData,
   onAnswer,
+  readOnly = false,
 }) => {
   const answer = answerData?.answer;
   const isDone = answer !== undefined && answer !== '';
@@ -266,9 +290,9 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
 
           {/* Answer input */}
           {isRating ? (
-            <RatingInput question={question} selectedAnswer={answer} onAnswer={onAnswer} />
+            <RatingInput question={question} selectedAnswer={answer} onAnswer={onAnswer} readOnly={readOnly} />
           ) : (
-            <TextInput question={question} value={answer || ''} onAnswer={onAnswer} />
+            <TextInput question={question} value={answer || ''} onAnswer={onAnswer} readOnly={readOnly} />
           )}
         </div>
       </div>
@@ -280,9 +304,10 @@ interface OverallSectionProps {
   feedback: Feedback;
   value: string;
   onChange: (val: string) => void;
+  readOnly?: boolean;
 }
 
-const OverallSection: React.FC<OverallSectionProps> = ({ feedback, value, onChange }) => (
+const OverallSection: React.FC<OverallSectionProps> = ({ feedback, value, onChange, readOnly = false }) => (
   <div className="py-4">
     <div className="flex items-center gap-2 mb-1">
       <MessageSquare className="w-3.5 h-3.5 text-indigo-500" />
@@ -296,6 +321,7 @@ const OverallSection: React.FC<OverallSectionProps> = ({ feedback, value, onChan
     </p>
     <div className="feedback-tiptap">
       <TipTapEditor
+        key={readOnly ? 'ro' : 'rw'}
         value={value}
         onChange={(html: string) => {
           // Only whitespace / empty tags counts as empty.
@@ -304,8 +330,8 @@ const OverallSection: React.FC<OverallSectionProps> = ({ feedback, value, onChan
         placeholder={(feedback as any).overallReasonPlaceholder || 'Your thoughts here…'}
         minHeight="100px"
         maxHeight="200px"
-        showToolbar={true}
-        editable={true}
+        showToolbar={!readOnly}
+        editable={!readOnly}
       />
     </div>
     <p className="text-2xs text-gray-400 text-right mt-1">
@@ -343,15 +369,45 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
   const submitMutation = useSubmitStudentResponse();
 
+  // This student's own response, if any. A form allows `maxAttempts`
+  // submissions (the trainer's Max Attempts, 1 unless set); the server keeps
+  // one response per student and counts them in `attemptCount`.
+  const myId = useMemo(() => String(readStoredUserData()?._id || ''), []);
+  const myResponse = useMemo<MyResponse | null>(() => {
+    const rs: MyResponse[] = Array.isArray(feedback?.studentResponses) ? feedback.studentResponses : [];
+    return myId ? rs.find((r) => String(r?.studentId || '') === myId) || null : null;
+  }, [feedback, myId]);
+  const maxAttempts = Math.max(1, Number(feedback?.maxAttempts) || 1);
+  const attemptsUsed = myResponse ? Math.max(1, Number(myResponse.attemptCount) || 1) : 0;
+  // Every attempt used: the answers are shown, read-only, and Submit is off.
+  const locked = attemptsUsed >= maxAttempts;
+  const responseStamp = myResponse ? `${myResponse.submittedAt || ''}#${attemptsUsed}` : '';
+
+  // Opening the form — or a new response arriving — starts from the
+  // student's last submitted answers, or empty when there are none. Keyed on
+  // the form and that response, not the feedback object, so a background
+  // refetch does not wipe answers the student is still typing.
   useEffect(() => {
-    if (isOpen && feedback) {
-      setStep(0);
-      setAnswers({});
-      setOverall('');
-      setSubmitted(false);
-      setMode('overview');
-    }
-  }, [isOpen, feedback]);
+    if (!isOpen || !feedback) return;
+    setStep(0);
+    setSubmitted(false);
+    setMode('overview');
+    const qs = feedback.questions || [];
+    const prev: Record<string, AnswerData> = {};
+    (Array.isArray(myResponse?.answers) ? myResponse.answers : []).forEach((a) => {
+      const q = qs.find((x) => x.questionText === a?.questionText);
+      if (!q) return;
+      let v: unknown = a.answer;
+      // Ratings are compared as numbers by the scale buttons.
+      if (q.questionType === 'rating' && typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v))) {
+        v = Number(v);
+      }
+      prev[q.questionText] = { answer: v, reason: a.reason || '' };
+    });
+    setAnswers(prev);
+    setOverall(myResponse?.overallReason || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, feedback?._id, responseStamp]);
 
   const setAnswer = useCallback(
     (qText: string, value: any) =>
@@ -374,8 +430,15 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const allowOverall = (feedback as any).allowOverallReason !== false;
   const isLastStep = step === questions.length - 1;
 
+  const submittedOn = (() => {
+    const t = myResponse?.submittedAt ? new Date(myResponse.submittedAt) : null;
+    return t && !Number.isNaN(t.getTime())
+      ? t.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+      : '';
+  })();
+
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || locked) return;
 
     const missing = questions.filter(
       (q) =>
@@ -408,22 +471,17 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           overallReason: overallReason || '',
         },
       });
+      // The submit hook shows the success / error toast — one each.
       setSubmitted(true);
-      toast.success('Feedback submitted.');
       setTimeout(() => {
         setSubmitted(false);
         onClose();
       }, 3000);
     } catch (err: any) {
       if (err?.response?.status === 401) {
-        toast.error('Session expired. Please login again.');
         setTimeout(() => {
           window.location.href = '/login';
         }, 2000);
-      } else {
-        toast.error(
-          err?.response?.data?.message?.[0]?.value || 'Failed to submit. Please try again.'
-        );
       }
     } finally {
       setSubmitting(false);
@@ -512,15 +570,15 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 />
               )}
             </div>
-            {!isPage && (
-              <button
-                onClick={onClose}
-                aria-label="Close"
-                className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors flex-shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+            {/* On the page variant this closes the tab (see the page's onClose). */}
+            <button
+              onClick={onClose}
+              aria-label="Close"
+              title={isPage ? 'Close this tab' : 'Close'}
+              className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors flex-shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
           {/* Progress */}
@@ -559,6 +617,39 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* Already submitted: when, and whether another attempt is left. */}
+          {myResponse && (
+            <div
+              role="status"
+              className={`mt-3 flex items-start gap-2 rounded-md border px-2.5 py-2 text-2xs leading-relaxed ${
+                locked
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-indigo-200 bg-indigo-50 text-indigo-800'
+              }`}
+            >
+              {locked ? (
+                <CheckCircle className="w-3.5 h-3.5 mt-px flex-shrink-0" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5 mt-px flex-shrink-0" />
+              )}
+              <span>
+                You submitted this feedback{submittedOn ? ` on ${submittedOn}` : ''}.{' '}
+                {locked ? (
+                  <>
+                    {maxAttempts > 1
+                      ? `All ${maxAttempts} attempts used — your answers are shown below.`
+                      : 'Your answers are shown below.'}
+                  </>
+                ) : (
+                  <>
+                    You can change your answers and submit again —{' '}
+                    <span className="font-semibold">attempt {attemptsUsed + 1} of {maxAttempts}</span>.
+                  </>
+                )}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* ── Body ── */}
@@ -587,6 +678,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                     index={idx}
                     answerData={answers[q.questionText]}
                     onAnswer={setAnswer}
+                    readOnly={locked}
                   />
                 ))}
               </div>
@@ -595,7 +687,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
           {allowOverall && (mode === 'overview' || (mode === 'step' && isLastStep)) && (
             <div className="mt-4 pt-4 border-t border-gray-100">
-              <OverallSection feedback={feedback} value={overallReason} onChange={setOverall} />
+              <OverallSection feedback={feedback} value={overallReason} onChange={setOverall} readOnly={locked} />
             </div>
           )}
         </div>
@@ -610,9 +702,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
               }`}
             />
             <span className="text-2xs text-gray-600 truncate">
-              {allDone
-                ? 'Ready to submit'
-                : `${totalRequired - answeredReq} required remaining`}
+              {locked
+                ? maxAttempts > 1 ? `Submitted · ${attemptsUsed} of ${maxAttempts} attempts used` : 'Submitted'
+                : allDone
+                  ? 'Ready to submit'
+                  : `${totalRequired - answeredReq} required remaining`}
             </span>
           </div>
 
@@ -650,11 +744,14 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
             <button
               onClick={handleSubmit}
-              disabled={isSubmitting || !allDone}
+              disabled={isSubmitting || !allDone || locked}
+              title={locked ? 'You have already submitted this feedback' : undefined}
               className={`inline-flex items-center gap-1.5 h-7 px-3.5 rounded-md text-2xs font-semibold transition-colors
-                ${allDone
-                  ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                  : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                ${locked
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-not-allowed'
+                  : allDone
+                    ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                    : 'bg-gray-200 text-gray-400 cursor-not-allowed'
                 }`}
             >
               {isSubmitting ? (
@@ -676,10 +773,15 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                   </svg>
                   Sending…
                 </>
+              ) : locked ? (
+                <>
+                  <CheckCircle className="w-3 h-3" />
+                  Submitted
+                </>
               ) : (
                 <>
                   <Send className="w-3 h-3" />
-                  Submit
+                  {myResponse ? 'Submit again' : 'Submit'}
                 </>
               )}
             </button>

@@ -38,17 +38,19 @@ function StudentFeedbackContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const courseId = searchParams.get('courseId') || '';
+  // The student's Feedback list names the exact form; the course card opens
+  // the course's open form (?courseId only).
+  const feedbackId = searchParams.get('feedbackId') || '';
 
   const { data: feedbacks, isLoading } = useGetAllFeedback(courseId || undefined);
 
-  // The form students answer — the course's published & active feedback.
-  const feedback = useMemo(
-    () =>
-      Array.isArray(feedbacks)
-        ? feedbacks.find((fb: any) => fb.isPublished && fb.isActive) || null
-        : null,
-    [feedbacks]
-  );
+  // The form students answer — the named one, else the course's published &
+  // active feedback.
+  const feedback = useMemo(() => {
+    if (!Array.isArray(feedbacks)) return null;
+    const live = feedbacks.filter((fb) => fb.isPublished && fb.isActive);
+    return (feedbackId && live.find((fb) => String(fb._id) === feedbackId)) || live[0] || null;
+  }, [feedbacks, feedbackId]);
 
   // Browser tab shows which feedback form this is.
   useEffect(() => {
@@ -58,13 +60,16 @@ function StudentFeedbackContent() {
   }, [feedback]);
 
   const handleClose = () => {
-    // Opened in its own tab from the course list — close it; fall back to
-    // navigating to the course list when the tab can't be closed.
-    if (typeof window !== 'undefined' && window.opener) {
-      window.close();
-    } else {
-      router.push('/lms/pages/courses');
-    }
+    // Opened in its own tab (window.open from the course list or the
+    // Feedback list) — close it. `window.opener` is null for a tab opened
+    // with noopener, so try closing first rather than checking it; a tab the
+    // browser will not let a script close (a typed URL, a pasted link) is
+    // still open a moment later, and goes to the course list instead.
+    if (typeof window === 'undefined') return;
+    window.close();
+    setTimeout(() => {
+      if (!window.closed) router.push('/lms/pages/courses');
+    }, 300);
   };
 
   if (isLoading) {

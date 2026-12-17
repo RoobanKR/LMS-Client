@@ -204,9 +204,10 @@ function StudentFeedbackList() {
     const hasActiveFilters = activeFilterCount > 0 || !!searchTerm.trim();
     const clearAllFilters = () => { setSelectedStatus("all"); setSearchTerm(""); };
 
-    const openInNewTab = (courseId: string) => {
+    const openInNewTab = (courseId: string, feedbackId?: string) => {
         if (!courseId) return;
-        const url = `/lms/pages/courses/feedback?courseId=${encodeURIComponent(courseId)}`;
+        // feedbackId opens THIS row's form — a course can have several open.
+        const url = `/lms/pages/courses/feedback?${new URLSearchParams({ courseId, ...(feedbackId ? { feedbackId } : {}) })}`;
         // window.open with _blank matches the course-list Feedback button so
         // the student always keeps the list behind the form (never navigates
         // away from the list they were browsing).
@@ -220,7 +221,7 @@ function StudentFeedbackList() {
         r.submitted ? (
             <button
                 type="button"
-                onClick={() => openInNewTab(r.courseId)}
+                onClick={() => openInNewTab(r.courseId, r.id)}
                 title="You've already submitted this feedback — click to review"
                 className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-control border border-success-500/20 bg-success-50 text-xs font-semibold text-success-700 hover:bg-success-50/70 transition-colors duration-150"
             >
@@ -230,7 +231,7 @@ function StudentFeedbackList() {
         ) : (
             <button
                 type="button"
-                onClick={() => openInNewTab(r.courseId)}
+                onClick={() => openInNewTab(r.courseId, r.id)}
                 title="Open the feedback form in a new tab"
                 className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-control bg-brand-strong text-xs font-semibold text-white shadow-sm hover:bg-brand-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
             >
