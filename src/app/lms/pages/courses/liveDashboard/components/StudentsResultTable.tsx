@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
-  Zap, CircleCheck, ArrowLeftRight, ShieldAlert, X,
+  Zap, CircleCheck, ArrowLeftRight, ShieldAlert, X, Lock,
 } from "lucide-react";
 
 import type { StudentProgress } from "../types/liveDashboard.types";
@@ -62,6 +62,11 @@ export interface StudentsResultTableProps {
    *  is Completed: there is nothing final to re-score until the learner has
    *  submitted. The parent owns the Yes/No confirm and the rerun panel. */
   onRerunStudent?: (student: StudentProgress) => void;
+  /** Kebab entry #6 — Manage Users' Unlock Assessment: the parent opens its
+   *  Unlock dialog. Offered on every row, a Not Started one too (a learner
+   *  who missed the test gets their own window), so a Not Started row shows
+   *  the kebab with this item alone. */
+  onUnlock?: (student: StudentProgress) => void;
   search?: string;
   statusFilter?: string;
   /** "all" | "present" | "absent" — see utils/attendance.ts. */
@@ -476,6 +481,7 @@ export default function StudentsResultTable({
   onOpenVideo,
   onSendMessage,
   onRerunStudent,
+  onUnlock,
   search = "",
   statusFilter = "all",
   attendanceFilter = "all",
@@ -896,14 +902,14 @@ export default function StudentsResultTable({
                     <td className="w-[144px] px-3 py-1.5" onClick={(e) => e.stopPropagation()}>
                       {/* Action = Review button (primary, opens in new tab)
                           + kebab menu with per-row shortcuts. A Not Started
-                          row has no attempt to open, so we still show an
-                          em-dash. Everything else — Started / Completed /
-                          Terminated / Needs Approval — gets the pair. */}
-                      {status === "not-started" ? (
+                          row has no attempt to open: it gets the kebab with
+                          Unlock alone, or an em-dash without Unlock. Every
+                          other status gets the pair. Kebabs line up right. */}
+                      {status === "not-started" && !onUnlock ? (
                         <div className="text-center text-[11.5px] text-gray-400">—</div>
                       ) : (
-                        <div className="flex items-center justify-center gap-1">
-                          {onOpenReview && (
+                        <div className="flex items-center justify-end gap-1">
+                          {onOpenReview && status !== "not-started" && (
                             <button
                               type="button"
                               onClick={() => onOpenReview(s.id)}
@@ -935,7 +941,7 @@ export default function StudentsResultTable({
                                 role="menu"
                                 className="absolute right-0 top-full z-40 mt-1 w-52 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
                               >
-                                {onOpenDetailedView && (
+                                {onOpenDetailedView && status !== "not-started" && (
                                   <button
                                     type="button"
                                     role="menuitem"
@@ -994,7 +1000,7 @@ export default function StudentsResultTable({
                                     Video Assessment
                                   </button>
                                 )}
-                                {onSendMessage && (
+                                {onSendMessage && status !== "not-started" && (
                                   <button
                                     type="button"
                                     role="menuitem"
@@ -1004,6 +1010,22 @@ export default function StudentsResultTable({
                                     <MessageSquare size={13} className="text-gray-400" />
                                     Send Message
                                   </button>
+                                )}
+                                {/* Unlock — red, last, as on Manage Users: it
+                                    resets the learner's attempt. */}
+                                {onUnlock && (
+                                  <>
+                                    {status !== "not-started" && <div className="my-1 h-px bg-gray-100" />}
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => { onUnlock(s); setOpenMenuId(null); }}
+                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] font-medium text-red-700 hover:bg-red-50"
+                                    >
+                                      <Lock size={13} />
+                                      Unlock Assessment
+                                    </button>
+                                  </>
                                 )}
                               </div>
                             )}

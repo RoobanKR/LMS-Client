@@ -13,15 +13,20 @@ import {
   FileBarChart2,
   Zap,
   FlaskConical,
+  ClipboardList,
 } from "lucide-react";
+import { toast } from "react-hot-toast";
 import { useSectionHref } from "@/lib/sectionRoute";
 import { courseDataApi } from "@/app/lms/pages/courses/api/coursesData";
+import { retestApi, type RetestRequestRecord } from "@/app/lms/pages/courses/coursesdetailedview/api/retest";
+import { UnlockModal, type UnlockTarget } from "@/app/lms/pages/courses/manageUsers/RetestControls";
 
 import AssessmentReportHeader from "./AssessmentReportHeader";
 import StudentsResultTable from "./StudentsResultTable";
 import MessageStudentModal from "./MessageStudentModal";
 import LearnerDetailModal from "./LearnerDetailModal";
 import ReportGenerateModal from "./ReportGenerateModal";
+import RequestListModal from "./RequestListModal";
 import SecurityAlerts from "./SecurityAlerts";
 import { useLiveDashboard } from "../hooks/useLiveDashboard";
 import { getSocket } from "@/apiServices/socketClient";
@@ -59,6 +64,14 @@ const STATUS_OPTIONS: { value: UiStatus; label: string }[] = [
   { value: "not-started", label: "Not Started" },
   { value: "submitted", label: "Completed" },
 ];
+
+// Retest requests and the students list, under Manage Users' own cache keys
+// (manageUsers/page.tsx), so an Unlock on either page shows on the other.
+const requestsKeyOf = (courseId: string, exerciseId: string) =>
+  ["manageUsers", "requests", courseId, exerciseId] as const;
+const manageStudentsKeyOf = (courseId: string, exerciseId: string) =>
+  ["manageUsers", "students", courseId, exerciseId] as const;
+const NO_REQUESTS: RetestRequestRecord[] = [];
 
 // Present = ticked "I've read the instructions" on the test day, or started.
 type AttendanceFilter = "all" | "present" | "absent";
@@ -220,6 +233,13 @@ export default function SessionDetail() {
   const [rerunAsk, setRerunAsk] = useState<RerunTarget | undefined>(undefined);
   const [rerunRun, setRerunRun] = useState<RerunTarget | undefined>(undefined);
 
+  // ── Unlock + Request List — as on Manage Users ───────────────────────────
+  // Row ⋮ ▸ Unlock Assessment, or a Pending request's Unlock in the Request
+  // List, opens the same Unlock dialog (manageUsers/RetestControls).
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const [unlockTarget, setUnlockTarget] = useState<UnlockTarget | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+
   const {
     students, assessmentName: apiAssessmentName, startDate, endDate,
     isLoading: liveLoading, error: liveError, batchScoped,
@@ -258,12 +278,25 @@ export default function SessionDetail() {
     const onUpdate = (p: { submitted?: boolean; attemptStatus?: string } | undefined) => {
       if (p?.submitted || p?.attemptStatus === "submitted" || p?.attemptStatus === "terminated") refreshMarks();
     };
+    // A new retest request, or an Unlock (here, on Manage Users or another
+    // trainer's screen), re-reads the Request List.
+    let requestsTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshRequests = () => {
+      clearTimeout(requestsTimer);
+      requestsTimer = setTimeout(() => {
+        void queryClient.invalidateQueries({ queryKey: requestsKeyOf(courseId, assessmentId) });
+      }, 800);
+    };
+    const onReset = () => { refreshMarks(); refreshRequests(); };
     socket.on("dashboard:student_update", onUpdate);
-    socket.on("dashboard:student_reset", refreshMarks);
+    socket.on("dashboard:student_reset", onReset);
+    socket.on("dashboard:retest_request", refreshRequests);
     return () => {
       clearTimeout(timer);
+      clearTimeout(requestsTimer);
       socket.off("dashboard:student_update", onUpdate);
-      socket.off("dashboard:student_reset", refreshMarks);
+      socket.off("dashboard:student_reset", onReset);
+      socket.off("dashboard:retest_request", refreshRequests);
     };
   }, [courseId, assessmentId, queryClient]);
 
@@ -324,6 +357,59 @@ export default function SessionDetail() {
     [assignmentStyle, endDate, exercise],
   );
   const windowClosed = useHasPassed(closesAt);
+
+  // Unlock is a You Do assessment's (Manage Users is too); a We Do / Practice
+  // assignment keeps taking work, so there is nothing to unlock.
+  const unlockCategory = rerunLocation?.category || (/^you[\s_-]?do$/i.test(tabType) ? "You_Do" : "");
+  const canUnlock = !!(courseId && assessmentId) && unlockCategory === "You_Do" && !assignmentStyle;
+  // Same rule as Manage Users: past the end time (or not known yet) the
+  // Unlock asks for this student's own retest window.
+  const scheduleKnown = !!(endDate || exercise);
+  const unlockNeedsWindow = !scheduleKnown || windowClosed;
+  const requestsQuery = useQuery<RetestRequestRecord[], Error>({
+    queryKey: requestsKeyOf(courseId, assessmentId),
+    queryFn: async () => {
+      const res = await retestApi.getRequests(courseId, assessmentId);
+      return (res?.data || []) as RetestRequestRecord[];
+    },
+    enabled: canUnlock,
+    staleTime: 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const requests = requestsQuery.data ?? NO_REQUESTS;
+  const pendingRequests = useMemo(() => requests.filter((r) => r.status === "Pending").length, [requests]);
+
+  const handleUnlock = async (startISO?: string, endISO?: string) => {
+    if (!unlockTarget) return;
+    setUnlocking(true);
+    try {
+      await retestApi.unlock({
+        targetUserId: unlockTarget.studentId,
+        courseId,
+        exerciseId: unlockTarget.exerciseId || assessmentId,
+        subcategory: unlockTarget.subcategory || rerunLocation?.subcategory || subcategory,
+        category: "You_Do",
+        exerciseName: unlockTarget.exerciseName || assessmentName,
+        retestStart: startISO || undefined,
+        retestEnd: endISO || undefined,
+        requestId: unlockTarget.requestId,
+        nodeId: nodeId || undefined,
+      });
+      toast.success(`Assessment unlocked for ${unlockTarget.name}`);
+      setUnlockTarget(null);
+      // The row goes back to Not Started (the live list reloads on the
+      // server's student_reset); marks, requests and Manage Users re-read.
+      void queryClient.invalidateQueries({ queryKey: requestsKeyOf(courseId, assessmentId) });
+      void queryClient.invalidateQueries({ queryKey: manageStudentsKeyOf(courseId, assessmentId) });
+      void queryClient.invalidateQueries({ queryKey: courseDataApi.getById(courseId).queryKey });
+    } catch (err) {
+      const e = err as { message?: string; response?: { data?: { message?: string } } };
+      toast.error(e?.response?.data?.message || e?.message || "Failed to unlock assessment");
+    } finally {
+      setUnlocking(false);
+    }
+  };
 
   const studentsMarked: StudentProgress[] = useMemo(() => {
     if (!roster || !assessmentId) return students;
@@ -723,6 +809,7 @@ export default function SessionDetail() {
             onOpenVideo={openVideoAssessment}
             onSendMessage={openSendMessage}
             onRerunStudent={canRerun ? ((student) => setRerunAsk(student)) : undefined}
+            onUnlock={canUnlock ? ((student) => setUnlockTarget({ studentId: student.id, name: student.studentName })) : undefined}
             search={search}
             statusFilter={statusFilter}
             attendanceFilter={attendanceFilter}
@@ -730,9 +817,6 @@ export default function SessionDetail() {
               <div className="sticky top-0 z-30 flex min-h-[52px] flex-wrap items-center justify-between gap-3 border-b border-indigo-100 bg-white px-3 py-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <h2 className="text-[15px] font-bold text-slate-950">Students</h2>
-                  <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-medium text-violet-700">
-                    {total} {total === 1 ? "learner" : "learners"}
-                  </span>
                   {/* One tab per batch — the list, counts and report follow it. */}
                   {showBatchTabs && (
                     <div role="tablist" aria-label="Batch" className="flex flex-wrap items-center gap-1">
@@ -774,6 +858,23 @@ export default function SessionDetail() {
                       <FlaskConical size={12} aria-hidden="true" />
                       Trial ({trialCount})
                     </label>
+                  )}
+                  {/* Retest requests — Manage Users' Request List. */}
+                  {canUnlock && (
+                    <button
+                      type="button"
+                      onClick={() => setRequestsOpen(true)}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-100 bg-white px-2.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-violet-300 hover:text-violet-700"
+                      title="Retest requests from students — unlock the assessment for them"
+                    >
+                      <ClipboardList size={12} aria-hidden="true" />
+                      Request List
+                      {pendingRequests > 0 && (
+                        <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                          {pendingRequests}
+                        </span>
+                      )}
+                    </button>
                   )}
                 </div>
                 <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
@@ -833,6 +934,29 @@ export default function SessionDetail() {
         onClose={() => setMessageStudent(null)}
         onSend={sendMessage}
       />
+
+      {/* Request List + Unlock — Manage Users' own, opened from the toolbar
+          and the row ⋮ menu. Unlock sits above the Request List. */}
+      <RequestListModal
+        open={requestsOpen}
+        assessmentName={assessmentName || "Session"}
+        requests={requests}
+        loading={requestsQuery.isPending}
+        refreshing={requestsQuery.isFetching}
+        unlockOpen={!!unlockTarget}
+        onRefresh={() => { void requestsQuery.refetch(); }}
+        onUnlock={setUnlockTarget}
+        onClose={() => setRequestsOpen(false)}
+      />
+      {unlockTarget && (
+        <UnlockModal
+          name={unlockTarget.name}
+          requireSchedule={unlockNeedsWindow}
+          loading={unlocking}
+          onClose={() => { if (!unlocking) setUnlockTarget(null); }}
+          onConfirm={handleUnlock}
+        />
+      )}
 
       {/* Learner detail overlay — the programming-assessment quick report
           triggered by ⋮ → Detailed View. Reads from the same course-data
