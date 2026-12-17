@@ -464,13 +464,17 @@ export async function buildAttendanceWorkbook(src: AttendanceWorkbookSource): Pr
 // ── Sheet 4 · Module Wise ──────────────────────────────────────────────────
 // One row per student, as on Attendance. Per module of the Program Calendar
 // (in teaching order), under a band with the module's dates: one column per
-// day the calendar teaches it ("7-Dec-26", with a filter dropdown) holding
-// the student's mark, then Days · Present · Absent · Percentage over those
-// days, counted the way the Attendance sheet counts (a half day is ½
-// present, ½ absent). A date that is not the module's day for the student's
-// batch reads "-". A day that teaches two modules counts in both. Marked
-// days the calendar gives no module get their own group; Overall closes the
-// row with the Attendance sheet's own totals.
+// day from its first to its last that the calendar has a session for it
+// ("7-Dec-26", with a filter dropdown) — holidays, Sundays (the calendar's
+// "Sunday Off") and cancelled days have none, so they get no column; a
+// Saturday class does. Each holds the student's mark, then Days · Present ·
+// Absent · Percentage over those days that are the Attendance sheet's working
+// days, counted the way it counts (a half day is ½ present, ½ absent); a
+// Saturday nobody marked is shown in grey and not counted, as there. A date
+// that is not the module's day for the student's batch reads "-". A day that
+// teaches two modules counts in both. Marked days the calendar gives no
+// module get their own group; Overall closes the row with the Attendance
+// sheet's own totals.
 type MarkMap = Map<string, Map<string, { status: WorkbookStatus; reason: string }>>;
 type StyleFn = (
     cell: import("exceljs").Cell,
@@ -480,6 +484,7 @@ type StyleFn = (
 const OTHER_GROUP = "\u0000other";
 const ALL_GROUP = "\u0000all";
 const FILL_DATE_HEAD = "FFF2BDBD";
+const FILL_IDLE = "FFEDEDED";
 
 function addModuleWiseSheet(
     wb: Workbook,
@@ -510,16 +515,20 @@ function addModuleWiseSheet(
     const schedule = src.moduleSchedule;
     const byBatch = new Map((schedule?.batches || []).map((b) => [b.batchId, b.days]));
     const daysOf = (l: SheetLine) => byBatch.get(l.batch.id) || byBatch.get("") || {};
-    const inRange = new Set(dayKeys);
+    // Every calendar day of the report's dates, not only its working days: a
+    // Saturday class is the module's day too.
+    const inRange = (dk: string) => dk >= src.from && dk <= src.to;
+    const working = new Set(dayKeys);
 
-    // Per student: module → its day keys in range, and the days with no module.
+    // Per student: module → its calendar days in range, and the working days
+    // with no module.
     const perLine = lines.map((l) => {
         const bd = daysOf(l);
         const byModule = new Map<string, Set<string>>();
         const other = new Set<string>();
-        for (const dk of dayKeys) {
-            const names = bd[dk] || [];
-            if (!names.length) other.add(dk);
+        for (const dk of dayKeys) if (!(bd[dk] || []).length) other.add(dk);
+        for (const [dk, names] of Object.entries(bd)) {
+            if (!inRange(dk)) continue;
             for (const n of names) {
                 const set = byModule.get(n);
                 if (set) set.add(dk);
@@ -532,7 +541,7 @@ function addModuleWiseSheet(
     const moduleDates = new Map<string, Set<string>>();
     for (const bd of new Set(lines.map(daysOf))) {
         for (const [dk, names] of Object.entries(bd)) {
-            if (!inRange.has(dk)) continue;
+            if (!inRange(dk)) continue;
             for (const n of names) {
                 const set = moduleDates.get(n);
                 if (set) set.add(dk);
@@ -642,24 +651,27 @@ function addModuleWiseSheet(
                     return;
                 }
                 const mark = mine?.get(dk)?.status;
-                put(g.start + k, mark || null, { bold: mark === "A", fill: mark === "A" ? FILL_ABSENT : undefined });
+                // A Saturday nobody marked: shown, not counted.
+                const idle = !working.has(dk);
+                put(g.start + k, mark || null, { bold: mark === "A", fill: mark === "A" ? FILL_ABSENT : idle ? FILL_IDLE : undefined });
             });
             const c1 = g.start + g.dates.length;
-            if (!own.size) {
+            const counted = [...own].filter((dk) => working.has(dk));
+            if (!counted.length) {
                 for (let k = 0; k < 4; k++) put(c1 + k, "-");
                 return;
             }
             let p = 0, a = 0, h = 0;
-            for (const dk of own) {
+            for (const dk of counted) {
                 const mark = mine?.get(dk)?.status;
                 if (mark === "P") p++;
                 else if (mark === "A") a++;
                 else if (mark === "H") h++;
             }
-            put(c1, own.size);
+            put(c1, counted.length);
             put(c1 + 1, p + h * 0.5);
             put(c1 + 2, a + h * 0.5, { bold: a > 0, color: a > 0 ? "FFC00000" : undefined });
-            put(c1 + 3, (p + h * 0.5) / own.size, { bold: true, fmt: "0%" });
+            put(c1 + 3, (p + h * 0.5) / counted.length, { bold: true, fmt: "0%" });
         });
     });
     // Batch & Trainers merges down its students, as on Attendance.
@@ -676,9 +688,9 @@ function addModuleWiseSheet(
     mw.mergeCells(noteRow, 1, noteRow, Math.min(lastCol, nInfo + 12));
     const note = mw.getCell(noteRow, 1);
     note.value =
-        "Days = the working days in this date range that the Program Calendar teaches the module to the student's batch; " +
-        "\"-\" = not that module's day for the student's batch. A day that teaches two modules counts in both. " +
-        "A half day counts ½ present and ½ absent.";
+        "Dates = the days the Program Calendar teaches the module (holidays and Sundays have no class, so no column). " +
+        "\"-\" = not that module's day for the student's batch; grey = a Saturday nobody marked, not counted, as on Attendance. " +
+        "A day that teaches two modules counts in both. A half day counts ½ present and ½ absent.";
     note.font = { name: FONT, size: 10, italic: true, color: { argb: "FF555555" } };
     note.alignment = { horizontal: "left", vertical: "middle", wrapText: true };
     mw.getRow(noteRow).height = 30;
