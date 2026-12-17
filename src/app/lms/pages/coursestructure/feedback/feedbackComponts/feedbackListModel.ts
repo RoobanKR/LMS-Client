@@ -32,6 +32,15 @@ export const FORM_STATUS_META: Record<FormStatusKey, { label: string; tone: Stat
   inactive: { label: 'Inactive', tone: 'neutral' },
 };
 
+/** Each trainer's name on a form: its trainer list, else its one trainer. */
+export const trainerNamesOf = (fb: Feedback): string[] => {
+  const list = Array.isArray(fb.trainers) ? fb.trainers : [];
+  const names = list.length
+    ? list.map((t) => String(t?.trainerName || '').trim())
+    : [String(fb.trainerName || '').trim()];
+  return names.filter(Boolean);
+};
+
 export const responsesOf = (fb: Feedback) =>
   Array.isArray(fb.studentResponses) ? fb.studentResponses.length : fb.statistics?.totalStudents || 0;
 
@@ -168,8 +177,9 @@ function toRow(key: string, label: string, forms: Feedback[], students: number |
     else inactive += 1;
     const a = avgOf(fb);
     if (a !== null) avgs.push(a);
-    const t = String(fb.trainerName || '').trim();
-    if (t && !trainers.includes(t)) trainers.push(t);
+    trainerNamesOf(fb).forEach((t) => {
+      if (!trainers.includes(t)) trainers.push(t);
+    });
   });
   return {
     key,

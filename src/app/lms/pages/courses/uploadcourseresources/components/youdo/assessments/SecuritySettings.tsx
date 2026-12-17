@@ -10,8 +10,8 @@
 import React, { useCallback, useMemo } from 'react';
 import {
   Shield, Copy, Move, MonitorSmartphone, Eye, Camera,
-  AlertTriangle, Clock, Users, AlertCircle,
-  MousePointer, Code2, RefreshCw, ArrowLeft, Printer, Video,
+  Clock, Users, AlertCircle,
+  Code2, RefreshCw, ArrowLeft, Printer, Video,
 } from 'lucide-react';
 import { D } from './constants';
 import { InfoTooltip, OToggle, SectionHeading, StepShell } from './UIComponents';
@@ -163,7 +163,6 @@ const SCORE_WEIGHTS: Array<{ key: keyof SecuritySettingsData; weight: number }> 
   { key: 'faceMonitoringDetection', weight: 6 },
   { key: 'requireFullscreen',       weight: 5 },
   { key: 'preventDevTools',         weight: 4 },
-  { key: 'preventBrowserClose',     weight: 3 },
 ];
 
 // ─── Main Component ───────────────────────────────────────────────────────────
@@ -245,15 +244,6 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ value, onCha
             onChange={(v) => updateField('requireFullscreen', v)}
             disabled={disabled}
             info="Puts the test into fullscreen and tries to restore it if the student exits. Browsers only allow fullscreen to be re-entered from a user action, so a student who exits may stay out. Pair this with Prevent Tab Switching."
-          />
-
-          <SettingRow
-            label="Prevent Browser Close"
-            icon={<AlertTriangle size={16} />}
-            enabled={value.preventBrowserClose}
-            onChange={(v) => updateField('preventBrowserClose', v)}
-            disabled={disabled}
-            info="Warns before the student closes or reloads the test window."
             isLast
           />
         </div>
@@ -378,14 +368,6 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ value, onCha
             onChange={(v) => updateField('preventDevTools', v)}
             disabled={disabled}
             info="Blocks F12, Ctrl+Shift+I / J / C and Ctrl+U. Keyboard shortcuts only — the browser menu can still open DevTools."
-          />
-          <SettingRow
-            label="Prevent Right Click"
-            icon={<MousePointer size={16} />}
-            enabled={value.preventRightClick}
-            onChange={(v) => updateField('preventRightClick', v)}
-            disabled={disabled}
-            info="Disables the context menu."
           />
           <SettingRow
             label="Prevent Printing"

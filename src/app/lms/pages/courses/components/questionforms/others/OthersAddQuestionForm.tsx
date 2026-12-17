@@ -2683,7 +2683,8 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
         }
 
         setQuestionBlocks(loadedBlocks);
-        setSavedQuestionIds(new Set(othersQuestions.map((q: any) => q._id)));
+        // Block ids, like every other entry of the set (not the DB ids).
+        setSavedQuestionIds(new Set(loadedBlocks.filter((b) => b.origin === 'db').map((b) => b.id)));
 
         if (initialQuestionId && isEditing) {
           const targetIndex = loadedBlocks.findIndex(b => b.dbId === initialQuestionId);
@@ -2912,8 +2913,8 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
       setActiveDifficulty(targetBlock.difficulty as 'easy' | 'medium' | 'hard');
     }
 
-    // 🔥 If target block has a difficulty that is full, clear it and show popup
-    if (targetBlock && targetBlock.difficulty && targetBlock.origin !== 'db') {
+    // 🔥 If target block (not saved yet) has a difficulty that is full, clear it and show popup
+    if (targetBlock && targetBlock.difficulty && !isBlockSaved(targetBlock)) {
       const diff = targetBlock.difficulty as 'easy' | 'medium' | 'hard';
       const limit = getDifficultyLimit(diff);
       const used = getDifficultyUsedCount(diff);
@@ -2935,7 +2936,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     setCurrentIndex(idx);
     setShowDiffMenu(false);
     setTimeout(() => mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' }), 50);
-  }, [questionBlocks, isLevelBound, updateBlock, getDifficultyLimit, getDifficultyUsedCount]);
+  }, [questionBlocks, isLevelBound, updateBlock, getDifficultyLimit, getDifficultyUsedCount, isBlockSaved]);
 
 
   useEffect(() => {
@@ -2947,8 +2948,9 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     const limit = getDifficultyLimit(diff);
     const used = getDifficultyUsedCount(diff);
 
-    // If this is a NEW/unsaved question AND its difficulty quota is already full
-    if (currentBlock.origin !== 'db' && limit > 0 && used >= limit) {
+    // If this is a NEW/unsaved question AND its difficulty quota is already full.
+    // A question already saved counts in `used` itself — never clear its level.
+    if (!isBlockSaved(currentBlock) && limit > 0 && used >= limit) {
       // 🔥 Clear the difficulty from current block first (so it doesn't stay as Easy)
       updateBlock(currentBlock.id, { difficulty: '' });
 
@@ -2965,7 +2967,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
         }
       }));
     }
-  }, [currentBlock, isLevelBound, getDifficultyLimit, getDifficultyUsedCount, updateBlock]);
+  }, [currentBlock, isLevelBound, getDifficultyLimit, getDifficultyUsedCount, updateBlock, isBlockSaved]);
 
 
   const handlePrev = () => goToIndex(currentIndex - 1);
@@ -3012,7 +3014,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     if (!currentBlock) return;
 
     // 🔥 VALIDATION 1: Check if difficulty quota is already full (for NEW questions)
-    if (currentBlock.difficulty && currentBlock.origin !== 'db') {
+    if (currentBlock.difficulty && !isBlockSaved(currentBlock)) {
       const diff = currentBlock.difficulty as 'easy' | 'medium' | 'hard';
       const limit = getDifficultyLimit(diff);
       const used = getDifficultyUsedCount(diff);
@@ -3126,7 +3128,15 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
         response = await questionApi.updateQuestion(entityType, exerciseData.nodeId, exerciseId, currentBlock.dbId, payload, tabType, subcategory);
       } else {
         response = await questionApi.addQuestion(entityType, exerciseData.nodeId, exerciseId, payload, tabType, subcategory);
-        const newDbId = response?.data?.question?._id || response?.data?._id || response?._id;
+        // The server replies { data: { addedQuestions: [{ questionId }] } } (as
+        // MCQQuestionForm reads it). Without this id the block stayed "new"
+        // after saving: the quota check then took the saved question for an
+        // extra one, cleared its difficulty (every level read 0/N) and asked
+        // for another level, and saving it again added a duplicate.
+        const newDbId = response?.data?.addedQuestions?.[0]?.questionId
+          || response?.data?.question?._id
+          || response?.data?._id
+          || response?._id;
         if (newDbId) {
           savedId = newDbId;
           setQuestionBlocks(bs => bs.map(b =>
@@ -3155,9 +3165,10 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
             // 🔥 Calculate counts AFTER this save (including the current block)
             const diffLimit = getDifficultyLimit(savedDiff as 'easy' | 'medium' | 'hard');
 
-            // Count saved questions of this difficulty INCLUDING this block
+            // Count saved questions of this difficulty INCLUDING this block —
+            // saved earlier (loaded from the exercise) or in this visit.
             const diffUsedAfterSave = questionBlocks.filter(
-              qb => (savedQuestionIds.has(qb.id) || qb.id === currentBlock.id) && qb.difficulty === savedDiff
+              qb => (isBlockSaved(qb) || qb.id === currentBlock.id) && qb.difficulty === savedDiff
             ).length;
 
             const currentDiffNowFull = diffLimit > 0 && diffUsedAfterSave >= diffLimit;
@@ -3168,7 +3179,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
               .filter(d => d !== savedDiff)
               .map(d => {
                 const limit = getDifficultyLimit(d);
-                const used = questionBlocks.filter(qb => savedQuestionIds.has(qb.id) && qb.difficulty === d).length;
+                const used = questionBlocks.filter(qb => isBlockSaved(qb) && qb.difficulty === d).length;
                 return { diff: d, remaining: Math.max(0, limit - used) };
               })
               .filter(({ remaining }) => remaining > 0);
@@ -3231,7 +3242,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
   }, [currentBlock, validateBlock, currentIndex, questionBlocks, limitReached, isLevelBound,
     scoringType, marksPerQuestion, levelBasedMarks, levelBasedCounts, selectionLevelCounts,
     totalQuestions, maxMarks, exerciseDbId, entityType, exerciseData, subcategory, tabType, onSave,
-    isSavingQuestion, getDifficultyLimit, getDifficultyUsedCount, savedQuestionIds,
+    isSavingQuestion, getDifficultyLimit, getDifficultyUsedCount, savedQuestionIds, isBlockSaved,
     canCreateQuestionForDifficulty, finishTriggeredRef]);
 
 
@@ -4398,7 +4409,9 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
             title={diffPickerMandatory ? 'Select Difficulty' : 'Switch Difficulty'}
             subtitle={
               diffPickerMandatory
-                ? 'Current difficulty is full. Select another to continue adding questions.'
+                ? (hasSavedQuestions
+                  ? 'Current difficulty is full. Select another to continue adding questions.'
+                  : 'Choose a difficulty for your first question.')
                 : 'Switch to a different difficulty to edit or add questions.'
             }
             onSelect={d => {

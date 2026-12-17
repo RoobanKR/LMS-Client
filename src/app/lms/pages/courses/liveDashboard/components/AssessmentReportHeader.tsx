@@ -284,7 +284,6 @@ function buildSections(details: AssessmentDetails): Section[] {
     boolRow("Tab Switch", s.preventTabSwitch, "Restricted", "Allowed");
     boolRow("Copy / Paste", s.preventCopyPaste, "Disabled", "Allowed");
     boolRow("Dev Tools", s.preventDevTools, "Blocked", "Allowed");
-    boolRow("Right Click", s.preventRightClick, "Blocked", "Allowed");
     boolRow("Screenshot", s.preventScreenshot, "Blocked", "Allowed");
     boolRow("Screen Recording", s.screenRecordingEnabled, "On", "Off");
     boolRow("Face Monitoring", s.faceMonitoring, "On", "Off");

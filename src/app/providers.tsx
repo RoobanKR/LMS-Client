@@ -12,6 +12,7 @@ import { Settings2 } from 'lucide-react'
 import ClientWorkspaceSkeleton from '@/features/businessmanagement/ClientWorkspaceSkeleton'
 import { createQueryClient } from '@/lib/queryClient'
 import { startTokenKeeper } from '@/lib/tokenKeeper'
+import LiveNotifications from '@/app/lms/component/LiveNotifications'
 import { buildQueryPersister, queryPersistOptions } from '@/lib/queryPersister'
 import { fetchCurrentUser } from '@/queries/auth'
 // The gate and the sidebar MUST resolve a permission key to the same route or
@@ -723,7 +724,13 @@ function AuthWrapper({ children }: { children: ReactNode }) {
     return <ClientWorkspaceSkeleton showTabs={false} />
   }
 
-  return <>{children}</>
+  return (
+    <>
+      {children}
+      {/* Live bell rows and feedback opening, on every signed-in page. */}
+      {isAuthenticated && !isSuperAdminRoute && <LiveNotifications />}
+    </>
+  )
 }
 
 export function Providers({ children }: { children: ReactNode }) {

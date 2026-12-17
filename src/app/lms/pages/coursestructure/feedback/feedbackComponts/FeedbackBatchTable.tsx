@@ -4,14 +4,14 @@
  *
  * One row per batch of the course, laid out like Client Management / the L&D
  * console's feedback list: overview tiles that double as filters, a toolbar
- * (search · refresh · Report · Add Feedback), a sortable table and a pager.
- * "Manage" (or a row click) opens that batch's own management view — the old
- * nested "View / Hide feedback" dropdown is gone. "Report" prints the listed
- * batches through the shared Print / Preview modal. */
+ * (search · refresh · Report), a sortable table and a pager. "Manage" (or a
+ * row click) opens that batch's own management view, which is where forms
+ * are added, updated and deleted — this level only lists batches. "Report"
+ * prints the listed batches through the shared Print / Preview modal. */
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ChevronRight, FileText, Inbox, Layers, MessageSquare, Plus, Printer, RefreshCw, Search, Settings2, Users, X,
+  ChevronRight, FileText, Inbox, Layers, MessageSquare, Printer, RefreshCw, Search, Settings2, Users, X,
 } from 'lucide-react';
 import DataTable, { type Column, type SortDir } from '@/app/lms/shared/listing/DataTable';
 import TableFooter from '@/app/lms/shared/listing/TableFooter';
@@ -31,12 +31,11 @@ const TILE_LABEL: Record<TileKey, string> = {
 const matchesTile = (r: BatchRow, tile: TileKey) =>
   tile === 'live' ? r.published > 0 : tile === 'drafts' ? r.drafts > 0 : tile === 'empty' ? r.forms.length === 0 : true;
 
-export default function FeedbackBatchTable({ rows, loading, refreshing, onRefresh, onCreate, onManage, onReport }: {
+export default function FeedbackBatchTable({ rows, loading, refreshing, onRefresh, onManage, onReport }: {
   rows: BatchRow[];
   loading: boolean;
   refreshing: boolean;
   onRefresh: () => void;
-  onCreate?: () => void;
   onManage: (row: BatchRow) => void;
   /** The listed batches (after every filter) and the "Filtered by" line. */
   onReport: (rows: BatchRow[], filtersText: string) => void;
@@ -267,15 +266,6 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
           >
             <Printer className="size-3.5" /> Report
           </button>
-          {onCreate && (
-            <button
-              type="button"
-              onClick={onCreate}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control bg-brand-strong px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-800"
-            >
-              <Plus className="size-3.5" /> Add Feedback
-            </button>
-          )}
         </div>
       </div>
 
@@ -297,7 +287,7 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
             emptyTitle={hasActiveFilters ? 'No batches match' : 'No batches yet'}
             emptyHint={hasActiveFilters
               ? 'Try widening or clearing the filters to see more.'
-              : "Add batches to this course's enrollment, or create a feedback form."}
+              : "Add batches to this course's enrollment, then open a batch to add its feedback forms."}
             emptyAction={hasActiveFilters ? 'Clear filters' : undefined}
             onEmptyAction={hasActiveFilters ? clearFilters : undefined}
           />

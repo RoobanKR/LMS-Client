@@ -31,6 +31,13 @@ export interface FeedbackQuestion {
   category?: string;
 }
 
+/** One trainer a form is about — a batch can have several. */
+export interface FeedbackTrainer {
+  trainerId: string;
+  trainerName: string;
+  trainerEmail?: string;
+}
+
 export interface Feedback {
   _id: string;
   courseId: string;
@@ -42,9 +49,12 @@ export interface Feedback {
   // form is created; the list page groups forms under it.
   batchId?: string | null;
   batchName?: string;
+  // The first trainer's id / email and every trainer's name joined — what
+  // older readers use. `trainers` is the full list (empty on older forms).
   trainerId?: string | null;
   trainerName?: string;
   trainerEmail?: string;
+  trainers?: FeedbackTrainer[];
   feedbackTitle: string;
   feedbackDescription: string;
   questions: FeedbackQuestion[];
@@ -81,6 +91,7 @@ export interface CreateFeedbackPayload {
   trainerId?: string | null;
   trainerName?: string;
   trainerEmail?: string;
+  trainers?: FeedbackTrainer[];
   feedbackTitle: string;
   feedbackDescription?: string;
   questions: FeedbackQuestion[];
@@ -101,6 +112,7 @@ export interface UpdateFeedbackPayload {
   trainerId?: string | null;
   trainerName?: string;
   trainerEmail?: string;
+  trainers?: FeedbackTrainer[];
   feedbackTitle?: string;
   feedbackDescription?: string;
   questions?: FeedbackQuestion[];

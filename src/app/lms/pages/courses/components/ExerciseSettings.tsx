@@ -5627,7 +5627,7 @@ const renderNotifications = useCallback(() => (
   //   • Question Configuration   → "Question Configuration"
   //   • Add Questions            → "Add Questions"
   //   • Schedule                 → "Schedule"
-  //   • Notifications            → "Notifications"
+  //   • Notifications            → "Notification & Student Answer Review"
   //   • Grade Settings           → "Grade Settings"     (only when isGraded)
   type StepMeta = { title: string; description: string; pageHeader: string; pageSubtitle: string };
   const STEP_META: Record<string, StepMeta> = useMemo(() => ({
@@ -5655,11 +5655,12 @@ const renderNotifications = useCallback(() => (
       pageHeader: 'Schedule & availability',
       pageSubtitle: 'Control access, timing, deadlines and marking reminders.',
     },
+    // Holds the Student settings too: what students open after submitting.
     Notifications: {
-      title: 'Notifications',
+      title: 'Notification & Student Answer Review',
       description: '',
-      pageHeader: 'Notifications',
-      pageSubtitle: 'Choose who is notified and when reminders are sent.',
+      pageHeader: 'Notification & Student Answer Review',
+      pageSubtitle: 'Choose who is notified, and what students can open once they hand it in.',
     },
     'Grade Settings': {
       title: 'Grade',

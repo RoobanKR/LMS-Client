@@ -13,7 +13,7 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import {
   Search, Folder, ChevronRight, ChevronDown, X, Info,
-  Lock, MonitorSmartphone, Copy, RefreshCw, ScanFace, Shield, Eye, Check, Video,
+  MonitorSmartphone, Copy, RefreshCw, ScanFace, Shield, Eye, Check, Video,
 } from "lucide-react";
 import { SectionHeading, StepShell, InfoTooltip } from './UIComponents';
 
@@ -79,7 +79,6 @@ interface Props {
 
 // Security rows surfaced as a read-only summary (label + which formData key drives it).
 const SECURITY_ROWS: { key: string; label: string; icon: React.ReactNode }[] = [
-  { key: "preventBrowserClose", label: "Browser Lock", icon: <Lock size={15} /> },
   { key: "requireFullscreen", label: "Full Screen", icon: <MonitorSmartphone size={15} /> },
   { key: "preventCopyPaste", label: "Disable Copy Paste", icon: <Copy size={15} /> },
   { key: "preventTabSwitch", label: "Tab Switch Detection", icon: <RefreshCw size={15} /> },

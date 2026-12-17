@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
-  Zap, CircleCheck, ArrowLeftRight, X,
+  Zap, CircleCheck, ArrowLeftRight, ShieldAlert, X, Lock,
 } from "lucide-react";
 
 import type { StudentProgress } from "../types/liveDashboard.types";
@@ -16,6 +18,7 @@ import { attendanceOf, liveTimer, formatClock, formatClockTime } from "../utils/
 import { resolveAvatarUrl, initialsOfName } from "@/lib/avatarUrl";
 import { searchesTrial } from "@/lib/trialParticipants";
 import { TrialBadge } from "@/components/TrialBadge";
+import { violationCounts, violationMeta, violationTotal } from "../utils/securityViolations";
 
 // ── Overview tab — the learner list ─────────────────────────────────────────
 //
@@ -61,6 +64,11 @@ export interface StudentsResultTableProps {
    *  is Completed: there is nothing final to re-score until the learner has
    *  submitted. The parent owns the Yes/No confirm and the rerun panel. */
   onRerunStudent?: (student: StudentProgress) => void;
+  /** Kebab entry #6 — Manage Users' Unlock Assessment: the parent opens its
+   *  Unlock dialog. Offered on every row, a Not Started one too (a learner
+   *  who missed the test gets their own window), so a Not Started row shows
+   *  the kebab with this item alone. */
+  onUnlock?: (student: StudentProgress) => void;
   search?: string;
   statusFilter?: string;
   /** "all" | "present" | "absent" — see utils/attendance.ts. */
@@ -71,6 +79,14 @@ export interface StudentsResultTableProps {
   graded?: boolean;
   /** A learner's batch name(s). When given, a Batch column follows Student. */
   batchOf?: (studentId: string) => string[] | undefined;
+  /** Checkbox selection, owned by the parent. With onSelectedIdsChange a
+   *  checkbox column leads the table (the header one = this page) and,
+   *  once any shown learner is ticked, User Management's floating bar
+   *  shows: "N selected · Select all N", renderBulkActions' buttons, ✕.
+   *  Learners a search or filter hides are not counted or acted on. */
+  selectedIds?: ReadonlySet<string>;
+  onSelectedIdsChange?: (next: Set<string>) => void;
+  renderBulkActions?: (selected: StudentProgress[]) => React.ReactNode;
 }
 
 
@@ -87,14 +103,15 @@ const COMPLETION_STYLES: Record<string, { label: string; bg: string; text: strin
   "not-started": { label: "Not Started", bg: "bg-slate-100", text: "text-slate-600", dot: "bg-slate-400" },
 };
 
-// ── Tab switches (Security › Prevent Tab Switching) ────────────────────────
-// A learner who left the test tab keeps their row highlighted red, with the
-// count beside the name, until the trainer clears it with the ✕ there; their
-// next switch highlights it again. A switch just now also flashes the row
-// for a few seconds (useLiveDashboard hears it over the socket). The flash
-// keyframes come in two copies, picked by the count's parity, so a second
-// switch during the flash starts it again; they name only the middle colour,
-// so the row fades back to its highlight.
+// ── Security tries (Prevent Tab Switching and the other security settings) ──
+// A learner who left the test tab, or tried what another enabled setting
+// blocks (copy / paste, developer tools, leaving fullscreen, a face check…),
+// keeps their row highlighted red, with the counts beside the name, until the
+// trainer clears it with the ✕ there; their next try highlights it again. A
+// try just now also flashes the row for a few seconds (useLiveDashboard hears
+// it over the socket). The flash keyframes come in two copies, picked by the
+// count's parity, so a second try during the flash starts it again; they
+// name only the middle colour, so the row fades back to its highlight.
 const TAB_FLASH_MS = 12000;
 const TAB_FLASH_CSS = `
 @keyframes ld-tab-flash-a { 50% { background-color: #FECACA; } }
@@ -109,9 +126,9 @@ tr.ld-tab-flash-b > td { animation: ld-tab-flash-b 1s ease-in-out 6; }
 }
 `;
 
-// Which switches this trainer has cleared: learner id → the lastTabSwitchAt
-// they cleared, per assessment, in this browser. Kept by time, not count, so
-// an unlocked learner's fresh attempt (count from 1 again) still shows.
+// Which tries this trainer has cleared: learner id → the time of the latest
+// try they cleared, per assessment, in this browser. Kept by time, not count,
+// so an unlocked learner's fresh attempt (count from 1 again) still shows.
 type TabSeen = Record<string, string>;
 const tabSeenKey = (assessmentId: string) => `ld-tab-seen:${assessmentId}`;
 
@@ -137,68 +154,90 @@ function useTabSwitchSeen(assessmentId: string) {
   return { seen, markSeen };
 }
 
-/** The learner switched tabs since the trainer last cleared their row. */
-function tabAlertActive(s: StudentProgress, seen: TabSeen): boolean {
-  if (!s.tabSwitchCount || !s.lastTabSwitchAt) return false;
-  const at = Date.parse(s.lastTabSwitchAt);
+/** When the learner last left the test tab or tried what another security
+ *  setting blocks (ms), or 0. */
+function securityTime(s: StudentProgress): number {
+  const tab = s.tabSwitchCount && s.lastTabSwitchAt ? Date.parse(s.lastTabSwitchAt) || 0 : 0;
+  const other = s.lastViolationAt && violationTotal(s) > 0 ? Date.parse(s.lastViolationAt) || 0 : 0;
+  return Math.max(tab, other);
+}
+
+/** A try since the trainer last cleared the learner's row. */
+function securityAlertActive(s: StudentProgress, seen: TabSeen): boolean {
+  const at = securityTime(s);
+  if (!at) return false;
   const seenAt = seen[s.id] ? Date.parse(seen[s.id]) : NaN;
-  return !Number.isFinite(seenAt) || !Number.isFinite(at) || at > seenAt;
+  return !Number.isFinite(seenAt) || at > seenAt;
 }
 
-/** When the learner last left the test tab (ms), or 0. */
-function tabTime(s: StudentProgress): number {
-  return s.lastTabSwitchAt ? Date.parse(s.lastTabSwitchAt) || 0 : 0;
+/** The row's flash class while the latest try is recent, else "". */
+function securityFlashClass(s: StudentProgress, nowMs: number): string {
+  const at = securityTime(s);
+  if (!at || nowMs - at > TAB_FLASH_MS) return "";
+  return ((s.tabSwitchCount || 0) + violationTotal(s)) % 2 ? "ld-tab-flash-a" : "ld-tab-flash-b";
 }
 
-/** The row's flash class while the last tab switch is recent, else "". */
-function tabFlashClass(s: StudentProgress, nowMs: number): string {
-  if (!s.tabSwitchCount || !s.lastTabSwitchAt) return "";
-  const at = new Date(s.lastTabSwitchAt).getTime();
-  if (!Number.isFinite(at) || nowMs - at > TAB_FLASH_MS) return "";
-  return s.tabSwitchCount % 2 ? "ld-tab-flash-a" : "ld-tab-flash-b";
-}
-
-function TabSwitchBadge({
+function SecurityBadge({
   student, active, flashing, onClear,
 }: {
   student: StudentProgress;
-  /** Not cleared yet: red, with the ✕ that clears it. Else a quiet count. */
+  /** Not cleared yet: red, with the ✕ that clears it. Else quiet counts. */
   active: boolean;
   flashing: boolean;
   onClear: () => void;
 }) {
-  const count = student.tabSwitchCount || 0;
-  if (count <= 0) return null;
+  const tabs = student.tabSwitchCount || 0;
+  const kinds = violationCounts(student);
+  const other = kinds.reduce((n, k) => n + k.count, 0);
+  if (tabs <= 0 && other <= 0) return null;
   const limit = student.tabSwitchLimit && student.tabSwitchLimit > 0 ? student.tabSwitchLimit : null;
-  const reached = limit != null && count >= limit;
-  const title = `Left the test tab ${count} ${count === 1 ? "time" : "times"}${limit != null ? ` (${limit} allowed)` : ""}`;
-  const label = limit != null ? `${count}/${limit}` : `${count}×`;
+  const reached = tabs > 0 && limit != null && tabs >= limit;
+  // Tab switches as "2/3", the other settings' tries together; the tooltip
+  // lists them by kind.
+  const lines: string[] = [];
+  if (tabs > 0) lines.push(`Left the test tab ${tabs} ${tabs === 1 ? "time" : "times"}${limit != null ? ` (${limit} allowed)` : ""}`);
+  for (const k of kinds) lines.push(`${violationMeta(k.type).short}: ${k.count}`);
+  const title = lines.join("\n");
+  const counts = (
+    <>
+      {tabs > 0 && (
+        <span className="inline-flex items-center gap-1">
+          <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
+          {limit != null ? `${tabs}/${limit}` : `${tabs}×`}
+        </span>
+      )}
+      {other > 0 && (
+        <span className="inline-flex items-center gap-1">
+          <ShieldAlert size={10} strokeWidth={2.5} aria-hidden="true" />
+          {other}
+        </span>
+      )}
+    </>
+  );
   if (!active) {
     return (
       <span
         title={title}
         aria-label={title}
-        className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-full bg-gray-50 px-1.5 text-[10.5px] font-semibold tabular-nums text-gray-500 ring-1 ring-inset ring-gray-200"
+        className="inline-flex h-[18px] shrink-0 items-center gap-1.5 rounded-full bg-gray-50 px-1.5 text-[10.5px] font-semibold tabular-nums text-gray-500 ring-1 ring-inset ring-gray-200"
       >
-        <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
-        {label}
+        {counts}
       </span>
     );
   }
   return (
     <span
       title={title}
-      className={`inline-flex h-[20px] shrink-0 items-center gap-1 rounded-full pl-1.5 pr-0.5 text-[10.5px] font-semibold tabular-nums ${reached
+      className={`inline-flex h-[20px] shrink-0 items-center gap-1.5 rounded-full pl-1.5 pr-0.5 text-[10.5px] font-semibold tabular-nums ${reached
         ? "bg-red-600 text-white"
         : "bg-red-100 text-red-700 ring-1 ring-inset ring-red-300"} ${flashing ? "animate-pulse" : ""}`}
     >
-      <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
-      <span aria-label={title}>{label}</span>
+      <span aria-label={title} className="inline-flex items-center gap-1.5">{counts}</span>
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); onClear(); }}
-        title="Clear the highlight. It comes back if they switch tabs again."
-        aria-label={`Clear the tab switch highlight for ${student.studentName || "this learner"}`}
+        title="Clear the highlight. It comes back if they break a security setting again."
+        aria-label={`Clear the security highlight for ${student.studentName || "this learner"}`}
         className={`ml-0.5 flex h-4 w-4 items-center justify-center rounded-full ${reached ? "hover:bg-red-700" : "hover:bg-red-200"}`}
       >
         <X size={11} strokeWidth={2.75} aria-hidden="true" />
@@ -452,12 +491,16 @@ export default function StudentsResultTable({
   onOpenVideo,
   onSendMessage,
   onRerunStudent,
+  onUnlock,
   search = "",
   statusFilter = "all",
   attendanceFilter = "all",
   toolbar,
   graded = true,
   batchOf,
+  selectedIds,
+  onSelectedIdsChange,
+  renderBulkActions,
 }: StudentsResultTableProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
@@ -465,7 +508,7 @@ export default function StudentsResultTable({
   // learner's test clock runs.
   const anyClockRunning = useMemo(() => students.some((s) => s.clockRunning && !s.endedAt), [students]);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  // Tab-switch highlights this trainer has cleared (TabSwitchBadge's ✕).
+  // Security highlights this trainer has cleared (SecurityBadge's ✕).
   const { seen: tabSeen, markSeen: markTabSeen } = useTabSwitchSeen(assessmentId);
   useEffect(() => {
     setNowMs(Date.now());
@@ -474,23 +517,55 @@ export default function StudentsResultTable({
     return () => window.clearInterval(id);
   }, [anyClockRunning]);
   // Which row's kebab menu is currently open. One at a time so background
-  // clicks or a fresh kebab open collapse the previous popover.
+  // clicks or a fresh kebab open collapse the previous popover. The menu is
+  // drawn in a portal, `fixed` at its button: below xl the table is its own
+  // scroll box, and a menu inside it was clipped at the table's bottom edge.
+  // It opens upward when it would run off the bottom of the window, and
+  // follows its button on scroll / resize.
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const menuRootRef = useRef<HTMLDivElement | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const placeMenu = useCallback(() => {
+    const btn = menuBtnRef.current;
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    const h = menuRef.current?.offsetHeight ?? 0;
+    const below = r.bottom + 4;
+    const above = r.top - 4 - h;
+    const top = below + h <= window.innerHeight - 8 || above < 8 ? below : above;
+    setMenuPos({ top, right: Math.max(8, window.innerWidth - r.right) });
+  }, []);
+  // Measured once the (hidden) menu is in the page, before it paints.
+  useLayoutEffect(() => {
+    if (!openMenuId) { setMenuPos(null); return; }
+    placeMenu();
+  }, [openMenuId, placeMenu]);
 
   useEffect(() => {
     if (!openMenuId) return;
     const onDown = (e: MouseEvent) => {
-      if (menuRootRef.current && !menuRootRef.current.contains(e.target as Node)) setOpenMenuId(null);
+      const t = e.target as Node;
+      if (menuRef.current?.contains(t) || menuBtnRef.current?.contains(t)) return;
+      setOpenMenuId(null);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpenMenuId(null); };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", placeMenu, true);
+    window.addEventListener("resize", placeMenu);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", placeMenu, true);
+      window.removeEventListener("resize", placeMenu);
     };
-  }, [openMenuId]);
+  }, [openMenuId, placeMenu]);
+  // The selection bar is portalled to <body>: only after mount.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  const barBoundsRef = useRef<HTMLDivElement | null>(null);
+  const headCheckRef = useRef<HTMLInputElement | null>(null);
   // Three-state sort cycle: none → asc → desc → none. The default (`null`)
   // preserves whatever order the parent handed in (which is already sorted
   // by the roster/attempt fetch), so the initial view isn't re-shuffled the
@@ -611,19 +686,19 @@ export default function StudentsResultTable({
     return arr;
   }, [filteredStudents, sortKey, sortDir, bands, bandIndexOf]);
 
-  // Learners whose tab-switch highlight is not cleared go first, the latest
-  // switch on top; everyone else follows in the order above. Clearing a row
+  // Learners whose security highlight is not cleared go first, the latest
+  // try on top; everyone else follows in the order above. Clearing a row
   // (✕) puts it back in its place.
   const orderedStudents = useMemo(() => {
-    const flagged = sortedStudents.filter((s) => tabAlertActive(s, tabSeen));
+    const flagged = sortedStudents.filter((s) => securityAlertActive(s, tabSeen));
     if (!flagged.length) return sortedStudents;
-    flagged.sort((a, b) => tabTime(b) - tabTime(a));
+    flagged.sort((a, b) => securityTime(b) - securityTime(a));
     const ids = new Set(flagged.map((s) => s.id));
     return [...flagged, ...sortedStudents.filter((s) => !ids.has(s.id))];
   }, [sortedStudents, tabSeen]);
 
-  // A new switch: back to page 1, where that learner now sits on top.
-  const latestTabSwitch = orderedStudents.length && tabAlertActive(orderedStudents[0], tabSeen) ? tabTime(orderedStudents[0]) : 0;
+  // A new try: back to page 1, where that learner now sits on top.
+  const latestTabSwitch = orderedStudents.length && securityAlertActive(orderedStudents[0], tabSeen) ? securityTime(orderedStudents[0]) : 0;
   const latestTabSwitchRef = useRef(latestTabSwitch);
   useEffect(() => {
     if (latestTabSwitch > latestTabSwitchRef.current) setPage(1);
@@ -636,6 +711,37 @@ export default function StudentsResultTable({
   const startIdx = (safePage - 1) * pageSize;
   const endIdx = Math.min(startIdx + pageSize, totalFiltered);
   const pagedStudents = orderedStudents.slice(startIdx, endIdx);
+
+  // ── Selection ──────────────────────────────────────────────────────────
+  // What the bar counts and acts on: the ticked learners the table shows
+  // (search + filters), in table order.
+  const selectable = !!onSelectedIdsChange;
+  const selectedList = useMemo(
+    () => (selectable && selectedIds?.size ? orderedStudents.filter((st) => selectedIds.has(st.id)) : []),
+    [selectable, selectedIds, orderedStudents],
+  );
+  const pageAllSelected = selectable && pagedStudents.length > 0 && pagedStudents.every((st) => selectedIds?.has(st.id));
+  const pageSomeSelected = selectable && !pageAllSelected && pagedStudents.some((st) => selectedIds?.has(st.id));
+  useEffect(() => {
+    if (headCheckRef.current) headCheckRef.current.indeterminate = pageSomeSelected;
+  }, [pageSomeSelected]);
+  const toggleOne = (id: string) => {
+    const next = new Set(selectedIds ?? []);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    onSelectedIdsChange?.(next);
+  };
+  const togglePage = () => {
+    const next = new Set(selectedIds ?? []);
+    for (const st of pagedStudents) {
+      if (pageAllSelected) next.delete(st.id); else next.add(st.id);
+    }
+    onSelectedIdsChange?.(next);
+  };
+  const selectAllShown = () => {
+    onSelectedIdsChange?.(new Set([...(selectedIds ?? []), ...orderedStudents.map((st) => st.id)]));
+  };
+  const openMenuStudent = openMenuId ? pagedStudents.find((st) => st.id === openMenuId) : undefined;
+  const menuStatus = openMenuStudent ? deriveTestStatus(openMenuStudent) : null;
 
   const handleRowClick = useCallback((student: StudentProgress) => {
     if (onOpenReview) onOpenReview(student.id);
@@ -699,7 +805,21 @@ export default function StudentsResultTable({
                   on a wide viewport. Scale trimmed 170 → 128 and its left
                   padding restored to px-3 — the empty right-side gutter on a
                   short label like "Poor" is gone. */}
-              <th className="rounded-tl-lg border-b border-gray-200 px-3 py-2 text-center text-[11px] font-medium text-gray-500 w-11 bg-gray-50">
+              {selectable && (
+                <th className="rounded-tl-lg border-b border-gray-200 pl-3 pr-1 py-2 w-9 bg-gray-50">
+                  <input
+                    ref={headCheckRef}
+                    type="checkbox"
+                    checked={pageAllSelected}
+                    onChange={togglePage}
+                    disabled={!pagedStudents.length}
+                    aria-label="Select every learner on this page"
+                    title="Select every learner on this page"
+                    className="h-3.5 w-3.5 cursor-pointer align-middle accent-violet-600 disabled:opacity-40"
+                  />
+                </th>
+              )}
+              <th className={`${selectable ? "" : "rounded-tl-lg "}border-b border-gray-200 px-3 py-2 text-center text-[11px] font-medium text-gray-500 w-11 bg-gray-50`}>
                 #
               </th>
               <th className="border-b border-gray-200 px-3 py-2 text-left text-[11px] font-medium text-gray-500 w-[120px] bg-gray-50">
@@ -756,8 +876,9 @@ export default function StudentsResultTable({
                   : null;
                 const scaleLabel = percent != null ? scaleForPercent(percent, bands) : "";
                 const bandIndex = scaleLabel ? bandIndexOf(scaleLabel) : -1;
-                const tabAlert = tabAlertActive(s, tabSeen);
-                const flash = tabAlert ? tabFlashClass(s, nowMs) : "";
+                const tabAlert = securityAlertActive(s, tabSeen);
+                const flash = tabAlert ? securityFlashClass(s, nowMs) : "";
+                const ticked = selectable && !!selectedIds?.has(s.id);
                 return (
                   <tr
                     key={s.id}
@@ -767,10 +888,21 @@ export default function StudentsResultTable({
                     // which is what left every first-column bottom edge
                     // missing after the layout change. Hover tint stays on
                     // the row so all cells wash together on hover.
-                    className={`group cursor-pointer h-[46px] hover:bg-indigo-50/40 [&>td]:border-b [&>td]:border-gray-100 ${tabAlert ? "ld-tab-alert" : ""} ${flash}`}
+                    className={`group cursor-pointer h-[46px] hover:bg-indigo-50/40 [&>td]:border-b [&>td]:border-gray-100 ${ticked ? "bg-violet-50" : ""} ${tabAlert ? "ld-tab-alert" : ""} ${flash}`}
                     onClick={() => handleRowClick(s)}
                     title="Open the review submission for this learner in a new tab"
                   >
+                    {selectable && (
+                      <td className="w-9 pl-3 pr-1 py-1.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={ticked}
+                          onChange={() => toggleOne(s.id)}
+                          aria-label={`Select ${s.studentName}`}
+                          className="h-3.5 w-3.5 cursor-pointer align-middle accent-violet-600"
+                        />
+                      </td>
+                    )}
                     <td className="w-11 px-3 py-1.5 text-center text-[11.5px] font-medium text-gray-500 tabular-nums">
                       {rowNumber}
                     </td>
@@ -797,11 +929,11 @@ export default function StudentsResultTable({
                               {s.studentName}
                             </div>
                             {s.isTrial && <TrialBadge />}
-                            <TabSwitchBadge
+                            <SecurityBadge
                               student={s}
                               active={tabAlert}
                               flashing={!!flash}
-                              onClear={() => { if (s.lastTabSwitchAt) markTabSeen(s.id, s.lastTabSwitchAt); }}
+                              onClear={() => { const at = securityTime(s); if (at) markTabSeen(s.id, new Date(at).toISOString()); }}
                             />
                           </div>
                           {/* Reg No lives in its own column now, so the
@@ -872,14 +1004,14 @@ export default function StudentsResultTable({
                     <td className="w-[144px] px-3 py-1.5" onClick={(e) => e.stopPropagation()}>
                       {/* Action = Review button (primary, opens in new tab)
                           + kebab menu with per-row shortcuts. A Not Started
-                          row has no attempt to open, so we still show an
-                          em-dash. Everything else — Started / Completed /
-                          Terminated / Needs Approval — gets the pair. */}
-                      {status === "not-started" ? (
+                          row has no attempt to open: it gets the kebab with
+                          Unlock alone, or an em-dash without Unlock. Every
+                          other status gets the pair. Kebabs line up right. */}
+                      {status === "not-started" && !onUnlock ? (
                         <div className="text-center text-[11.5px] text-gray-400">—</div>
                       ) : (
-                        <div className="flex items-center justify-center gap-1">
-                          {onOpenReview && (
+                        <div className="flex items-center justify-end gap-1">
+                          {onOpenReview && status !== "not-started" && (
                             <button
                               type="button"
                               onClick={() => onOpenReview(s.id)}
@@ -890,100 +1022,22 @@ export default function StudentsResultTable({
                               <ExternalLink size={11} strokeWidth={2.5} />
                             </button>
                           )}
-                          {/* Kebab — Detailed view + conditional Retest /
-                              Video / Message. Only mounted when at least one
-                              menu entry is available; the button always
-                              renders so the row layout stays uniform. */}
-                          <div className="relative" ref={openMenuId === s.id ? menuRootRef : null}>
-                            <button
-                              type="button"
-                              aria-label="More actions"
-                              aria-haspopup="menu"
-                              aria-expanded={openMenuId === s.id}
-                              onClick={() => setOpenMenuId((id) => id === s.id ? null : s.id)}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
-                              title="More actions"
-                            >
-                              <MoreVertical size={13} />
-                            </button>
-                            {openMenuId === s.id && (
-                              <div
-                                role="menu"
-                                className="absolute right-0 top-full z-40 mt-1 w-52 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
-                              >
-                                {onOpenDetailedView && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onOpenDetailedView(s.id); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <ClipboardList size={13} className="text-gray-400" />
-                                    Detailed View
-                                  </button>
-                                )}
-                                {/* Retest — only for a finished attempt. Live
-                                    attempts don't need it; not-started rows
-                                    are already gated out above. */}
-                                {onRequestRetest && status === "submitted" && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onRequestRetest(s.id); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <RefreshCw size={13} className="text-gray-400" />
-                                    Request for Retest
-                                  </button>
-                                )}
-                                {/* Rerun — re-score this learner against the
-                                    question's CURRENT test cases. Same
-                                    Completed-only gate as Retest: a live
-                                    attempt's code is still moving, so
-                                    re-scoring it would be meaningless. The
-                                    parent asks Yes/No before anything runs. */}
-                                {onRerunStudent && status === "submitted" && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onRerunStudent(s); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <Zap size={13} className="text-gray-400" />
-                                    Rerun
-                                  </button>
-                                )}
-                                {/* Video Assessment — only when the recording
-                                    actually made it to storage AND the
-                                    attempt is finished. A live attempt has
-                                    no complete recording yet, and an absent
-                                    URL means the pipeline dropped it or
-                                    proctoring never captured one. */}
-                                {onOpenVideo && status === "submitted" && !!s.videoRecordingUrl && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onOpenVideo(s); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <Video size={13} className="text-gray-400" />
-                                    Video Assessment
-                                  </button>
-                                )}
-                                {onSendMessage && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onSendMessage(s); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <MessageSquare size={13} className="text-gray-400" />
-                                    Send Message
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          {/* Kebab — its menu is drawn below the table, in a
+                              portal (see the menu after the table). */}
+                          <button
+                            type="button"
+                            aria-label="More actions"
+                            aria-haspopup="menu"
+                            aria-expanded={openMenuId === s.id}
+                            onClick={(e) => {
+                              menuBtnRef.current = e.currentTarget;
+                              setOpenMenuId((id) => id === s.id ? null : s.id);
+                            }}
+                            className={`inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors ${openMenuId === s.id ? "bg-gray-50 text-gray-700" : ""}`}
+                            title="More actions"
+                          >
+                            <MoreVertical size={13} />
+                          </button>
                         </div>
                       )}
                     </td>
@@ -992,7 +1046,7 @@ export default function StudentsResultTable({
               })}
               {pagedStudents.length === 0 && (
                 <tr>
-                  <td colSpan={(graded ? 9 : 6) + (batchOf ? 1 : 0)} className="px-4 py-8 text-center text-[12.5px] text-gray-400">
+                  <td colSpan={(graded ? 9 : 6) + (batchOf ? 1 : 0) + (selectable ? 1 : 0)} className="px-4 py-8 text-center text-[12.5px] text-gray-400">
                     No learners match this search or filter.
                   </td>
                 </tr>
@@ -1066,6 +1120,154 @@ export default function StudentsResultTable({
         </div>}
       </div>
       </div>
+
+      {/* The open row's ⋮ menu — fixed at its button, in a portal, so the
+          table's own scroll box (below xl) cannot clip it. */}
+      {openMenuStudent && menuStatus && typeof document !== "undefined" && createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          className="fixed z-[920] w-52 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+          style={menuPos ? { top: menuPos.top, right: menuPos.right } : { top: 0, right: 0, visibility: "hidden" }}
+        >
+          {onOpenDetailedView && menuStatus !== "not-started" && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onOpenDetailedView(openMenuStudent.id); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <ClipboardList size={13} className="text-gray-400" />
+              Detailed View
+            </button>
+          )}
+          {/* Retest — only for a finished attempt. Live attempts don't need it. */}
+          {onRequestRetest && menuStatus === "submitted" && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onRequestRetest(openMenuStudent.id); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <RefreshCw size={13} className="text-gray-400" />
+              Request for Retest
+            </button>
+          )}
+          {/* Rerun — re-score this learner against the question's CURRENT test
+              cases. Same Completed-only gate as Retest: a live attempt's code
+              is still moving. The parent asks Yes/No before anything runs. */}
+          {onRerunStudent && menuStatus === "submitted" && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onRerunStudent(openMenuStudent); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <Zap size={13} className="text-gray-400" />
+              Rerun
+            </button>
+          )}
+          {/* Video Assessment — only when the recording made it to storage
+              AND the attempt is finished. */}
+          {onOpenVideo && menuStatus === "submitted" && !!openMenuStudent.videoRecordingUrl && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onOpenVideo(openMenuStudent); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <Video size={13} className="text-gray-400" />
+              Video Assessment
+            </button>
+          )}
+          {onSendMessage && menuStatus !== "not-started" && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onSendMessage(openMenuStudent); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <MessageSquare size={13} className="text-gray-400" />
+              Send Message
+            </button>
+          )}
+          {/* Unlock — red, last, as on Manage Users: it resets the attempt. */}
+          {onUnlock && (
+            <>
+              {menuStatus !== "not-started" && <div className="my-1 h-px bg-gray-100" />}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => { onUnlock(openMenuStudent); setOpenMenuId(null); }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] font-medium text-red-700 hover:bg-red-50"
+              >
+                <Lock size={13} />
+                Unlock Assessment
+              </button>
+            </>
+          )}
+        </div>,
+        document.body,
+      )}
+
+      {/* Selection bar — User Management's: "N selected · Select all N",
+          the row ⋮ actions for every selected learner (the parent's
+          renderBulkActions), ✕ to clear. Draggable, so it can be pulled off
+          the pagination. In a portal so `fixed` is the window's. */}
+      {selectable && mounted && createPortal(
+        <AnimatePresence>
+          {selectedList.length > 0 && (
+            <motion.div
+              ref={barBoundsRef}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+              className="pointer-events-none fixed inset-0 z-[900] flex items-end justify-center p-3 sm:p-6"
+            >
+              <motion.div
+                drag
+                dragConstraints={barBoundsRef}
+                dragMomentum={false}
+                dragElastic={0.05}
+                initial={{ scale: 0.96 }}
+                animate={{ scale: 1 }}
+                exit={{ scale: 0.96 }}
+                transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+                className="pointer-events-auto flex max-w-full flex-wrap sm:flex-nowrap cursor-move touch-none select-none items-center justify-center gap-x-3 gap-y-1 rounded-2xl sm:rounded-full bg-ink-900 py-2 pl-4 pr-2 text-white shadow-xl active:cursor-grabbing"
+              >
+                <span className="text-xs font-semibold whitespace-nowrap tabular-nums">
+                  {selectedList.length === totalFiltered && totalFiltered > 1
+                    ? `All ${selectedList.length} selected`
+                    : `${selectedList.length} selected`}
+                </span>
+                {totalFiltered > selectedList.length && (
+                  <button
+                    type="button"
+                    onClick={selectAllShown}
+                    className="text-xs font-semibold whitespace-nowrap tabular-nums text-white/80 underline-offset-2 hover:text-white hover:underline"
+                  >
+                    Select all {totalFiltered}
+                  </button>
+                )}
+                <span className="hidden sm:block h-4 w-px bg-white/20" />
+                <span className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1.5">
+                  {renderBulkActions?.(selectedList)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear selection"
+                  onClick={() => onSelectedIdsChange?.(new Set())}
+                  className="inline-flex size-7 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                >
+                  <X size={14} />
+                </button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 }

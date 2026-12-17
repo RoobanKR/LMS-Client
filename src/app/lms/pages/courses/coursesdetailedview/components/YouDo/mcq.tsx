@@ -21,7 +21,7 @@ import 'react-toastify/dist/ReactToastify.css';
 // Security messages use the app-wide toaster, same as the You Do code editor
 // test (MockMultiFileTest): one toast per kind, replaced in place.
 import hotToast from 'react-hot-toast';
-import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLED } from './useAssessmentSecurity';
+import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLED, reportAssessmentViolation } from './useAssessmentSecurity';
 import { isMockAssessment } from './mockTest';
 import { useExamLiveEmitter } from '../useExamLiveEmitter';
 import ScreenShareGuard from './ScreenShareGuard';
@@ -848,16 +848,20 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
     const blockClipboard = !!securityConfig.preventCopyPaste;
     const blockMenu = !!securityConfig.preventRightClick || blockClipboard;
     if (!blockClipboard && !blockMenu) return;
-    const notify = () => hotToast.error('Copy and paste are disabled in this test.', { id: 'mcq-clipboard' });
-    const onClip = (e: Event) => { e.preventDefault(); e.stopPropagation(); notify(); };
+    // The try also goes to the trainer's live dashboard.
+    const notify = (e: Event) => {
+      hotToast.error('Copy and paste are disabled in this test.', { id: 'mcq-clipboard' });
+      reportAssessmentViolation({ type: 'copyPaste', stamp: e.timeStamp });
+    };
+    const onClip = (e: Event) => { e.preventDefault(); e.stopPropagation(); notify(e); };
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x'].includes(String(e.key || '').toLowerCase())) {
-        e.preventDefault(); e.stopPropagation(); notify();
+        e.preventDefault(); e.stopPropagation(); notify(e);
       }
     };
     const onDrop = (e: DragEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el?.closest?.('input, textarea, [contenteditable="true"]')) { e.preventDefault(); e.stopPropagation(); notify(); }
+      if (el?.closest?.('input, textarea, [contenteditable="true"]')) { e.preventDefault(); e.stopPropagation(); notify(e); }
     };
     const onMenu = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
     if (blockClipboard) {

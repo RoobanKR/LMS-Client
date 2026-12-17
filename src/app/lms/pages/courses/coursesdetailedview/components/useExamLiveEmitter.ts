@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useRef } from "react";
 import { getSocket } from "@/apiServices/socketClient";
 import { useAuthStore } from "@/stores/authStore";
-import { ASSESSMENT_LOCK_DISABLED, ASSESSMENT_TAB_SWITCH_EVENT, type AssessmentTabSwitchDetail } from "./YouDo/useAssessmentSecurity";
+import {
+  ASSESSMENT_LOCK_DISABLED, ASSESSMENT_TAB_SWITCH_EVENT, ASSESSMENT_VIOLATION_EVENT,
+  type AssessmentTabSwitchDetail, type AssessmentViolationDetail, type AssessmentViolationType,
+} from "./YouDo/useAssessmentSecurity";
 
 // The last tab switch sent, by its browser-event time: a page that mounts
 // this hook (or the security hook) twice still sends each switch once.
 let lastTabSwitchStamp: number | null = null;
+
+// When each kind of security report was last sent. A page that runs the
+// security hook twice, a key held down or a burst of paste events is one
+// try, so the same kind sends again only after a short gap. Face checks
+// carry their own warning count and are always sent.
+const VIOLATION_GAP_MS = 1500;
+const lastViolationAt: Partial<Record<AssessmentViolationType, number>> = {};
 
 // ─── Student → Live Dashboard emitter ───────────────────────────────────────
 // Fire-and-forget emissions over the ONE shared socket connection. Handles
@@ -13,7 +23,8 @@ let lastTabSwitchStamp: number | null = null;
 // exam components call from their existing save/navigate/submit functions.
 //
 // It also sends each tab switch (Security › Prevent Tab Switching, reported by
-// useAssessmentSecurity) so the trainer's dashboard can flag the row live.
+// useAssessmentSecurity) so the trainer's dashboard can flag the row live,
+// and each try of what another enabled security setting blocks.
 //
 // It also tracks per-question time internally: the question currently in view
 // accrues seconds; navigating away banks them, and answering reports the
@@ -72,14 +83,28 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
       emit("student:tab_switch", { count: d.count, max: d.max, timestamp: Date.now(), lockDisabled: ASSESSMENT_LOCK_DISABLED });
     };
 
+    const onViolation = (e: Event) => {
+      const d = (e as CustomEvent<AssessmentViolationDetail>).detail;
+      if (!d || !d.type) return;
+      const now = Date.now();
+      const last = lastViolationAt[d.type];
+      if (d.count == null && last != null && now - last < VIOLATION_GAP_MS) return;
+      lastViolationAt[d.type] = now;
+      emit("student:security_violation", {
+        type: d.type, count: d.count, limit: d.limit, ended: !!d.ended, timestamp: now,
+      });
+    };
+
     socket.on("reconnect", onReconnect);
     window.addEventListener("beforeunload", onUnload);
     window.addEventListener(ASSESSMENT_TAB_SWITCH_EVENT, onTabSwitch);
+    window.addEventListener(ASSESSMENT_VIOLATION_EVENT, onViolation);
 
     return () => {
       socket.off("reconnect", onReconnect);
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener(ASSESSMENT_TAB_SWITCH_EVENT, onTabSwitch);
+      window.removeEventListener(ASSESSMENT_VIOLATION_EVENT, onViolation);
     };
   }, [assessmentId, studentId, totalQuestions, emit]);
 

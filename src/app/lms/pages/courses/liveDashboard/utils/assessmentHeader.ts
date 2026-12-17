@@ -217,7 +217,6 @@ export interface AssessmentSecurity {
   preventTabSwitch?: boolean;
   preventCopyPaste?: boolean;
   preventDevTools?: boolean;
-  preventRightClick?: boolean;
   preventScreenshot?: boolean;
   screenRecordingEnabled?: boolean;
   faceMonitoring?: boolean;
@@ -496,7 +495,6 @@ export const deriveAssessmentDetails = (
   pickBool("preventTabSwitch", sec.preventTabSwitch);
   pickBool("preventCopyPaste", sec.preventCopyPaste);
   pickBool("preventDevTools", sec.preventDevTools);
-  pickBool("preventRightClick", sec.preventRightClick);
   pickBool("preventScreenshot", sec.preventScreenshot);
   pickBool("screenRecordingEnabled", sec.screenRecordingEnabled);
   const faceOn = !!(sec.enableFaceVerification || sec.multipleFaceDetection || sec.faceMonitoringDetection);

@@ -235,12 +235,12 @@ export const NotificationsStep: React.FC<NotificationsStepProps> = ({
 
   const studentSettings = (
     <>
-      <SectionTitle>Student settings</SectionTitle>
+      <SectionTitle>Student Answer Review</SectionTitle>
       <div className={styles.generalFields}>
         <FormRow
           label="After submitting"
           help="What students can open from the ⋮ menu on this exercise once they have handed it in. Tick one; leave both clear for no button."
-          note="Course Setup › Student view can still turn these off for the whole course."
+          note="The marks show even when Course Setup › Student view › View grade is off. Review code answer there can still turn the answers off for the whole course."
           compact={compact}
         >
           <div style={{ display: 'grid', gap: compact ? 6 : 8, maxWidth: 560 }}>

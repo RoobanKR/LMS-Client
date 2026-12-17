@@ -32,7 +32,7 @@ import { StatusPill } from '@/app/lms/shared/ui';
 import { MappingMultiFilter } from '@/app/lms/pages/servicemapping/components/MappingReportFilters';
 import type { Feedback } from '../types/feedback';
 import {
-  FORM_STATUS_META, avgOf, filtersLine, formStatus, rateOf, responsesOf, windowOf,
+  FORM_STATUS_META, avgOf, filtersLine, formStatus, rateOf, responsesOf, trainerNamesOf, windowOf,
   type BatchRow, type FormStatusKey,
 } from './feedbackListModel';
 
@@ -137,7 +137,8 @@ export default function FeedbackBatchView({
   const toolbarFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sortedAll.filter((f) => {
-      if (trainerFilter.length && !trainerFilter.includes(String(f.trainerName || '').trim())) return false;
+      // A form about several trainers matches any of them.
+      if (trainerFilter.length && !trainerNamesOf(f).some((n) => trainerFilter.includes(n))) return false;
       if (q && !`${f.feedbackTitle || ''} ${f.trainerName || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
