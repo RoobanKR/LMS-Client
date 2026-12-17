@@ -54,12 +54,14 @@ const requestStatusPill = (raw?: string | null): { tone: StatusPillTone; label: 
 // controls stay identical.
 interface UnlockModalProps {
   name: string;
+  /** `name` names several students ("5 selected students"). */
+  plural?: boolean;
   requireSchedule: boolean;
   onClose: () => void;
   onConfirm: (startISO?: string, endISO?: string) => void;
   loading?: boolean;
 }
-export const UnlockModal: React.FC<UnlockModalProps> = ({ name, requireSchedule, onClose, onConfirm, loading }) => {
+export const UnlockModal: React.FC<UnlockModalProps> = ({ name, plural, requireSchedule, onClose, onConfirm, loading }) => {
   const now = new Date();
   const [start, setStart] = useState(toLocalInput(now));
   const [end, setEnd] = useState(toLocalInput(new Date(now.getTime() + 24 * 60 * 60 * 1000)));
@@ -108,7 +110,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({ name, requireSchedule,
           <div className="px-5 sm:px-7 pb-2">
             <div className="rounded-tile p-3.5 bg-canvas border border-hairline">
               <p className="text-xs font-semibold mb-2.5 text-subtle">
-                The assessment window has ended — set a retest window for this student only
+                The assessment window has ended — set a retest window for {plural ? "these students" : "this student"} only
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -136,7 +138,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({ name, requireSchedule,
                 </p>
               )}
               <p className="text-2xs mt-2.5 leading-relaxed text-faint">
-                The student&apos;s previous answers are cleared and the Start button reappears for them only during this window.
+                {plural ? "The students'" : "The student's"} previous answers are cleared and the Start button reappears for them only during this window.
               </p>
             </div>
           </div>
@@ -145,7 +147,8 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({ name, requireSchedule,
             <div className="rounded-tile p-3.5 bg-canvas border border-hairline">
               <p className="text-sm leading-relaxed text-subtle">
                 This assessment is still open, so no schedule is needed. Unlocking clears{" "}
-                <span className="font-semibold text-heading">{name}</span>&apos;s previous answers so they can retake it within the assessment&apos;s current window.
+                {plural ? <>the previous answers of <span className="font-semibold text-heading">{name}</span></> : <><span className="font-semibold text-heading">{name}</span>&apos;s previous answers</>}{" "}
+                so they can retake it within the assessment&apos;s current window.
               </p>
             </div>
           </div>

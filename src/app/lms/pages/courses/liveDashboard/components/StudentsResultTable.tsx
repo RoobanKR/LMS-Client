@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
@@ -77,6 +79,14 @@ export interface StudentsResultTableProps {
   graded?: boolean;
   /** A learner's batch name(s). When given, a Batch column follows Student. */
   batchOf?: (studentId: string) => string[] | undefined;
+  /** Checkbox selection, owned by the parent. With onSelectedIdsChange a
+   *  checkbox column leads the table (the header one = this page) and,
+   *  once any shown learner is ticked, User Management's floating bar
+   *  shows: "N selected · Select all N", renderBulkActions' buttons, ✕.
+   *  Learners a search or filter hides are not counted or acted on. */
+  selectedIds?: ReadonlySet<string>;
+  onSelectedIdsChange?: (next: Set<string>) => void;
+  renderBulkActions?: (selected: StudentProgress[]) => React.ReactNode;
 }
 
 
@@ -488,6 +498,9 @@ export default function StudentsResultTable({
   toolbar,
   graded = true,
   batchOf,
+  selectedIds,
+  onSelectedIdsChange,
+  renderBulkActions,
 }: StudentsResultTableProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
@@ -504,23 +517,55 @@ export default function StudentsResultTable({
     return () => window.clearInterval(id);
   }, [anyClockRunning]);
   // Which row's kebab menu is currently open. One at a time so background
-  // clicks or a fresh kebab open collapse the previous popover.
+  // clicks or a fresh kebab open collapse the previous popover. The menu is
+  // drawn in a portal, `fixed` at its button: below xl the table is its own
+  // scroll box, and a menu inside it was clipped at the table's bottom edge.
+  // It opens upward when it would run off the bottom of the window, and
+  // follows its button on scroll / resize.
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const menuRootRef = useRef<HTMLDivElement | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const placeMenu = useCallback(() => {
+    const btn = menuBtnRef.current;
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    const h = menuRef.current?.offsetHeight ?? 0;
+    const below = r.bottom + 4;
+    const above = r.top - 4 - h;
+    const top = below + h <= window.innerHeight - 8 || above < 8 ? below : above;
+    setMenuPos({ top, right: Math.max(8, window.innerWidth - r.right) });
+  }, []);
+  // Measured once the (hidden) menu is in the page, before it paints.
+  useLayoutEffect(() => {
+    if (!openMenuId) { setMenuPos(null); return; }
+    placeMenu();
+  }, [openMenuId, placeMenu]);
 
   useEffect(() => {
     if (!openMenuId) return;
     const onDown = (e: MouseEvent) => {
-      if (menuRootRef.current && !menuRootRef.current.contains(e.target as Node)) setOpenMenuId(null);
+      const t = e.target as Node;
+      if (menuRef.current?.contains(t) || menuBtnRef.current?.contains(t)) return;
+      setOpenMenuId(null);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpenMenuId(null); };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", placeMenu, true);
+    window.addEventListener("resize", placeMenu);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", placeMenu, true);
+      window.removeEventListener("resize", placeMenu);
     };
-  }, [openMenuId]);
+  }, [openMenuId, placeMenu]);
+  // The selection bar is portalled to <body>: only after mount.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  const barBoundsRef = useRef<HTMLDivElement | null>(null);
+  const headCheckRef = useRef<HTMLInputElement | null>(null);
   // Three-state sort cycle: none → asc → desc → none. The default (`null`)
   // preserves whatever order the parent handed in (which is already sorted
   // by the roster/attempt fetch), so the initial view isn't re-shuffled the
@@ -667,6 +712,37 @@ export default function StudentsResultTable({
   const endIdx = Math.min(startIdx + pageSize, totalFiltered);
   const pagedStudents = orderedStudents.slice(startIdx, endIdx);
 
+  // ── Selection ──────────────────────────────────────────────────────────
+  // What the bar counts and acts on: the ticked learners the table shows
+  // (search + filters), in table order.
+  const selectable = !!onSelectedIdsChange;
+  const selectedList = useMemo(
+    () => (selectable && selectedIds?.size ? orderedStudents.filter((st) => selectedIds.has(st.id)) : []),
+    [selectable, selectedIds, orderedStudents],
+  );
+  const pageAllSelected = selectable && pagedStudents.length > 0 && pagedStudents.every((st) => selectedIds?.has(st.id));
+  const pageSomeSelected = selectable && !pageAllSelected && pagedStudents.some((st) => selectedIds?.has(st.id));
+  useEffect(() => {
+    if (headCheckRef.current) headCheckRef.current.indeterminate = pageSomeSelected;
+  }, [pageSomeSelected]);
+  const toggleOne = (id: string) => {
+    const next = new Set(selectedIds ?? []);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    onSelectedIdsChange?.(next);
+  };
+  const togglePage = () => {
+    const next = new Set(selectedIds ?? []);
+    for (const st of pagedStudents) {
+      if (pageAllSelected) next.delete(st.id); else next.add(st.id);
+    }
+    onSelectedIdsChange?.(next);
+  };
+  const selectAllShown = () => {
+    onSelectedIdsChange?.(new Set([...(selectedIds ?? []), ...orderedStudents.map((st) => st.id)]));
+  };
+  const openMenuStudent = openMenuId ? pagedStudents.find((st) => st.id === openMenuId) : undefined;
+  const menuStatus = openMenuStudent ? deriveTestStatus(openMenuStudent) : null;
+
   const handleRowClick = useCallback((student: StudentProgress) => {
     if (onOpenReview) onOpenReview(student.id);
   }, [onOpenReview]);
@@ -729,7 +805,21 @@ export default function StudentsResultTable({
                   on a wide viewport. Scale trimmed 170 → 128 and its left
                   padding restored to px-3 — the empty right-side gutter on a
                   short label like "Poor" is gone. */}
-              <th className="rounded-tl-lg border-b border-gray-200 px-3 py-2 text-center text-[11px] font-medium text-gray-500 w-11 bg-gray-50">
+              {selectable && (
+                <th className="rounded-tl-lg border-b border-gray-200 pl-3 pr-1 py-2 w-9 bg-gray-50">
+                  <input
+                    ref={headCheckRef}
+                    type="checkbox"
+                    checked={pageAllSelected}
+                    onChange={togglePage}
+                    disabled={!pagedStudents.length}
+                    aria-label="Select every learner on this page"
+                    title="Select every learner on this page"
+                    className="h-3.5 w-3.5 cursor-pointer align-middle accent-violet-600 disabled:opacity-40"
+                  />
+                </th>
+              )}
+              <th className={`${selectable ? "" : "rounded-tl-lg "}border-b border-gray-200 px-3 py-2 text-center text-[11px] font-medium text-gray-500 w-11 bg-gray-50`}>
                 #
               </th>
               <th className="border-b border-gray-200 px-3 py-2 text-left text-[11px] font-medium text-gray-500 w-[120px] bg-gray-50">
@@ -788,6 +878,7 @@ export default function StudentsResultTable({
                 const bandIndex = scaleLabel ? bandIndexOf(scaleLabel) : -1;
                 const tabAlert = securityAlertActive(s, tabSeen);
                 const flash = tabAlert ? securityFlashClass(s, nowMs) : "";
+                const ticked = selectable && !!selectedIds?.has(s.id);
                 return (
                   <tr
                     key={s.id}
@@ -797,10 +888,21 @@ export default function StudentsResultTable({
                     // which is what left every first-column bottom edge
                     // missing after the layout change. Hover tint stays on
                     // the row so all cells wash together on hover.
-                    className={`group cursor-pointer h-[46px] hover:bg-indigo-50/40 [&>td]:border-b [&>td]:border-gray-100 ${tabAlert ? "ld-tab-alert" : ""} ${flash}`}
+                    className={`group cursor-pointer h-[46px] hover:bg-indigo-50/40 [&>td]:border-b [&>td]:border-gray-100 ${ticked ? "bg-violet-50" : ""} ${tabAlert ? "ld-tab-alert" : ""} ${flash}`}
                     onClick={() => handleRowClick(s)}
                     title="Open the review submission for this learner in a new tab"
                   >
+                    {selectable && (
+                      <td className="w-9 pl-3 pr-1 py-1.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={ticked}
+                          onChange={() => toggleOne(s.id)}
+                          aria-label={`Select ${s.studentName}`}
+                          className="h-3.5 w-3.5 cursor-pointer align-middle accent-violet-600"
+                        />
+                      </td>
+                    )}
                     <td className="w-11 px-3 py-1.5 text-center text-[11.5px] font-medium text-gray-500 tabular-nums">
                       {rowNumber}
                     </td>
@@ -920,116 +1022,22 @@ export default function StudentsResultTable({
                               <ExternalLink size={11} strokeWidth={2.5} />
                             </button>
                           )}
-                          {/* Kebab — Detailed view + conditional Retest /
-                              Video / Message. Only mounted when at least one
-                              menu entry is available; the button always
-                              renders so the row layout stays uniform. */}
-                          <div className="relative" ref={openMenuId === s.id ? menuRootRef : null}>
-                            <button
-                              type="button"
-                              aria-label="More actions"
-                              aria-haspopup="menu"
-                              aria-expanded={openMenuId === s.id}
-                              onClick={() => setOpenMenuId((id) => id === s.id ? null : s.id)}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
-                              title="More actions"
-                            >
-                              <MoreVertical size={13} />
-                            </button>
-                            {openMenuId === s.id && (
-                              <div
-                                role="menu"
-                                className="absolute right-0 top-full z-40 mt-1 w-52 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
-                              >
-                                {onOpenDetailedView && status !== "not-started" && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onOpenDetailedView(s.id); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <ClipboardList size={13} className="text-gray-400" />
-                                    Detailed View
-                                  </button>
-                                )}
-                                {/* Retest — only for a finished attempt. Live
-                                    attempts don't need it; not-started rows
-                                    are already gated out above. */}
-                                {onRequestRetest && status === "submitted" && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onRequestRetest(s.id); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <RefreshCw size={13} className="text-gray-400" />
-                                    Request for Retest
-                                  </button>
-                                )}
-                                {/* Rerun — re-score this learner against the
-                                    question's CURRENT test cases. Same
-                                    Completed-only gate as Retest: a live
-                                    attempt's code is still moving, so
-                                    re-scoring it would be meaningless. The
-                                    parent asks Yes/No before anything runs. */}
-                                {onRerunStudent && status === "submitted" && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onRerunStudent(s); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <Zap size={13} className="text-gray-400" />
-                                    Rerun
-                                  </button>
-                                )}
-                                {/* Video Assessment — only when the recording
-                                    actually made it to storage AND the
-                                    attempt is finished. A live attempt has
-                                    no complete recording yet, and an absent
-                                    URL means the pipeline dropped it or
-                                    proctoring never captured one. */}
-                                {onOpenVideo && status === "submitted" && !!s.videoRecordingUrl && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onOpenVideo(s); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <Video size={13} className="text-gray-400" />
-                                    Video Assessment
-                                  </button>
-                                )}
-                                {onSendMessage && status !== "not-started" && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => { onSendMessage(s); setOpenMenuId(null); }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
-                                  >
-                                    <MessageSquare size={13} className="text-gray-400" />
-                                    Send Message
-                                  </button>
-                                )}
-                                {/* Unlock — red, last, as on Manage Users: it
-                                    resets the learner's attempt. */}
-                                {onUnlock && (
-                                  <>
-                                    {status !== "not-started" && <div className="my-1 h-px bg-gray-100" />}
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => { onUnlock(s); setOpenMenuId(null); }}
-                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] font-medium text-red-700 hover:bg-red-50"
-                                    >
-                                      <Lock size={13} />
-                                      Unlock Assessment
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          {/* Kebab — its menu is drawn below the table, in a
+                              portal (see the menu after the table). */}
+                          <button
+                            type="button"
+                            aria-label="More actions"
+                            aria-haspopup="menu"
+                            aria-expanded={openMenuId === s.id}
+                            onClick={(e) => {
+                              menuBtnRef.current = e.currentTarget;
+                              setOpenMenuId((id) => id === s.id ? null : s.id);
+                            }}
+                            className={`inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors ${openMenuId === s.id ? "bg-gray-50 text-gray-700" : ""}`}
+                            title="More actions"
+                          >
+                            <MoreVertical size={13} />
+                          </button>
                         </div>
                       )}
                     </td>
@@ -1038,7 +1046,7 @@ export default function StudentsResultTable({
               })}
               {pagedStudents.length === 0 && (
                 <tr>
-                  <td colSpan={(graded ? 9 : 6) + (batchOf ? 1 : 0)} className="px-4 py-8 text-center text-[12.5px] text-gray-400">
+                  <td colSpan={(graded ? 9 : 6) + (batchOf ? 1 : 0) + (selectable ? 1 : 0)} className="px-4 py-8 text-center text-[12.5px] text-gray-400">
                     No learners match this search or filter.
                   </td>
                 </tr>
@@ -1112,6 +1120,154 @@ export default function StudentsResultTable({
         </div>}
       </div>
       </div>
+
+      {/* The open row's ⋮ menu — fixed at its button, in a portal, so the
+          table's own scroll box (below xl) cannot clip it. */}
+      {openMenuStudent && menuStatus && typeof document !== "undefined" && createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          className="fixed z-[920] w-52 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+          style={menuPos ? { top: menuPos.top, right: menuPos.right } : { top: 0, right: 0, visibility: "hidden" }}
+        >
+          {onOpenDetailedView && menuStatus !== "not-started" && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onOpenDetailedView(openMenuStudent.id); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <ClipboardList size={13} className="text-gray-400" />
+              Detailed View
+            </button>
+          )}
+          {/* Retest — only for a finished attempt. Live attempts don't need it. */}
+          {onRequestRetest && menuStatus === "submitted" && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onRequestRetest(openMenuStudent.id); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <RefreshCw size={13} className="text-gray-400" />
+              Request for Retest
+            </button>
+          )}
+          {/* Rerun — re-score this learner against the question's CURRENT test
+              cases. Same Completed-only gate as Retest: a live attempt's code
+              is still moving. The parent asks Yes/No before anything runs. */}
+          {onRerunStudent && menuStatus === "submitted" && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onRerunStudent(openMenuStudent); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <Zap size={13} className="text-gray-400" />
+              Rerun
+            </button>
+          )}
+          {/* Video Assessment — only when the recording made it to storage
+              AND the attempt is finished. */}
+          {onOpenVideo && menuStatus === "submitted" && !!openMenuStudent.videoRecordingUrl && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onOpenVideo(openMenuStudent); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <Video size={13} className="text-gray-400" />
+              Video Assessment
+            </button>
+          )}
+          {onSendMessage && menuStatus !== "not-started" && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onSendMessage(openMenuStudent); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <MessageSquare size={13} className="text-gray-400" />
+              Send Message
+            </button>
+          )}
+          {/* Unlock — red, last, as on Manage Users: it resets the attempt. */}
+          {onUnlock && (
+            <>
+              {menuStatus !== "not-started" && <div className="my-1 h-px bg-gray-100" />}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => { onUnlock(openMenuStudent); setOpenMenuId(null); }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] font-medium text-red-700 hover:bg-red-50"
+              >
+                <Lock size={13} />
+                Unlock Assessment
+              </button>
+            </>
+          )}
+        </div>,
+        document.body,
+      )}
+
+      {/* Selection bar — User Management's: "N selected · Select all N",
+          the row ⋮ actions for every selected learner (the parent's
+          renderBulkActions), ✕ to clear. Draggable, so it can be pulled off
+          the pagination. In a portal so `fixed` is the window's. */}
+      {selectable && mounted && createPortal(
+        <AnimatePresence>
+          {selectedList.length > 0 && (
+            <motion.div
+              ref={barBoundsRef}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+              className="pointer-events-none fixed inset-0 z-[900] flex items-end justify-center p-3 sm:p-6"
+            >
+              <motion.div
+                drag
+                dragConstraints={barBoundsRef}
+                dragMomentum={false}
+                dragElastic={0.05}
+                initial={{ scale: 0.96 }}
+                animate={{ scale: 1 }}
+                exit={{ scale: 0.96 }}
+                transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+                className="pointer-events-auto flex max-w-full flex-wrap sm:flex-nowrap cursor-move touch-none select-none items-center justify-center gap-x-3 gap-y-1 rounded-2xl sm:rounded-full bg-ink-900 py-2 pl-4 pr-2 text-white shadow-xl active:cursor-grabbing"
+              >
+                <span className="text-xs font-semibold whitespace-nowrap tabular-nums">
+                  {selectedList.length === totalFiltered && totalFiltered > 1
+                    ? `All ${selectedList.length} selected`
+                    : `${selectedList.length} selected`}
+                </span>
+                {totalFiltered > selectedList.length && (
+                  <button
+                    type="button"
+                    onClick={selectAllShown}
+                    className="text-xs font-semibold whitespace-nowrap tabular-nums text-white/80 underline-offset-2 hover:text-white hover:underline"
+                  >
+                    Select all {totalFiltered}
+                  </button>
+                )}
+                <span className="hidden sm:block h-4 w-px bg-white/20" />
+                <span className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1.5">
+                  {renderBulkActions?.(selectedList)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear selection"
+                  onClick={() => onSelectedIdsChange?.(new Set())}
+                  className="inline-flex size-7 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                >
+                  <X size={14} />
+                </button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 }

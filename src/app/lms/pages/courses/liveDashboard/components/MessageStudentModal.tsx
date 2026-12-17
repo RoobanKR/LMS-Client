@@ -8,20 +8,25 @@ const MAX = 500;
 
 interface Props {
   student: StudentProgress | null; // null = closed
+  /** Several learners at once (the dashboard's selection bar). The parent's
+   *  onSend sends to each of them. */
+  students?: StudentProgress[] | null;
   onClose: () => void;
   onSend: (text: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
-export default function MessageStudentModal({ student, onClose, onSend }: Props) {
+export default function MessageStudentModal({ student, students, onClose, onSend }: Props) {
+  const group = students && students.length ? students : null;
+  const open = !!(group || student);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [show, setShow] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
-  // Reset + enter-animate whenever a new student is opened.
+  // Reset + enter-animate whenever a new student (or group) is opened.
   useEffect(() => {
-    if (student) {
+    if (open) {
       setText("");
       setError(null);
       setSending(false);
@@ -29,7 +34,7 @@ export default function MessageStudentModal({ student, onClose, onSend }: Props)
     } else {
       setShow(false);
     }
-  }, [student]);
+  }, [open, student, students]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !sending && onClose();
@@ -37,7 +42,7 @@ export default function MessageStudentModal({ student, onClose, onSend }: Props)
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose, sending]);
 
-  if (!student) return null;
+  if (!open) return null;
 
   const trimmed = text.trim();
   const handleSend = async () => {
@@ -64,7 +69,7 @@ export default function MessageStudentModal({ student, onClose, onSend }: Props)
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-          <h2 className="text-[15px] font-bold text-gray-900">Send Message to Student</h2>
+          <h2 className="text-[15px] font-bold text-gray-900">{group ? `Send Message to ${group.length} Students` : "Send Message to Student"}</h2>
           <button
             type="button"
             onClick={() => !sending && onClose()}
@@ -77,16 +82,28 @@ export default function MessageStudentModal({ student, onClose, onSend }: Props)
 
         {/* Body */}
         <div className="px-5 py-4 space-y-4">
-          {/* Readonly student */}
+          {/* Readonly student(s) */}
           <div>
-            <label className="block text-[12px] font-medium text-gray-500 mb-1.5">Student</label>
-            <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-gray-200 bg-gray-50 text-[13px] text-gray-700">
-              <UserIcon size={15} className="text-gray-400 flex-shrink-0" />
-              <span className="truncate">
-                {student.studentName}
-                {student.email ? <span className="text-gray-400"> ({student.email})</span> : null}
-              </span>
-            </div>
+            <label className="block text-[12px] font-medium text-gray-500 mb-1.5">{group ? "Students" : "Student"}</label>
+            {group ? (
+              <div className="max-h-28 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[12.5px] text-gray-700">
+                <div className="flex flex-wrap gap-1.5">
+                  {group.map((g) => (
+                    <span key={g.id} title={g.email || undefined} className="max-w-[200px] truncate rounded-full bg-white px-2 py-0.5 ring-1 ring-inset ring-gray-200">
+                      {g.studentName}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : student && (
+              <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-gray-200 bg-gray-50 text-[13px] text-gray-700">
+                <UserIcon size={15} className="text-gray-400 flex-shrink-0" />
+                <span className="truncate">
+                  {student.studentName}
+                  {student.email ? <span className="text-gray-400"> ({student.email})</span> : null}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Message */}
