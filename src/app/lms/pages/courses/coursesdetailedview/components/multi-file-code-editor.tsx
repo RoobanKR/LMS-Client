@@ -1124,7 +1124,11 @@ export default function MultiFileCodeEditor({
   const submittedSig = currentQuestion?._id ? submittedSigs[String(currentQuestion._id)] : undefined
   // The code on screen is exactly what was last submitted — resubmitting it
   // would only store and grade the same answer again.
-  const unchangedSinceSubmit = submittedSig !== undefined && submittedSig === currentCodeSig
+  // Only for a question the Finish summary also counts as submitted: Run tests
+  // posts to the same endpoint, so a stored copy of this code alone is not a
+  // Submit (it showed "Submitted ✓" while Finish listed the question as
+  // "Started, not submitted", and Submit refused the unchanged code).
+  const unchangedSinceSubmit = solvedQuestions.has(currentQuestionIndex) && submittedSig !== undefined && submittedSig === currentCodeSig
   const codeIsEmpty = useMemo(() => isEmptyCode(files, authoredStarterOf(currentQuestion)), [files, currentQuestion])
   const submitBlocked = isSubmittingQuestion || isSubmitting || isRunningTestCases || !ready || codeIsEmpty || unchangedSinceSubmit
 
@@ -2327,10 +2331,15 @@ export default function MultiFileCodeEditor({
           : 'Submission recorded. The trainer will grade this answer manually.',
       }
     }
-    // Course Setup › Student view: a course that hides marks shows only that
-    // the answer is in (Run tests: the sample cases, no marks). What is stored
-    // is the same either way. A trainer's preview keeps its full result.
-    if (!preview) nextResult = resultForStudent(nextResult, { courseId, dryRun })
+    // Course Setup › Student view: a course that hides marks shows the test
+    // cases without marks, after Submit the same as after Run tests. What is
+    // stored is the same either way. A trainer's preview keeps its full result.
+    if (!preview) nextResult = resultForStudent(nextResult, { courseId, dryRun, keepCases: true })
+    // Submit (not Run tests) that stored the answer: "Submitted successfully"
+    // under the results. A plain "Your answer is submitted." already says so.
+    if (!dryRun && (res == null || !!res?.data?.success) && nextResult.status !== "submitted" && nextResult.status !== "submission-failed") {
+      nextResult = { ...nextResult, handedIn: true }
+    }
     showResult(nextResult)
     setSelectedCaseIndex(0)
 

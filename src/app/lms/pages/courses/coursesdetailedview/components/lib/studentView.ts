@@ -130,8 +130,13 @@ export function withoutMarks(result: TestResultState): TestResultState {
   return { ...result, score: null, maxMarks: null, ai: undefined }
 }
 
-/** What Submit (or Run tests, `dryRun`) paints for this course. */
-export function resultForStudent(result: TestResultState, opts: { courseId?: string | number | null; dryRun?: boolean }): TestResultState {
+/**
+ * What Submit (or Run tests, `dryRun`) paints for this course. `keepCases`
+ * (multi-file editor): Submit shows the test cases like Run tests, without
+ * marks; an answer with no cases (manual, link) still shows just "submitted".
+ */
+export function resultForStudent(result: TestResultState, opts: { courseId?: string | number | null; dryRun?: boolean; keepCases?: boolean }): TestResultState {
   if (gradesShownAfterSubmit(opts.courseId) || result.status === "submission-failed") return result
-  return opts.dryRun ? withoutMarks(result) : SUBMITTED_ONLY_RESULT
+  if (opts.dryRun || (opts.keepCases && result.cases.length > 0)) return withoutMarks(result)
+  return SUBMITTED_ONLY_RESULT
 }

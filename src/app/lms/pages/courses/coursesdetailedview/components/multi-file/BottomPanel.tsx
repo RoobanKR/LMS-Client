@@ -64,6 +64,16 @@ export interface TestResultCase {
   notRun?: boolean
 }
 
+/** Under a submitted answer's results — the cases above are what was judged. */
+function HandedInNote({ style }: { style?: React.CSSProperties }) {
+  return (
+    <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderRadius: 8, background: '#ECFDF3', border: '1px solid #ABEFC6', color: '#067647', fontSize: 13, fontWeight: 600, ...style }}>
+      <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+      Submitted successfully
+    </div>
+  )
+}
+
 /** Cases not run — an earlier case failed first. */
 const notRunCount = (state: TestResultState) => state.cases.filter((c) => c.notRun).length
 const NOT_RUN_NOTE = 'Not run — an earlier test case failed, so this case was not checked.'
@@ -82,6 +92,8 @@ export interface TestResultState {
   score?: number | null
   maxMarks?: number | null
   errorDetail?: string
+  /** Submit (not Run tests) stored this answer: "Submitted successfully" under the results. */
+  handedIn?: boolean
   /**
    * Present only when the exercise is graded by AI. Adds the parameter
    * breakdown (which criteria the trainer selected, what the grader gave
@@ -645,6 +657,7 @@ export function TestResultView({
         </div>
       )}
       {hiddenPending > 0 && <div style={{ padding: '0 16px 12px', color: '#667085', fontSize: 12 }}>{hiddenPending} hidden case{hiddenPending === 1 ? '' : 's'} locked — pass the current cases to unlock the next.</div>}
+      {state.handedIn && !isEval && <HandedInNote style={{ margin: '0 16px 12px', flexShrink: 0 }} />}
 
       {/* Selected case detail. Hidden cases normally keep trainer input +
           expected concealed; the server unlocks them once every visible
@@ -951,6 +964,7 @@ function TestResultsBody({
               {hiddenPending} hidden case{hiddenPending === 1 ? '' : 's'} locked — pass the current cases to unlock the next.
             </div>
           )}
+          {state.handedIn && !isEval && <HandedInNote />}
     </>
   )
 }
