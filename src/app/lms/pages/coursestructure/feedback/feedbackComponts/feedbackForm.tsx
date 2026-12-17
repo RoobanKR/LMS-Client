@@ -34,6 +34,9 @@ interface FeedbackFormProps {
   /** A new form's batch, picked up front: the batch row's label
    *  ("Phase I · Batch A" or "Batch A") it was added from. */
   defaultBatch?: string | null;
+  /** Opened from inside a batch (its Manage view): the form's phase and
+   *  batch are that batch's and can't be changed here. */
+  lockBatch?: boolean;
   onSuccess?: () => void;
   onCancel?: () => void;
 }
@@ -199,6 +202,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
   courseId,
   feedback,
   defaultBatch,
+  lockBatch = false,
   onSuccess,
   onCancel,
 }) => {
@@ -499,6 +503,9 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       (b) => b.batchName.toLowerCase() === formData.batchName.trim().toLowerCase()
     ) ||
     null;
+  // Locked only once the batch is resolved — a form whose batch can't be
+  // matched stays pickable rather than stuck on an empty field.
+  const batchLocked = lockBatch && !!selectedBatch;
   const trainers = selectedBatch?.trainers ?? [];
   // The checkbox list: the batch's trainers, then any trainer the edited form
   // was saved with who is no longer in the batch (still ticked, so saving
@@ -1040,6 +1047,8 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
               </label>
               <select
                 required
+                disabled={batchLocked}
+                title={batchLocked ? 'Set by the batch you are managing' : undefined}
                 value={formData.phase}
                 onChange={(e) => {
                   // Changing phase clears the batch AND the trainer: both
@@ -1054,7 +1063,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
                     trainerIds: [],
                   });
                 }}
-                className={`${inputCls} ${formData.phase ? '' : 'text-gray-400'}`}
+                className={`${inputCls} ${formData.phase ? '' : 'text-gray-400'} disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-700`}
               >
                 <option value="">— Select phase —</option>
                 {phaseNames.map((name) => (
@@ -1088,6 +1097,8 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             ) : (
               <select
                 required
+                disabled={batchLocked}
+                title={batchLocked ? 'Set by the batch you are managing' : undefined}
                 value={selectedBatch ? selectedBatch._id || selectedBatch.batchName : ''}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -1101,7 +1112,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
                     trainerIds: [],
                   });
                 }}
-                className={`${inputCls} ${selectedBatch ? '' : 'text-gray-400'}`}
+                className={`${inputCls} ${selectedBatch ? '' : 'text-gray-400'} disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-700`}
               >
                 <option value="">— Select batch —</option>
                 {batches.map((b) => (
@@ -1117,7 +1128,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             )}
             {selectedBatch && (
               <p className="text-[10px] text-gray-400 mt-1">
-                This feedback will be listed under{' '}
+                {batchLocked ? 'Fixed to the batch you are managing — this feedback is listed under' : 'This feedback will be listed under'}{' '}
                 <span className="font-medium text-gray-600 dark:text-gray-300">
                   {isPhased ? `${formData.phase} · ${selectedBatch.batchName}` : selectedBatch.batchName}
                 </span>

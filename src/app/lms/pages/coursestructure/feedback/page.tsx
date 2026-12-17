@@ -272,6 +272,7 @@ function FeedbackPageContent() {
                   courseId={courseId}
                   feedback={editingFeedback}
                   defaultBatch={editingFeedback ? null : batchKey}
+                  lockBatch={!!batchKey && batchKey !== NO_BATCH_KEY}
                   onSuccess={closeFormModal}
                   onCancel={closeFormModal}
                 />
