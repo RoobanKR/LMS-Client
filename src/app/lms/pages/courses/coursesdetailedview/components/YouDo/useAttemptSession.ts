@@ -40,6 +40,7 @@ import { getToken, SESSION_KEYS } from "@/lib/session";
 import { AUTH_LOST_EVENT, TOKEN_REFRESHED_EVENT, ensureFreshToken, holdAuthRedirect, tokenUserId } from "@/lib/tokenKeeper";
 import { enqueue, count as queueCount, flush as queueFlush, dropAll, newClientEventId, type PendingAnswer } from "./attemptStorage";
 import NotStartedScreen from "./NotStartedScreen";
+import { getDeviceId } from "@/lib/deviceId";
 import ExpiredScreen from "./ExpiredScreen";
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -261,6 +262,9 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       const startBody = {
         exerciseId, courseId, nodeId, nodeType, subcategory, category,
         totalQuestions, durationMinutesHint,
+        // This system: the server refuses a start while the test is open on
+        // another system the student is logged in on (OneSystemGuard).
+        deviceId: getDeviceId(),
       };
       const startResp = await jsonFetch<{
         attempt: AttemptShape; canResume: boolean; requiresApproval?: boolean; serverNow: string;
