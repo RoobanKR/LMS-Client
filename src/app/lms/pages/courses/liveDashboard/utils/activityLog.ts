@@ -54,7 +54,13 @@ export function describeActivity(e: ActivityEntry, questions: Map<string, { n: n
     case "attempt_started":
       return { label: "Test started", detail: "", tone: "green", icon: LogIn };
     case "attempt_resumed":
-      return { label: "Test reopened", detail: "Carried on with the time left", tone: "blue", icon: RotateCcw };
+      return {
+        label: "Test reopened",
+        detail: e.seconds != null && e.seconds >= 60
+          ? `Away ${secs(e.seconds)} (closed, offline or the system was off). Not handed in: carried on with the time left`
+          : "Carried on with the time left",
+        tone: "blue", icon: RotateCcw,
+      };
     case "blocked_other_system":
       return { label: "Blocked: the test is open on another system", detail: e.detail, tone: "red", icon: MonitorX };
     case "question_opened":
@@ -85,13 +91,17 @@ export function describeActivity(e: ActivityEntry, questions: Map<string, { n: n
     case "fullscreen_entered":
       return { label: "Back in fullscreen", detail: "", tone: "gray", icon: Maximize2 };
     case "offline":
-      return { label: "Went offline", detail: "The network was off", tone: "red", icon: WifiOff };
+      return { label: "Network went off", detail: "Seen by the test page on this system. The timer is paused", tone: "red", icon: WifiOff };
     case "online":
-      return { label: "Back online", detail: "The network came back", tone: "green", icon: Wifi };
+      return { label: "Network back", detail: e.seconds != null ? `Offline for ${secs(e.seconds)}. The timer runs again` : "The network came back", tone: "green", icon: Wifi };
     case "connection_lost":
-      return { label: "Lost connection", detail: e.detail || "No signal from the test page", tone: "red", icon: WifiOff };
+      return { label: "Offline", detail: e.detail || "No signal from the test page", tone: "red", icon: WifiOff };
     case "connection_back":
-      return { label: "Reconnected", detail: "", tone: "green", icon: Wifi };
+      return {
+        label: "Back online",
+        detail: [e.seconds != null ? `Offline for ${secs(e.seconds)}` : "", e.detail].filter(Boolean).join(". "),
+        tone: "green", icon: Wifi,
+      };
     default:
       return { label: e.type.replace(/_/g, " "), detail: e.detail, tone: "gray", icon: e.category === "security" ? ShieldAlert : XCircle };
   }

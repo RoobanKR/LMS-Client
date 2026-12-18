@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
+import { isConnectionLost } from './connectionPause';
 
 // ─── Testing/dev kill-switch ──────────────────────────────────────────────────
 // When NEXT_PUBLIC_DISABLE_ASSESSMENT_LOCK is 'true' (or '1'), proctoring
@@ -440,6 +441,7 @@ export function useAssessmentSecurity({
     warnedRef.current = false;
 
     timerRef.current = setInterval(() => {
+      if (isConnectionLost()) return; // stands still while offline (connectionPause.ts)
       secs -= 1;
       if (
         config.warnBeforeTimeout &&

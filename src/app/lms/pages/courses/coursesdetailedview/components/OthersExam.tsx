@@ -12,6 +12,7 @@ import OthersNotionEditor, { PageData } from '../../reviewSubmission/components/
 import ExerciseInfoModals, { ExerciseInfoButtons } from './ExerciseInfoModals';
 import toast from 'react-hot-toast';
 import ConnectionStatusBanner from "./YouDo/ConnectionStatusBanner";
+import { isConnectionLost } from "./YouDo/connectionPause";
 import UploadedPdfPreview from "./UploadedPdfPreview";
 import { API_ORIGIN } from '@/lib/apiBase'
 
@@ -777,6 +778,8 @@ const OthersExam: React.FC<OthersExamProps> = ({
       setTimeLeft(duration * 60); // Convert minutes to seconds
       
       timerRef.current = setInterval(() => {
+        // Stands still while the connection is lost (connectionPause.ts).
+        if (isConnectionLost()) return;
         setTimeLeft(prev => {
           if (prev <= 1) {
             if (timerRef.current) clearInterval(timerRef.current);

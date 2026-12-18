@@ -54,6 +54,7 @@ import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLE
 import { useScreenRecording } from './useScreenRecording'
 import { useFaceProctor } from './useFaceProctor'
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
+import { isConnectionLost } from "./connectionPause";
 import { API_ORIGIN } from '@/lib/apiBase'
 import { uploadRecordingToVps } from '@/lib/uploadRecording'
 
@@ -1907,6 +1908,8 @@ export default function CodeEditor({
             setTimeLeft(duration * 60); // Convert minutes to seconds
 
             const timer = setInterval(() => {
+                // Stands still while the connection is lost (connectionPause.ts).
+                if (isConnectionLost()) return;
                 setTimeLeft(prev => {
                     if (prev === null || prev <= 0) {
                         clearInterval(timer);
@@ -1934,6 +1937,7 @@ export default function CodeEditor({
         const totalSeconds = totalDuration * 60;
         setExerciseTimeLeft(totalSeconds);
         const timer = setInterval(() => {
+            if (isConnectionLost()) return; // stands still while offline (connectionPause.ts)
             setExerciseTimeLeft(prev => {
                 if (prev === null || prev <= 0) {
                     clearInterval(timer);

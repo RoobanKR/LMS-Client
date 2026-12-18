@@ -33,6 +33,7 @@ import { useFaceProctor } from './useFaceProctor';
 // 1. Import at top
 import ExerciseInfoModals, { ExerciseInfoButtons } from './ExerciseInfoModals';
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
+import { isConnectionLost } from "./connectionPause";
 import { API_ORIGIN } from '@/lib/apiBase'
 
 // Auto-submit reasons (same wording as the You Do code editor test).
@@ -1038,7 +1039,8 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
     // without ending the attempt; tab-switch and face-proctor termination still
     // call handleTimeUp directly and are unaffected.
     // Through the ref: this interval outlives the render that started it.
-    timerRef.current=setInterval(()=>{ setTimeLeft(prev=>{ if(prev<=1){ clearInterval(timerRef.current!); if(securityConfig.autoSubmitOnTimeout!==false) void handleTimeUpRef.current(); return 0; } return prev-1; }); },1000);
+    // Stands still while the connection is lost (connectionPause.ts).
+    timerRef.current=setInterval(()=>{ if(isConnectionLost()) return; setTimeLeft(prev=>{ if(prev<=1){ clearInterval(timerRef.current!); if(securityConfig.autoSubmitOnTimeout!==false) void handleTimeUpRef.current(); return 0; } return prev-1; }); },1000);
   };
 
 const handleTimeUp = async () => {

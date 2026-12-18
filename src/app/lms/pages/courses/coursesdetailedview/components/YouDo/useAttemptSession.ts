@@ -36,7 +36,9 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { API_BASE_URL } from "@/lib/http";
+import { getSocket } from "@/apiServices/socketClient";
 import { getToken, SESSION_KEYS } from "@/lib/session";
+import { isConnectionLost, setConnectionLost } from "./connectionPause";
 import { AUTH_LOST_EVENT, TOKEN_REFRESHED_EVENT, ensureFreshToken, holdAuthRedirect, tokenUserId } from "@/lib/tokenKeeper";
 import { enqueue, count as queueCount, flush as queueFlush, dropAll, newClientEventId, type PendingAnswer } from "./attemptStorage";
 import NotStartedScreen from "./NotStartedScreen";
@@ -186,6 +188,8 @@ const SUBMIT_ANSWER = "/courses/answers/submit";
 const REQUEST_RESUME = "/courses/attempt/request-resume";
 const HEARTBEAT = "/courses/attempt/heartbeat";
 const BEAT_MS = 15000;
+/** While the connection is lost: how often to try the server again. */
+const LOST_PROBE_MS = 3000;
 
 async function jsonFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken() || (typeof window !== "undefined" ? window.localStorage.getItem("token") : "") || "";
@@ -368,8 +372,10 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   useEffect(() => {
     if (attempt?.remainingSeconds != null) {
       setTimeLeftSeconds(attempt.remainingSeconds);
-      // Tick down every second while the student is between submits.
+      // Tick down every second while the student is between submits; stand
+      // still while the connection is lost (the server's clock stops too).
       const id = window.setInterval(() => {
+        if (isConnectionLost()) return;
         setTimeLeftSeconds((prev) => (prev == null ? prev : Math.max(0, prev - 1)));
       }, 1000);
       return () => window.clearInterval(id);
@@ -391,18 +397,30 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   // Every 15 s while the attempt is active, and once more as the page goes
   // away (keepalive), so a closed test stops using time where it closed. The
   // reply's remaining time keeps the countdown on the server's figure.
+  //
+  // It also tells the page when the connection is lost (connectionPause.ts):
+  // the browser going offline, or a beat that gets no answer at all. Then
+  // every timer on the page stands still and the page is covered, and the
+  // beat tries again every 3 s; the first one that gets through lifts it and
+  // sets the countdown to the server's figure. 18 Dec 2026.
   const beatable = !!attempt?.id && attempt?.status === "active" && !requiresApproval && !notStarted;
   useEffect(() => {
     if (!enabled || !beatable || !exerciseId) return;
     let stopped = false;
+    let lastTry = Date.now();
+    let inFlight = false;
     const beat = async () => {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (inFlight) return;
+      lastTry = Date.now();
+      if (typeof navigator !== "undefined" && navigator.onLine === false) { setConnectionLost(true); return; }
+      inFlight = true;
       try {
         const resp = await jsonFetch<{ remainingSeconds?: number | null; attemptStatus?: AttemptStatus; terminationReason?: TerminationReason }>(HEARTBEAT, {
           method: "PATCH",
           body: JSON.stringify({ exerciseId }),
         });
         if (stopped) return;
+        setConnectionLost(false);
         // Ended on the server (time up, a security limit, a trainer, another
         // tab): the pages watch attempt.status and close the test.
         if (resp?.attemptStatus && resp.attemptStatus !== "active") {
@@ -415,12 +433,31 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
           setTimeLeftSeconds(Math.max(0, Math.floor(resp.remainingSeconds)));
         }
       } catch (err: any) {
+        if (stopped) return;
         // The login ran out: ask for it again now, not at the next answer.
-        if (!stopped && err?.status === 401) setAuthLost(true);
+        if (err?.status === 401) setAuthLost(true);
+        // No answer at all (network down, server unreachable): the timers
+        // stand still until a beat gets through. A server error is an answer.
+        else if (err?.status == null) setConnectionLost(true);
         /* otherwise the next beat tries again */
+      } finally {
+        inFlight = false;
       }
     };
-    const id = window.setInterval(() => { void beat(); }, BEAT_MS);
+    const id = window.setInterval(() => {
+      if (Date.now() - lastTry >= (isConnectionLost() ? LOST_PROBE_MS : BEAT_MS) - 250) void beat();
+    }, 1000);
+    const onOffline = () => setConnectionLost(true);
+    const onOnline = () => { void beat(); };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) setConnectionLost(true);
+    // The live socket dropping is often the first sign: try the server now.
+    const socket = getSocket();
+    const onSocketDrop = () => { if (!stopped) window.setTimeout(() => { if (!stopped) void beat(); }, 1500); };
+    const onSocketBack = () => { if (!stopped && isConnectionLost()) void beat(); };
+    socket.on("disconnect", onSocketDrop);
+    socket.on("connect", onSocketBack);
     const onHide = () => {
       try {
         const token = getToken() || window.localStorage.getItem("token") || "";
@@ -437,6 +474,11 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       stopped = true;
       window.clearInterval(id);
       window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+      socket.off("disconnect", onSocketDrop);
+      socket.off("connect", onSocketBack);
+      setConnectionLost(false);
     };
   }, [enabled, beatable, exerciseId, setAuthLost]);
 

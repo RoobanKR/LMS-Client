@@ -25,7 +25,7 @@ import type {
   AsmtStatus, CardMenuItem, ModuleAssessmentCardData, StudentAction, StudentButtonKey,
 } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
 import { openStudentReview, reviewOpensAtMs } from "./studentReview/reviewData"
-import { STUDENT_VIEW_ALL, studentReviewAccess, type StudentView } from "./lib/studentView"
+import { STUDENT_VIEW_ALL, studentReviewAccess, studentReviewOf, type StudentView } from "./lib/studentView"
 import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
@@ -185,8 +185,9 @@ interface ExercisesProps {
   onCardStart?: (exercise: Exercise) => void
   /**
    * Course Setup › Student view. A submitted test offers View Result only
-   * with View grade, and ⋮ › Review my answers only with Review code answer;
-   * with neither it shows just "Submitted".
+   * with View grade (and the exercise's own Show the View Result button), and
+   * ⋮ › Review my answers only with Review code answer; with neither it
+   * shows just "Submitted".
    */
   studentView?: StudentView
 }
@@ -1724,9 +1725,14 @@ export default function Assessments({
       : ''
 
     let student: StudentAction
-    // A course that hides marks: "Submitted" with nothing to open (Retake /
-    // Retest still beside it while one can start).
-    if (isCompleted || submittedEarlier) student = { kind: studentView.viewGrade ? 'result' : 'submitted', again: isCompleted && startable ? againLabel : undefined }
+    // View Result only when the exercise ticks it (Student Answer Review ›
+    // Show the View Result button, 18 Dec 2026) and the course shows marks;
+    // otherwise "Submitted" with nothing to open (Retake / Retest still beside
+    // it while one can start; ⋮ › Review my answers as the exercise allows).
+    if (isCompleted || submittedEarlier) {
+      const viewResult = studentView.viewGrade && studentReviewOf(exercise).viewResult
+      student = { kind: viewResult ? 'result' : 'submitted', again: isCompleted && startable ? againLabel : undefined }
+    }
     else if (resume) student = { kind: 'resume', hint: resumeHint || undefined }
     // Before the server's list has loaded (or on a server without it), what
     // this browser remembers.

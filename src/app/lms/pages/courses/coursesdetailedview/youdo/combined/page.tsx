@@ -15,6 +15,7 @@ import FrontendCompiler from '@/app/lms/pages/courses/coursesdetailedview/compon
 import DbQueryEditor from '@/app/lms/pages/courses/coursesdetailedview/components/YouDo/db-queryEditor';
 import { useAttemptSession } from '@/app/lms/pages/courses/coursesdetailedview/components/YouDo/useAttemptSession';
 import ConnectionStatusBanner from "../../components/YouDo/ConnectionStatusBanner";
+import { isConnectionLost } from "../../components/YouDo/connectionPause";
 import { API_ORIGIN } from '@/lib/apiBase'
 
 // ── Embedded wrappers (CSS transform traps position:fixed children) ──────────
@@ -110,6 +111,8 @@ const CombinedExercise = () => {
           if (dur > 0) {
             setTimeLeft(dur * 60);
             timerRef.current = setInterval(() => {
+              // Stands still while the connection is lost (connectionPause.ts).
+              if (isConnectionLost()) return;
               setTimeLeft(prev => {
                 if (prev <= 1) { clearInterval(timerRef.current!); return 0; }
                 return prev - 1;

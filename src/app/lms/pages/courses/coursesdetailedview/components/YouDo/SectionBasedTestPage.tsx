@@ -20,6 +20,7 @@ import { useFaceProctor } from "./useFaceProctor"
 import { toast } from "react-toastify"
 import { useExamLiveEmitter } from "../useExamLiveEmitter"
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
+import { isConnectionLost } from "./connectionPause";
 
 // ─── EmbeddedMCQ ──────────────────────────────────────────────────────────────
 // MCQ's root div is position:fixed / inset:0.  A CSS transform on a parent
@@ -525,7 +526,8 @@ export default function SectionBasedTestPage({
     if (secs <= 0) return
     if (sectionResume && sectionResume.index === activeSectionIndex) secs = Math.max(1, secs - sectionResume.used)
     setSectionTimeLeft(secs)
-    const iv = setInterval(() => setSectionTimeLeft(p => Math.max(0, p - 1)), 1000)
+    // Both timers stand still while the connection is lost (connectionPause.ts).
+    const iv = setInterval(() => { if (!isConnectionLost()) setSectionTimeLeft(p => Math.max(0, p - 1)) }, 1000)
     return () => clearInterval(iv)
   }, [activeSectionIndex, hasSectionDurations, sectionResume]) // eslint-disable-line
 
@@ -555,7 +557,7 @@ export default function SectionBasedTestPage({
     const secs = (exercise.exerciseInformation?.totalDuration ?? 0) * 60
     if (secs <= 0) return
     setTotalTimeLeft(secs)
-    const iv = setInterval(() => setTotalTimeLeft(p => Math.max(0, p - 1)), 1000)
+    const iv = setInterval(() => { if (!isConnectionLost()) setTotalTimeLeft(p => Math.max(0, p - 1)) }, 1000)
     return () => clearInterval(iv)
   }, [hasSectionDurations]) // eslint-disable-line
 

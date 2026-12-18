@@ -166,8 +166,15 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
     return () => release(id);
   }
 
-  const onOffline = () => logTestActivity(id, { type: "offline" });
-  const onOnline = () => { logTestActivity(id, { type: "online" }); void flush(); };
+  // "Network back" says how long it was off.
+  let offAt: number | null = null;
+  const onOffline = () => { offAt ??= Date.now(); logTestActivity(id, { type: "offline" }); };
+  const onOnline = () => {
+    const seconds = offAt != null ? Math.round((Date.now() - offAt) / 1000) : undefined;
+    offAt = null;
+    logTestActivity(id, { type: "online", seconds });
+    void flush();
+  };
   const onVisible = () => {
     if (document.hidden) return;
     const at = leftAt.get(id);

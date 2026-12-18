@@ -8,16 +8,75 @@
 //   online + queue empty        → invisible (default; nothing to say).
 //   syncing / queue has items   → thin blue strip: "Syncing your last N…".
 //   offline                     → persistent orange strip.
+//   connection lost (connectionPause.ts) → a cover over the whole test: the
+//                                  timer is paused and nothing can be worked
+//                                  on until the connection is back, which
+//                                  lifts it by itself (18 Dec 2026).
 //   unauthorized (login ran out) → "log in again" dialog over the test
 //                                  (SessionExpiredDialog), whatever offlineOnly says.
 //
 // Rendered by the attempt page as a sibling of the exam content; positioned
 // fixed at top so the exam layout doesn't reshuffle when the banner appears.
 
-import React from "react";
-import { CloudOff, Loader2, CheckCircle2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { CloudOff, Loader2, CheckCircle2, WifiOff } from "lucide-react";
 import { NetStatus } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/useAttemptSession";
 import SessionExpiredDialog from "./SessionExpiredDialog";
+import { useConnectionLostSince } from "./connectionPause";
+
+const awayClock = (seconds: number) => {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+};
+
+// The connection is lost: the timer stands still, so the test is covered
+// until it is back (answers already typed stay as they are underneath).
+function OfflineCover({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const at = new Date(since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="offline-cover-title"
+      style={{
+        position: "fixed", inset: 0, zIndex: 10000,
+        background: "rgba(15, 23, 42, 0.72)", backdropFilter: "blur(3px)",
+        display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+      }}
+    >
+      <div style={{
+        width: "100%", maxWidth: 420, background: "#fff", borderRadius: 14, padding: "24px 24px 20px",
+        boxShadow: "0 20px 50px rgba(0,0,0,0.3)", textAlign: "center", fontFamily: "inherit",
+      }}>
+        <div style={{
+          width: 52, height: 52, borderRadius: "50%", background: "#fee2e2", color: "#b91c1c",
+          display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px",
+        }}>
+          <WifiOff size={26} />
+        </div>
+        <h2 id="offline-cover-title" style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#111827" }}>You are offline</h2>
+        <p style={{ margin: "8px 0 0", fontSize: 13.5, lineHeight: 1.5, color: "#374151" }}>
+          The timer is <b>paused</b> and your answers are kept on this system. The test carries on
+          by itself, with the time you had left, as soon as the connection is back. Don&apos;t close this page.
+        </p>
+        <div style={{
+          margin: "14px auto 0", display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 12px",
+          borderRadius: 999, background: "#f3f4f6", fontSize: 12.5, fontWeight: 600, color: "#4b5563",
+        }}>
+          <Loader2 size={14} className="animate-spin" />
+          <span>Offline since {at} · {awayClock((now - since) / 1000)}</span>
+        </div>
+        <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "#6b7280" }}>Trying to reconnect…</p>
+      </div>
+    </div>
+  );
+}
 
 interface Props {
   netStatus: NetStatus;
@@ -28,9 +87,12 @@ interface Props {
 }
 
 export default function ConnectionStatusBanner({ netStatus, queueCount, offlineOnly = false }: Props) {
+  const lostSince = useConnectionLostSince();
   // The server refused the login: nothing can be saved until the student logs
   // in again. The answers stay queued on this device meanwhile.
   if (netStatus === "unauthorized") return <SessionExpiredDialog />;
+  // No connection: the timer is paused, so the test waits under a cover.
+  if (lostSince != null) return <OfflineCover since={lostSince} />;
 
   // Priority: offline first (user needs to know NOW), then syncing (only
   // meaningful when the queue is non-empty), else invisible.

@@ -60,6 +60,7 @@ import {
 import { useAssessmentSecurity, normalizeSecurityConfig } from './useAssessmentSecurity';
 import { useFaceProctor } from './useFaceProctor';
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
+import { isConnectionLost } from "./connectionPause";
 import { API_ORIGIN } from '@/lib/apiBase'
 
 // Dynamic imports
@@ -1932,6 +1933,8 @@ console.log('Project utilities available at window.projectUtils');`,
     if (!hasStarted || !activeSecurity.timerEnabled || !timeLeft) return;
 
     const timer = setInterval(() => {
+      // Stands still while the connection is lost (connectionPause.ts).
+      if (isConnectionLost()) return;
       setTimeLeft(p => {
         if (p !== null && p <= 0) {
           clearInterval(timer);

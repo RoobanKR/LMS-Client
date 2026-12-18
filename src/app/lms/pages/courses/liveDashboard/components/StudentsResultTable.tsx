@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
-  Zap, CircleCheck, ArrowLeftRight, X, Lock, AlertTriangle, History, Monitor,
+  Zap, CircleCheck, ArrowLeftRight, X, Lock, AlertTriangle, History, Monitor, WifiOff,
 } from "lucide-react";
 
 import type { StudentProgress } from "../types/liveDashboard.types";
@@ -386,9 +386,28 @@ function SecurityBadge({
   );
 }
 
-function TestStatusPill({ status, closedByWindow, endedBySecurity }: { status: string; closedByWindow?: boolean; endedBySecurity?: boolean }) {
-  const s = COMPLETION_STYLES[status] || COMPLETION_STYLES["not-started"];
+// A test under way whose page the server has no signal from (network down,
+// the system switched off): its clock is paused (Server
+// utils/liveDashboardSocket.js) and the row says Offline at once.
+const isOfflineNow = (s: StudentProgress) => s.attemptStatus === "active" && s.isOnline === false;
+
+function OfflineMark({ since }: { since?: string }) {
   return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-1.5 py-px text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200"
+      title={`Offline${since && since !== "—" ? ` since ${since}` : ""}: no signal from the test (the network is down, the system switched off or the test was closed). The timer is paused, and the test carries on with the time left when they are back. Not handed in.`}
+    >
+      <WifiOff size={10} strokeWidth={2.4} aria-hidden="true" />
+      Offline
+    </span>
+  );
+}
+
+function TestStatusPill({ status, closedByWindow, endedBySecurity, offline, offlineSince }: {
+  status: string; closedByWindow?: boolean; endedBySecurity?: boolean; offline?: boolean; offlineSince?: string;
+}) {
+  const s = COMPLETION_STYLES[status] || COMPLETION_STYLES["not-started"];
+  const pill = (
     <span
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${s.bg} ${s.text}`}
       // Same "Completed" as a real submit, but the trainer can still tell
@@ -401,6 +420,13 @@ function TestStatusPill({ status, closedByWindow, endedBySecurity }: { status: s
         ? <CircleCheck size={12} strokeWidth={2.4} aria-hidden="true" />
         : <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} aria-hidden="true" />}
       {s.label}
+    </span>
+  );
+  if (!(offline && status === "started")) return pill;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {pill}
+      <OfflineMark since={offlineSince} />
     </span>
   );
 }
@@ -579,6 +605,7 @@ function TimerCell({ student, nowMs }: { student: StudentProgress; nowMs: number
     );
   }
   const timedLeft = t.timed && t.remaining != null;
+  const offline = isOfflineNow(student);
   const value = timedLeft ? formatClock(t.remaining as number) : t.elapsed != null ? formatClock(t.elapsed) : "—";
   const color = t.mode === "paused"
     ? "text-gray-500"
@@ -590,14 +617,19 @@ function TimerCell({ student, nowMs }: { student: StudentProgress; nowMs: number
     <div
       className="leading-tight"
       title={t.mode === "paused"
-        ? "The test is closed — the learner's clock is paused until they open it again"
+        ? offline
+          ? "No signal from the test (network down, the system switched off or the test closed) — the learner's clock is paused until they are back"
+          : "The test is closed — the learner's clock is paused until they open it again"
         : timedLeft ? "Time left on the learner's clock" : "Time used (no time limit)"}
     >
       <div className={`flex items-center gap-1.5 text-[14px] font-bold tabular-nums ${color}`}>
         {t.mode === "running" && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-current" aria-hidden="true" />}
         <span>{value}</span>
         {t.mode === "paused" && (
-          <span className="rounded bg-gray-100 px-1 py-px text-[9.5px] font-semibold uppercase tracking-wide text-gray-500">Paused</span>
+          // Red while offline; the status column says Offline beside it.
+          <span className={`rounded px-1 py-px text-[9.5px] font-semibold uppercase tracking-wide ${offline ? "bg-rose-50 text-rose-600" : "bg-gray-100 text-gray-500"}`}>
+            Paused
+          </span>
         )}
         {!timedLeft && <span className="text-[9.5px] font-medium text-gray-500">used</span>}
       </div>
@@ -1114,7 +1146,10 @@ export default function StudentsResultTable({
                       </td>
                     )}
                     <td className="w-[130px] px-3 py-1.5">
-                      <TestStatusPill status={status} closedByWindow={s.closedByWindow} endedBySecurity={s.attemptStatus === "terminated"} />
+                      <TestStatusPill
+                        status={status} closedByWindow={s.closedByWindow} endedBySecurity={s.attemptStatus === "terminated"}
+                        offline={isOfflineNow(s)} offlineSince={s.lastActivity}
+                      />
                     </td>
                     {graded && (<>
                     <td className="w-[108px] px-3 py-1.5 text-right">

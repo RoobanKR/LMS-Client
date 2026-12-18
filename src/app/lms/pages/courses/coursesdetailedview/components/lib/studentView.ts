@@ -40,15 +40,24 @@ export interface ExerciseStudentReview {
   showMarks: boolean
   /** Only without showAnswers: each question's mark and the total. */
   marksOnly: boolean
+  /** The View Result button on the submitted test (its result page); off
+   *  unless ticked. Course Setup › Student view › View grade still has to
+   *  be on. 18 Dec 2026. */
+  viewResult: boolean
 }
 
-export const STUDENT_REVIEW_NONE: ExerciseStudentReview = { showAnswers: false, showMarks: false, marksOnly: false }
+export const STUDENT_REVIEW_NONE: ExerciseStudentReview = { showAnswers: false, showMarks: false, marksOnly: false, viewResult: false }
 
 /** A stored or typed setting, made consistent (the two never both hold). */
 export function readStudentReview(raw: unknown): ExerciseStudentReview {
   const s = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof ExerciseStudentReview, unknown>>
   const showAnswers = s.showAnswers === true
-  return { showAnswers, showMarks: showAnswers && s.showMarks === true, marksOnly: !showAnswers && s.marksOnly === true }
+  return {
+    showAnswers,
+    showMarks: showAnswers && s.showMarks === true,
+    marksOnly: !showAnswers && s.marksOnly === true,
+    viewResult: s.viewResult === true,
+  }
 }
 
 /** The setting saved on an exercise. */
