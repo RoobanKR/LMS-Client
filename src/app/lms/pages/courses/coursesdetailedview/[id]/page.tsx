@@ -3249,6 +3249,7 @@ const getExercisesForActivity = (): any[] => {
                                 key={String(selectedExercise?._id || '')}
                                 exerciseId={selectedExercise?._id}
                                 enabled={selectedMethod !== 'i-do'}
+                                context={{ courseId: String(courseId || ''), category: selectedMethod === 'you-do' ? 'You_Do' : 'We_Do', subcategory: selectedActivity || '' }}
                                 onBack={() => { setSelectedExercise(null); refreshCourseData() }}
                               >
                               {selectedExercise?.programmingSettings?.selectedModule === 'Core Programming' && (

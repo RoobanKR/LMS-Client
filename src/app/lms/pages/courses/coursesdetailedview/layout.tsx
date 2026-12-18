@@ -25,10 +25,19 @@ function GuardedRoute({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
   const mode = segments.includes("instructions") ? "check" : "claim";
+  // Where the test lives, as the URL gives it: the server reads the test's
+  // rules from it when it decides the test is already over.
+  const context = {
+    courseId: params.get("courseId"),
+    category: params.get("category") || (segments[0] === "youdo" ? "You_Do" : null),
+    subcategory: params.get("subcategory"),
+    nodeId: params.get("nodeId"),
+    nodeType: params.get("nodeType"),
+  };
   // Keyed, so moving from the instructions to the test (or to another test)
   // starts a fresh decision before the new page mounts.
   return (
-    <OneSystemGuard key={`${mode}:${exerciseId}`} exerciseId={exerciseId} mode={mode}>
+    <OneSystemGuard key={`${mode}:${exerciseId}`} exerciseId={exerciseId} mode={mode} context={context}>
       {children}
     </OneSystemGuard>
   );

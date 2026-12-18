@@ -490,14 +490,22 @@ export default function MockMultiFileTest({
     if (attempt.timeLeftSeconds <= 0 && sec.autoSubmitOnTimeout !== false) void autoSubmit(TIME_UP);
   }, [running, attempt.hasTimer, attempt.timeLeftSeconds, sec.autoSubmitOnTimeout, autoSubmit]);
 
-  // The server closed the attempt (its expiry sweep, or a security limit
-  // this page's own count missed) → end here too, with the server's reason.
+  // The attempt as it was when this page opened it: true active, false
+  // already handed in or ended (on this or another system). Read once.
+  const attemptStatus = attempt.attempt?.status;
+  const [openedActive, setOpenedActive] = useState<boolean | null>(null);
+  if (attemptStatus && openedActive === null) setOpenedActive(attemptStatus === "active");
+  const closedAtOpen = openedActive === false;
+
+  // The server closed the attempt while it was open here (its expiry sweep,
+  // or a security limit this page's own count missed) → end here too, with
+  // the server's reason. An attempt that was already closed when the page
+  // opened is never handed in a second time: the page says it is over.
   const serverEndText = attempt.attempt?.terminationReason === "timer" ? TIME_UP : serverEndMessage(attempt.attempt);
   useEffect(() => {
-    const st = attempt.attempt?.status;
-    if (!running || !st || st === "active") return;
-    void autoSubmit(st === "terminated" ? serverEndText : TIME_UP);
-  }, [running, attempt.attempt?.status, serverEndText, autoSubmit]);
+    if (!running || openedActive !== true || !attemptStatus || attemptStatus === "active") return;
+    void autoSubmit(attemptStatus === "terminated" ? serverEndText : TIME_UP);
+  }, [running, openedActive, attemptStatus, serverEndText, autoSubmit]);
 
   // A hand-in that has not reached the server tries again by itself: every
   // 15 s, as soon as the connection is back, and right after the student logs
@@ -609,12 +617,17 @@ export default function MockMultiFileTest({
     );
   }
 
-  if (phase === "blocked") {
+  if (phase === "blocked" || (closedAtOpen && phase !== "ended")) {
+    const ended = attemptStatus === "terminated" && attempt.attempt?.terminationReason === "security";
+    const text = phase === "blocked" ? blockedText
+      : ended
+        ? (mock ? "This attempt has ended. Take the mock test again with Retest on the assessment list." : "This test has ended for you.")
+        : (mock ? "You have already submitted this mock test. Take it again with Retest on the assessment list." : "You have already submitted this test.");
     return screen(
       <>
         <Lock size={30} style={{ color: "#F97316", margin: "0 auto 12px" }} />
         <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>{testName}</h3>
-        <p style={{ fontSize: 13, color: "#475467", marginTop: 8, lineHeight: 1.6 }}>{blockedText}</p>
+        <p style={{ fontSize: 13, color: "#475467", marginTop: 8, lineHeight: 1.6 }}>{text}</p>
         <button type="button" onClick={() => onExit({ submitted: false })} style={{ marginTop: 16, padding: "10px 18px", borderRadius: 6, border: "none", background: "#F97316", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
           Back to assessments
         </button>
