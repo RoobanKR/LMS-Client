@@ -177,6 +177,8 @@ export const programCalendarApi = {
         queryKey: ['programCalendar', courseId, phase, group],
         queryFn: () => fetchProgramCalendarView(courseId, phase, adoptLegacy, group),
         enabled: !!courseId,
+        // Asked again on every visit. The Program Calendar page opens only on
+        // that answer, so with a longer staleTime it would wait for nothing.
         staleTime: 0,
         refetchOnMount: true,
         refetchOnWindowFocus: false,

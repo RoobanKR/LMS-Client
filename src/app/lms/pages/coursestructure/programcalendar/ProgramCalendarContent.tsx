@@ -14,6 +14,7 @@ import {
     ChevronLeft, ChevronRight, Rows3, Maximize2, Minimize2, RotateCcw,
     MousePointerClick, ArrowDown, ArrowUp, Layers,
 } from 'lucide-react'
+import { EmptyState } from '@/app/lms/shared/ui/EmptyState'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
@@ -717,6 +718,9 @@ function ProgramCalendarScreen(
     const [sessionDirty, setSessionDirty] = useState(false)
     const [holidayDirty, setHolidayDirty] = useState(false)
     const [dataLoaded,  setDataLoaded]  = useState(false)
+    // The server's calendar (or its "none saved yet") is on screen. Unlike
+    // dataLoaded, Reset Calendar does not clear it.
+    const [calendarOpened, setCalendarOpened] = useState(false)
     const [resetConfirm, setResetConfirm] = useState(false)
     const [holidayName, setHolidayName] = useState('')
     const [holidayDate, setHolidayDate] = useState('')
@@ -868,7 +872,7 @@ function ProgramCalendarScreen(
     // and a course created moments ago may not be in the cached copy — so a miss
     // falls back to fetching that one course by id. Arriving here from Course
     // Setup depends on this.
-    const { data: courseById } = useQuery({
+    const { data: courseById, isLoading: courseByIdLoading } = useQuery({
         ...courseStructureApi.getById(courseId || ''),
         enabled: Boolean(courseId) && !courseFromList && !isCoursesLoading,
     })
@@ -972,7 +976,11 @@ function ProgramCalendarScreen(
     )
 
     // ── Persist / restore program calendar config ──
-    const { data: calendarView, isSuccess: calendarFetched, isError: calendarFetchFailed } = useQuery({
+    const {
+        data: calendarView, isSuccess: calendarFetched, isError: calendarFetchFailed,
+        // False while all there is to go by is an earlier visit's copy or error.
+        isFetchedAfterMount: calendarAnswered, isFetching: calendarFetching, refetch: refetchCalendar,
+    } = useQuery({
         ...programCalendarApi.getByCourse(courseId || '', currentPhase, isFirstPhase, calendarGroup),
         enabled: !!courseId && !!token && phasesReady,
     })
@@ -1055,9 +1063,13 @@ function ProgramCalendarScreen(
     }, [instituteHolidaysFetched, clientHolidaysFetched, instituteHolidayCal, clientHolidayCal, clientScopeId])
 
     // ── Restore saved data from MongoDB on first load ──
+    // Only from an answer that came after this screen opened. Every save sends
+    // the whole calendar back, so working from an older copy would undo what
+    // someone else saved meanwhile. The same goes for a failed load: taken as
+    // an empty calendar, the next save would write that over the stored one.
     useEffect(() => {
         if (dataLoaded) return
-        if (!calendarFetched && !calendarFetchFailed) return  // still loading
+        if (!calendarAnswered || !calendarFetched) return
         const d = savedCalendar as any
         // If a saved record exists, use its sessions as-is (even if sessions=[]).
         // When there is NO saved record, start with an empty session list.
@@ -1080,9 +1092,10 @@ function ProgramCalendarScreen(
                 }))
                 .filter(p => p.blockKey && p.hours > 0))
         setDataLoaded(true)
+        setCalendarOpened(true)
         setSessionDirty(false)
         setHolidayDirty(false)
-    }, [calendarFetched, calendarFetchFailed]) // eslint-disable-line react-hooks/exhaustive-deps
+    }, [calendarAnswered, calendarFetched]) // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Auto-start the guided tour on first visit (no start date, not dismissed) ──
     useEffect(() => {
@@ -2133,9 +2146,18 @@ function ProgramCalendarScreen(
 
     const dayGenRows = scheduleByDate
 
+    // Nothing to show or to edit before the server's calendar is in: a skeleton
+    // while it is on its way, a way to try again when it did not come.
+    const calendarUnavailable = !calendarOpened && (
+        (calendarAnswered && calendarFetchFailed) || (phasesUnknown && reportMetadataError)
+    )
+    const calendarOnItsWay = !calendarOpened && !calendarUnavailable && (
+        courseByIdLoading || (Boolean(course) && (phasesReady || batchHierarchyLoading || reportMetadataLoading))
+    )
+
     // Skeleton mirroring the page chrome (breadcrumb, tab strip, config card)
     // rather than a lone spinner.
-    if (isCoursesLoading) return (
+    if (isCoursesLoading || calendarOnItsWay) return (
         <Shell embedded={embedded}>
             <div className="min-h-screen px-3 sm:px-6 py-5 md:px-8 space-y-4">
                 <div className="h-3.5 w-80 animate-pulse rounded-md bg-ink-100" />
@@ -2148,6 +2170,27 @@ function ProgramCalendarScreen(
                     <div className="h-10 w-full animate-pulse rounded-md bg-ink-100" />
                     <div className="h-10 w-full animate-pulse rounded-md bg-ink-100" />
                     <div className="h-10 w-2/3 animate-pulse rounded-md bg-ink-100" />
+                </div>
+            </div>
+        </Shell>
+    )
+
+    if (calendarUnavailable) return (
+        <Shell embedded={embedded}>
+            <div role="alert" className="flex min-h-[60vh] items-center justify-center px-3 sm:px-6">
+                <div className="w-full max-w-md rounded-xl border border-hairline bg-surface shadow-xs">
+                    <EmptyState
+                        icon={AlertCircle}
+                        title="Couldn't load this calendar"
+                        message="Nothing was changed. Check your connection and try again."
+                        primaryAction={
+                            <button type="button" disabled={calendarFetching}
+                                onClick={() => { if (calendarFetchFailed) refetchCalendar(); else refetchReportMetadata() }}
+                                className="inline-flex items-center h-9 px-3.5 rounded-control bg-brand-strong text-white text-sm font-semibold hover:bg-brand-800 transition-colors disabled:opacity-60">
+                                {calendarFetching ? 'Trying again…' : 'Try again'}
+                            </button>
+                        }
+                    />
                 </div>
             </div>
         </Shell>

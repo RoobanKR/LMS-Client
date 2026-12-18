@@ -154,6 +154,10 @@ const NON_PERSISTED_KEYS = new Set<string>([
   // copy saved before the marks were given, so the console sat on 0 for a
   // learner the Live Dashboard showed at 71.
   "reviewSubmission",
+  // A course's saved Program Calendar. Its page only works from the server's
+  // own answer (see the restore effect there), so a copy kept here for up to
+  // 24 h would never be used.
+  "programCalendar",
 ]);
 
 /** Hard ceiling on a single re-admitted entry (see `isReadmittedEntry`). A
