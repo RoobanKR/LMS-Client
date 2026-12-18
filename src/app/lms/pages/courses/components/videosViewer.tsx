@@ -1308,7 +1308,7 @@ export default function VideoViewer({
   // ── Exercises at moments of the video (Course Setup → Video → Exercise):
   // right-click → Add / Manage Exercise at that moment, or the bar's button at
   // the current time; blue marks on the timeline and a blinking badge while
-  // playback is at one. Students get it in a code editor pop-up there
+  // playback is at one. Students get it in a small practice window there
   // (video-player.tsx). Stored at whole seconds.
   const exTarget = {
     apiBaseUrl, entityType, entityId, tabType: tabType || "", subcategory: subcategory || "",

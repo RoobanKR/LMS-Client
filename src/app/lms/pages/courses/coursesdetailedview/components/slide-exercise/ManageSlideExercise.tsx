@@ -6,9 +6,11 @@
 //   Core Programming → ProgrammingQuestionForm (Python / Java / C …)
 //   Frontend         → FrontendQuestionForm (HTML / CSS / JavaScript …)
 //   Database         → DatabaseQuestionForm (SQL / MongoDB)
-// No question limit. "Preview as student" opens the exact pop-up a student
-// gets (nothing is stored from it).
-import React, { useMemo, useRef, useState } from "react"
+// No question limit. "Preview as student" opens the exact window a student
+// gets (nothing is counted from it). Students only press Run there, so what
+// comes back is how many of them attended: shown for the exercise and per
+// question.
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import { X, Plus, Pencil, Trash2, Eye, Code2, Loader2 } from "lucide-react"
 import {
@@ -60,6 +62,14 @@ export default function ManageSlideExercise({
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
+
+  // The viewer read its exercises when the file opened; students may have
+  // attended since.
+  const attended = existing?.attended
+  useEffect(() => {
+    if (existing) onChanged()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const persist = async (next: any[], nextTitle = title) => {
     setSaving(true)
@@ -125,7 +135,7 @@ export default function ManageSlideExercise({
   const removeAll = async () => {
     if (!questions.length) { onClose(); return }
     const what = word === "Video" ? `the exercise at ${place}` : `this ${word.toLowerCase()}'s exercise`
-    if (!window.confirm(`Remove ${what} and its ${questions.length} question(s)? Student attempts stay saved.`)) return
+    if (!window.confirm(`Remove ${what} and its ${questions.length} question(s)?`)) return
     if (await persist([])) onClose()
   }
 
@@ -158,7 +168,7 @@ export default function ManageSlideExercise({
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 700, color: "#17181b" }}>{questions.length ? "Manage Exercise" : "Add Exercise"} · {place}</div>
-              <div style={{ fontSize: 12, color: "#6b6f76" }}>Students get it in a code editor pop-up {placeWhere(word, position)}. Practice — not graded; every submit is kept.</div>
+              <div style={{ fontSize: 12, color: "#6b6f76" }}>Students get it in a small window {placeWhere(word, position)}: they write code and press Run. No submit, no marks — only who attended is counted.</div>
             </div>
             <button type="button" onClick={onClose} disabled={saving} aria-label="Close"
               style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "#f5f5f4", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -208,7 +218,14 @@ export default function ManageSlideExercise({
             {/* Questions */}
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontSize: 12, fontWeight: 600, color: "#45484f" }}>Questions ({questions.length})</span>
+                <span style={{ fontSize: 12, fontWeight: 600, color: "#45484f" }}>
+                  Questions ({questions.length})
+                  {attended && questions.length > 0 && (
+                    <span style={{ fontWeight: 500, color: attended.students ? "#166534" : "#6b6f76" }}>
+                      {" "}· {attended.students ? `${attended.students} student${attended.students === 1 ? "" : "s"} attended` : "no student has attended yet"}
+                    </span>
+                  )}
+                </span>
                 {saving && <span style={{ fontSize: 12, color: "#6b6f76", display: "inline-flex", alignItems: "center", gap: 6 }}><Loader2 size={13} className="animate-spin" /> Saving…</span>}
               </div>
               {questions.length === 0 ? (
@@ -218,14 +235,16 @@ export default function ManageSlideExercise({
               ) : (
                 <div style={{ border: "1px solid #eae9e5", borderRadius: 10, overflow: "hidden" }}>
                   {questions.map((q, i) => {
-                    const tcs = Array.isArray(q.testCases) ? q.testCases.length : 0
+                    // Test cases are optional; the form keeps an empty first one
+                    const tcs = (Array.isArray(q.testCases) ? q.testCases : []).filter((t: any) => String(t?.input || t?.expectedOutput || "").trim()).length
+                    const came = attended?.byQuestion?.[String(q._id)] || 0
                     return (
                       <div key={String(q._id || i)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderTop: i ? "1px solid #f1f0ec" : "none" }}>
                         <span style={{ width: 24, height: 24, borderRadius: 6, background: "#f5f5f4", fontSize: 12, fontWeight: 700, color: "#45484f", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{i + 1}</span>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 600, color: "#17181b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{plainTitle(q) || "Untitled question"}</div>
                           <div style={{ fontSize: 11, color: "#8a8e95" }}>
-                            {[q.difficulty && String(q.difficulty).replace(/^./, (c: string) => c.toUpperCase()), tcs ? `${tcs} test case${tcs === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ") || MODULE_LABEL[module]}
+                            {[q.difficulty && String(q.difficulty).replace(/^./, (c: string) => c.toUpperCase()), tcs ? `${tcs} test case${tcs === 1 ? "" : "s"}` : null, came ? `${came} attended` : null].filter(Boolean).join(" · ") || MODULE_LABEL[module]}
                           </div>
                         </div>
                         <button type="button" title="Edit" onClick={() => setForm({ initial: q })} disabled={saving}
@@ -282,11 +301,6 @@ export default function ManageSlideExercise({
           exercise={studentExercise}
           word={word}
           apiBaseUrl={target.apiBaseUrl}
-          courseId={target.courseId}
-          entityId={target.entityId}
-          entityType={target.entityType}
-          subcategory={target.subcategory}
-          hierarchy={hierarchy}
           trainerPreview
           onClose={() => setPreview(false)}
         />

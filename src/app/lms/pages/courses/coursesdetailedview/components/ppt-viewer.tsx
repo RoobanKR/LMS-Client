@@ -626,7 +626,7 @@ export default function PPTViewer({
   const [mcqEditSlide, setMcqEditSlide] = useState<number | null>(null)
 
   // ── Slide exercises: the trainer adds / manages them (right-click or the
-  // badge); a student gets the slide's exercise in a code editor pop-up after
+  // badge); a student gets the slide's exercise in a small practice window after
   // the slide (on moving on from it), and a blinking button opens it any time.
   const exTarget = {
     apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath, fileId,
@@ -1318,17 +1318,12 @@ export default function PPTViewer({
             onClose={() => { setExerciseEditSlide(null); reloadExercises() }}
           />
         )}
-        {/* Student: the slide's exercise in the student's editor for its module */}
+        {/* Student: the slide's exercise, a small window over the slide */}
         {!teacherMode && openExercise && (
           <SlideExercisePopup
             exercise={openExercise}
             word="Slide"
             apiBaseUrl={apiBaseUrl}
-            courseId={courseId}
-            entityId={entityId}
-            entityType={entityType}
-            subcategory={subcategory}
-            hierarchy={hierarchy}
             onAttempt={reloadExercises}
             onClose={() => setOpenExercise(null)}
           />

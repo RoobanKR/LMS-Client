@@ -3,9 +3,9 @@
 // Slide exercises: coding questions a trainer puts on one PPT slide, one PDF /
 // Word page or one moment of a video (Server:
 // controllers/courses/slideExerciseController.js). The trainer adds
-// them from the viewer's right-click menu; a student meets them in a pop-up
-// with the student's own editor for the exercise's module, and every submit
-// is kept as an attempt.
+// them from the viewer's right-click menu; a student meets them in a small
+// window (SlideExercisePopup) to write code and press Run. Nothing is
+// submitted or marked: the server only counts who ran which question.
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { getToken } from "@/lib/session"
 
@@ -43,8 +43,10 @@ export interface SlideExercise {
   module: SlideModule
   languages: string[]
   questions: any[]
-  // Student: their attempts per question id
+  // Student: what they have done, per question id — a question that is here is attended
   myAttempts?: Record<string, SlideAttemptSummary>
+  // Trainer: how many students have attended it, in all and per question id
+  attended?: { students: number; byQuestion: Record<string, number> }
 }
 
 /** Where the file sits — the same keys the file MCQs use. */
@@ -118,28 +120,17 @@ export async function deleteSlideExercise(apiBaseUrl: string, id: string): Promi
   }
 }
 
-/** Run tests / Submit for a Core Programming question — judged on the server. */
-export function judgeSlideQuestion(apiBaseUrl: string, exerciseId: string, body: any): Promise<Response> {
-  return fetch(`${apiBaseUrl}/slide-exercises/item/${exerciseId}/judge`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...auth() },
-    body: JSON.stringify(body),
-  })
-}
-
-/** Store a submit the browser checked itself (SQL, web pages). */
-export async function recordSlideAttempt(apiBaseUrl: string, exerciseId: string, body: any): Promise<{ attemptNo?: number } | null> {
+/** The student pressed Run on a question: they attended it. The code is not sent. */
+export async function recordSlideRun(apiBaseUrl: string, exerciseId: string, questionId: string, language: string): Promise<boolean> {
   try {
     const res = await fetch(`${apiBaseUrl}/slide-exercises/item/${exerciseId}/attempt`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...auth() },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ questionId, language, status: "ran" }),
     })
-    if (!res.ok) return null
-    const json = await res.json()
-    return json?.data?.attempt ?? null
+    return res.ok
   } catch {
-    return null
+    return false
   }
 }
 
@@ -187,9 +178,10 @@ export function modulesFor(cfg?: ConfiguredLanguages | null): { module: SlideMod
 
 export const questionTypeOf = (m: SlideModule) => (m === "Frontend" ? "frontend" : m === "Database" ? "database" : "programming")
 
-/** The slide exercise in the shape the exercise forms and the student editors
- *  read: a practice (non-graded) exercise of one module, test-case checked,
- *  multi-file editor for Core Programming, no question limit. */
+/** The slide exercise in the shape the exercise forms read: a practice
+ *  (non-graded) exercise of one module, no question limit. Nothing is checked,
+ *  so its questions need no test cases ("manual"); the visible ones are the
+ *  examples a student sees. */
 export function asEditorExercise(ex: { _id?: string; title: string; module: SlideModule; languages: string[]; questions: any[] }) {
   const langs = ex.languages?.length ? ex.languages : DEFAULT_LANGUAGES[ex.module]
   return {
@@ -205,7 +197,7 @@ export function asEditorExercise(ex: { _id?: string; title: string; module: Slid
         compilerFileMode: "multiple",
       },
     },
-    evaluationMethod: { method: "testcase" },
+    evaluationMethod: { method: "manual" },
     isGraded: false,
     questionBehavior: { attemptLimitEnabled: false, maxAttempts: 0 },
     securitySettings: {},

@@ -417,7 +417,7 @@ export default function WordViewer({
   // ── MCQs and exercises on a page (as the PDF viewer has them)
   // Student: a page's quiz pops up after the page — when the student first
   // moves on from it (the answers are kept with the file's progress), then the
-  // page's exercise opens in the student's code editor; a blinking button on
+  // page's exercise opens in a small practice window; a blinking button on
   // the page opens it any time. Trainer (teacherMode): right-click a page → Add / Edit MCQ, Add /
   // Manage Exercise; blinking badges mark a page that has some.
   const getMcqPage = (q: any): number => {
@@ -1000,17 +1000,12 @@ export default function WordViewer({
             onClose={() => { setExerciseEditPage(null); reloadExercises() }}
           />
         )}
-        {/* Student: the page's exercise in the student's editor for its module */}
+        {/* Student: the page's exercise, a small window over the page */}
         {!teacherMode && openExercise && (
           <SlideExercisePopup
             exercise={openExercise}
             word="Page"
             apiBaseUrl={apiBaseUrl}
-            courseId={courseId}
-            entityId={entityId}
-            entityType={entityType}
-            subcategory={subcategory}
-            hierarchy={hierarchy}
             onAttempt={reloadExercises}
             onClose={() => setOpenExercise(null)}
           />

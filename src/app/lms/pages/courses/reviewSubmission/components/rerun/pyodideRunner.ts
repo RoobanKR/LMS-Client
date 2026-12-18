@@ -185,10 +185,10 @@ function runWorker(code: string, cb: RunCallbacks, files: PyFile[], options: Int
     const message = String(err.message || err)
     // KeyboardInterrupt (Stop) and SystemExit (exit(), sys.exit()) also escape
     // Pyodide's event loop as an uncaught error, yet the worker still ends the
-    // run itself right after and reports the program's files — wait for that.
-    // Only recognisable here: inside the worker the CDN-loaded Pyodide's error
-    // reads just "Script error.".
-    if (options.collectOutputs && /\b(KeyboardInterrupt|SystemExit)\b/.test(message)) {
+    // run itself right after (the program's files, then "done") — wait for
+    // that. Pyodide comes from a CDN, so inside the worker, and here too in
+    // some browsers, its error reads just "Script error.".
+    if (/\b(KeyboardInterrupt|SystemExit)\b|^Script error\.?$/.test(message)) {
       err.preventDefault()
       if (!killTimer) killAfter(STOP_GRACE_MS, `Worker error: ${message}`)
       return

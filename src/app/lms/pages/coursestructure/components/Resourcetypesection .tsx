@@ -35,7 +35,7 @@ interface FileResource {
   viewer?: PptViewer;
   // PPT / PDF — what the trainer may add by right-clicking a slide / page:
   // MCQ (a quiz pop-up; on unless turned off) and Exercise (coding questions
-  // in the course's languages, solved in a code editor pop-up; off by default)
+  // in the course's languages, tried in a small pop-up with Run; off by default)
   mcq?: boolean;
   exercise?: boolean;
 }

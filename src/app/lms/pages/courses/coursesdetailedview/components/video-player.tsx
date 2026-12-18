@@ -297,7 +297,7 @@ export default function VideoPlayer({
   const lastTimeRef = useRef(0)
 
   // ── Exercises at moments of the video: when playback reaches one, the
-  // video pauses and the exercise opens in the student's code editor (after a
+  // video pauses and the exercise opens in a small practice window (after a
   // quiz at the same moment); a blinking button reopens the last one passed.
   const exTarget = {
     apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "",
@@ -1408,17 +1408,12 @@ export default function VideoPlayer({
         />
       )}
 
-      {/* The exercise at this moment, in the student's editor for its module */}
+      {/* The exercise at this moment, a small window over the video */}
       {openExercise && (
         <SlideExercisePopup
           exercise={openExercise}
           word="Video"
           apiBaseUrl={apiBaseUrl}
-          courseId={courseId}
-          entityId={entityId}
-          entityType={entityType}
-          subcategory={subcategory}
-          hierarchy={hierarchy}
           onAttempt={reloadExercises}
           onClose={closeExercise}
         />

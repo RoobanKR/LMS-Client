@@ -599,7 +599,7 @@ export default function PDFViewer({
   const [livePage, setLivePage] = useState<number | null>(null)
 
   // ── Page exercises: the trainer adds / manages them (right-click or the
-  // badge); a student gets the page's exercise in a code editor pop-up after
+  // badge); a student gets the page's exercise in a small practice window after
   // the page (on moving on from it), and a blinking button opens it any time.
   const exTarget = {
     apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "",
@@ -1389,17 +1389,12 @@ export default function PDFViewer({
             onClose={() => { setExerciseEditPage(null); reloadExercises() }}
           />
         )}
-        {/* Student: the page's exercise in the student's editor for its module */}
+        {/* Student: the page's exercise, a small window over the page */}
         {!teacherMode && openExercise && (
           <SlideExercisePopup
             exercise={openExercise}
             word="Page"
             apiBaseUrl={apiBaseUrl}
-            courseId={courseId}
-            entityId={entityId}
-            entityType={entityType}
-            subcategory={subcategory}
-            hierarchy={hierarchy}
             onAttempt={reloadExercises}
             onClose={() => setOpenExercise(null)}
           />
