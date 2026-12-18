@@ -6,12 +6,12 @@ import {
   X, Code, Plus, Trash2, Save, Loader2, Loader, Check, AlertCircle,
   Eye, BookOpen, Clock, Database, Target, Award, CloudUpload,
   CheckCircle2, ArrowRight, Zap, Edit2, Info, Layers,
-  ChevronLeft, ChevronRight, Flag, Sparkles, ChevronDown, ChevronUp,
+  ChevronLeft, ChevronRight, Sparkles, ChevronDown, ChevronUp,
   AlertTriangle, ArrowLeftRight, FileText, Settings, BarChart3,
   GraduationCap, Hash, Image, Play, Bold, Italic, Underline,
 
 
-  ChevronDown as ChevronDownIcon,
+  ChevronDown as ChevronDownIcon, Eraser,
 
   Library
 } from 'lucide-react';
@@ -3056,113 +3056,92 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
           );
         })()}
 
-        {/* ── HEADER ── */}
-      <div className={authorStyles.header} style={{ background: 'var(--lms-bg-white)', borderBottom: '1.5px solid var(--lms-border)', padding: '10px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
-  <div className="max-sm:flex-wrap max-sm:!gap-2" style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}>
-    {/* Logo mark + graduation-cap icon removed 2026-08-30 per user request —
-        the breadcrumb now owns the entire left side of the header. */}
+        {/* ── HEADER ROW 1: breadcrumb + close ── */}
+        <div className={authorStyles.crumbBar}>
+          {/* Earlier crumbs lead back up the hierarchy. The editor is an
+              overlay on the page it was opened from, so a crumb runs the same
+              guarded close as X (unsaved-changes check first). */}
+          <QuestionFormBreadcrumb variant="bar" onNavigate={handleCloseRequest}
+            hierarchyData={hierarchyData} tabType={tabType} subcategory={subcategory} subcategoryLabel={subcategoryLabel}
+            exerciseName={exerciseName} actionLabel={actionLabel} questionLabel={questionLabel} />
+          <button type="button" onClick={handleCloseRequest} className={authorStyles.closeBtn}
+            aria-label="Close question editor" title="Close">
+            <X size={20} />
+          </button>
+        </div>
 
-    {/* Edit mode indicators */}
-    {isCurrentPreExisting && !isEditMode && !isEditing && (
-      <button onClick={handleEditClick}
-        className="lms-btn lms-btn-ghost-orange"
-        style={{ padding: '5px 12px', fontSize: 12 }}>
-        <Edit2 size={12} /> Edit Exercise
-      </button>
-    )}
-    {/* Breadcrumb wrapper — flex: 1 with min-width: 0 lets it shrink to fit
-        the header row; the crumbs inside shorten with "…" rather than scroll,
-        so the rail stays one line with no scrollbar. */}
-    <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
-      <QuestionFormBreadcrumb hierarchyData={hierarchyData} tabType={tabType} subcategory={subcategory} subcategoryLabel={subcategoryLabel} exerciseName={exerciseName} actionLabel={actionLabel} questionLabel={questionLabel} />
-    </div>
-  </div>
+        {/* ── HEADER ROW 2: exercise title + actions ── */}
+        <div className={authorStyles.titleBar}>
+          <h1 className={authorStyles.exerciseTitle} title={exerciseName || undefined}>
+            {exerciseName || 'Untitled exercise'}
+          </h1>
+          <div className={authorStyles.headerActions}>
+            {!isGeneral && (
+              <div className={authorStyles.headerLevel}>
+                <label htmlFor="prog-question-difficulty">Difficulty</label>
+                {/* Colours follow the current level (DS palette in constants.ts) */}
+                <span className={authorStyles.levelSelectWrap}
+                  style={{ '--lvl-bg': s.bg, '--lvl-border': s.border, '--lvl-text': s.text } as React.CSSProperties}>
+                  <select id="prog-question-difficulty" aria-label="Switch difficulty" className={authorStyles.levelSelect}
+                    value={currentDiff}
+                    onChange={e => {
+                      const d = e.target.value as Diff;
+                      if (d === currentDiff) return;
+                      setDiffSwitchTarget(d);
+                    }}>
+                    {/* Every difficulty is listed so the teacher can see the shape
+                        of the exercise at a glance. Levels this exercise did not
+                        configure stay in the list but are DISABLED and say so —
+                        silently omitting them made it look like the dropdown was
+                        broken ("where did Medium go?"). */}
+                    {(['easy', 'medium', 'hard'] as Diff[]).map(d => {
+                      if (!getConfiguredDiffs().includes(d)) {
+                        return (
+                          <option key={d} value={d} disabled>
+                            {d.charAt(0).toUpperCase() + d.slice(1)} — not configured
+                          </option>
+                        );
+                      }
+                      const quota = getQuotaForDiff(d);
+                      const rem = getRemainingSlots(d);
+                      const used = quota - rem;
+                      return <option key={d} value={d}>{d.charAt(0).toUpperCase() + d.slice(1)} ({used}/{quota}){rem <= 0 && d !== currentDiff ? ' ✓' : ''}</option>;
+                    })}
+                  </select>
+                  <ChevronDownIcon size={16} className={authorStyles.levelChevron} aria-hidden="true" />
+                </span>
+              </div>
+            )}
 
-  {!isGeneral && <div className={authorStyles.headerLevel}><span>Difficulty</span>              <select aria-label="Switch difficulty"
-                value={currentDiff}
-                onChange={e => {
-                  const d = e.target.value as Diff;
-                  if (d === currentDiff) return;
-                  // Show dialog only when current question is a new unsaved question with data
-                  const cq = flowQuestions[currentIndex];
-                  setDiffSwitchTarget(d);
-                }}
-                style={{
-                  fontFamily: 'var(--lms-font)',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  border: `2px solid ${s.border}`,
-                  borderRadius: 'var(--lms-radius-md)',
-                  padding: '6px 32px 6px 12px',
-                  cursor: 'pointer',
-                  outline: 'none',
-                  background: s.bg,
-                  color: s.text,
-                  width: '100%',
-                  appearance: 'none'
-                }}>
-                {/* Every difficulty is listed so the teacher can see the shape
-                    of the exercise at a glance. Levels this exercise did not
-                    configure stay in the list but are DISABLED and say so —
-                    silently omitting them made it look like the dropdown was
-                    broken ("where did Medium go?"). */}
-                {(['easy', 'medium', 'hard'] as Diff[]).map(d => {
-                  if (!getConfiguredDiffs().includes(d)) {
-                    return (
-                      <option key={d} value={d} disabled>
-                        {d.charAt(0).toUpperCase() + d.slice(1)} — not configured
-                      </option>
-                    );
-                  }
-                  const quota = getQuotaForDiff(d);
-                  const rem = getRemainingSlots(d);
-                  const used = quota - rem;
-                  return <option key={d} value={d}>{d.charAt(0).toUpperCase() + d.slice(1)} ({used}/{quota}){rem <= 0 && d !== currentDiff ? ' ✓' : ''}</option>;
-                })}
-              </select></div>}
-  <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, marginLeft: 12 }}>
-    
-    {/* Preview button */}
-    {(() => {
-      const dbCount = getDbQuestionsForDiff().length;
-      const flowSavedCount = flowQuestions.filter(q => !!(q._id || q.isSaved || q.isPreExisting)).length;
-      const savedCount = Math.max(dbCount, flowSavedCount);
-      return savedCount > 0 && (
-        <button onClick={() => setShowPreview(true)} className="lms-btn lms-btn-ghost-violet" style={{ marginRight: 8 }}>
-          <Eye size={12} /> Preview
-          <span style={{ background: 'var(--lms-violet)', color: 'white', fontSize: 9, fontWeight: 700, padding: '2px 6px', borderRadius: 20 }}>
-            {savedCount}
-          </span>
-        </button>
-      );
-    })()}
+            {/* Preview — the saved questions, with their count */}
+            {(() => {
+              const dbCount = getDbQuestionsForDiff().length;
+              const flowSavedCount = flowQuestions.filter(q => !!(q._id || q.isSaved || q.isPreExisting)).length;
+              const savedCount = Math.max(dbCount, flowSavedCount);
+              return savedCount > 0 && (
+                <button type="button" onClick={() => setShowPreview(true)} className={`${authorStyles.hdrBtn} ${authorStyles.hdrBtnViolet}`}
+                  title={`Preview ${savedCount} saved question${savedCount === 1 ? '' : 's'}`}>
+                  <Eye size={15} /> Preview
+                  <span className={authorStyles.countBadge}>{savedCount}</span>
+                </button>
+              );
+            })()}
 
-    {/* ADD QUESTION VIA DROPDOWN BUTTON */}
-    <div ref={addDropdownRef} className="relative" style={{ marginRight: 8 }} onClick={e => e.stopPropagation()}>
-      <button
-        onClick={() => setShowAddDropdown(v => !v)}
-        className="inline-flex items-center justify-between gap-2"
-        style={{ 
-          minWidth: 150, 
-          height: 32, 
-          padding: '0 10px', 
-          borderRadius: 8, 
-          border: '1.5px solid #e4e4ed', 
-          background: '#fff', 
-          color: '#1a1a2e', 
-          fontSize: 12.5, 
-          fontWeight: 600, 
-          fontFamily: 'var(--lms-font)', 
-          cursor: 'pointer' 
-        }}
-      >
-        Add Question via
-        <ChevronDownIcon className="h-3.5 w-3.5 opacity-60" />
-      </button>
+            {/* ADD QUESTION VIA DROPDOWN BUTTON */}
+            <div ref={addDropdownRef} className={authorStyles.addVia} onClick={e => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setShowAddDropdown(v => !v)}
+                className={`${authorStyles.hdrBtn} ${authorStyles.addViaBtn}`}
+                aria-expanded={showAddDropdown}
+              >
+                Add Question via
+                <ChevronDownIcon size={16} aria-hidden="true" style={{ opacity: 0.6, transition: 'transform .15s', transform: showAddDropdown ? 'rotate(180deg)' : 'none' }} />
+              </button>
       
       {showAddDropdown && (
         <div
-          className="absolute top-full right-0 mt-1.5 z-[9999] overflow-hidden"
+          className={`absolute top-full right-0 mt-1.5 z-[9999] overflow-hidden ${authorStyles.addViaMenu}`}
           style={{ 
             width: 286, 
             background: '#fff', 
@@ -3362,21 +3341,16 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
           }}
         />
       )}
-    </div>
+            </div>
 
-    {/* Edit Exercise button */}
-    {onEditExercise && (
-      <button onClick={handleEditExerciseClick} className="lms-btn lms-btn-ghost-orange" style={{ marginRight: 8 }}>
-        <Settings size={12} /> Edit Exercise
-      </button>
-    )}
-
-    {/* Close button */}
-    <button onClick={handleCloseRequest} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer', color: 'var(--lms-danger)', transition: 'all 0.15s' }}>
-      <X size={15} />
-    </button>
-  </div>
-</div>
+            {/* Edit Exercise — opens the exercise settings (asks first) */}
+            {onEditExercise && (
+              <button type="button" onClick={handleEditExerciseClick} className={`${authorStyles.hdrBtn} ${authorStyles.hdrBtnOrange}`}>
+                <Settings size={15} /> Edit Exercise
+              </button>
+            )}
+          </div>
+        </div>
 
         {/* ── BODY ── */}
         <div className={authorStyles.body} style={{ display: 'flex', flex: '1 1 0', minHeight: 0, overflow: 'hidden' }}>
@@ -3384,56 +3358,37 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
           {/* ── MAIN FORM ── */}
           <div className={authorStyles.editor} style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', background: 'var(--lms-bg-white)' }}>
 
-            {/* Sticky Toolbar */}
-            <div ref={stickyToolbarRef} style={{
-              flex: '0 0 auto',
-              minHeight: 108,
-              zIndex: 10,
-              background: 'var(--lms-bg-white)',
-              paddingTop: 8,
-              paddingBottom: 8,
-              marginTop: -8,
-
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-                {/* Q# badge */}
-                <div style={{
-                  width: 28, height: 28, borderRadius: 8,
-                  background: isCurrentPreExisting ? 'var(--lms-success)' : 'var(--lms-orange)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: 'white', fontSize: 12, fontWeight: 800,
-                  fontFamily: 'var(--lms-font)', flexShrink: 0,
-                  boxShadow: `0 2px 8px ${isCurrentPreExisting ? 'rgba(22,163,74,0.25)' : 'var(--lms-orange-glow)'}`,
-                }}>
-                  {globalQuestionNumber}
+            {/* ── Question header + tabs — stay in place while the form scrolls ── */}
+            <div ref={stickyToolbarRef} className={authorStyles.editorTop}>
+              <div className={authorStyles.qHeader}>
+                <div className={authorStyles.qHeadLeft}>
+                  {/* Number badge: green = saved question, orange = new */}
+                  <span className={authorStyles.qBadge} data-status={isCurrentPreExisting ? 'saved' : 'new'} aria-hidden="true">
+                    {globalQuestionNumber}
+                  </span>
+                  <h2 className={authorStyles.qTitle}>
+                    Question {globalQuestionNumber}{totalSlots > 0 ? ` of ${Math.max(totalSlots, globalQuestionNumber)}` : ''}
+                  </h2>
+                  {/* Saved question opened read-only → switch it to editing */}
+                  {isCurrentPreExisting && !isEditMode && !isEditing && (
+                    <button type="button" onClick={handleEditClick}
+                      className={`${authorStyles.hdrBtn} ${authorStyles.hdrBtnOrange} ${authorStyles.hdrBtnSm}`}>
+                      <Edit2 size={13} /> Edit question
+                    </button>
+                  )}
                 </div>
 
-
-                {/* Question link mode is toggled from a simple button inside
-                    the Question details panel — the toolbar stays uncluttered
-                    so the eye lands on the score input, not on an extra pill. */}
-
-                <div style={{ flex: 1 }} />
-
-                {/* Score — graded: editable/fixed input; non-graded: label only */}
+                {/* Marks — graded: editable or fixed input; non-graded: label only */}
                 {!exerciseIsGraded && (
-                  <div style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0,
-                    padding: '4px 10px', borderRadius: 8,
-                    border: '1.5px solid var(--lms-border)',
-                    background: 'var(--lms-bg-surface)',
-                  }}>
-                    <Award size={12} style={{ color: 'var(--lms-text-muted)', flexShrink: 0 }} />
-                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)', whiteSpace: 'nowrap' }}>Non-graded</span>
-                  </div>
+                  <span className={authorStyles.nonGraded}>
+                    <Award size={13} aria-hidden="true" /> Non-graded
+                  </span>
                 )}
                 {exerciseIsGraded && (
-                  <span ref={scoreSectionRef} style={{
-                    display: 'inline',
-                    whiteSpace: 'nowrap'
-                  }}>
-
+                  <span ref={scoreSectionRef} className={authorStyles.marks}>
+                    <label htmlFor="prog-question-marks" className={authorStyles.marksLabel}>Marks</label>
                     <input
+                      id="prog-question-marks"
                       type="text"
                       inputMode="numeric"
                       value={(() => {
@@ -3452,43 +3407,15 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                       }}
                       onBlur={handleScoreBlur}
                       disabled={isGeneral || !isScoreEditable(currentDiff) || isFormDisabled}
-                      style={{
-                        width: 120,
-                        background: 'transparent',
-                        border: 'none',
-                        outline: 'none',
-                        fontSize: 'inherit',
-                        fontWeight: 400,
-                        color: errs.score && touched.has('score') ? 'var(--lms-danger)' : 'var(--lms-text-main)',
-                        fontFamily: 'var(--lms-font)',
-                        textAlign: 'left',
-                        padding: '0 0 2px 0',
-                        margin: 0,
-                        borderBottom: '1.5px solid #333',
-                        lineHeight: 'inherit',
-                        cursor: (isGeneral || !isScoreEditable(currentDiff) || isFormDisabled) ? 'not-allowed' : 'text',
-                        borderRadius: 0,
-                      }}
+                      aria-invalid={!!(errs.score && touched.has('score'))}
+                      className={`${authorStyles.marksInput}${errs.score && touched.has('score') ? ` ${authorStyles.marksInputErr}` : ''}`}
                     />
                     {(!isScoreEditable(currentDiff) || isGeneral) && (
-                      <span style={{
-                        fontSize: 10,
-                        fontWeight: 700,
-                        fontFamily: 'var(--lms-font)',
-                        padding: '1px 6px',
-                        borderRadius: 20,
-                        background: 'var(--lms-bg-surface2)',
-                        color: 'var(--lms-text-muted)',
-                        border: '1px solid var(--lms-border)',
-                        marginLeft: 6,
-                        verticalAlign: 'middle'
-                      }}>Fixed</span>
+                      <span className={authorStyles.fixedBadge}>Fixed</span>
                     )}
                   </span>
                 )}
               </div>
-
-              {/* Problem Title label */}
 
             <div className={authorStyles.tabs} role="tablist" aria-label="Question authoring steps">
               {[
@@ -4205,6 +4132,108 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                 spacer is just a soft finish before that padding kicks in. */}
             <div style={{ height: 8 }} />
             </div>{/* end scrollable tab content */}
+
+            {/* ── ACTION BAR — bottom row of the editor card, always on screen ── */}
+            <div className={authorStyles.footer}>
+              {isSaving && (
+                <div className={authorStyles.saveStatus} role="status" aria-live="polite">
+                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                  <span>{saveMessage || 'Saving…'}</span>
+                  <span className={authorStyles.saveBar}><span style={{ width: `${saveProgress}%` }} /></span>
+                </div>
+              )}
+
+              {/* 1 · Back / Next move between questions (not form tabs) */}
+              <div className={authorStyles.footerGroup} role="group" aria-label="Question navigation">
+                {/* On phones the words hide (arrows only) so the bar keeps to two rows */}
+                <button type="button" className={`${authorStyles.actBtn} ${authorStyles.actNeutral} ${authorStyles.navBtn}`} disabled={isSaving || currentIndex <= 0}
+                  aria-label="Back" title="Previous question"
+                  onClick={handlePrevious}><ChevronLeft size={16} aria-hidden="true" /> <span className={authorStyles.navLabel}>Back</span></button>
+                <button type="button" className={`${authorStyles.actBtn} ${authorStyles.actNeutral} ${authorStyles.navBtn}`} disabled={isSaving || currentIndex >= flowQuestions.length - 1}
+                  aria-label="Next" title="Next question"
+                  onClick={handleNextQuestion}><span className={authorStyles.navLabel}>Next</span> <ChevronRight size={16} aria-hidden="true" /></button>
+              </div>
+
+              <span className={authorStyles.footerDivider} aria-hidden="true" />
+
+              {/* 2 · Save / Save & Continue / Update & Finish (+ Request Approve) */}
+              <div className={authorStyles.footerGroup} role="group" aria-label="Save">
+                <button type="button" onClick={handleSave} disabled={isSaving} className={`${authorStyles.actBtn} ${authorStyles.actNeutral}`}>
+                  {isSaving ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}
+                  Save
+                </button>
+
+                {(() => {
+                  const currentQ = flowQuestions[currentIndex];
+                  const isSaved = !!(getServerId(currentQ) || currentQ?.isSaved || currentQ?.isPreExisting);
+                  const isFinish = isLastQuestion;
+                  const hasChanges = hasUnsavedFormChanges;
+
+                  let label: string;
+                  if (!isSaved) {
+                    label = isFinish ? 'Save & Finish' : 'Save & Continue';
+                  } else if (isFinish) {
+                    label = hasChanges ? 'Update & Finish' : 'Finish';
+                  } else {
+                    label = 'Update & Continue';
+                  }
+
+                  const isGreen = isFinish;
+
+                  return (
+                    <button
+                      type="button"
+                      onClick={isFinish && pendingImportIdxs(currentIndex).length > 0 ? handleSaveAllAndFinish : handleSaveAndContinue}
+                      disabled={isSaving}
+                      title={isFinish && pendingImportIdxs(currentIndex).length > 0
+                        ? `Saves this and the ${pendingImportIdxs(currentIndex).length} other imported question${pendingImportIdxs(currentIndex).length === 1 ? '' : 's'}`
+                        : undefined}
+                      className={`${authorStyles.actBtn} ${isGreen ? authorStyles.actPrimaryGreen : authorStyles.actPrimaryOrange}`}>
+                      {isSaving
+                        ? <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                        : isGreen ? <CheckCircle2 size={15} aria-hidden="true" /> : <Zap size={15} aria-hidden="true" />}
+                      {label}
+                      {!isGreen && <ArrowRight size={14} aria-hidden="true" />}
+                    </button>
+                  );
+                })()}
+
+                {/* Request Approve — only when this question has an open query */}
+                {(() => {
+                  const ap = approval || initialData?.approval || null;
+                  const ctx = approvalContext || deriveApprovalContext(initialData, exerciseData, tabType);
+                  if (!ap || !ctx) return null;
+                  return (
+                    <RequestApproveButton approval={ap} context={ctx} onResolved={onQueryResolved || onClose} />
+                  );
+                })()}
+              </div>
+
+              <span className={authorStyles.footerDivider} aria-hidden="true" />
+
+              {/* 3 · Delete (saved question only), Clear all (form has content), Mock, Close */}
+              <div className={authorStyles.footerGroup} role="group" aria-label="More actions">
+                {getServerId(flowQuestions[currentIndex]) && (
+                  <button type="button" onClick={() => setShowDeleteConfirm(true)} disabled={isSaving}
+                    className={`${authorStyles.actBtn} ${authorStyles.actDanger}`}>
+                    <Trash2 size={15} aria-hidden="true" /> Delete
+                  </button>
+                )}
+                {anyFormFieldHasContent && (
+                  <button type="button" onClick={() => setShowClearConfirm(true)} disabled={isSaving}
+                    className={`${authorStyles.actBtn} ${authorStyles.actWarning}`}>
+                    <Eraser size={15} aria-hidden="true" /> Clear all
+                  </button>
+                )}
+                <button type="button" onClick={() => setShowMockModal(true)} disabled={!isMockEnabled}
+                  className={`${authorStyles.actBtn} ${authorStyles.actViolet}`}>
+                  <Eye size={15} aria-hidden="true" /> Mock
+                </button>
+                <button type="button" onClick={handleCloseRequest} className={`${authorStyles.actBtn} ${authorStyles.actNeutral}`}>
+                  <X size={15} aria-hidden="true" /> Close
+                </button>
+              </div>
+            </div>
           </div>
 
           <QuestionAuthorOverview exercise={exerciseData.fullExerciseData || exerciseData}
@@ -4634,162 +4663,6 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
             </div>
           )}
         </div>
-        {/* ── FOOTER ── */}
-        {/* ── FOOTER ── */}
-        {/* ── FOOTER ── */}
-        <div className={authorStyles.footer} style={{ background: 'var(--lms-bg-white)', borderTop: '1.5px solid var(--lms-border)', padding: '12px 20px', display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 12, flexShrink: 0 }}>
-
-          {/* Left: saving indicator */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {isSaving && (
-              <>
-                <Loader2 size={13} style={{ color: 'var(--lms-orange)' }} className="animate-spin" />
-                <span style={{ fontFamily: 'var(--lms-font)', fontSize: 12, color: 'var(--lms-orange)' }}>{saveMessage || 'Saving…'}</span>
-                <div style={{ width: 80, height: 4, background: 'var(--lms-bg-surface2)', borderRadius: 2, overflow: 'hidden', marginLeft: 4 }}>
-                  <div style={{ height: '100%', background: 'var(--lms-orange)', borderRadius: 2, transition: 'width 0.3s', width: `${saveProgress}%` }} />
-                </div>
-              </>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {/* Back / Next move between questions (not form tabs). */}
-            <button type="button" className={authorStyles.stepNav} disabled={isSaving || currentIndex <= 0}
-              onClick={handlePrevious}><ChevronLeft size={14} /> Back</button>
-            <button type="button" className={authorStyles.stepNav} disabled={isSaving || currentIndex >= flowQuestions.length - 1}
-              onClick={handleNextQuestion}>Next <ChevronRight size={14} /></button>
-
-            {/* Save — always show */}
-            <button onClick={handleSave} disabled={isSaving}
-              className="lms-btn lms-btn-slate"
-              style={{ opacity: isSaving ? 0.5 : 1, cursor: isSaving ? 'not-allowed' : 'pointer' }}>
-              {isSaving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-              Save
-            </button>
-
-            {/* Save & Continue / Finish */}
-            {(() => {
-              const currentQ = flowQuestions[currentIndex];
-              const isSaved = !!(getServerId(currentQ) || currentQ?.isSaved || currentQ?.isPreExisting);
-              const isFinish = isLastQuestion;
-              const hasChanges = hasUnsavedFormChanges;
-
-              let label: string;
-              if (!isSaved) {
-                label = isFinish ? 'Save & Finish' : 'Save & Continue';
-              } else if (isFinish) {
-                label = hasChanges ? 'Update & Finish' : 'Finish';
-              } else {
-                label = 'Update & Continue';
-              }
-
-              const isGreen = isFinish;
-
-              return (
-                <button
-                  onClick={isFinish && pendingImportIdxs(currentIndex).length > 0 ? handleSaveAllAndFinish : handleSaveAndContinue}
-                  disabled={isSaving}
-                  title={isFinish && pendingImportIdxs(currentIndex).length > 0
-                    ? `Saves this and the ${pendingImportIdxs(currentIndex).length} other imported question${pendingImportIdxs(currentIndex).length === 1 ? '' : 's'}`
-                    : undefined}
-                  className="lms-btn lms-btn-orange"
-                  style={{
-                    opacity: isSaving ? 0.6 : 1,
-                    cursor: isSaving ? 'not-allowed' : 'pointer',
-                    background: isGreen ? 'var(--lms-success)' : 'var(--lms-orange)',
-                    boxShadow: isGreen
-                      ? '0 2px 8px rgba(22,163,74,0.25)'
-                      : '0 2px 8px var(--lms-orange-glow)',
-                  }}>
-                  {isSaving
-                    ? <Loader2 size={13} className="animate-spin" />
-                    : isGreen ? <CheckCircle2 size={13} /> : <Zap size={13} />}
-                  {label}
-                  {isGreen ? <Flag size={11} /> : <ArrowRight size={11} />}
-                </button>
-              );
-            })()}
-
-            {/* Request Approve — only when this question has an open query */}
-            {(() => {
-              const ap = approval || initialData?.approval || null;
-              const ctx = approvalContext || deriveApprovalContext(initialData, exerciseData, tabType);
-              if (!ap || !ctx) return null;
-              return (
-                <RequestApproveButton approval={ap} context={ctx} onResolved={onQueryResolved || onClose} />
-              );
-            })()}
-
-            {/* Delete */}
-            {getServerId(flowQuestions[currentIndex]) && (
-              <button
-                onClick={() => setShowDeleteConfirm(true)}
-                disabled={isSaving}
-                className="lms-btn"
-                style={{
-                  background: 'var(--lms-danger-bg)',
-                  color: 'var(--lms-danger)',
-                  borderColor: 'var(--lms-danger-bdr)',
-                  opacity: isSaving ? 0.5 : 1,
-                  cursor: isSaving ? 'not-allowed' : 'pointer'
-                }}>
-                <Trash2 size={12} /> Delete
-              </button>
-            )}
-
-            {/* Clear */}
-            {anyFormFieldHasContent && (
-              <button
-                onClick={() => setShowClearConfirm(true)}
-                disabled={isSaving}
-                className="lms-btn"
-                style={{
-                  background: 'var(--lms-warning-bg)',
-                  color: 'var(--lms-warning)',
-                  borderColor: 'var(--lms-warning-bdr)',
-                  opacity: isSaving ? 0.5 : 1,
-                  cursor: isSaving ? 'not-allowed' : 'pointer'
-                }}>
-                <X size={12} /> Clear all
-              </button>
-            )}
-          </div>
-          {/* Right: Mock + Close */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end' }}>
-            <button
-              type="button"
-              onClick={() => setShowMockModal(true)}
-              disabled={!isMockEnabled}
-              style={{
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-                padding: '7px 14px', borderRadius: 'var(--lms-radius-md)', fontFamily: 'var(--lms-font)',
-                fontSize: 12, fontWeight: 600, cursor: isMockEnabled ? 'pointer' : 'not-allowed',
-                border: `1.5px solid ${isMockEnabled ? 'var(--lms-violet-bdr)' : 'var(--lms-border)'}`,
-                background: isMockEnabled ? 'var(--lms-violet-bg)' : 'var(--lms-bg-surface)',
-                color: isMockEnabled ? 'var(--lms-violet)' : 'var(--lms-text-hint)',
-                transition: 'all 0.15s', opacity: isMockEnabled ? 1 : 0.55,
-              }}
-            >
-              <Eye size={13} /> Mock
-            </button>
-            <button
-              type="button"
-              onClick={handleCloseRequest}
-              style={{
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-                padding: '7px 14px', borderRadius: 'var(--lms-radius-md)', fontFamily: 'var(--lms-font)',
-                fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                border: '1.5px solid var(--lms-border)', background: 'var(--lms-bg-white)',
-                color: 'var(--lms-text-sec)', transition: 'all 0.15s',
-              }}
-            >
-              <X size={13} /> Close
-            </button>
-          </div>
-
-        </div>
-
-      
       {/* ── DIALOGS ── */}
       {/* Suppress the "All difficulties complete!" branch (see the student-
           copy for the full rationale): the popup was firing bogusly when

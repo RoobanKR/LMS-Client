@@ -84,7 +84,7 @@ export const ProgDescEditor: React.FC<{
       <style>{`.lms-desc-box:focus-within:not(.err){border-color:var(--lms-orange)!important;box-shadow:0 0 0 3px var(--lms-orange-light);}`}</style>
       {/* Toolbar — top strip inside the box */}
       {!disabled && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '6px 8px', borderBottom: '1px solid var(--lms-border)', background: 'var(--lms-bg-surface)' }}>
+        <div role="toolbar" aria-label="Description formatting" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', borderBottom: '1px solid var(--lms-border)', background: 'var(--lms-bg-surface)' }}>
           <button type="button" className="lms-fmt-btn" title="Bold"
             onMouseDown={e => { e.preventDefault(); applyFmt('bold'); }}
             style={{ fontWeight: 700, color: fmtState.bold ? 'var(--lms-orange)' : undefined, background: fmtState.bold ? 'rgba(255,107,53,0.08)' : undefined }}>
@@ -114,8 +114,12 @@ export const ProgDescEditor: React.FC<{
           </button>
         </div>
       )}
-      {/* Blocks */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '9px 12px' }}>
+      {/* Blocks — a long description scrolls inside the box (the toolbar
+          stays on top) instead of pushing the rest of the form away. The
+          column has its own div: directly under the height limit the flex
+          blocks would shrink and run over each other. */}
+      <div className="lms-sidebar-scroll" style={{ maxHeight: 'min(420px, 55vh)', overflowY: 'auto' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 14px' }}>
         {blocks.map((b) => {
           if (b.type === 'text') return (
             <div
@@ -156,6 +160,7 @@ export const ProgDescEditor: React.FC<{
           );
           return null;
         })}
+      </div>
       </div>
       {showImgModal && (
         <ProgImageUploadModal

@@ -12,6 +12,7 @@
 // on "what am I doing right now" first — matching the "you are here" idiom.
 
 import React from 'react';
+import styles from '../QuestionAuthor.module.css';
 
 const capFirst = (s: string) => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 
@@ -47,7 +48,16 @@ const Crumb: React.FC<{
 export const QuestionFormBreadcrumb: React.FC<{
   hierarchyData: any; tabType?: string; subcategory?: string; subcategoryLabel?: string;
   exerciseName?: string; actionLabel: string; questionLabel: string;
-}> = ({ hierarchyData, subcategoryLabel, exerciseName }) => {
+  /** 'bar' = the editor's own breadcrumb row (CSS-module look, current crumb
+   *  semibold, earlier crumbs clickable). 'default' = the compact rail the
+   *  Preview modal uses. */
+  variant?: 'default' | 'bar';
+  /** Earlier crumbs call this with their level ('course', 'module', …). The
+   *  editor is an overlay on the page it was opened from, so the editor
+   *  passes its guarded close (unsaved-changes check) — that is the way
+   *  back up the hierarchy. Without it the crumbs stay plain text. */
+  onNavigate?: (level: string) => void;
+}> = ({ hierarchyData, subcategoryLabel, exerciseName, variant = 'default', onNavigate }) => {
   const Sep = () => <li aria-hidden="true" style={{ flexShrink: 0 }}><span className="lms-breadcrumb-sep">/</span></li>;
 
   // Build the crumb rail. Order = wide → narrow scope:
@@ -64,6 +74,43 @@ export const QuestionFormBreadcrumb: React.FC<{
   if (hierarchyData?.topicName)     rail.push({ text: capFirst(hierarchyData.topicName),     tip: 'Topic',     maxWidth: 140 });
   if (hierarchyData?.subtopicName)  rail.push({ text: capFirst(hierarchyData.subtopicName),  tip: 'Subtopic',  maxWidth: 140 });
   if (subcategoryLabel)             rail.push({ text: capFirst(subcategoryLabel),            tip: 'Section',   maxWidth: 140 });
+
+  if (variant === 'bar') {
+    // Editor header row: the whole hierarchy on one line, "/" between crumbs.
+    // Crumbs shrink with "…" only when the row runs out of room (earlier
+    // crumbs first); the full name is in the tooltip. On phones the row
+    // scrolls sideways instead (CSS module).
+    const current = exerciseName ? capFirst(exerciseName) : '';
+    return (
+      <nav aria-label="Breadcrumb" className={styles.crumbs}>
+        <ol className={styles.crumbList}>
+          {rail.map((c, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && <li aria-hidden="true" className={styles.crumbSep}>/</li>}
+              <li className={styles.crumbItem}>
+                {onNavigate ? (
+                  <button type="button" className={styles.crumbLink} title={`${c.tip}: ${c.text} — closes the editor`}
+                    onClick={() => onNavigate(c.tip.toLowerCase())}>
+                    {c.text}
+                  </button>
+                ) : (
+                  <span className={styles.crumbText} title={`${c.tip}: ${c.text}`}>{c.text}</span>
+                )}
+              </li>
+            </React.Fragment>
+          ))}
+          {current && (
+            <>
+              {rail.length > 0 && <li aria-hidden="true" className={styles.crumbSep}>/</li>}
+              <li className={styles.crumbItemCurrent}>
+                <span className={styles.crumbCurrent} aria-current="page" title={current}>{current}</span>
+              </li>
+            </>
+          )}
+        </ol>
+      </nav>
+    );
+  }
 
   return (
     <nav aria-label="Breadcrumb" style={{ fontFamily: 'var(--lms-font)', minWidth: 0, overflow: 'hidden' }}>

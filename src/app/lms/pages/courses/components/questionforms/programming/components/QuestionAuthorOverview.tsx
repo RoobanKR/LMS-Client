@@ -1,26 +1,20 @@
-import React, { useState } from 'react';
-import { BarChart3, ChevronDown, ChevronRight, Clock3, FileText } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { BarChart3, ChevronDown, ChevronRight, ChevronUp, Clock3, FileText, Gauge } from 'lucide-react';
 import styles from '../QuestionAuthor.module.css';
 
-// A section header that can collapse its own body. Used by Exercise details
-// and Exercise overview so the panel stays compact until the trainer wants
-// the full snapshot.
-function CollapsibleHeader({ icon, title, sub, open, onToggle }: { icon: React.ReactNode; title: string; sub?: React.ReactNode; open: boolean; onToggle: () => void }) {
+// Card header that opens / closes its own body (Exercise details, Overall
+// questions overview). A real button, so Enter / Space and focus work.
+function CollapsibleHeader({ icon, title, sub, open, onToggle, controls }: {
+  icon: React.ReactNode; title: string; sub?: React.ReactNode; open: boolean; onToggle: () => void; controls: string;
+}) {
   return (
-    <header
-      role="button"
-      tabIndex={0}
-      aria-expanded={open}
-      onClick={onToggle}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }}
-      style={{ cursor: 'pointer', userSelect: 'none' }}
-    >
-      <span>{icon}</span>
-      <div><h3>{title}</h3>{sub && <p>{sub}</p>}</div>
-      <span style={{ marginLeft: 'auto', display: 'inline-flex', color: '#64748B' }} aria-hidden="true">
+    <button type="button" className={styles.cardHead} aria-expanded={open} aria-controls={controls} onClick={onToggle}>
+      <span className={styles.cardIcon} aria-hidden="true">{icon}</span>
+      <span className={styles.cardText}><span className={styles.cardTitle}>{title}</span>{sub && <span className={styles.cardSub}>{sub}</span>}</span>
+      <span className={styles.cardChevron} aria-hidden="true">
         {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
       </span>
-    </header>
+    </button>
   );
 }
 
@@ -42,36 +36,50 @@ export function QuestionAuthorOverview({
   const fmt = (n: number) => Number(n.toFixed(2));
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);
+  // Narrow screens only (CSS hides the toggle on desktop): the cards fold
+  // into one bar under the editor so the action bar stays on screen.
+  const [mobileOpen, setMobileOpen] = useState(false);
   const graded = exercise.isGraded !== false;
+  const uid = useId();
+  const detailsId = `${uid}-details`, overviewId = `${uid}-overview`, panelId = `${uid}-panel`;
+  const summaryText = isGeneral ? `${added} / ${total} created` : `${levelName} · ${levelAdded} / ${levelTotal} created`;
 
-  return <aside className={styles.overview} aria-label="Question overview">
+  return <aside id={panelId} className={styles.overview} aria-label="Question overview" data-open={mobileOpen ? 'true' : 'false'}
+    onKeyDown={e => { if (e.key === 'Escape' && mobileOpen) { e.stopPropagation(); setMobileOpen(false); } }}>
+    <button type="button" className={styles.overviewToggle} aria-expanded={mobileOpen} aria-controls={panelId}
+      onClick={() => setMobileOpen(v => !v)}>
+      <span>Question overview</span>
+      <span>{summaryText}</span>
+      {mobileOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronUp size={16} aria-hidden="true" />}
+    </button>
+
     {/* 1. Exercise details — collapsible, closed by default. */}
     <section className={styles.overviewCard}>
       <CollapsibleHeader icon={<FileText size={20} />} title="Exercise details"
-        sub="ID, type, duration and totals"
+        sub="ID, type, duration and totals" controls={detailsId}
         open={detailsOpen} onToggle={() => setDetailsOpen(v => !v)} />
       {detailsOpen && (
-        <dl>
+        <dl id={detailsId} className={`${styles.summary} ${styles.cardBody}`}>
           <div><dt>Exercise ID</dt><dd>{exercise.exerciseInformation?.exerciseId || '—'}</dd></div>
           <div><dt>Name</dt><dd>{exercise.exerciseInformation?.exerciseName || 'Untitled'}</dd></div>
           <div><dt>Type</dt><dd>{exercise.exerciseType || 'Programming'}</dd></div>
           <div><dt>Assessment</dt><dd>{graded ? 'Graded' : 'Non-graded'}</dd></div>
           <div><dt>Configuration</dt><dd>{isGeneral ? 'General' : 'Level based'}</dd></div>
-          <div><dt>Duration</dt><dd><Clock3 size={12} /> {exercise.exerciseInformation?.totalDuration || '—'} minutes</dd></div>
+          <div><dt>Duration</dt><dd><Clock3 size={12} aria-hidden="true" /> {exercise.exerciseInformation?.totalDuration || '—'} minutes</dd></div>
           {graded && <div><dt>Total marks</dt><dd>{fmt(totalMarks)}</dd></div>}
           <div><dt>Total questions</dt><dd>{total}</dd></div>
         </dl>
       )}
     </section>
 
-    {/* 2. Exercise overview — collapsible per-level breakdown. */}
+    {/* 2. Overall questions overview — collapsible per-level breakdown. */}
     <section className={styles.overviewCard}>
       <CollapsibleHeader icon={<BarChart3 size={20} />} title="Overall questions overview"
-        sub="Per-difficulty questions and marks"
+        sub="Per-difficulty questions and marks" controls={overviewId}
         open={overviewOpen} onToggle={() => setOverviewOpen(v => !v)} />
       {overviewOpen && (
         isGeneral || perLevel.length === 0 ? (
-          <dl>
+          <dl id={overviewId} className={`${styles.summary} ${styles.cardBody}`}>
             <div><dt>Total questions</dt><dd>{added} / {total}</dd></div>
             {graded && <>
               <div><dt>Total marks</dt><dd>{fmt(totalMarks)}</dd></div>
@@ -80,17 +88,16 @@ export function QuestionAuthorOverview({
             </>}
           </dl>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '4px 0' }}>
+          <div id={overviewId} className={`${styles.levelList} ${styles.cardBody}`}>
             {perLevel.map(row => {
               const rowMarks = row.total * row.perQuestion;
               return (
-                <div key={row.level} className={styles.difficultyText} data-level={row.level}
-                  style={{ border: '1px solid var(--lms-border, #E2E8F0)', borderRadius: 8, padding: '8px 10px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 700, textTransform: 'capitalize', marginBottom: 4 }}>
-                    <span>{row.level}</span>
-                    <span style={{ fontSize: 11, color: 'var(--lms-text-muted, #64748B)' }}>{row.added} / {row.total} created</span>
+                <div key={row.level} className={styles.levelBlock}>
+                  <div className={styles.levelBlockHead}>
+                    <span className={styles.difficultyText} data-level={row.level}>{row.level}</span>
+                    <span>{row.added} / {row.total} created</span>
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--lms-text-muted, #64748B)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <div className={styles.levelBlockBody}>
                     <span>Total questions: <b>{row.total}</b></span>
                     {graded && (
                       row.fixed
@@ -106,36 +113,28 @@ export function QuestionAuthorOverview({
       )}
     </section>
 
-    {/* 3. Current difficulty — always visible, drives the trainer's focus.
-        Progress bar on top so the completion state reads at a glance;
-        compact rows below with the same numbers spelled out. */}
+    {/* 3. Current difficulty — always open: progress first, numbers below. */}
     {!isGeneral && (() => {
       const pct = levelTotal > 0 ? Math.min(100, Math.round((levelAdded / levelTotal) * 100)) : 0;
-      const barColor = pct >= 100 ? '#0F9D58' : pct > 0 ? '#EE6A22' : '#CBD5E1';
+      const barColor = pct >= 100 ? 'var(--lms-success, #16A34A)' : pct > 0 ? 'var(--lms-orange, #F27757)' : '#CBD5E1';
       return (
         <section className={styles.overviewCard}>
-          <header>
-            <span><BarChart3 size={20} /></span>
-            <div>
-              <h3>Current difficulty</h3>
-              <p className={styles.difficultyText} data-level={difficulty}>{levelName}</p>
-            </div>
-          </header>
-          <div style={{ padding: '4px 0 8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, marginBottom: 5 }}>
-              <span style={{ color: 'var(--lms-text-muted, #64748B)', fontWeight: 500 }}>Progress</span>
-              <span style={{ color: 'var(--lms-text-main, #0F172A)', fontWeight: 700 }}>{pct}%</span>
-            </div>
-            <div role="progressbar" aria-valuemin={0} aria-valuemax={levelTotal} aria-valuenow={levelAdded}
-              aria-label={`${levelAdded} of ${levelTotal} questions added at ${levelName} difficulty`}
-              style={{ width: '100%', height: 8, background: '#F1F5F9', borderRadius: 999, overflow: 'hidden' }}>
-              <div style={{
-                width: `${pct}%`, height: '100%', background: barColor,
-                borderRadius: 999, transition: 'width 220ms ease, background 220ms ease',
-              }} />
+          <div className={styles.cardHead}>
+            <span className={styles.cardIcon} aria-hidden="true"><Gauge size={20} /></span>
+            <div className={styles.cardText}>
+              <h3 className={styles.cardTitle}>Current difficulty</h3>
+              <p className={`${styles.cardSub} ${styles.difficultyText} ${styles.levelName}`} data-level={difficulty}>{levelName}</p>
             </div>
           </div>
-          <dl>
+          <div className={styles.progressHead}>
+            <span>Progress</span>
+            <strong>{pct}%</strong>
+          </div>
+          <div className={styles.progressTrack} role="progressbar" aria-valuemin={0} aria-valuemax={levelTotal} aria-valuenow={levelAdded}
+            aria-label={`${levelAdded} of ${levelTotal} questions added at ${levelName} difficulty`}>
+            <div className={styles.progressFill} style={{ width: `${pct}%`, background: barColor }} />
+          </div>
+          <dl className={styles.summary}>
             <div><dt>Total questions</dt><dd>{levelTotal}</dd></div>
             <div><dt>Created</dt><dd>{levelAdded} / {levelTotal}</dd></div>
             {graded && <>
