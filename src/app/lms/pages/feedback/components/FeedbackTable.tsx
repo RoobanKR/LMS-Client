@@ -1,6 +1,7 @@
 "use client";
-import React from "react";
+import React, { useRef, useState } from "react";
 import { motion } from "framer-motion";
+import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { ChevronUp, ChevronDown, ChevronsUpDown, Star } from "lucide-react";
 import { StatusPill } from "../../../shared/ui";
 import type { FeedbackRow, SortDir, SortKey } from "./types";
@@ -62,6 +63,65 @@ const fmtDate = (iso: string | undefined | null): string => {
   });
 };
 
+// Start / End in the hover tooltip: the full date with its time.
+const fmtDateTime = (iso: string | undefined | null): string => {
+  if (!iso) return "—";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return String(iso);
+  return new Date(t).toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+};
+
+// A cell's text that ellipsizes in its fixed-width column, with the full
+// value in a hover tooltip (the sidebar's tooltip style). The tooltip opens
+// only when the text is actually cut off — a value shown whole needs none —
+// unless `always`, for a tooltip that says more than the cell (a date's time).
+function CellText({
+  children,
+  tip,
+  className,
+  always = false,
+}: {
+  children: React.ReactNode;
+  tip?: string;
+  className: string;
+  always?: boolean;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <TooltipPrimitive.Root
+      open={open}
+      onOpenChange={(next) => {
+        const el = ref.current;
+        setOpen(next && (always || (!!el && el.scrollWidth > el.clientWidth)));
+      }}
+    >
+      <TooltipPrimitive.Trigger asChild>
+        <span ref={ref} className={className}>
+          {children}
+        </span>
+      </TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Portal>
+        <TooltipPrimitive.Content
+          side="top"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-popover max-w-xs rounded-chip bg-ink-800 px-3 py-1.5 text-xs font-medium text-white shadow-md break-words select-none"
+        >
+          {tip ?? children}
+        </TooltipPrimitive.Content>
+      </TooltipPrimitive.Portal>
+    </TooltipPrimitive.Root>
+  );
+}
+
 function SortButton({
   label,
   columnKey,
@@ -113,6 +173,11 @@ export function FeedbackTable({
   const COL_SPAN = 8;
 
   return (
+    // One provider for every cell's tooltip: after the first one opens,
+    // moving to the next cell shows its tooltip at once. Plain text has
+    // nothing to point at, so a tooltip closes the moment the pointer leaves
+    // its cell (disableHoverableContent).
+    <TooltipPrimitive.Provider delayDuration={200} skipDelayDuration={100} disableHoverableContent>
     <div
       // flex-1 min-h-0 absorbs the vertical space between the toolbar and the
       // pagination footer. overflow-y-auto (not hidden) because the page size
@@ -203,29 +268,35 @@ export function FeedbackTable({
                     <Star size={14} className="text-brand flex-shrink-0" strokeWidth={2.2} />
                     {/* Long values ellipsize with the full value in the
                         tooltip, rather than stretching the row. */}
-                    <span className="truncate" title={r.title}>{r.title}</span>
+                    <CellText className="truncate">{r.title}</CellText>
                   </div>
                 </td>
                 <td className={`${COL.course} ${BODY_CELL}`}>
-                  <span className="text-base text-body truncate block" title={r.course}>{r.course}</span>
+                  <CellText className="text-base text-body truncate block">{r.course}</CellText>
                 </td>
                 <td className={`${COL.trainer} ${BODY_CELL}`}>
-                  <span className="text-base text-subtle truncate block" title={r.trainer}>{r.trainer}</span>
+                  <CellText className="text-base text-subtle truncate block">{r.trainer}</CellText>
                 </td>
                 <td className={`${COL.batch} ${BODY_CELL}`}>
-                  <span className="text-base text-subtle truncate block" title={r.batch}>{r.batch}</span>
+                  <CellText className="text-base text-subtle truncate block">{r.batch}</CellText>
                 </td>
                 <td className={`${COL.start} ${BODY_CELL}`}>
-                  <span className="text-base text-body tabular-nums truncate block">{fmtDate(r.startISO)}</span>
+                  <CellText always tip={fmtDateTime(r.startISO)} className="text-base text-body tabular-nums truncate block">
+                    {fmtDate(r.startISO)}
+                  </CellText>
                 </td>
                 <td className={`${COL.end} ${BODY_CELL}`}>
-                  <span className="text-base text-body tabular-nums truncate block">
+                  <CellText
+                    always
+                    tip={r.endISO ? fmtDateTime(r.endISO) : "No end date"}
+                    className="text-base text-body tabular-nums truncate block"
+                  >
                     {r.endISO ? fmtDate(r.endISO) : "Open-ended"}
-                  </span>
+                  </CellText>
                 </td>
                 <td className={`${COL.status} ${BODY_CELL}`}>
                   <StatusPill tone={r.active ? "success" : "neutral"} dot className="max-w-full">
-                    <span className="truncate">{r.active ? "Open" : "Closed"}</span>
+                    <CellText className="truncate">{r.active ? "Open" : "Closed"}</CellText>
                   </StatusPill>
                 </td>
                 <td className={`${COL.action} ${BODY_CELL}`}>
@@ -237,6 +308,7 @@ export function FeedbackTable({
         </tbody>
       </table>
     </div>
+    </TooltipPrimitive.Provider>
   );
 }
 
