@@ -246,14 +246,16 @@ function SecurityBadge({
   );
 }
 
-function TestStatusPill({ status, closedByWindow }: { status: string; closedByWindow?: boolean }) {
+function TestStatusPill({ status, closedByWindow, endedBySecurity }: { status: string; closedByWindow?: boolean; endedBySecurity?: boolean }) {
   const s = COMPLETION_STYLES[status] || COMPLETION_STYLES["not-started"];
   return (
     <span
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${s.bg} ${s.text}`}
       // Same "Completed" as a real submit, but the trainer can still tell
-      // the two apart on hover.
-      title={closedByWindow ? "Not submitted — closed when the assessment window ended" : undefined}
+      // them apart on hover.
+      title={endedBySecurity
+        ? "Ended automatically — a security limit was reached (tab switches or face checks)"
+        : closedByWindow ? "Not submitted — closed when the assessment window ended" : undefined}
     >
       {status === "submitted"
         ? <CircleCheck size={12} strokeWidth={2.4} aria-hidden="true" />
@@ -966,7 +968,7 @@ export default function StudentsResultTable({
                       </td>
                     )}
                     <td className="w-[130px] px-3 py-1.5">
-                      <TestStatusPill status={status} closedByWindow={s.closedByWindow} />
+                      <TestStatusPill status={status} closedByWindow={s.closedByWindow} endedBySecurity={s.attemptStatus === "terminated"} />
                     </td>
                     {graded && (<>
                     <td className="w-[108px] px-3 py-1.5 text-right">
