@@ -67,7 +67,7 @@ type TableRowItem = {
 }
 type MergeInfo = { isMerged: true; isStart: boolean; rowSpan: number; value: number; type: 'iDo'|'weDo'|'youDo' } | { isMerged: false }
 type ContentItem = {
-    module: string; subModule: string; topic: string; subTopic: string; activity: string; type: 'iDo'|'weDo'|'youDo'|'youDoTopic'|'assessmentGap'; hours: number; gapDays?: number
+    module: string; subModule: string; topic: string; subTopic: string; activity: string; type: 'iDo'|'weDo'|'youDo'|'youDoTopic'|'assessmentGap'|'other'; hours: number; gapDays?: number
     // The calendar block the item belongs to: the rows one Total Hours /
     // Start / End cell spans ("t:<first rowId>") or one Assessment bar
     // ("a:<first rowId>"). A postponement names its block by this key.
@@ -77,12 +77,18 @@ type ContentItem = {
     // items run that long first, then the held-back part.
     deferred?: boolean
     waitMins?: number
+    // Only on an 'other' item: hours blocked for other work (e.g. Orientation),
+    // not course content. activity = its purpose; module / topic stay empty.
+    postponementId?: string
 }
 // Hours of one block taken out of their planned day, in the PLANNED calendar
 // itself. Not a deviation: the day still runs, the next rows take the time.
 // The block keeps its place in the table; only its dates move.
+// With a purpose the hours are needed for other work (e.g. Orientation): they
+// are blocked for it, and the block and every row after it follow in the same
+// order. Entries saved before 2026-12-18 have none: the next rows take the time.
 type PostponeMode = 'full' | 'half' | 'custom'
-type Postponement = { id: string; blockKey: string; hours: number; mode: PostponeMode }
+type Postponement = { id: string; blockKey: string; hours: number; mode: PostponeMode; purpose?: string }
 
 type DaySlot = {
     id: string; kind: 'session' | 'break'; name: string
@@ -358,13 +364,20 @@ function blockStarts(rows: TableRowItem[], pvs: any[], acts: Array<['iDo'|'weDo'
 // (a 1 h assessment postponed 12 h = two days of sessions): generateCalendar
 // holds it back where it would have run, runs the next items that long first,
 // then runs it, never on the working day it was due.
+// Hours needed for other work (a purpose is given) hold nothing back: an
+// 'other' item of that many hours goes in front of the block's first item, so
+// the block starts that much later and the order stays as it is.
 function applyPostponements(items: ContentItem[], postponements: Postponement[]): ContentItem[] {
     const total: Record<string, number> = {}
+    const other: Record<string, ContentItem[]> = {}
     postponements.forEach(p => {
         const mins = Math.round((Number(p.hours) || 0) * 60)
-        if (p.blockKey && mins > 0) total[p.blockKey] = (total[p.blockKey] || 0) + mins
+        if (!p.blockKey || !(mins > 0)) return
+        const purpose = (p.purpose || '').trim()
+        if (purpose) (other[p.blockKey] ||= []).push({ module:'', subModule:'', topic:'', subTopic:'', activity: purpose, type:'other', hours: mins / 60, postponementId: p.id })
+        else total[p.blockKey] = (total[p.blockKey] || 0) + mins
     })
-    if (!Object.keys(total).length) return items
+    if (!Object.keys(total).length && !Object.keys(other).length) return items
     const left: Record<string, number> = { ...total }
     const deferMins = new Array<number>(items.length).fill(0)
     for (let i = items.length - 1; i >= 0; i--) {
@@ -376,6 +389,7 @@ function applyPostponements(items: ContentItem[], postponements: Postponement[])
     }
     const out: ContentItem[] = []
     items.forEach((it, i) => {
+        if (it.blockKey && other[it.blockKey]) { out.push(...other[it.blockKey]); delete other[it.blockKey] }
         const d = deferMins[i]
         if (!d) { out.push(it); return }
         const mins = Math.round(it.hours * 60)
@@ -431,10 +445,13 @@ function generateCalendar(daySlots: DaySlot[], contentItems: ContentItem[], conf
     // next, once those have run its postponed hours (waitMins) and a later
     // working day than the one it fell due on has begun. With nothing left to
     // run, it goes on the next working day. A block's postponed items wait
-    // together, in their order.
+    // together, in their order. Hours blocked for other work pass for a waiting
+    // item too, but run in one piece: an item due meanwhile goes right after.
     let carry: { key: string; items: typeof queue; waitMins: number; day: number }[] = []
     let workDay = 0
     const release = () => {
+        const now = queue[qi]
+        if (now?.type === 'other' && now.remMins < Math.round(now.hours * 60)) return
         const ready = carry.filter(c => c.day < workDay && (c.waitMins <= 0 || qi >= queue.length))
         if (!ready.length) return
         queue.splice(qi, 0, ...ready.flatMap(c => c.items.map(it => ({ ...it, deferred: false }))))
@@ -483,13 +500,14 @@ function generateCalendar(daySlots: DaySlot[], contentItems: ContentItem[], conf
                 }
                 const avail = slotEnd - clock
                 // Stop where a waiting item falls due, so it runs right there.
-                const due = carry.reduce((m, c) => c.day < workDay && c.waitMins > 0 ? Math.min(m, c.waitMins) : m, Infinity)
+                const due = item.type === 'other' ? Infinity : carry.reduce((m, c) => c.day < workDay && c.waitMins > 0 ? Math.min(m, c.waitMins) : m, Infinity)
                 const use = Math.min(item.remMins, avail, due)
                 if (use <= 0) { qi++; continue }
                 rows.push({
                     module: item.module, subModule: item.subModule, topic: item.topic, subTopic: item.subTopic,
                     activity: item.activity, type: item.type, hours: Math.round((use / 60) * 100) / 100,
                     date: new Date(cur), startMins: clock, endMins: clock + use, slotName: slot.name,
+                    ...(item.postponementId ? { postponementId: item.postponementId } : {}),
                 })
                 clock += use
                 item.remMins -= use
@@ -729,9 +747,16 @@ function ProgramCalendarScreen(
     const [postponeModal, setPostponeModal] = useState<{ blockKey: string; label: string; blockHours: number; planned: string; editId: string | null } | null>(null)
     const [postponeMode, setPostponeMode] = useState<PostponeMode>('full')
     const [postponeHours, setPostponeHours] = useState('')
+    // "Are these hours needed for other work?" null = not answered yet. A topic
+    // must be answered (Yes keeps the topic order, No lets the next rows move
+    // up); an assessment opens on No, its usual two days later.
+    const [postponeOther, setPostponeOther] = useState<boolean | null>(null)
+    const [postponePurpose, setPostponePurpose] = useState('')
     const openPostponeModal = (blockKey: string, blockHours: number, label: string, planned: string, existing: Postponement | null) => {
         setPostponeMode(existing?.mode || 'full')
         setPostponeHours(existing?.mode === 'custom' ? String(existing.hours) : '')
+        setPostponeOther(existing ? !!existing.purpose : blockKey.startsWith('a:') ? false : null)
+        setPostponePurpose(existing?.purpose || '')
         setPostponeModal({ blockKey, label, blockHours, planned, editId: existing?.id || null })
     }
     // Keep selectedActualBatch valid: in Planned mode it rests at 'all';
@@ -1051,6 +1076,7 @@ function ProgramCalendarScreen(
                     blockKey: String(p.blockKey || ''),
                     hours: Number(p.hours) || 0,
                     mode: (['full', 'half', 'custom'].includes(p.mode) ? p.mode : 'custom') as PostponeMode,
+                    purpose: String(p.purpose || '').trim(),
                 }))
                 .filter(p => p.blockKey && p.hours > 0))
         setDataLoaded(true)
@@ -1371,15 +1397,38 @@ function ProgramCalendarScreen(
     }
     const plannedRangeText = (d: { start?: Date; end?: Date }) =>
         !d.start ? '' : d.end && isoDate(d.end) !== isoDate(d.start) ? `${fmtDateShort(d.start)} – ${fmtDateShort(d.end)}` : fmtDateShort(d.start)
+    // When the hours blocked for other work run, per postponement: the day with
+    // its times, or first to last day when they take more than one.
+    const otherWorkWhen = useMemo(() => {
+        const byId: Record<string, GenRow[]> = {}
+        ;(generated || []).forEach(r => { if (r.type === 'other' && r.postponementId) (byId[r.postponementId] ||= []).push(r) })
+        return Object.fromEntries(Object.entries(byId).map(([id, rows]) => {
+            const first = rows[0], last = rows[rows.length - 1]
+            return [id, isoDate(first.date) === isoDate(last.date)
+                ? `${fmtDateShort(first.date)} (${minsToDisplay(first.startMins)}-${minsToDisplay(last.endMins)})`
+                : `${fmtDateShort(first.date)} – ${fmtDateShort(last.date)}`]
+        }))
+    }, [generated])
     // One block's Postponed cell: a chip per postponement (click to change or
-    // remove), where the block was planned, and + to postpone it (again): any
-    // number of hours, not only the block's own.
+    // remove) with its purpose when the hours went to other work, where the
+    // block was planned, and + to postpone it (again): any number of hours, not
+    // only the block's own.
     const renderPostponeCell = (blockKey: string, blockHours: number, label: string, planned: string) => {
         if (!(blockHours > 0)) return <span className="text-ink-200">—</span>
         const entries = postponements.filter(p => p.blockKey === blockKey)
         return (
             <div className="flex flex-col items-center gap-1">
-                {entries.map(p => (
+                {entries.map(p => p.purpose ? (
+                    <div key={p.id} className="flex flex-col items-center gap-0.5">
+                        <button type="button"
+                            title={`${fmtHours(p.hours)} h for ${p.purpose} — click to change or remove`}
+                            onClick={() => openPostponeModal(blockKey, blockHours, label, planned, p)}
+                            className="max-w-[170px] break-words rounded-[10px] border border-ink-300 bg-ink-100 px-2 py-0.5 text-center text-[10px] font-bold leading-snug text-ink-700 hover:brightness-95">
+                            {fmtHours(p.hours)} h · {p.purpose}
+                        </button>
+                        {otherWorkWhen[p.id] && <span className="text-[9px] font-medium text-ink-500 whitespace-nowrap">{otherWorkWhen[p.id]}</span>}
+                    </div>
+                ) : (
                     <button key={p.id} type="button"
                         title={`${p.mode === 'full' ? 'Full' : p.mode === 'half' ? 'Half' : 'Custom'} — click to change or remove`}
                         onClick={() => openPostponeModal(blockKey, blockHours, label, planned, p)}
@@ -2042,7 +2091,7 @@ function ProgramCalendarScreen(
         const distinctDays = new Set(generated.map(r => isoDate(r.date)))
         const distinctSessions = new Set(generated.map(r => `${isoDate(r.date)}-${r.startMins}-${r.slotName}`))
         const minDate = new Date(Math.min(...dates)), maxDate = new Date(Math.max(...dates))
-        const learningHours = generated.reduce((a,r)=>a+r.hours,0)
+        const learningHours = generated.reduce((a,r)=>r.type==='other'?a:a+r.hours,0)
         // count holidays (including auto-Sundays) that fall within range
         const holidaysInRange = displayHolidays.filter(h => { const t = new Date(h.date+'T00:00:00').getTime(); return t>=minDate.getTime() && t<=maxDate.getTime() })
         return { startDate: minDate, endDate: maxDate, totalWorkingDays: distinctDays.size, totalSessions: distinctSessions.size, totalHolidays: holidaysInRange.length, learningHours: Math.round(learningHours*10)/10 }
@@ -2803,12 +2852,13 @@ function ProgramCalendarScreen(
                                 // Google-style event pill
                                 const EventPill = ({ iso, it, idx }: { iso: string; it: SchedItem; idx: number }) => {
                                     const isAsmt = it.type==='youDo'
-                                    const bg = isAsmt ? 'bg-success-700 hover:bg-success-700' : it.type==='iDo' ? 'bg-brand-500 hover:bg-brand-700' : 'bg-brand-500 hover:bg-brand-700'
-                                    const label = isAsmt ? 'Assessment' : (it.subTopic && it.subTopic!=='-' ? it.subTopic : it.topic && it.topic!=='-' ? it.topic : it.module)
+                                    const isOther = it.type==='other'
+                                    const bg = isAsmt ? 'bg-success-700 hover:bg-success-700' : isOther ? 'bg-ink-500 hover:bg-ink-600' : it.type==='iDo' ? 'bg-brand-500 hover:bg-brand-700' : 'bg-brand-500 hover:bg-brand-700'
+                                    const label = isAsmt ? 'Assessment' : isOther ? it.activity : (it.subTopic && it.subTopic!=='-' ? it.subTopic : it.topic && it.topic!=='-' ? it.topic : it.module)
                                     return (
                                         <button key={idx} onClick={(e)=>{ e.stopPropagation(); setCalDayModal(iso) }}
                                             className={`w-full text-left text-[10px] font-medium text-white rounded-sm px-1.5 py-0.5 truncate transition-all active:scale-[0.98] ${bg}`}
-                                            title={`${label} · ${it.activity} · ${it.hours}h`}>
+                                            title={`${label} · ${isOther ? 'Other work' : it.activity} · ${it.hours}h`}>
                                             {isAsmt && <Target className="inline h-2.5 w-2.5 mr-0.5 -mt-px"/>}
                                             {label}<span className="opacity-75 ml-1">{it.hours}h</span>
                                         </button>
@@ -3042,10 +3092,12 @@ function ProgramCalendarScreen(
                                                                     const top=(row.startMins-timelineStart)*PX_PER_MIN
                                                                     const h=Math.max((row.endMins-row.startMins)*PX_PER_MIN,28)
                                                                     const isAsmt=row.type==='youDo'
+                                                                    const isOther=row.type==='other'
                                                                     const bg = isAsmt ? 'bg-success-500 hover:bg-success-700 text-white'
+                                                                        : isOther ? 'bg-ink-500 hover:bg-ink-600 text-white'
                                                                         : row.type==='iDo' ? 'bg-brand-500 hover:bg-brand-700 text-white'
                                                                         : 'bg-brand-500 hover:bg-brand-700 text-white'
-                                                                    const label = isAsmt ? 'Assessment' : (row.subTopic && row.subTopic!=='-' ? row.subTopic : row.topic && row.topic!=='-' ? row.topic : row.module)
+                                                                    const label = isAsmt ? 'Assessment' : isOther ? row.activity : (row.subTopic && row.subTopic!=='-' ? row.subTopic : row.topic && row.topic!=='-' ? row.topic : row.module)
                                                                     return (
                                                                         <button key={idx} onClick={()=>setCalDayModal(iso)}
                                                                             className={`absolute left-2 right-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold shadow-sm hover:shadow-md transition-all overflow-hidden ${bg}`}
@@ -3068,7 +3120,7 @@ function ProgramCalendarScreen(
 
                                     {/* Legend */}
                                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 sm:px-4 py-2 border-t border-ink-100 bg-ink-50/50">
-                                        {[{c:'bg-brand-500',l:'I Do'},{c:'bg-brand-500',l:'We Do'},{c:'bg-success-700',l:'Assessment'},{c:'bg-danger-500',l:'Holiday'}].map(({c,l})=>(
+                                        {[{c:'bg-brand-500',l:'I Do'},{c:'bg-brand-500',l:'We Do'},{c:'bg-success-700',l:'Assessment'},...(generated.some(r=>r.type==='other') ? [{c:'bg-ink-500',l:'Other work'}] : []),{c:'bg-danger-500',l:'Holiday'}].map(({c,l})=>(
                                             <span key={l} className="flex items-center gap-1.5 text-[11px] text-ink-500"><span className={`h-2.5 w-2.5 rounded-full ${c}`}/>{l}</span>
                                         ))}
                                         <span className="ml-auto text-[11px] text-ink-400 flex items-center gap-1"><AlertCircle className="h-3 w-3"/>Click a day to view details</span>
@@ -3134,7 +3186,9 @@ function ProgramCalendarScreen(
                                             const byKey: Record<string, Cmp> = {}
                                             const order: string[] = []
                                             const keyOf = (r: GenRow) => `${r.module}|${r.subModule}|${r.topic}|${r.subTopic}`
+                                            // Hours blocked for other work are no topic: left out here.
                                             generated.forEach(r => {
+                                                if (r.type === 'other') return
                                                 const k = keyOf(r)
                                                 if (!byKey[k]) { byKey[k] = { row: r, hours: 0 }; order.push(k) }
                                                 const c = byKey[k]
@@ -3143,6 +3197,7 @@ function ProgramCalendarScreen(
                                                 if (!c.pEnd   || r.date > c.pEnd)   c.pEnd   = new Date(r.date)
                                             })
                                             actualGenerated.forEach(r => {
+                                                if (r.type === 'other') return
                                                 const k = keyOf(r)
                                                 if (!byKey[k]) { byKey[k] = { row: r, hours: 0 }; order.push(k) }
                                                 const c = byKey[k]
@@ -3472,9 +3527,9 @@ function ProgramCalendarScreen(
                 // group by slot
                 const bySlot: Record<string, SchedItem[]> = {}
                 dayItems.forEach(r => { if (!bySlot[r.slotName]) bySlot[r.slotName] = []; bySlot[r.slotName].push(r) })
-                const typeColor = (t: string) => t === 'youDo' ? 'bg-success-500' : t === 'iDo' ? 'bg-brand-500' : 'bg-brand-500'
-                const typeBg   = (t: string) => t === 'youDo' ? 'bg-success-50 border-success-500/30 text-success-700' : t === 'iDo' ? 'bg-brand-50 border-brand-200 text-brand-800' : 'bg-brand-50 border-brand-200 text-brand-800'
-                const typeLabel = (t: string) => t === 'youDo' ? 'Assessment' : t === 'iDo' ? 'I Do' : t === 'youDoTopic' ? 'You Do' : 'We Do'
+                const typeColor = (t: string) => t === 'youDo' ? 'bg-success-500' : t === 'other' ? 'bg-ink-500' : t === 'iDo' ? 'bg-brand-500' : 'bg-brand-500'
+                const typeBg   = (t: string) => t === 'youDo' ? 'bg-success-50 border-success-500/30 text-success-700' : t === 'other' ? 'bg-ink-100 border-ink-200 text-ink-700' : t === 'iDo' ? 'bg-brand-50 border-brand-200 text-brand-800' : 'bg-brand-50 border-brand-200 text-brand-800'
+                const typeLabel = (t: string) => t === 'youDo' ? 'Assessment' : t === 'other' ? 'Other work' : t === 'iDo' ? 'I Do' : t === 'youDoTopic' ? 'You Do' : 'We Do'
                 return (
                     <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
                         onClick={()=>setCalDayModal(null)}
@@ -3503,7 +3558,7 @@ function ProgramCalendarScreen(
                                 <div className="flex items-center gap-0 border-b border-ink-100 shrink-0">
                                     {[
                                         { label: 'Sessions', value: Object.keys(bySlot).length },
-                                        { label: 'Content Items', value: dayItems.length },
+                                        { label: 'Content Items', value: dayItems.filter(r => r.type !== 'other').length },
                                         { label: 'Total Hours', value: totalHours + 'h' },
                                     ].map(({label, value}, i) => (
                                         <div key={label} className={`flex-1 py-2.5 text-center ${i < 2 ? 'border-r border-ink-100' : ''}`}>
@@ -3539,7 +3594,7 @@ function ProgramCalendarScreen(
                                                 {/* Items */}
                                                 <div className="divide-y divide-ink-100">
                                                     {slotItems.map((row, idx) => {
-                                                        const label = row.type==='youDo' ? 'Assessment' : (row.subTopic && row.subTopic!=='-' ? row.subTopic : row.topic && row.topic!=='-' ? row.topic : row.module)
+                                                        const label = row.type==='youDo' ? 'Assessment' : row.type==='other' ? row.activity : (row.subTopic && row.subTopic!=='-' ? row.subTopic : row.topic && row.topic!=='-' ? row.topic : row.module)
                                                         const hierParts = [row.module, row.subModule, row.topic, row.subTopic].filter(v=>v&&v!=='-')
                                                         return (
                                                             <div key={idx} className="px-3 py-2.5 flex items-start gap-3">
@@ -3555,7 +3610,7 @@ function ProgramCalendarScreen(
                                                                     {hierParts.length > 1 && (
                                                                         <p className="text-[10px] text-ink-400 mt-0.5 truncate">{hierParts.join(' › ')}</p>
                                                                     )}
-                                                                    {row.activity && <p className="text-[10px] text-ink-400 mt-0.5">{row.activity}</p>}
+                                                                    {row.activity && row.type!=='other' && <p className="text-[10px] text-ink-400 mt-0.5">{row.activity}</p>}
                                                                 </div>
                                                             </div>
                                                         )
@@ -4106,7 +4161,20 @@ function ProgramCalendarScreen(
                 const customOk = postponeHours.trim() !== '' && Number.isFinite(customVal) && customVal >= 0.5
                     && customVal <= CUSTOM_MAX && Math.abs(customVal * 2 - Math.round(customVal * 2)) < 1e-9
                 const hours = postponeMode === 'full' ? pm.blockHours : postponeMode === 'half' ? halfHours : customVal
-                const canSave = hours > 0 && (postponeMode !== 'custom' || customOk)
+                const hoursOk = hours > 0 && (postponeMode !== 'custom' || customOk)
+                // Yes needs its purpose; the question itself needs an answer.
+                const purpose = postponePurpose.trim().replace(/\s+/g, ' ')
+                const canSave = hoursOk && postponeOther !== null && (!postponeOther || purpose !== '')
+                const isAsmtBlock = pm.blockKey.startsWith('a:')
+                const save = () => {
+                    if (!canSave) return
+                    const entry: Postponement = { id: pm.editId || uid(), blockKey: pm.blockKey, hours: round2(hours), mode: postponeMode, purpose: postponeOther ? purpose : '' }
+                    const next = pm.editId
+                        ? postponements.map(p => p.id === pm.editId ? entry : p)
+                        : [...postponements, entry]
+                    setPostponeModal(null)
+                    savePostponements(next, 'Postponement saved.')
+                }
                 const dayHours = round2(dailyHours)
                 const asDays = (h: number) => {
                     const d = Math.round((h / dayHours) * 10) / 10
@@ -4160,27 +4228,48 @@ function ProgramCalendarScreen(
                                         </div>
                                     )}
                                 </div>
+                                {/* Where do the hours go? Yes: to other work, named here; the
+                                    order stays. No: to the rows after this one. */}
+                                <div className="space-y-2 border-t border-ink-100 pt-3">
+                                    <p id="postpone-other-question" className="text-[13px] font-bold text-ink-800">
+                                        {!hoursOk ? 'Are these hours needed for other work?' : `${hours > 1 ? 'Are these' : 'Is this'} ${fmtHours(hours)} h needed for other work?`}
+                                    </p>
+                                    <div role="radiogroup" aria-labelledby="postpone-other-question" className="grid grid-cols-2 gap-2">
+                                        {[{ v: true, title: 'Yes' }, { v: false, title: 'No' }].map(o => (
+                                            <button key={o.title} type="button" role="radio" aria-checked={postponeOther === o.v}
+                                                onClick={() => setPostponeOther(o.v)}
+                                                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${postponeOther === o.v ? 'border-warn-500 bg-warn-50' : 'border-ink-200 hover:bg-ink-50'}`}>
+                                                <span className={`h-3.5 w-3.5 shrink-0 rounded-full border-2 ${postponeOther === o.v ? 'border-warn-500 bg-warn-500' : 'border-ink-300'}`}/>
+                                                <span className="text-[13px] font-bold text-ink-700">{o.title}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                    {postponeOther && (
+                                        <div>
+                                            <label htmlFor="postpone-purpose" className="block text-[12px] font-semibold text-ink-600 mb-1">Purpose <span className="text-danger-500">*</span></label>
+                                            <input id="postpone-purpose" type="text" value={postponePurpose} autoFocus maxLength={80} placeholder="e.g. Orientation"
+                                                onChange={e=>setPostponePurpose(e.target.value)}
+                                                onKeyDown={e=>{ if (e.key === 'Enter') { e.preventDefault(); save() } }}
+                                                className="w-full h-9 text-[13px] border border-ink-200 rounded-lg px-2.5 focus:outline-none focus:ring-1 focus:ring-warn-500"/>
+                                        </div>
+                                    )}
+                                </div>
                                 <div className="rounded-lg bg-warn-50 border border-warn-500/30 px-3 py-2.5 text-[12px] text-warn-700">
-                                    The rows after this one take the postponed hours first, so no time is lost; then it runs, on a later working day (the next one at the earliest). More hours than it has push it further{dayHours > 0 ? `: with ${fmtHours(dayHours)} h a day, ${fmtHours(dayHours * 2)} h = 2 days` : ''}. Rows keep their order; only the dates change. This changes the Planned Calendar itself; it is not a deviation.
+                                    {postponeOther === null
+                                        ? 'Yes keeps the topic order: this topic and everything after it start later. No lets the next topic take these hours.'
+                                        : postponeOther
+                                        ? <>{!hoursOk ? 'The hours are' : `${fmtHours(hours)} h ${hours > 1 ? 'are' : 'is'}`} kept for {purpose ? <b>{purpose}</b> : 'the other work'}. {isAsmtBlock ? 'This assessment' : 'This topic'} starts right after, and the topics after it move as much later, in the same order. This changes the Planned Calendar itself; it is not a deviation.</>
+                                        : <>The rows after this one take the postponed hours first, so no time is lost; then it runs, on a later working day (the next one at the earliest). More hours than it has push it further{dayHours > 0 ? `: with ${fmtHours(dayHours)} h a day, ${fmtHours(dayHours * 2)} h = 2 days` : ''}. Rows keep their order; only the dates change. This changes the Planned Calendar itself; it is not a deviation.</>}
                                 </div>
                                 <div className="flex gap-2">
                                     <button onClick={()=>setPostponeModal(null)}
                                         className="flex-1 h-9 rounded-lg border border-ink-200 text-sm font-medium text-ink-600 hover:bg-ink-50 transition-all">
                                         Cancel
                                     </button>
-                                    <button disabled={!canSave}
-                                        onClick={()=>{
-                                            if (!canSave) return
-                                            const entry: Postponement = { id: pm.editId || uid(), blockKey: pm.blockKey, hours: round2(hours), mode: postponeMode }
-                                            const next = pm.editId
-                                                ? postponements.map(p => p.id === pm.editId ? entry : p)
-                                                : [...postponements, entry]
-                                            setPostponeModal(null)
-                                            savePostponements(next, 'Postponement saved.')
-                                        }}
+                                    <button disabled={!canSave} onClick={save}
                                         className="flex-1 h-9 rounded-lg text-white text-sm font-semibold transition-all active:scale-95 hover:brightness-95 disabled:opacity-40"
                                         style={{background:'#C2410C'}}>
-                                        {canSave ? `Postpone ${fmtHours(hours)} h` : 'Postpone'}
+                                        {hoursOk ? `Postpone ${fmtHours(hours)} h` : 'Postpone'}
                                     </button>
                                 </div>
                                 {pm.editId && (

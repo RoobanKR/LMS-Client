@@ -44,10 +44,12 @@ export type ProgramCalendarPayload = {
      * Hours of one calendar block postponed in the PLANNED calendar: they run
      * first on the next working day and the rows after the block take their
      * time. blockKey = "t:<first rowId>" (a teaching block) or
-     * "a:<first rowId>" (an Assessment bar). Sent with every save; a save
-     * that leaves the field out keeps the stored list.
+     * "a:<first rowId>" (an Assessment bar). With a purpose the hours are
+     * needed for other work (e.g. "Orientation") instead: they are blocked for
+     * it, and the block and every row after it follow in the same order. Sent
+     * with every save; a save that leaves the field out keeps the stored list.
      */
-    postponements?: { id?: string; blockKey: string; hours: number; mode?: 'full' | 'half' | 'custom' }[];
+    postponements?: { id?: string; blockKey: string; hours: number; mode?: 'full' | 'half' | 'custom'; purpose?: string }[];
     status?: 'draft' | 'published';
     /**
      * The phase this calendar is for, by name. A placement course runs its

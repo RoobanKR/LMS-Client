@@ -4,6 +4,7 @@ import {
     buildCalendarReportTable,
     buildCalendarSummaryTable,
     hoursFromMinutes,
+    isContentRow,
     segmentMinutes,
     type CalendarReportStructure,
     type CalendarReportTable,
@@ -21,7 +22,8 @@ export type CalendarScheduleRow = {
     topic: string
     subTopic: string
     activity: string
-    type: 'iDo' | 'weDo' | 'youDo' | 'youDoTopic' | 'assessmentGap'
+    /** 'other' = hours blocked for other work (e.g. Orientation), no topic. */
+    type: 'iDo' | 'weDo' | 'youDo' | 'youDoTopic' | 'assessmentGap' | 'other'
     hours: number
     date: Date
     startMins: number
@@ -81,12 +83,12 @@ const EMPTY_MESSAGE = 'No schedule entries for this view.'
 
 /** The optional per-module hours block. Sums the schedule rather than the
  *  configured pedagogy hours so it always agrees with the main table's totals;
- *  assessmentGap entries move the calendar on but teach nothing. */
+ *  assessmentGap and other-work entries move the calendar on but teach nothing. */
 function moduleSummary(rows: CalendarScheduleRow[], comparison: boolean) {
     const modules = new Map<string, number>()
     let totalMinutes = 0
     for (const row of rows) {
-        if (row.type === 'assessmentGap') continue
+        if (!isContentRow(row)) continue
         const moduleName = row.module?.trim() && row.module !== '-' ? row.module.trim() : 'Unspecified module'
         const minutes = segmentMinutes(row)
         modules.set(moduleName, (modules.get(moduleName) || 0) + minutes)

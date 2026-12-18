@@ -79,6 +79,10 @@ export const hoursFromMinutes = (minutes: number) => Math.round(minutes / 60 * 1
 export const segmentMinutes = (row: CalendarScheduleRow) =>
     Number.isFinite(row.startMins) && Number.isFinite(row.endMins) ? Math.max(0, row.endMins - row.startMins) : 0
 
+/** Course content, i.e. a topic's or an assessment's own hours. An assessmentGap
+ *  and hours blocked for other work only move the calendar on. */
+export const isContentRow = (row: CalendarScheduleRow) => row.type !== 'assessmentGap' && row.type !== 'other'
+
 const isoKey = (date: Date) => Number.isFinite(date.getTime())
     ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` : ''
 
@@ -97,12 +101,12 @@ export const scheduleKey = (module: string, subModule: string, topic: string, su
 
 /** Collapse schedule entries into one group per activity, summing the minutes
  *  actually sat in a session and tracking the first and last day it ran.
- *  assessmentGap rows move the calendar on but teach nothing, so they are left
- *  out of every hours figure. */
+ *  assessmentGap and other-work rows move the calendar on but teach nothing, so
+ *  they are left out of every hours figure. */
 export function groupSchedule(rows: CalendarScheduleRow[]): Map<string, ScheduleGroup> {
     const groups = new Map<string, ScheduleGroup>()
     for (const row of rows) {
-        if (row.type === 'assessmentGap') continue
+        if (!isContentRow(row)) continue
         const key = scheduleKey(row.module, row.subModule, row.topic, row.subTopic, row.type, row.activity)
         const date = isoKey(row.date)
         const group = groups.get(key)
@@ -588,7 +592,8 @@ export function buildCalendarReportTable(
     const hierarchy = HIERARCHY_ORDER.filter((level) => source.hierarchy.includes(level) && options.hierarchy.includes(level))
     const planned = groupSchedule(source.planned)
     const actual = groupSchedule(source.actual)
-    const courseStart = [...planned.values()].map((group) => group.start).filter(Boolean).sort()[0] || ''
+    // The first day the calendar uses, also when other work (Orientation) fills it.
+    const courseStart = source.planned.map((row) => isoKey(row.date)).filter(Boolean).sort()[0] || ''
     const showDeviations = options.includeDeviations && view !== 'planned'
 
     const structure = source.structure?.rows ?? []
