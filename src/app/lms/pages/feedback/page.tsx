@@ -1,8 +1,9 @@
 // app/lms/pages/feedback/page.tsx
 //
 // Student feedback list — the "Feedback" sidebar item on the student shell.
-// Lists every active + published feedback form on the courses the student
-// is enrolled in. The action opens the existing student attend route
+// Lists every active + published feedback form of the student's own batch on
+// the courses they are enrolled in — the same forms the course cards' Feedback
+// button offers (see useStudentFeedbackForms). The action opens the existing student attend route
 //   /lms/pages/courses/feedback?courseId=<id>
 // in a NEW TAB (matches how the course-list Feedback button already works)
 // so the list stays open behind the form. Once the student has already
@@ -29,8 +30,7 @@ import {
     CheckCircle2, ExternalLink, Filter, MessageCircle, RotateCcw, Search, SearchX, X,
 } from "lucide-react";
 import { StudentLayout } from "../../component/student/student-layout";
-import { useGetAllFeedback } from "../coursestructure/feedback/hooks/useFeedback";
-import { readStoredUserData } from "../../shared/ui/navItems";
+import { useStudentFeedbackForms } from "./components/useStudentFeedbackForms";
 import { EmptyState, pageEnter } from "../../shared/ui";
 import TableFooter from "../../shared/listing/TableFooter";
 import { FeedbackTable } from "./components/FeedbackTable";
@@ -40,47 +40,6 @@ import type { FeedbackRow, SortDir, SortKey } from "./components/types";
 const PAGE_SIZE = 10;
 
 type StatusFilter = "all" | "pending" | "done";
-
-// ─── Helpers ────────────────────────────────────────────────────────────
-// Look at the student's `courses` array on the stored user doc and return
-// a Map<courseId, courseName> so the list can label each feedback with the
-// course the student knows it by. Courses on user docs are shaped
-// { courseId, courseName?, name?, title? } across the codebase — we accept
-// any of the labels and fall back to the raw id when none is set.
-const buildEnrolledCourseMap = (userCourses: any[]): Map<string, string> => {
-    const map = new Map<string, string>();
-    for (const c of Array.isArray(userCourses) ? userCourses : []) {
-        const id = String(c?.courseId || c?._id || c?.id || "");
-        if (!id) continue;
-        const name = c?.courseName || c?.name || c?.title || "";
-        if (!map.has(id)) map.set(id, name || "");
-    }
-    return map;
-};
-
-// A feedback is "for this student" when its courseId matches one of the
-// student's enrolled courses, and the form is both published and active.
-const filterForStudent = (
-    feedbacks: any[] | undefined,
-    enrolled: Map<string, string>,
-): any[] => {
-    if (!Array.isArray(feedbacks)) return [];
-    const hasEnrollments = enrolled.size > 0;
-    return feedbacks.filter((fb) => {
-        if (!fb) return false;
-        if (!fb.isPublished || !fb.isActive) return false;
-        if (!hasEnrollments) return true; // fall through if the user doc has no courses cached
-        const cid = String(fb.courseId || "");
-        return enrolled.has(cid);
-    });
-};
-
-// True when the student has a response document on this feedback form.
-const isSubmittedByStudent = (fb: any, studentId: string): boolean => {
-    if (!studentId) return false;
-    const rs = Array.isArray(fb?.studentResponses) ? fb.studentResponses : [];
-    return rs.some((r: any) => String(r?.studentId || "") === studentId);
-};
 
 // ─── Route entry ─────────────────────────────────────────────────────────
 export default function StudentFeedbackListPage() {
@@ -94,29 +53,9 @@ export default function StudentFeedbackListPage() {
 }
 
 function StudentFeedbackList() {
-    const user = readStoredUserData() as any;
-    const studentId = String(user?._id || "");
-    const enrolled = useMemo(() => buildEnrolledCourseMap(user?.courses || []), [user]);
-
-    // Fetch every feedback the endpoint returns for this user (no courseId
-    // arg → server returns the caller-scoped list). Filtering happens
-    // client-side against the enrolled course set.
-    const { data, isLoading, isError } = useGetAllFeedback();
-    const rows: FeedbackRow[] = useMemo(() => {
-        const filtered = filterForStudent(data as any, enrolled);
-        return filtered.map((fb: any) => ({
-            id: String(fb._id || ""),
-            title: String(fb.feedbackTitle || "Feedback"),
-            course: enrolled.get(String(fb.courseId || "")) || fb.courseName || "—",
-            courseId: String(fb.courseId || ""),
-            trainer: String(fb.trainerName || "Course-level"),
-            batch: String(fb.batchName || "—"),
-            startISO: String(fb.startDate || ""),
-            endISO: String(fb.endDate || ""),
-            active: !!fb.isActive,
-            submitted: isSubmittedByStudent(fb, studentId),
-        }));
-    }, [data, enrolled, studentId]);
+    // The student's open forms, one request per enrolled course, scoped by
+    // the server to their own batch — the same source as the course cards.
+    const { rows, isLoading, isError } = useStudentFeedbackForms();
 
     const [searchTerm, setSearchTerm] = useState("");
     const [showFilters, setShowFilters] = useState(false);
