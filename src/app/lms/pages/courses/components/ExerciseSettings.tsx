@@ -5,23 +5,23 @@ import {
   X, ChevronRight, Settings2, FileCode,
   ArrowLeft, ArrowRight, Code, FileText,
   Layers, Calendar, Bell, Award,
-  Plus, Minus, Loader2, Mail,
+  Loader2, Mail,
   MessageCircle, Clock, Lock, Eye,
   ChevronDown, ChevronUp, Shuffle,
-  Check, List, Terminal,
+  Check, List,
   AlertCircle, CircleAlert, Info, Calculator,
   Home, HelpCircle,
   Shield, UserCheck, Users, EyeOff,
   Hash,
   Book,
   FolderOpen,
-  Circle,
   ChevronLeft,
   Database,
   Zap,
   Sparkles,
   ArrowUpRight,
   Square,
+  ChevronsRight, ClipboardCheck, Save, SlidersHorizontal, TriangleAlert,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { exerciseApi } from '@/app/lms/pages/courses/api/exercise';
@@ -39,15 +39,22 @@ import { DiscardChangesDialog } from '@/app/lms/shared/ui/DiscardChangesDialog';
 import { D as sharedColors, FONT, injectFonts } from '../uploadcourseresources/components/youdo/assessments/shared/tokens';
 const D = { ...sharedColors, orange: '#EE6A22', orangeDark: '#D65A16', orangeLight: '#FDF0E9', orangeMed: '#FADFCE', orangeGlow: '#FADFCE', border: '#e0e5eb', border2: '#b6c0cb', surface: '#f7f9fc', surface2: '#f1f5f9' };
 import {
-  InfoTooltip, OInput, ONumberInput, OToggle, PortalDropdown,
-  ExpandableSection, TimePicker, SectionLabel, ODropdown,
+  OInput, OToggle, PortalDropdown,
+  ExpandableSection, TimePicker, SectionLabel,
   SpinField, MonthDropField, DateRowPicker, GradeRow,
 } from '../uploadcourseresources/components/youdo/assessments/shared/UIComponents';
-import { isApproximatelyEqual, formatDecimal } from '../uploadcourseresources/components/youdo/assessments/shared/utils';
+import { isApproximatelyEqual } from '../uploadcourseresources/components/youdo/assessments/shared/utils';
 import { ScheduleStep } from '../../../component/ExerciseSettings/steps/ScheduleStep';
 import assignmentStyles from '../../../component/ExerciseSettings/AssignmentSettings.module.css';
-import { CompactSettingsContext, SettingsHelp } from '../../../component/ExerciseSettings/SettingsHelp';
-import { SettingsPreview } from '../../../component/ExerciseSettings/SettingsPreview';
+import ui from '../../../component/ExerciseSettings/SettingsScreen.module.css';
+import { settingsFont } from '../../../component/ExerciseSettings/settingsFont';
+import { CompactSettingsContext, SettingsHelp, SettingsTooltipClass } from '../../../component/ExerciseSettings/SettingsHelp';
+import {
+  BlockHead, Field, Hint, LockedValue, MenuSelect, NumberBox, Segmented, SelectBox, SettingList, SettingRow, Stepper, Switch,
+} from '../../../component/ExerciseSettings/FormControls';
+import { Allocated, LevelNote, LevelTable, LEVELS, LEVEL_LABEL, tidy, type Level, type LevelRow } from '../../../component/ExerciseSettings/LevelTable';
+import { LivePreview } from '../../../component/ExerciseSettings/LivePreview';
+import { SettingsDialog } from '../../../component/ExerciseSettings/SettingsDialog';
 import { NotificationsStep } from '../../../component/ExerciseSettings/steps/NotificationsStep';
 import { CombinedConfigStep } from '../../../component/ExerciseSettings/steps/CombinedConfigStep';
 import { ExerciseTypeStep } from '../../../component/ExerciseSettings/steps/ExerciseTypeStep';
@@ -140,7 +147,7 @@ function titleiseKey(key: string): string {
   return String(key || '')
     .replace(/[_-]+/g, ' ')
     .trim()
-    .replace(/\w/g, (ch) => ch.toUpperCase());
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 interface HierarchyData {
@@ -224,9 +231,27 @@ const STEP_ERROR_FIELDS: Record<string, string[]> = {
     'othersTotalMarks', 'othersLevelScoring',
   ],
   'Schedule': ['startDate', 'endDate', 'gracePeriod', 'cutOffDate', 'remindGradeBy'],
-  'Grade Settings': ['mcqGradeToPass', 'programmingGrade', 'programmingGradeToPass', 'gradeBands'],
+  'Grade Settings': ['mcqGradeToPass', 'programmingGrade', 'programmingGradeToPass', 'combinedGradeToPass', 'gradeBands'],
 }
+// Their message stands under the field itself, so the list at the end of the section skips them.
+const SHOWN_AT_FIELD = new Set([
+  ...STEP_ERROR_FIELDS['Exercise Details'],
+  'mcqGeneralQuestionCount', 'programmingGeneralQuestionCount', 'othersGeneralQuestionCount',
+  ...['programming', 'others'].flatMap(part => [`${part}LevelScoring`, `${part}LevelCounts_Easy`, `${part}LevelCounts_Medium`, `${part}LevelCounts_Hard`]),
+  'startDate', 'endDate', 'cutOffDate', 'mcqGradeToPass', 'programmingGradeToPass', 'combinedGradeToPass',
+]);
 
+
+// What each step is called on screen. The step titles themselves are keys: they are
+// saved with the exercise (completed steps), so they stay as they are.
+const SECTION_TITLE: Record<string, string> = {
+  'Exercise Details': 'General',
+  'Question Configuration': 'Question configuration',
+  'Add Questions': 'Question sources',
+  Schedule: 'Availability',
+  Notifications: 'Notification',
+  'Grade Settings': 'Grade',
+};
 
 // All UI primitives & helpers now live in ./ExerciseSettings/shared/*
 
@@ -252,142 +277,17 @@ const THIRD_PARTY_PROVIDERS: ThirdPartyProvider[] = [
   { id: 'codechef', name: 'CodeChef', description: 'Competitive programming problems.', status: 'coming_soon' },
 ];
 
-// =============================================================================
-// SPEC STYLE PRIMITIVES (demo design system) — styling constants only.
-// Cards, pills, notes and the difficulty-matrix palette used by the STEP 2
-// configuration renderers (MCQ / Programming / Others). Values come from
-// scratchpad/demo-design-spec.md; D.* tokens are preferred where one fits.
-// =============================================================================
-// STEP-2/3 restyle (2026-09-01): flattened the card chrome so every section
-// reads like Step 1's ExerciseDetailsStep — orange section heading + hairline
-// divider + fields directly beneath, no nested border-box. The old
-// bordered-card look created a visual cage inside each step that fought the
-// clean single-column rhythm of the redesigned modal.
-const SPEC_CARD: React.CSSProperties = { background: 'transparent', border: 'none', borderRadius: 0 };
-const SPEC_CARD_H: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 8px', background: 'transparent', borderBottom: `1px solid ${D.border}`, marginBottom: 10 };
-const SPEC_CARD_T: React.CSSProperties = { fontSize: 12, fontWeight: 700, letterSpacing: '-.005em', textTransform: 'none', color: D.orange };
-const SPEC_CARD_B: React.CSSProperties = { padding: 0, fontSize: 13 };
-const specPill = (bg: string, line: string, text: string): React.CSSProperties => ({
-  display: 'inline-flex', alignItems: 'center', gap: 5, height: 23, padding: '0 9px',
-  borderRadius: 999, fontSize: 10.8, fontWeight: 600, whiteSpace: 'nowrap',
-  background: bg, border: `1px solid ${line}`, color: text,
-});
-const SPEC_PILL = {
-  green:  specPill('#ECFDF3', '#C7EBD5', '#046C4E'),
-  amber:  specPill('#FFFAEB', '#F5DFA8', '#B54708'),
-  red:    specPill('#FEF3F2', '#FBD3CE', '#D92D20'),
-  blue:   specPill('#EFF6FF', '#CFE0FB', '#175CD3'),
-  grey:   specPill('#F4F4F5', '#E7E5E4', '#57606E'),
-};
-const specNote = (bg: string, line: string, text: string): React.CSSProperties => ({
-  display: 'flex', gap: 8, padding: '8px 10px', borderRadius: 8,
-  fontSize: 11.4, lineHeight: 1.5, background: bg, border: `1px solid ${line}`, color: text,
-});
-const SPEC_NOTE = {
-  info: specNote('#EFF6FF', '#CFE0FB', '#1B4DA8'),
-  ok:   specNote('#ECFDF3', '#C7EBD5', '#046C4E'),
-  warn: specNote('#FFFAEB', '#F5DFA8', '#B54708'),
-  bad:  specNote('#FEF3F2', '#FBD3CE', '#912018'),
-};
-// Spec field label: 11.5px/600 dark-slate, 6px below-gap — Step 1 FieldLabel parity
-const SPEC_LABEL: React.CSSProperties = { display: 'block', fontSize: 11.5, fontWeight: 600, color: '#101828', marginBottom: 6 };
+const EVALUATION_TOKENS = { ...D, orange: '#FF5B00' };
 
-// Help text for the difficulty-matrix row labels, so each row explains itself
-// the same way a General field does.
-const MATRIX_HELP = {
-  questions: 'How many questions to draw from this difficulty level.',
-  distribution: 'Same Marks gives every question in the level the same value. Individual lets you set each question’s marks while creating it.',
-  marks: 'Marks per question for this level — or the level’s total when Mark Distribution is set to Individual.',
-  total: 'Questions × marks for this level. Derived automatically, never typed.',
-} as const;
-
-// A matrix row label: text on the left, teal ? tooltip beside it — the same
-// pairing the General section's field labels use.
-const MatrixLabel: React.FC<{ children: React.ReactNode; help: string; style?: React.CSSProperties; className?: string }> =
-  ({ children, help, style, className }) => (
-    <div className={className} style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-      <span>{children}</span>
-      <SettingsHelp content={help} />
+// Captions inside EvaluationMethodConfig. The row it sits in already says "Execution type".
+const EvaluationLabel: React.FC<{ children: React.ReactNode; required?: boolean; info?: string }> = ({ children, required, info }) => (
+  children === 'Execution Type' ? null : (
+    <div className={ui.evaluationLabel}>
+      <span>{children}{required && <span className={ui.star} aria-label="required">*</span>}</span>
+      {info && <SettingsHelp content={info} />}
     </div>
-  );
-
-// ── StepEmptyState ───────────────────────────────────────────────────────────
-// Shown when a section cannot be filled in yet because an earlier one has not
-// been answered. The step used to render a blank panel in this case, which
-// read as a broken screen; this names the section to visit first instead.
-const StepEmptyState: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className={assignmentStyles.generalFields} style={{ paddingTop: 4, paddingBottom: 16 }}>
-    <div className="es-note" style={{ ...SPEC_NOTE.info, margin: 0 }}>
-      <Info size={14} style={{ flexShrink: 0, marginTop: 1 }} />
-      <span>{children}</span>
-    </div>
-  </div>
+  )
 );
-
-// ── ConfigRow ────────────────────────────────────────────────────────────────
-// Same row shape as the General section's FormRow (ExerciseDetailsStep):
-// label + required star + teal ? on the left, control + helper on the right,
-// using the identical AssignmentSettings.module.css classes so Question
-// Configuration reads exactly like General.
-const ConfigRow: React.FC<{
-  label: React.ReactNode; help?: string; required?: boolean;
-  note?: React.ReactNode; error?: string; children: React.ReactNode;
-}> = ({ label, help, required, note, error, children }) => (
-  <div className={assignmentStyles.fieldRow}>
-    <div className={assignmentStyles.fieldLabel}>
-      <label>{label}{required && <span className={assignmentStyles.required} aria-label="required">*</span>}</label>
-      {help && <SettingsHelp content={help} />}
-    </div>
-    <div className={assignmentStyles.fieldControl}>
-      {children}
-      {note && <p className={assignmentStyles.fieldNote}>{note}</p>}
-      {error && <p className={assignmentStyles.fieldError} role="alert">{error}</p>}
-    </div>
-  </div>
-);
-
-// Label adapter for EvaluationMethodConfig when it sits inside a ConfigRow:
-// the row already carries the "Evaluation method" label, so the component's
-// own title is suppressed; its nested "Evaluation Criteria" caption (AI mode)
-// still renders as a small heading with the teal ? tooltip.
-const EvalMethodLabel: React.FC<{ children: React.ReactNode; required?: boolean; info?: string; className?: string }> =
-  ({ children, required, info }) => (
-    children === 'Execution Type' ? null : (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0 6px' }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: '#263746' }}>
-          {children}{required && <span style={{ color: '#b42318', marginLeft: 4 }}>*</span>}
-        </span>
-        {info && <SettingsHelp content={info} />}
-      </div>
-    )
-  );
-// Difficulty-matrix palette (level column tints / 7×7 dots / level text)
-const SPEC_LEVEL_TINT = { easy: '#F7FDF9', medium: '#FFFCF5', hard: '#FFFAF9' } as const;
-const SPEC_LEVEL_DOT  = { easy: '#0F9D58', medium: '#F0A415', hard: '#E0503C' } as const;
-const SPEC_LEVEL_TEXT = { easy: '#046C4E', medium: '#B54708', hard: '#B42318' } as const;
-const SPEC_DOT: React.CSSProperties = { width: 7, height: 7, borderRadius: '50%', flexShrink: 0, display: 'inline-block' };
-// Matrix container: 110px row-label column + 3 level columns, radius 10
-const SPEC_MATRIX: React.CSSProperties = { display: 'grid', gridTemplateColumns: '110px repeat(3, minmax(0,1fr))', border: `1px solid ${D.border2}`, borderRadius: 10, overflow: 'hidden', background: '#fff' };
-const SPEC_MATRIX_CELL: React.CSSProperties = { padding: '7px 9px' };
-const SPEC_MATRIX_HCELL: React.CSSProperties = { ...SPEC_MATRIX_CELL, fontSize: 10.6, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em', color: '#57606E', background: '#FCFBFA' };
-const SPEC_MATRIX_RLABEL: React.CSSProperties = { ...SPEC_MATRIX_CELL, fontSize: 11.5, fontWeight: 600, color: '#57606E', display: 'flex', alignItems: 'center', borderTop: `1px solid ${D.border}` };
-// Spec select (small input variant + right chevron), used for matrix Score Type cells
-const SPEC_SELECT: React.CSSProperties = {
-  width: '100%', height: 30, borderRadius: 8, border: `1px solid ${D.border2}`, background: '#fff',
-  color: D.textMain, fontSize: 12, padding: '0 28px 0 11px', outline: 'none',
-  appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none',
-  backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236B7280' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`,
-  backgroundRepeat: 'no-repeat', backgroundPosition: 'right 10px center',
-};
-// Spec toggle switch (35×20, green on) — the Programming attempt-limit switch
-const specSwitchTrack = (on: boolean): React.CSSProperties => ({
-  position: 'relative', width: 35, height: 20, borderRadius: 999, border: 'none', padding: 0,
-  cursor: 'pointer', flexShrink: 0, background: on ? '#0F9D58' : '#DEDAD5', transition: 'background .16s',
-});
-const specSwitchKnob = (on: boolean): React.CSSProperties => ({
-  position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: '50%', background: '#fff',
-  boxShadow: '0 1px 3px rgba(0,0,0,.25)', transform: on ? 'translateX(15px)' : 'none', transition: 'transform .16s',
-});
 
 // =============================================================================
 // MAIN COMPONENT
@@ -414,9 +314,6 @@ const ExerciseSettings: React.FC<ExerciseSettingsProps> = ({
 
   const [currentStep, setCurrentStep] = useState(1);
   const [expandedSteps, setExpandedSteps] = useState<Set<number>>(() => new Set([1, 2, 3]));
-  // Steps that failed the last Complete-setup attempt. Drives the red ring on
-  // the section card; cleared on the next successful save.
-  const [errorStepIds, setErrorStepIds] = useState<Set<number>>(() => new Set());
   const [isLoading, setIsLoading] = useState(false);
   const [showSummaryModal, setShowSummaryModal] = useState(false);
   const [savedSteps, setSavedSteps] = useState<Set<string>>(new Set());
@@ -1321,19 +1218,19 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
   };
 
   const mcqScoringOptions = useMemo(() => [
-    { value: 'equalDistribution', label: 'Equal Distribution' },
-    { value: 'questionSpecific', label: 'Question Specific' },
+    { value: 'equalDistribution', label: 'Equal distribution' },
+    { value: 'questionSpecific', label: 'Question specific' },
   ], []);
 
   const configOptions = useMemo(() => [
-    { label: 'General Configuration', value: 'general' },
-    { label: 'Level Based Configuration', value: 'levelBased' },
-    { label: 'Selection Level Configuration', value: 'selectionLevel' },
+    { label: 'General', value: 'general' },
+    { label: 'Level based', value: 'levelBased' },
+    { label: 'Selection level', value: 'selectionLevel' },
   ], []);
 
   const questionFlowOptions = useMemo(() => [
-    { value: 'freeFlow', label: 'Free Flow', description: 'Users can attempt questions in any order', icon: <Shuffle size={14} /> },
-    { value: 'controlled', label: 'Controlled Flow', description: 'Users must follow specific sequence', icon: <Lock size={14} /> },
+    { value: 'freeFlow', label: 'Free flow', icon: <Shuffle size={15} aria-hidden="true" /> },
+    { value: 'controlled', label: 'Controlled flow', icon: <Lock size={15} aria-hidden="true" /> },
   ], []);
 
   const levelScoringOptions = useMemo(() => [
@@ -1756,7 +1653,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
   }, [formData.exerciseType, formData.totalMarks, formData.totalMarksMCQ, formData.totalMarksProgramming, programmingAllocatedMarks]);
 
   // ── Validation functions ───────────────────────────────────────────────────
-  const validateExerciseType = useCallback(() => (!formData.exerciseType ? 'Please select an exercise type' : undefined), [formData.exerciseType]);
+  const validateExerciseType = useCallback(() => (!formData.exerciseType ? `Please select ${aNoun} type` : undefined), [formData.exerciseType]);
   const validateModule = useCallback(() => {
     const e: any = {};
     if (!formData.selectedModule) e.module = 'Please select a module';
@@ -1766,7 +1663,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
 
   const validateExerciseDetails = useCallback((): ValidationErrors => {
     const e: ValidationErrors = {};
-    if (!formData.exerciseName.trim()) e.exerciseName = 'Exercise name is required';
+    if (!formData.exerciseName.trim()) e.exerciseName = `${Noun} name is required`;
     if (!formData.exerciseLevel) e.exerciseLevel = 'Difficulty level is required';  // ← add this
 
     if (formData.isTimeBased && formData.totalDuration <= 0) e.totalDuration = 'Duration must be greater than 0';
@@ -1818,7 +1715,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
     const tot = isCombined ? formData.totalMarksProgramming : formData.totalMarks;
 
     if (!formData.programmingConfig.questionConfigType) {
-      e.programmingGeneralQuestionCount = 'Please select a Config Strategy';
+      e.programmingGeneralQuestionCount = 'Please select a configuration strategy.';
       return e;
     }
 
@@ -2092,7 +1989,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
     }
 
     if (et === 'Programming') {
-      if (!g.programmingGrade || g.programmingGrade <= 0) e.programmingGrade = 'Mark is required';
+      if (!g.programmingGrade || g.programmingGrade <= 0) e.programmingGrade = 'No marks allocated to the questions yet.';
       // Mark to Pass is optional — only validate "cannot exceed" when provided
       if (g.programmingGradeToPass && g.programmingGrade && g.programmingGradeToPass > g.programmingGrade) {
         e.programmingGradeToPass = `Cannot exceed Mark (${g.programmingGrade})`;
@@ -2187,7 +2084,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
     switch (step.title) {
       case 'Exercise Details': {
         if (!formData.exerciseType) {
-          errors.exerciseType = 'Please select an exercise type';
+          errors.exerciseType = `Please select ${aNoun} type`;
           fields.push('exerciseType');
         }
 
@@ -2585,7 +2482,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
     setIsLoading(true);
     try {
       if (!tabType || !subcategory) throw new Error('Missing required fields: tabType or subcategory');
-      if (!formData.exerciseName) throw new Error('Exercise name is required');
+      if (!formData.exerciseName) throw new Error(`${Noun} name is required`);
 
       const basePayload = { ...buildFullPayload(), completeSetup: true };
       basePayload.stepsSaved = steps.map(s => s.title);
@@ -2648,14 +2545,14 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
     let allErrors: ValidationErrors = {};
     const allFields: string[] = [];
 
-    if (!formData.exerciseType) allErrors.exerciseType = 'Please select an exercise type';
+    if (!formData.exerciseType) allErrors.exerciseType = `Please select ${aNoun} type`;
     if (formData.exerciseType === 'Programming' || formData.exerciseType === 'Combined') {
       if (!formData.selectedModule) allErrors.selectedModule = 'Please select a module';
       if (formData.selectedLanguages.length === 0) allErrors.selectedLanguages = 'Please select at least one language';
     }
     const detailsErrors = validateExerciseDetails();
     allErrors = { ...allErrors, ...detailsErrors };
-    allFields.push('exerciseType', 'selectedModule', 'selectedLanguages', 'exerciseName', 'totalDuration', 'totalMarks');
+    allFields.push('exerciseType', 'selectedModule', 'selectedLanguages', 'exerciseName', 'exerciseLevel', 'totalDuration', 'totalMarks');
     if (formData.exerciseType === 'Combined') allFields.push('totalMarksMCQ', 'totalMarksProgramming');
 
     if (formData.exerciseType === 'MCQ' || formData.exerciseType === 'Combined') {
@@ -2670,7 +2567,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       if (formData.isGraded !== false && programmingLevelMismatch) allErrors.programmingTotalMarks = programmingLevelMismatch;
       allFields.push('programmingGeneralQuestionCount', 'programmingMarksPerQuestion',
         'programmingLevelCounts', 'programmingLevelCounts_Easy',
-        'programmingLevelCounts_Medium', 'programmingLevelCounts_Hard', 'programmingTotalMarks');
+        'programmingLevelCounts_Medium', 'programmingLevelCounts_Hard', 'programmingTotalMarks', 'programmingLevelScoring');
     }
 
     if (formData.exerciseType === 'Other') {
@@ -2679,7 +2576,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       if (formData.isGraded !== false && othersLevelMismatch) allErrors.othersTotalMarks = othersLevelMismatch;
       allFields.push('othersGeneralQuestionCount', 'othersMarksPerQuestion',
         'othersLevelCounts', 'othersLevelCounts_Easy',
-        'othersLevelCounts_Medium', 'othersLevelCounts_Hard', 'othersTotalMarks',
+        'othersLevelCounts_Medium', 'othersLevelCounts_Hard', 'othersTotalMarks', 'othersLevelScoring',
         'scoring_others_easy', 'scoring_others_medium', 'scoring_others_hard');
     }
 
@@ -2700,7 +2597,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
 
       const incompleteSteps: string[] = [];
       if (allErrors.exerciseType || allErrors.selectedModule || allErrors.selectedLanguages ||
-        allErrors.exerciseName || allErrors.totalDuration || allErrors.totalMarks ||
+        allErrors.exerciseName || allErrors.exerciseLevel || allErrors.totalDuration || allErrors.totalMarks ||
         allErrors.totalMarksMCQ || allErrors.totalMarksProgramming)
         incompleteSteps.push('Exercise Details');
       if (allErrors.mcqGeneralQuestionCount || allErrors.mcqMarksPerQuestion || allErrors.mcqTotalMarks ||
@@ -2723,30 +2620,28 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       if (firstInvalidStep) {
         setExpandedSteps(previous => new Set(previous).add(firstInvalidStep.id));
         setCurrentStep(firstInvalidStep.id);
-        setErrorStepIds(new Set(steps.filter(s => incompleteSteps.includes(s.title)).map(s => s.id)));
         // Scroll after the expand has painted, then put focus on the first
         // invalid control so a keyboard user lands on the actual problem.
         window.setTimeout(() => {
           const header = document.getElementById(`assignment-section-${firstInvalidStep.id}`);
-          header?.scrollIntoView({ behavior: "smooth", block: "start" });
           const panel = document.getElementById(`assignment-panel-${firstInvalidStep.id}`);
-          const firstBad = panel?.querySelector<HTMLElement>(
-            "[aria-invalid=\"true\"], input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])"
-          );
-          firstBad?.focus({ preventScroll: true });
+          const firstBad = panel?.querySelector<HTMLElement>('[aria-invalid="true"]');
+          if (firstBad) firstBad.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          else header?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          (firstBad ?? panel?.querySelector<HTMLElement>('input:not([type=hidden]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'))
+            ?.focus({ preventScroll: true });
         }, 120);
       }
 
       toast.error(
         incompleteSteps.length > 0
-          ? `Please complete: ${incompleteSteps.join(' · ')}`
+          ? `Please complete: ${incompleteSteps.map(title => SECTION_TITLE[title]).join(' · ')}`
           : 'Please complete all required fields',
         { position: 'top-right', duration: 5000, id: 'validation-error' }
       );
       return;
     }
 
-    setErrorStepIds(new Set());
     // First-time creation: gate the final commit behind a preview + confirm
     // modal so the trainer eyeballs everything before it hits the server.
     // Edit mode skips the extra step — the user already sees the values live.
@@ -3137,7 +3032,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
     let allErrors: ValidationErrors = {};
     const allFields: string[] = [];
 
-    if (!formData.exerciseType) allErrors.exerciseType = 'Please select an exercise type';
+    if (!formData.exerciseType) allErrors.exerciseType = `Please select ${aNoun} type`;
     if (formData.exerciseType === 'Programming' || formData.exerciseType === 'Combined') {
       if (!formData.selectedModule) allErrors.selectedModule = 'Please select a module';
       if (formData.selectedLanguages.length === 0) allErrors.selectedLanguages = 'Please select at least one language';
@@ -3155,14 +3050,14 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       if (formData.isGraded !== false && programmingLevelMismatch) allErrors.programmingTotalMarks = programmingLevelMismatch;
       allFields.push('programmingGeneralQuestionCount', 'programmingMarksPerQuestion',
         'programmingLevelCounts', 'programmingLevelCounts_Easy',
-        'programmingLevelCounts_Medium', 'programmingLevelCounts_Hard', 'programmingTotalMarks');
+        'programmingLevelCounts_Medium', 'programmingLevelCounts_Hard', 'programmingTotalMarks', 'programmingLevelScoring');
     }
     if (formData.exerciseType === 'Other') {
       allErrors = { ...allErrors, ...validateOthersConfiguration() };
       if (formData.isGraded !== false && othersLevelMismatch) allErrors.othersTotalMarks = othersLevelMismatch;
       allFields.push('othersGeneralQuestionCount', 'othersMarksPerQuestion',
         'othersLevelCounts', 'othersLevelCounts_Easy',
-        'othersLevelCounts_Medium', 'othersLevelCounts_Hard', 'othersTotalMarks');
+        'othersLevelCounts_Medium', 'othersLevelCounts_Hard', 'othersTotalMarks', 'othersLevelScoring');
     }
 
     allErrors = { ...allErrors, ...validateSchedule() };
@@ -3175,7 +3070,6 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
     }
 
     if (Object.keys(allErrors).length === 0) {
-      setErrorStepIds(new Set());
       return { hasErrors: false, firstInvalidStepId: null as number | null };
     }
 
@@ -3184,7 +3078,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
 
     const incompleteSteps: string[] = [];
     if (allErrors.exerciseType || allErrors.selectedModule || allErrors.selectedLanguages ||
-      allErrors.exerciseName || allErrors.totalDuration || allErrors.totalMarks ||
+      allErrors.exerciseName || allErrors.exerciseLevel || allErrors.totalDuration || allErrors.totalMarks ||
       allErrors.totalMarksMCQ || allErrors.totalMarksProgramming)
       incompleteSteps.push('Exercise Details');
     if (allErrors.mcqGeneralQuestionCount || allErrors.mcqMarksPerQuestion || allErrors.mcqTotalMarks ||
@@ -3203,8 +3097,6 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       allErrors.mcqGradeToPass || allErrors.combinedGradeToPass))
       incompleteSteps.push('Grade Settings');
 
-    const invalidStepIds = new Set(steps.filter(s => incompleteSteps.includes(s.title)).map(s => s.id));
-    setErrorStepIds(invalidStepIds);
     const firstInvalidStep = steps.find(step => incompleteSteps.includes(step.title));
     if (firstInvalidStep) {
       // Expand the section, activate it, then wait two paints so the accordion
@@ -3219,7 +3111,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
         // never fail silently on a section that has no focusable input yet
         // (e.g. Add Questions before a source is picked).
         const firstBad = (panel?.querySelector<HTMLElement>('[aria-invalid="true"]')
-          ?? panel?.querySelector<HTMLElement>('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])'))
+          ?? panel?.querySelector<HTMLElement>('input:not([type=hidden]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'))
           ?? document.getElementById(`assignment-section-${firstInvalidStep.id}`);
         firstBad?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         if (firstBad instanceof HTMLElement && firstBad.tagName !== 'BUTTON') {
@@ -3286,7 +3178,16 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
       return next;
     });
     setCurrentStep(targetStepId);
-  }, [savedSteps, steps]);
+    // Just opened and longer than what is left of the card: bring its title to the
+    // top, so the whole section shows. Waits for the opening animation.
+    if (!expandedSteps.has(targetStepId)) window.setTimeout(() => {
+      const section = document.getElementById(`assignment-section-${targetStepId}`)?.closest('section');
+      const pane = section?.parentElement;
+      if (!section || !pane) return;
+      const bottom = Math.min(pane.getBoundingClientRect().bottom, window.innerHeight);
+      if (section.getBoundingClientRect().bottom > bottom) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 260);
+  }, [savedSteps, steps, expandedSteps]);
 
   // FIXED: handleSelectExerciseType - restored programming config reset from old version
   const handleSelectExerciseType = useCallback((type: 'MCQ' | 'Programming' | 'Combined' | 'Other') => {
@@ -3427,14 +3328,6 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
     return false;
   }, [formData.programmingConfig]);
 
-  const othersShouldShowScoringSection = useMemo(() => {
-    const ct = formData.othersConfig.questionConfigType;
-    if (ct === 'general') return false;
-    if (ct === 'levelBased') { const c = formData.othersConfig.levelBasedCounts; return c.easy > 0 && c.medium > 0 && c.hard > 0; }
-    if (ct === 'selectionLevel') { const c = formData.othersConfig.selectionLevelCounts; return c.easy > 0 || c.medium > 0 || c.hard > 0; }
-    return false;
-  }, [formData.othersConfig]);
-
   useEffect(() => {
     if (shouldShowScoringSection) {
       setExpandedSections(prev => new Set(prev).add('scoring'));
@@ -3534,1405 +3427,376 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
     />
   ), [formData, validationErrors, touchedFields, markTouched, handleSelectExerciseType, configuredLanguages, isLockedForEdit, steps, savedSteps, setFormData, setValidationErrors, nodeId, localExerciseId, exercise_Id]);
   // ==========================================================================
-  // RENDER: MCQ Configuration (RESTORED: question specific mode info)
+  // QUESTION CONFIGURATION — parts shared by the exercise types
   // ==========================================================================
-  const renderMCQConfiguration = useCallback(() => {
-    const isMCQScoringLocked = savedSteps.has('Question Configuration');
+  const graded = formData.isGraded !== false;
 
-    const isEqual = formData.mcqConfig.scoreSettings.scoreType === 'equalDistribution';
-    const isCombined = formData.exerciseType === 'Combined';
-    const totalToUse = isCombined ? formData.totalMarksMCQ : formData.totalMarks;
-    const allocated = isEqual ? formData.mcqConfig.generalQuestionCount * formData.mcqConfig.scoreSettings.equalDistribution : 0;
-    const isMatch = isEqual ? isApproximatelyEqual(allocated, totalToUse) : true;
-    const mcqRemainingMarks = Math.max(0, totalToUse - (isEqual ? allocated : 0));
+  const allQuestionsRequiredRow = (
+    <SettingRow label="All questions required"
+      help="When on, students must complete every question before they can submit. When off, partial submission is allowed."
+      note={formData.allQuestionsRequired ? 'Students must answer every question before submitting.' : 'Partial submissions are allowed.'}>
+      <Switch label="All questions required" checked={!!formData.allQuestionsRequired}
+        onChange={checked => setFormData(prev => ({ ...prev, allQuestionsRequired: checked }))} />
+    </SettingRow>
+  );
+
+  // Off means one attempt. Programming starts from two when the limit is switched on.
+  const attemptLimitRow = (key: 'mcqConfig' | 'programmingConfig' | 'othersConfig') => {
+    const { attemptLimitEnabled: limited, submissionAttempts: attempts } = formData[key];
+    const update = (changes: { attemptLimitEnabled?: boolean; submissionAttempts: number }) =>
+      setFormData(prev => ({ ...prev, [key]: { ...prev[key], ...changes } }));
     return (
-      <div className="es-step" style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 13 }}>
-        {/* MCQ heading — Combined tabs only */}
-        {isCombined && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ width: 22, height: 22, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#EFF6FF', color: D.blue, flexShrink: 0 }}><List size={13} /></div>
-            <h3 style={{ fontSize: 12.6, fontWeight: 700, color: D.textMain }}>MCQ Configuration</h3>
-          </div>
+      <SettingRow label="Attempt limit"
+        help="When on, students can submit up to the number of attempts you set (1–10). When off, they can submit this exercise once."
+        note={limited && attempts > 1 ? `Students can submit up to ${attempts} times.` : 'Students can submit this exercise once.'}>
+        {limited && <Stepper label="Attempts allowed" value={attempts} min={1} max={10} waitForBlur
+          onChange={value => update({ submissionAttempts: value })} />}
+        <Switch label="Attempt limit" checked={limited} onChange={on => update({
+          attemptLimitEnabled: on,
+          submissionAttempts: !on ? 1 : key === 'programmingConfig' ? Math.max(2, attempts) : attempts,
+        })} />
+      </SettingRow>
+    );
+  };
+
+  const questionFlowRow = (key: 'programmingConfig' | 'othersConfig', off: boolean) => (
+    <SettingRow label="Question flow" required off={off}
+      help="Free flow lets students answer in any order. Controlled flow locks the sequence.">
+      <Segmented label="Question flow" value={formData[key].questionFlow} options={questionFlowOptions}
+        onChange={value => setFormData(prev => ({ ...prev, [key]: { ...prev[key], questionFlow: value as any } }))} />
+    </SettingRow>
+  );
+
+  // Configuration strategy, and for "General" its question count beside it. Changing the
+  // strategy clears the counts, so a saved exercise asks first.
+  const strategyFields = (key: 'programmingConfig' | 'othersConfig') => {
+    const config = formData[key];
+    const current: string = config.questionConfigType;
+    const locked = key === 'programmingConfig' && isConfigStrategyLocked;
+    const isCombined = formData.exerciseType === 'Combined';
+    const total = isCombined ? formData.totalMarksProgramming : formData.totalMarks;
+    const countError = key === 'programmingConfig' ? 'programmingGeneralQuestionCount' : 'othersGeneralQuestionCount';
+    const pick = (value: string) => {
+      const applyChange = () => setFormData(prev => ({
+        ...prev,
+        [key]: {
+          ...prev[key],
+          questionConfigType: value as any,
+          patternTotal: 0,
+          levelBasedCounts: { easy: 0, medium: 0, hard: 0 },
+          selectionLevelCounts: { easy: 0, medium: 0, hard: 0 },
+          ...(value === 'general' ? { generalQuestionCount: 0 } : {}),
+        },
+      }));
+      if (isEditing && current && current !== value) {
+        setWarningModal({
+          title: 'Change configuration strategy?',
+          body: 'This will reset the question counts and per-level scoring for this exercise, and any questions attached under the previous strategy will be detached.',
+          confirmLabel: 'Change strategy',
+          onConfirm: applyChange,
+        });
+        return;
+      }
+      applyChange();
+    };
+    return (
+      <div className={ui.grid}>
+        {/* The name stays in view while General is folded away. */}
+        {!isCombined && !expandedSteps.has(step1Id) && (
+          <Field label={`${Noun} name`} required htmlFor="exercise-name-here" span={6}
+            error={touchedFields.has('exerciseName') ? validationErrors.exerciseName : undefined}>
+            <input id="exercise-name-here" className={ui.text} value={formData.exerciseName || ''} placeholder="e.g. Advanced Algorithms"
+              onChange={event => {
+                const exerciseName = event.target.value;
+                setFormData(prev => ({ ...prev, exerciseName }));
+                if (exerciseName.trim()) setValidationErrors(prev => { const e = { ...prev }; delete e.exerciseName; return e; });
+              }} onBlur={() => markTouched('exerciseName')} />
+          </Field>
         )}
-
-        {/* ── QUESTIONS & SCORING ── */}
-        <div style={SPEC_CARD}>
-          <div className="es-card-h" style={SPEC_CARD_H}>
-            <span style={SPEC_CARD_T}>{formData.isGraded !== false ? 'Questions & Scoring' : 'Question distribution'}</span>
-            {formData.isGraded !== false && (
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                <span className="es-pill" style={SPEC_PILL.blue}>
-                  Total <strong>{totalToUse}</strong>
-                </span>
-                <span className="es-pill" style={isEqual && allocated > 0 ? SPEC_PILL.green : SPEC_PILL.grey}>
-                  Used <strong>{isEqual ? formatDecimal(allocated) : '—'}</strong>
-                </span>
-                <span className="es-pill" style={!isEqual ? SPEC_PILL.grey : (mcqRemainingMarks === 0 ? SPEC_PILL.green : (mcqRemainingMarks > 0 ? SPEC_PILL.amber : SPEC_PILL.red))}>
-                  Remaining <strong>{isEqual ? formatDecimal(mcqRemainingMarks) : '—'}</strong>
-                </span>
-              </div>
-            )}
-          </div>
-          <div className="es-card-b" style={{ ...SPEC_CARD_B, display: 'flex', flexDirection: 'column', gap: 0 }}>
-          {/* One ConfigRow per field — same .fieldRow shape as General. */}
-          <div className={assignmentStyles.generalFields}>
-            {/* Scoring Type — hidden when Non-Graded */}
-            {formData.isGraded !== false && (
-              <ConfigRow label="Scoring type" required
-                help="Equal Distribution splits marks evenly across all questions; Question Specific lets you set marks per question individually"
-                note={isEqual ? 'All questions will have equal marks, auto-calculated from total.' : 'Set individual marks per question when creating them.'}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 280, maxWidth: '100%' }}>
-                    <ODropdown
-                      value={formData.mcqConfig.scoreSettings.scoreType}
-                      options={mcqScoringOptions}
-                      disabled={isMCQScoringLocked}
-                      onChange={v => {
-                        const tot = isCombined ? formData.totalMarksMCQ : formData.totalMarks;
-                        setFormData(prev => ({ ...prev, mcqConfig: { ...prev.mcqConfig, scoreSettings: { ...prev.mcqConfig.scoreSettings, scoreType: v as any, equalDistribution: v === 'equalDistribution' && prev.mcqConfig.generalQuestionCount > 0 ? tot / prev.mcqConfig.generalQuestionCount : 0, totalMarks: tot } } }));
-                      }}
-                    />
-                  </div>
-                  {isMCQScoringLocked && <span className="es-pill" style={SPEC_PILL.amber}>Locked</span>}
-                </div>
-              </ConfigRow>
-            )}
-
-            {/* Total Questions — always visible */}
-            <ConfigRow label="Total questions" required help="Total number of MCQ questions"
-              error={touchedFields.has('mcqGeneralQuestionCount') ? validationErrors.mcqGeneralQuestionCount : undefined}>
-              <div style={{ width: 140 }}>
-                <ONumberInput value={formData.mcqConfig.generalQuestionCount}
-                  liveUpdate
-                  onChange={v => {
-                    const tot = isCombined ? formData.totalMarksMCQ : formData.totalMarks;
-                    setFormData(prev => ({ ...prev, mcqConfig: { ...prev.mcqConfig, generalQuestionCount: v, scoreSettings: { ...prev.mcqConfig.scoreSettings, equalDistribution: v > 0 && tot > 0 ? tot / v : 0 } } }));
-                    if (v > 0) setValidationErrors(prev => { const e = { ...prev }; delete e.mcqGeneralQuestionCount; return e; });
-                  }}
-                  onBlur={() => markTouched('mcqGeneralQuestionCount')} min={0} placeholder="e.g. 10" />
-              </div>
-            </ConfigRow>
-
-            {/* Marks Per Question — graded + equal distribution only */}
-            {formData.isGraded !== false && isEqual && (
-              <ConfigRow label="Marks per question" help="Auto-calculated: total marks divided by total questions"
-                note={formData.mcqConfig.generalQuestionCount > 0 && formData.mcqConfig.scoreSettings.equalDistribution > 0
-                  ? `${totalToUse} ÷ ${formData.mcqConfig.generalQuestionCount} = ${formatDecimal(formData.mcqConfig.scoreSettings.equalDistribution)}`
-                  : 'Calculated automatically'}>
-                <input readOnly className={assignmentStyles.shortInput}
-                  value={formatDecimal(formData.mcqConfig.scoreSettings.equalDistribution)} />
-              </ConfigRow>
-            )}
-          </div>
-
-          {/* Question Specific Mode info — graded only */}
-          {formData.isGraded !== false && !isEqual && (
-            <div className="es-note" style={SPEC_NOTE.info}>
-              <Info size={13} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                <div style={{ fontWeight: 700 }}>Question Specific Mode</div>
-                <div>
-                  Assign individual marks per question when creating them. Sum must equal <strong>{totalToUse}</strong>.
-                  Question count is not tracked in this mode.
-                </div>
-              </div>
-            </div>
-          )}
-
-          {formData.isGraded !== false && validationErrors.totalMarks && touchedFields.has('totalMarks') && !isCombined && (
-            <div className="es-note" style={SPEC_NOTE.bad}>
-              <AlertCircle size={13} style={{ flexShrink: 0, marginTop: 2 }} /><span>{validationErrors.totalMarks}</span>
-            </div>
-          )}
-          </div>
-        </div>
-
-        {/* ── ATTEMPTS ── */}
-        <div style={SPEC_CARD}>
-          <div className="es-card-h" style={SPEC_CARD_H}>
-            <span style={SPEC_CARD_T}>Attempts</span>
-          </div>
-          <div className="es-card-b" style={{ ...SPEC_CARD_B, display: 'flex', flexDirection: 'column', gap: 0 }}>
-            <div className={`${assignmentStyles.generalFields} es-subfields`}>
-              <ConfigRow label="Attempt limit"
-                help="When ON, students can submit up to the number of attempts set below. When OFF, they can submit this exercise once."
-                note={formData.mcqConfig.attemptLimitEnabled ? undefined : 'Students can submit this exercise once.'}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 40 }}>
-                  <button type="button" role="switch" aria-checked={formData.mcqConfig.attemptLimitEnabled}
-                    onClick={() => setFormData(prev => ({ ...prev, mcqConfig: { ...prev.mcqConfig, attemptLimitEnabled: !prev.mcqConfig.attemptLimitEnabled, submissionAttempts: !prev.mcqConfig.attemptLimitEnabled ? prev.mcqConfig.submissionAttempts : 1 } }))}
-                    style={{
-                      position: 'relative', width: 35, height: 20, borderRadius: 999, border: 'none',
-                      cursor: 'pointer', flexShrink: 0, transition: 'background .16s',
-                      background: formData.mcqConfig.attemptLimitEnabled ? D.emerald : '#DEDAD5',
-                    }}>
-                    <span style={{
-                      position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: '50%',
-                      background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'transform .16s',
-                      transform: formData.mcqConfig.attemptLimitEnabled ? 'translateX(15px)' : 'none',
-                    }} />
-                  </button>
-                  <span style={{ fontSize: 13, fontWeight: 600, color: formData.mcqConfig.attemptLimitEnabled ? D.emerald : D.textHint }}>
-                    {formData.mcqConfig.attemptLimitEnabled ? 'Enabled' : 'Off'}
-                  </span>
-                </div>
-              </ConfigRow>
-              {formData.mcqConfig.attemptLimitEnabled && (
-                <ConfigRow label="Attempts allowed" help="Maximum number of times a student can submit their MCQ answers (1–10)">
-                  <div style={{ width: 140 }}>
-                    <ONumberInput
-                      value={formData.mcqConfig.submissionAttempts}
-                      onChange={v => setFormData(prev => ({ ...prev, mcqConfig: { ...prev.mcqConfig, submissionAttempts: Math.max(1, Math.min(10, v)) } }))}
-                      min={1} max={10} />
-                  </div>
-                </ConfigRow>
-              )}
-            </div>
-          </div>
-        </div>
+        <Field label="Configuration strategy" required htmlFor="question-strategy" span={6}
+          help="General: a fixed question count. Level based: questions by difficulty (Easy, Medium, Hard). Selection level: pick up to two difficulty levels."
+          note={locked ? 'Locked once questions have been added.' : undefined}
+          error={!current && touchedFields.has(countError) ? validationErrors[countError] : undefined}>
+          <SelectBox id="question-strategy" value={current} options={configOptions} placeholder="Select a strategy"
+            disabled={locked} invalid={!current && touchedFields.has(countError) && !!validationErrors[countError]} onChange={pick} />
+        </Field>
+        {current === 'general' && <>
+          <Field label="Total questions" required htmlFor="question-total" span={3} help="Total number of questions in this exercise"
+            error={touchedFields.has(countError) ? validationErrors[countError] : undefined}>
+            <NumberBox id="question-total" integer value={config.generalQuestionCount} placeholder="5"
+              invalid={touchedFields.has(countError) && !!validationErrors[countError]}
+              onChange={value => {
+                if (value > 0) setValidationErrors(prev => { const e = { ...prev }; delete e[countError]; return e; });
+                setFormData(prev => ({
+                  ...prev,
+                  [key]: {
+                    ...prev[key],
+                    generalQuestionCount: value,
+                    scoreSettings: { ...prev[key].scoreSettings, equalDistribution: value > 0 && total > 0 ? total / value : 0 },
+                  },
+                }));
+              }} onBlur={() => markTouched(countError)} />
+          </Field>
+          {graded && <Field label="Marks per question" htmlFor="question-marks" span={3} help="Total marks divided by total questions"
+            note={config.generalQuestionCount > 0 && total > 0 ? `${tidy(total)} ÷ ${config.generalQuestionCount}` : 'Worked out for you'}>
+            <LockedValue id="question-marks" value={tidy(config.scoreSettings.equalDistribution || 0)} />
+          </Field>}
+        </>}
       </div>
     );
-  }, [formData.mcqConfig, formData.totalMarks, formData.totalMarksMCQ, formData.exerciseType, mcqScoringOptions, validationErrors, touchedFields, markTouched]);
+  };
+
+  // Selection level takes up to two levels. Ticking the third makes it level based.
+  const pickLevel = (key: 'programmingConfig' | 'othersConfig', level: Level, picked: boolean) => {
+    const counts = { ...formData[key].selectionLevelCounts, [level]: picked ? 1 : 0 };
+    setFormData(prev => ({
+      ...prev,
+      [key]: {
+        ...prev[key],
+        ...(LEVELS.every(l => counts[l] > 0)
+          ? { questionConfigType: 'levelBased' as any, levelBasedCounts: counts, selectionLevelCounts: { easy: 0, medium: 0, hard: 0 } }
+          : { selectionLevelCounts: counts }),
+        patternTotal: counts.easy + counts.medium + counts.hard,
+      },
+    }));
+  };
+
+  // ==========================================================================
+  // RENDER: MCQ Configuration
+  // ==========================================================================
+  const renderMCQConfiguration = () => {
+    const isCombined = formData.exerciseType === 'Combined';
+    const isMCQScoringLocked = savedSteps.has('Question Configuration');
+    const { generalQuestionCount: count, scoreSettings } = formData.mcqConfig;
+    const isEqual = scoreSettings.scoreType === 'equalDistribution';
+    const total = isCombined ? formData.totalMarksMCQ : formData.totalMarks;
+    const countError = touchedFields.has('mcqGeneralQuestionCount') ? validationErrors.mcqGeneralQuestionCount : undefined;
+    return (
+      <>
+        <BlockHead title={graded ? 'Questions & scoring' : 'Questions'}>
+          {graded && isEqual && <Allocated used={count * scoreSettings.equalDistribution} total={total} />}
+        </BlockHead>
+        <div className={ui.grid}>
+          {graded && (
+            <Field label="Scoring type" required htmlFor="mcq-scoring" span={6}
+              help="Equal distribution splits the marks evenly across all questions. Question specific lets you set the marks of each question."
+              note={isMCQScoringLocked ? 'Locked after the first save.' : undefined}>
+              <SelectBox id="mcq-scoring" value={scoreSettings.scoreType} options={mcqScoringOptions} disabled={isMCQScoringLocked}
+                onChange={value => setFormData(prev => ({
+                  ...prev,
+                  mcqConfig: {
+                    ...prev.mcqConfig,
+                    scoreSettings: {
+                      ...prev.mcqConfig.scoreSettings,
+                      scoreType: value as any,
+                      equalDistribution: value === 'equalDistribution' && prev.mcqConfig.generalQuestionCount > 0 ? total / prev.mcqConfig.generalQuestionCount : 0,
+                      totalMarks: total,
+                    },
+                  },
+                }))} />
+            </Field>
+          )}
+          <Field label="Total questions" required htmlFor="mcq-total" span={3} help="Total number of MCQ questions" error={countError}>
+            <NumberBox id="mcq-total" integer value={count} placeholder="10" invalid={!!countError}
+              onChange={value => {
+                setFormData(prev => ({
+                  ...prev,
+                  mcqConfig: {
+                    ...prev.mcqConfig,
+                    generalQuestionCount: value,
+                    scoreSettings: { ...prev.mcqConfig.scoreSettings, equalDistribution: value > 0 && total > 0 ? total / value : 0 },
+                  },
+                }));
+                if (value > 0) setValidationErrors(prev => { const e = { ...prev }; delete e.mcqGeneralQuestionCount; return e; });
+              }} onBlur={() => markTouched('mcqGeneralQuestionCount')} />
+          </Field>
+          {graded && isEqual && (
+            <Field label="Marks per question" htmlFor="mcq-marks" span={3} help="Total marks divided by total questions"
+              note={count > 0 && total > 0 ? `${tidy(total)} ÷ ${count}` : 'Worked out for you'}>
+              <LockedValue id="mcq-marks" value={tidy(scoreSettings.equalDistribution)} />
+            </Field>
+          )}
+        </div>
+        {graded && (isEqual
+          ? <Hint>Every question gets the same marks, worked out from the total.</Hint>
+          : <Hint>Set the marks of each question while creating it. Together they must come to <strong>{tidy(total)}</strong>. The question count is not tracked in this mode.</Hint>)}
+        <div className={ui.blockRule}>
+          <SettingList>
+            {attemptLimitRow('mcqConfig')}
+            {!isCombined && allQuestionsRequiredRow}
+          </SettingList>
+        </div>
+      </>
+    );
+  };
 
   // ==========================================================================
   // RENDER: Others Configuration
   // ==========================================================================
-  // ==========================================================================
-  // RENDER: Others Configuration (EXACT MATCH to Programming UI)
-  // ==========================================================================
-  // ==========================================================================
-  // RENDER: Others Configuration (FIXED)
-  // ==========================================================================
-  const renderOthersConfiguration = useCallback(() => {
-    const totalToUse = formData.totalMarks;
-    const isMatch = isApproximatelyEqual(othersAllocatedMarks, totalToUse);
-    const total = formData.exerciseType === 'Combined' ? (formData.totalMarksProgramming ?? 0) : (formData.totalMarks ?? 0);
-
-    const progUsedMarks = othersAllocatedMarks;
-    const progRemainingMarks = Math.max(0, totalToUse - progUsedMarks);
-
-    const renderScoringConfiguration = () => {
-      const counts = formData.othersConfig.questionConfigType === 'selectionLevel'
-        ? formData.othersConfig.selectionLevelCounts
-        : formData.othersConfig.levelBasedCounts;
-      const ls = formData.othersConfig.scoreSettings.levelScoringConfiguration;
-      const scoringErrors = (validationErrors.othersLevelScoring as Record<string, string>) || {};
-      const levelStyles = {
-        easy: { label: 'Easy', color: D.emerald, bg: D.emerald + '10', border: D.border2 },
-        medium: { label: 'Medium', color: D.amber, bg: D.amber + '10', border: D.border2 },
-        hard: { label: 'Hard', color: D.red, bg: D.red + '10', border: D.border2 },
-      };
-      const activeLevels = (['easy', 'medium', 'hard'] as const).filter(l => counts[l] > 0);
-
-      return (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {activeLevels.map(level => {
-            const count = counts[level];
-            const scoring = ls[level];
-            const style = levelStyles[level];
-            const hasError = touchedFields.has(`scoring_others_${level}`) && !!scoringErrors[level];
-            const isQSpec = scoring?.type === 'question_specific';
-            const total = isQSpec ? (scoring?.totalMarks || 0) : (scoring?.marksPerQuestion || 0) * count;
-
-            return (
-              <div key={level} className="p-2.5 rounded-lg border flex flex-col gap-1.5"
-                style={{
-                  background: hasError ? '#fff2f2' : style.bg,
-                  borderColor: hasError ? D.red + '40' : style.border
-                }}>
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold" style={{ color: style.color, fontFamily: FONT }}>{style.label}</span>
-                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: style.color + '20', color: style.color }}>{count} Question</span>
-                </div>
-                <div>
-                  <div className="text-[9px] font-semibold mb-1" style={{ color: D.textMuted }}>TYPE</div>
-                  <ODropdown
-                    value={scoring?.type || 'level_specific'}
-                    options={[
-                      { value: 'level_specific',    label: 'Same Marks' },
-                      { value: 'question_specific', label: 'Individual' },
-                    ]}
-                    onChange={v => updateOthersLevelScoringConfig(level, {
-                      type: v as any,
-                      ...(v === 'level_specific'
-                        ? { marksPerQuestion: 2, totalMarks: undefined }
-                        : { totalMarks: 10, marksPerQuestion: undefined }),
-                    })}
-                  />
-                </div>
-                <div>
-                  <div className="text-[9px] font-semibold mb-1" style={{ color: D.textMuted }}>{isQSpec ? 'TOTAL MARKS' : 'PER QUESTION'}</div>
-                  <ONumberInput value={isQSpec ? (scoring?.totalMarks || 0) : (scoring?.marksPerQuestion || 0)}
-                    onChange={v => updateOthersLevelScoringConfig(level, isQSpec ? { totalMarks: v } : { marksPerQuestion: v })}
-                    liveUpdate
-                    className="text-xs" />
-                </div>
-                <div className="text-[10px] text-center font-semibold pt-1 border-t" style={{ borderColor: D.border2, color: style.color }}>
-                  = {total} marks
-                </div>
-                {hasError && <p className="text-[10px]" style={{ color: D.red }}>{scoringErrors[level]}</p>}
-              </div>
-            );
-          })}
-        </div>
-      );
-    };
-
-    const levelColors = { easy: D.emerald, medium: D.amber, hard: D.red };
-    const scoringCounts = formData.othersConfig.questionConfigType === 'selectionLevel'
-      ? formData.othersConfig.selectionLevelCounts
-      : formData.othersConfig.levelBasedCounts;
-    const ls = formData.othersConfig.scoreSettings.levelScoringConfiguration;
+  const renderOthersConfiguration = () => {
+    const config = formData.othersConfig;
+    const strategy = config.questionConfigType;
+    const isSelLevel = strategy === 'selectionLevel';
+    const counts = isSelLevel ? config.selectionLevelCounts : config.levelBasedCounts;
     const scoringErrors = (validationErrors.othersLevelScoring as Record<string, string>) || {};
-    const activeScoringLevels = (['easy', 'medium', 'hard'] as const).filter(l => scoringCounts[l] > 0);
-
+    const rows: LevelRow[] = LEVELS.map(level => {
+      const scoring = config.scoreSettings.levelScoringConfiguration[level];
+      const individual = scoring?.type === 'question_specific';
+      return {
+        level,
+        count: counts[level] || 0,
+        distribution: individual ? 'question_specific' : 'level_specific',
+        marks: (individual ? scoring?.totalMarks : scoring?.marksPerQuestion) || 0,
+        countError: !isSelLevel && touchedFields.has('othersLevelCounts') ? validationErrors[`othersLevelCounts_${LEVEL_LABEL[level]}`] : undefined,
+        marksError: touchedFields.has('othersLevelScoring') || touchedFields.has(`scoring_others_${level}`) ? scoringErrors[level] : undefined,
+        marksMissing: counts[level] > 0 && !(individual ? scoring?.totalMarks : scoring?.marksPerQuestion),
+        off: !counts[level],
+      };
+    });
+    const setCount = (level: Level, count: number) => {
+      const countsKey = isSelLevel ? 'selectionLevelCounts' : 'levelBasedCounts';
+      setFormData(prev => {
+        const next = { ...prev.othersConfig[countsKey], [level]: count };
+        return { ...prev, othersConfig: { ...prev.othersConfig, [countsKey]: next, patternTotal: next.easy + next.medium + next.hard } };
+      });
+      if (isSelLevel) return;
+      if (count > 0) setValidationErrors(prev => { const e = { ...prev }; delete e[`othersLevelCounts_${LEVEL_LABEL[level]}`]; return e; });
+      setTouchedFields(prev => { const next = new Set(prev); LEVELS.forEach(l => next.delete(`scoring_others_${l}`)); return next; });
+    };
     return (
-      <div className="es-step" style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 13 }}>
-        {/* Heading */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ width: 22, height: 22, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', background: D.surface2, color: D.textSub, flexShrink: 0 }}>
-            <FolderOpen size={13} />
-          </div>
-          <div>
-            <h3 style={{ fontSize: 12.6, fontWeight: 700, color: D.textMain }}>Others Configuration</h3>
-            <p style={{ fontSize: 11, color: D.textMuted }}>File upload, Notion, and custom tasks</p>
-          </div>
-        </div>
-
-        {/* ── QUESTIONS & SCORING ── */}
-        <div style={SPEC_CARD}>
-          <div className="es-card-h" style={SPEC_CARD_H}>
-            <span style={SPEC_CARD_T}>{formData.isGraded !== false ? 'Questions & Scoring' : 'Question distribution'}</span>
-            {formData.othersConfig.questionConfigType !== 'general' && formData.isGraded !== false && (
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                <span className="es-pill" style={SPEC_PILL.blue}>
-                  Total <strong>{totalToUse}</strong>
-                </span>
-                <span className="es-pill" style={progUsedMarks > 0 ? SPEC_PILL.green : SPEC_PILL.grey}>
-                  Used <strong>{formatDecimal(progUsedMarks)}</strong>
-                </span>
-                <span className="es-pill" style={progRemainingMarks === 0 ? SPEC_PILL.green : (progRemainingMarks > 0 ? SPEC_PILL.amber : SPEC_PILL.red)}>
-                  Remaining <strong>{formatDecimal(progRemainingMarks)}</strong>
-                </span>
-              </div>
-            )}
-          </div>
-          <div className="es-card-b" style={{ ...SPEC_CARD_B, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {formData.othersConfig.questionConfigType === 'general' ? (
-              /* ── GENERAL: each field its own row (label left, control right)
-                 like the General section. Rendered as a Fragment so each field
-                 div is a direct child of .es-card-b and picks up the 2-col
-                 label|control CSS. */
-              <div className={assignmentStyles.generalFields}>
-                <ConfigRow label="Config strategy" required
-                  help="General: fixed question count; Level Based: questions by difficulty (Easy/Medium/Hard); Selection Level: pick up to 2 difficulty levels">
-                  <div style={{ width: 280, maxWidth: '100%' }}>
-                    <ODropdown value={formData.othersConfig.questionConfigType} options={configOptions}
-                      onChange={v => {
-                        const applyChange = () => {
-                          setFormData(prev => ({
-                            ...prev,
-                            othersConfig: {
-                              ...prev.othersConfig,
-                              questionConfigType: v as any,
-                              patternTotal: 0,
-                              ...(v === 'general'
-                                ? { generalQuestionCount: 0, levelBasedCounts: { easy: 0, medium: 0, hard: 0 }, selectionLevelCounts: { easy: 0, medium: 0, hard: 0 } }
-                                : { levelBasedCounts: { easy: 0, medium: 0, hard: 0 }, selectionLevelCounts: { easy: 0, medium: 0, hard: 0 } }
-                              )
-                            }
-                          }));
-                          setLevelScoringOpen({ easy: false, medium: false, hard: false });
-                        };
-                        if (isEditing && formData.othersConfig.questionConfigType &&
-                            formData.othersConfig.questionConfigType !== v) {
-                          setWarningModal({
-                            title: 'Change Config strategy?',
-                            body: 'This will reset the question counts and per-level scoring for this exercise, and any questions attached under the previous strategy will be detached.',
-                            confirmLabel: 'Change strategy',
-                            onConfirm: applyChange,
-                          });
-                          return;
-                        }
-                        applyChange();
-                      }} />
-                  </div>
-                </ConfigRow>
-                <ConfigRow label="Total questions" required help="Total number of questions in this exercise"
-                  error={touchedFields.has('othersGeneralQuestionCount') ? validationErrors.othersGeneralQuestionCount : undefined}>
-                  <div style={{ width: 140 }}>
-                    <ONumberInput value={formData.othersConfig.generalQuestionCount}
-                      onChange={v => {
-                        if (v > 0) setValidationErrors(prev => { const e = { ...prev }; delete e.othersGeneralQuestionCount; return e; });
-                        setFormData(prev => ({
-                          ...prev,
-                          othersConfig: {
-                            ...prev.othersConfig,
-                            generalQuestionCount: v,
-                            scoreSettings: {
-                              ...prev.othersConfig.scoreSettings,
-                              equalDistribution: v > 0 && totalToUse > 0 ? totalToUse / v : 0
-                            }
-                          }
-                        }));
-                      }}
-                      onBlur={() => markTouched('othersGeneralQuestionCount')} min={0} placeholder="e.g. 5" />
-                  </div>
-                </ConfigRow>
-                {formData.isGraded !== false && <ConfigRow label="Marks per question" help="Auto-calculated: total marks divided by total questions"
-                  note="Calculated automatically">
-                  <input readOnly className={assignmentStyles.shortInput}
-                    value={formData.othersConfig.scoreSettings.equalDistribution > 0 ? formatDecimal(formData.othersConfig.scoreSettings.equalDistribution) : '0'} />
-                </ConfigRow>}
-              </div>
-            ) : (
-              /* ── LEVEL BASED / SELECTION LEVEL ── */
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {/* Config Strategy — standalone row */}
-                <div style={{ maxWidth: 340 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 5 }}>
-                    <span style={{ ...SPEC_LABEL, marginBottom: 0 }}>
-                      Config Strategy <span style={{ color: D.orange }}>*</span>
-                    </span>
-                    <InfoTooltip content="General: fixed question count; Level Based: questions by difficulty (Easy/Medium/Hard); Selection Level: pick up to 2 difficulty levels" side="right" />
-                  </div>
-                  <ODropdown value={formData.othersConfig.questionConfigType} options={configOptions}
-                    onChange={v => {
-                      setFormData(prev => ({
-                        ...prev,
-                        othersConfig: {
-                          ...prev.othersConfig,
-                          questionConfigType: v as any,
-                          patternTotal: 0,
-                          ...(v === 'general'
-                            ? { generalQuestionCount: 0, levelBasedCounts: { easy: 0, medium: 0, hard: 0 }, selectionLevelCounts: { easy: 0, medium: 0, hard: 0 } }
-                            : { levelBasedCounts: { easy: 0, medium: 0, hard: 0 }, selectionLevelCounts: { easy: 0, medium: 0, hard: 0 } }
-                          )
-                        }
-                      }));
-                      setLevelScoringOpen({ easy: false, medium: false, hard: false });
-                    }} />
-                </div>
-                {/* Level mismatch — bad note (marks pills live in the card header) */}
-                {othersLevelMismatch && (
-                  <div className="es-note" style={SPEC_NOTE.bad}>
-                    <AlertCircle size={13} style={{ flexShrink: 0, marginTop: 2 }} />
-                    <span>{othersLevelMismatch}</span>
-                  </div>
-                )}
-
-                {(() => {
-                  const isSelLevel = formData.othersConfig.questionConfigType === 'selectionLevel';
-                  const bodyCell = (level: 'easy' | 'medium' | 'hard'): React.CSSProperties => ({ ...SPEC_MATRIX_CELL, background: SPEC_LEVEL_TINT[level], borderTop: `1px solid ${D.border}` });
-                  return (
-                    <div className="max-lg:overflow-x-auto">
-                      {/* Difficulty matrix — 110px row-label column + 3 tinted level columns */}
-                      <div className="es-matrix-grid" style={SPEC_MATRIX}>
-                        {/* Header row */}
-                        <div style={SPEC_MATRIX_HCELL} />
-                        {(['easy', 'medium', 'hard'] as const).map(level => {
-                          if (isSelLevel) {
-                            const checked = (formData.othersConfig.selectionLevelCounts?.[level] ?? 0) > 0;
-                            return (
-                              <div key={level} style={{ ...SPEC_MATRIX_HCELL, background: SPEC_LEVEL_TINT[level] }}>
-                                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                                  <input type="checkbox" checked={checked} onChange={e => {
-                                    const nc = { ...formData.othersConfig.selectionLevelCounts, [level]: e.target.checked ? 1 : 0 };
-                                    const active = (['easy', 'medium', 'hard'] as const).filter(l => nc[l] > 0).length;
-                                    if (active > 2) {
-                                      const nextCounts = { easy: nc.easy > 0 ? nc.easy : 1, medium: nc.medium > 0 ? nc.medium : 1, hard: nc.hard > 0 ? nc.hard : 1 };
-                                      setFormData(prev => ({ ...prev, othersConfig: { ...prev.othersConfig, questionConfigType: 'levelBased', levelBasedCounts: nextCounts, patternTotal: nextCounts.easy + nextCounts.medium + nextCounts.hard, selectionLevelCounts: { easy: 0, medium: 0, hard: 0 } } }));
-                                    } else setFormData(prev => ({ ...prev, othersConfig: { ...prev.othersConfig, selectionLevelCounts: nc, patternTotal: nc.easy + nc.medium + nc.hard } }));
-                                  }} style={{ width: 13, height: 13, accentColor: SPEC_LEVEL_DOT[level] }} />
-                                  <span style={{ ...SPEC_DOT, background: SPEC_LEVEL_DOT[level] }} />
-                                  <span style={{ color: SPEC_LEVEL_TEXT[level] }}>{level}</span>
-                                </label>
-                              </div>
-                            );
-                          }
-                          return (
-                            <div key={level} style={{ ...SPEC_MATRIX_HCELL, background: SPEC_LEVEL_TINT[level], display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span style={{ ...SPEC_DOT, background: SPEC_LEVEL_DOT[level] }} />
-                              <span style={{ color: SPEC_LEVEL_TEXT[level] }}>{level}</span>
-                            </div>
-                          );
-                        })}
-                        {/* Row 1: Questions */}
-                        <MatrixLabel style={SPEC_MATRIX_RLABEL} help={MATRIX_HELP.questions}>Questions</MatrixLabel>
-                        {(['easy', 'medium', 'hard'] as const).map(level => {
-                          const checked = isSelLevel ? (formData.othersConfig.selectionLevelCounts?.[level] ?? 0) > 0 : true;
-                          const ek = `othersLevelCounts_${level.charAt(0).toUpperCase() + level.slice(1)}`;
-                          const val = isSelLevel
-                            ? (formData.othersConfig.selectionLevelCounts?.[level] === 0 ? ('' as any) : formData.othersConfig.selectionLevelCounts?.[level])
-                            : (formData.othersConfig.levelBasedCounts?.[level] === 0 ? ('' as any) : formData.othersConfig.levelBasedCounts?.[level]);
-                          const handleChange = isSelLevel
-                            ? (v: number) => setFormData(prev => {
-                                const selectionLevelCounts = { ...prev.othersConfig.selectionLevelCounts, [level]: v };
-                                return { ...prev, othersConfig: { ...prev.othersConfig, selectionLevelCounts, patternTotal: selectionLevelCounts.easy + selectionLevelCounts.medium + selectionLevelCounts.hard } };
-                              })
-                            : (v: number) => { setFormData(prev => {
-                                const levelBasedCounts = { ...prev.othersConfig.levelBasedCounts, [level]: v };
-                                return { ...prev, othersConfig: { ...prev.othersConfig, levelBasedCounts, patternTotal: levelBasedCounts.easy + levelBasedCounts.medium + levelBasedCounts.hard } };
-                              }); if (v > 0) setValidationErrors(prev => { const e = { ...prev }; delete e[ek]; return e; }); setTouchedFields(prev => { const n = new Set(prev); n.delete('scoring_others_easy'); n.delete('scoring_others_medium'); n.delete('scoring_others_hard'); return n; }); };
-                          return (
-                            <div key={level} style={bodyCell(level)}>
-                              <ONumberInput value={val} onChange={handleChange}
-                                onBlur={isSelLevel ? undefined : () => markTouched('othersLevelCounts')}
-                                disabled={isSelLevel && !checked} min={0}
-                                placeholder={isSelLevel && !checked ? '—' : 'Count'}
-                                error={!isSelLevel ? validationErrors[ek] : undefined}
-                                touched={!isSelLevel ? touchedFields.has('othersLevelCounts') : undefined} />
-                            </div>
-                          );
-                        })}
-                        {formData.isGraded !== false && (<>
-                        {/* Row 2: Marking */}
-                        <MatrixLabel style={SPEC_MATRIX_RLABEL} help={MATRIX_HELP.distribution}>Mark Distribution</MatrixLabel>
-                        {(['easy', 'medium', 'hard'] as const).map(level => {
-                          const count = scoringCounts[level];
-                          const scoring = ls[level];
-                          const hasError = touchedFields.has(`scoring_others_${level}`) && !!scoringErrors[level];
-                          return (
-                            <div key={level} style={{ ...bodyCell(level), opacity: count === 0 ? 0.4 : 1, pointerEvents: count === 0 ? 'none' : 'auto' }}>
-                              <ODropdown
-                                value={scoring?.type || 'level_specific'}
-                                options={[
-                                  { value: 'level_specific',    label: 'Same Marks' },
-                                  { value: 'question_specific', label: 'Individual' },
-                                ]}
-                                error={hasError ? 'invalid' : undefined}
-                                touched={hasError}
-                                onChange={v => updateOthersLevelScoringConfig(level, {
-                                  type: v as any,
-                                  ...(v === 'level_specific'
-                                    ? { marksPerQuestion: 2, totalMarks: undefined }
-                                    : { totalMarks: 10, marksPerQuestion: undefined }),
-                                })}
-                              />
-                            </div>
-                          );
-                        })}
-                        {/* Row 3: Marks */}
-                        <MatrixLabel style={SPEC_MATRIX_RLABEL} help={MATRIX_HELP.marks}>Marks</MatrixLabel>
-                        {(['easy', 'medium', 'hard'] as const).map(level => {
-                          const count = scoringCounts[level];
-                          const scoring = ls[level];
-                          const isQSpec = scoring?.type === 'question_specific';
-                          const hasError = touchedFields.has(`scoring_others_${level}`) && !!scoringErrors[level];
-                          return (
-                            <div key={level} style={{ ...bodyCell(level), opacity: count === 0 ? 0.4 : 1, pointerEvents: count === 0 ? 'none' : 'auto' }}>
-                              <div className="es-marks-cell" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <ONumberInput value={isQSpec ? (scoring?.totalMarks || 0) : (scoring?.marksPerQuestion || 0)}
-                                  onChange={v => updateOthersLevelScoringConfig(level, isQSpec ? { totalMarks: v } : { marksPerQuestion: v })}
-                                  liveUpdate />
-                                <span style={{ fontSize: 10.5, color: D.textMuted, whiteSpace: 'nowrap' }}>
-                                  {isQSpec ? 'Total' : '/ Question'}
-                                </span>
-                              </div>
-                              {hasError && <span style={{ fontSize: 11.4, color: D.red }}>{scoringErrors[level]}</span>}
-                            </div>
-                          );
-                        })}
-                        {/* Row 4: Calculated Total — derived, text only */}
-                        <MatrixLabel style={SPEC_MATRIX_RLABEL} help={MATRIX_HELP.total}>Calculated Total</MatrixLabel>
-                        {(['easy', 'medium', 'hard'] as const).map(level => {
-                          const count = scoringCounts[level];
-                          if (count === 0) return <div key={level} style={bodyCell(level)} />;
-                          const scoring = ls[level];
-                          const isQSpec = scoring?.type === 'question_specific';
-                          const mpq = scoring?.marksPerQuestion || 0;
-                          return (
-                            <div key={level} style={{ ...bodyCell(level), fontSize: 12.6, fontWeight: 600, color: SPEC_LEVEL_TEXT[level] }}>
-                              {isQSpec ? (
-                                <div>{formatDecimal(scoring?.totalMarks || 0)} Marks</div>
-                              ) : (
-                                <>
-                                  <div>{formatDecimal(count * mpq)} Marks</div>
-                                  <div style={{ fontSize: 10.5, fontWeight: 400, color: D.textMuted }}>
-                                    {count} × {formatDecimal(mpq)}
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          );
-                        })}
-                        </>)}
-                      </div>
-                      <div className={assignmentStyles.questionTotal}>
-                        <span>Total questions</span>
-                        <strong>{Object.values(isSelLevel ? formData.othersConfig.selectionLevelCounts : formData.othersConfig.levelBasedCounts).reduce((sum, count) => sum + (count || 0), 0)}</strong>
-                      </div>
-                      {!isSelLevel && validationErrors.othersLevelCounts && touchedFields.has('othersLevelCounts') && (
-                        <p style={{ marginTop: 5, fontSize: 11.4, color: D.red }}>{validationErrors.othersLevelCounts}</p>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ── QUESTION FLOW · ATTEMPTS — one ConfigRow per field, same
-            .fieldRow shape as the General section. ── */}
-        <div className={`${assignmentStyles.generalFields} es-subfields`}
-          style={othersLevelMismatch ? { opacity: 0.4, pointerEvents: 'none' as const } : undefined}>
-          <ConfigRow label="Question flow" required
-            help="Free Flow lets students answer in any order; Controlled Flow locks the sequence.">
-            <div style={{
-              display: 'flex', background: D.surface2, border: `1px solid ${D.border2}`,
-              borderRadius: 8, padding: 3, gap: 3, height: 40, boxSizing: 'border-box', maxWidth: 420,
-            }}>
-              {questionFlowOptions.map(opt => {
-                const sel = formData.othersConfig.questionFlow === opt.value;
-                return (
-                  <button key={opt.value} type="button" aria-pressed={sel}
-                    onClick={() => setFormData(prev => ({ ...prev, othersConfig: { ...prev.othersConfig, questionFlow: opt.value as any } }))}
-                    style={{
-                      flex: 1, height: '100%', border: 'none', borderRadius: 5, cursor: 'pointer',
-                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-                      fontSize: 13, fontWeight: 600,
-                      background: sel ? '#fff' : 'transparent',
-                      color: sel ? D.orangeDark : D.textMuted,
-                      boxShadow: sel ? '0 1px 3px rgba(15,23,42,.1)' : 'none',
-                      transition: 'all .16s',
-                    }}>
-                    <span style={{ display: 'inline-flex' }}>{opt.icon}</span>{opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </ConfigRow>
-        </div>
-
-        <div className={`${assignmentStyles.generalFields} es-subfields`}>
-          <ConfigRow label="Attempt limit"
-            help="When ON, students can submit up to the number of attempts set below. When OFF, they can submit this exercise once."
-            note={formData.othersConfig.attemptLimitEnabled ? undefined : 'Students can submit this exercise once.'}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 40 }}>
-              <button type="button" role="switch" aria-checked={formData.othersConfig.attemptLimitEnabled}
-                onClick={() => setFormData(prev => ({ ...prev, othersConfig: { ...prev.othersConfig, attemptLimitEnabled: !prev.othersConfig.attemptLimitEnabled, submissionAttempts: !prev.othersConfig.attemptLimitEnabled ? prev.othersConfig.submissionAttempts : 1 } }))}
-                style={{
-                  position: 'relative', width: 35, height: 20, borderRadius: 999, border: 'none',
-                  cursor: 'pointer', flexShrink: 0, transition: 'background .16s',
-                  background: formData.othersConfig.attemptLimitEnabled ? D.emerald : '#DEDAD5',
-                }}>
-                <span style={{
-                  position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: '50%',
-                  background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'transform .16s',
-                  transform: formData.othersConfig.attemptLimitEnabled ? 'translateX(15px)' : 'none',
-                }} />
-              </button>
-              <span style={{ fontSize: 13, fontWeight: 600, color: formData.othersConfig.attemptLimitEnabled ? D.emerald : D.textHint }}>
-                {formData.othersConfig.attemptLimitEnabled ? 'Enabled' : 'Off'}
-              </span>
-            </div>
-          </ConfigRow>
-          {formData.othersConfig.attemptLimitEnabled && (
-            <ConfigRow label="Attempts allowed" help="Maximum number of submission attempts allowed per student (1–10)">
-              <div style={{ width: 140 }}>
-                <ONumberInput
-                  value={formData.othersConfig.submissionAttempts}
-                  onChange={v => setFormData(prev => ({ ...prev, othersConfig: { ...prev.othersConfig, submissionAttempts: Math.max(1, Math.min(10, v)) } }))}
-                  min={1} max={10} />
-              </div>
-            </ConfigRow>
-          )}
-        </div>
-
-        {validationErrors.othersTotalMarks && touchedFields.has('othersTotalMarks') && (
-          <div className="es-note" style={SPEC_NOTE.bad}>
-            <AlertCircle size={13} style={{ flexShrink: 0, marginTop: 2 }} /><span>{validationErrors.othersTotalMarks}</span>
+      <>
+        {strategyFields('othersConfig')}
+        {(strategy === 'levelBased' || isSelLevel) && (
+          <div className={ui.blockRule}>
+            <BlockHead title={graded ? 'Questions & scoring' : 'Questions'}>
+              {graded && <Allocated used={othersAllocatedMarks} total={formData.totalMarks} />}
+            </BlockHead>
+            <LevelTable rows={rows} graded={graded} onCount={setCount}
+              onCountBlur={isSelLevel ? undefined : () => markTouched('othersLevelCounts')}
+              onPick={isSelLevel ? (level, picked) => pickLevel('othersConfig', level, picked) : undefined}
+              onDistribution={(level, type) => updateOthersLevelScoringConfig(level, type === 'level_specific'
+                ? { type, marksPerQuestion: 2, totalMarks: undefined }
+                : { type, totalMarks: 10, marksPerQuestion: undefined })}
+              onMarks={(level, marks) => updateOthersLevelScoringConfig(level,
+                config.scoreSettings.levelScoringConfiguration[level]?.type === 'question_specific' ? { totalMarks: marks } : { marksPerQuestion: marks })} />
+            {graded && <LevelNote rows={rows} mismatch={othersLevelMismatch} />}
           </div>
         )}
-      </div>
+        <div className={ui.blockRule}>
+          <SettingList>
+            {questionFlowRow('othersConfig', !!othersLevelMismatch)}
+            {attemptLimitRow('othersConfig')}
+            {allQuestionsRequiredRow}
+          </SettingList>
+        </div>
+      </>
     );
-  }, [formData, validationErrors, touchedFields, markTouched, othersAllocatedMarks, othersLevelMismatch, othersShouldShowScoringSection, questionFlowOptions, updateOthersLevelScoringConfig, configOptions]);
-  // ==========================================================================
-  // ALL QUESTIONS REQUIRED (shared row)
-  // ==========================================================================
-  // Rendered in two places: paired beside Attempt Limit inside the Programming
-  // config, and as a standalone strip under MCQ / Other / Combined. Kept as one
-  // node so the two copies cannot drift apart. Label / toggle / status metrics
-  // match the Attempt Limit row exactly so the pair lines up side by side.
-  const allQuestionsRequiredRow = useMemo(() => (
-    <ConfigRow label="All questions required"
-      help="When ON, students must complete every question before they can submit. When OFF, partial submission is allowed."
-      note={formData.allQuestionsRequired ? 'Students must answer every question before submitting.' : 'Partial submissions are allowed.'}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 40 }}>
-        <button type="button" role="switch" aria-checked={formData.allQuestionsRequired}
-          onClick={() => setFormData(prev => ({ ...prev, allQuestionsRequired: !prev.allQuestionsRequired }))}
-          style={{
-            position: 'relative', width: 35, height: 20, borderRadius: 999, border: 'none',
-            cursor: 'pointer', flexShrink: 0, transition: 'background .16s',
-            background: formData.allQuestionsRequired ? D.emerald : '#DEDAD5',
-          }}>
-          <span style={{
-            position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: '50%',
-            background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'transform .16s',
-            transform: formData.allQuestionsRequired ? 'translateX(15px)' : 'none',
-          }} />
-        </button>
-        <span style={{
-          fontSize: 13, fontWeight: 600,
-          color: formData.allQuestionsRequired ? D.emerald : D.textHint,
-        }}>
-          {formData.allQuestionsRequired ? 'Enabled' : 'Off'}
-        </span>
-      </div>
-    </ConfigRow>
-  ), [formData.allQuestionsRequired]);
+  };
 
   // ==========================================================================
   // RENDER: Programming Configuration
   // ==========================================================================
-  const renderProgrammingConfiguration = useCallback(() => {
-    const totalQs = getProgrammingTotalQuestions();
+  const renderProgrammingConfiguration = () => {
     const isCombined = formData.exerciseType === 'Combined';
-    const totalToUse = isCombined ? formData.totalMarksProgramming : formData.totalMarks;
-    const isMatch = isApproximatelyEqual(programmingAllocatedMarks, totalToUse);
-
-    const levelColors = { easy: D.emerald, medium: D.amber, hard: D.red };
-    const scoringCounts = formData.programmingConfig.questionConfigType === 'selectionLevel'
-      ? formData.programmingConfig.selectionLevelCounts
-      : formData.programmingConfig.levelBasedCounts;
-    const ls = formData.programmingConfig.scoreSettings.levelScoringConfiguration;
+    const config = formData.programmingConfig;
+    const strategy = config.questionConfigType as string;
+    const isSelLevel = strategy === 'selectionLevel';
+    const counts = isSelLevel ? config.selectionLevelCounts : config.levelBasedCounts;
+    const ls = config.scoreSettings.levelScoringConfiguration;
     const scoringErrors = (validationErrors.programmingLevelScoring as Record<string, string>) || {};
-
-    // Helper to update count and sync marks
-    const updateLevelCount = (level: 'easy' | 'medium' | 'hard', newCount: number) => {
-      if (formData.programmingConfig.questionConfigType === 'levelBased') {
-        // Update levelBasedCounts
-        const newCounts = {
-          ...formData.programmingConfig.levelBasedCounts,
-          [level]: newCount
-        };
-
-        // Get current scoring config for this level
-        const currentScoring = ls[level] || { type: 'level_specific', marksPerQuestion: 5, questionCount: 0 };
-
-        // Calculate new total marks
-        const easyTotal = (newCounts.easy || 0) * (ls.easy?.marksPerQuestion || 0);
-        const mediumTotal = (newCounts.medium || 0) * (ls.medium?.marksPerQuestion || 0);
-        const hardTotal = (newCounts.hard || 0) * (ls.hard?.marksPerQuestion || 0);
-        const newTotalMarks = easyTotal + mediumTotal + hardTotal;
-
-        // Update scoring config with new question count
-        const updatedScoring = {
-          ...ls,
-          [level]: {
-            ...currentScoring,
-            questionCount: newCount
-          }
-        };
-
-        setFormData(prev => ({
-          ...prev,
-          programmingConfig: {
-            ...prev.programmingConfig,
-            levelBasedCounts: newCounts,
-            patternTotal: (newCounts.easy || 0) + (newCounts.medium || 0) + (newCounts.hard || 0),
-            scoreSettings: {
-              ...prev.programmingConfig.scoreSettings,
-              levelScoringConfiguration: updatedScoring,
-              totalMarks: newTotalMarks
-            }
-          }
-        }));
-
-        // Clear validation errors
-        if (newCount > 0) {
-          setValidationErrors(prev => {
-            const e = { ...prev };
-            delete e[`programmingLevelCounts_${level.charAt(0).toUpperCase() + level.slice(1)}`];
-            return e;
-          });
-        }
-      }
-    };
-
-    // Helper to update marks and recalculate totals
-    const updateLevelMarks = (level: 'easy' | 'medium' | 'hard', marksPerQuestion: number) => {
-      if (formData.programmingConfig.questionConfigType === 'levelBased') {
-        const counts = formData.programmingConfig.levelBasedCounts;
-        const currentScoring = ls[level] || { type: 'level_specific', marksPerQuestion: 5, questionCount: counts[level] };
-
-        // Calculate new total marks
-        const easyTotal = (counts.easy || 0) * (level === 'easy' ? marksPerQuestion : (ls.easy?.marksPerQuestion || 0));
-        const mediumTotal = (counts.medium || 0) * (level === 'medium' ? marksPerQuestion : (ls.medium?.marksPerQuestion || 0));
-        const hardTotal = (counts.hard || 0) * (level === 'hard' ? marksPerQuestion : (ls.hard?.marksPerQuestion || 0));
-        const newTotalMarks = easyTotal + mediumTotal + hardTotal;
-
-        // Update scoring config
-        const updatedScoring = {
-          ...ls,
-          [level]: {
-            ...currentScoring,
-            marksPerQuestion: marksPerQuestion,
-            type: 'level_specific'
-          }
-        };
-
-        setFormData(prev => ({
-          ...prev,
-          programmingConfig: {
-            ...prev.programmingConfig,
-            scoreSettings: {
-              ...prev.programmingConfig.scoreSettings,
-              levelScoringConfiguration: updatedScoring,
-              levelBasedMarks: {
-                ...prev.programmingConfig.scoreSettings.levelBasedMarks,
-                [level]: marksPerQuestion
-              },
-              totalMarks: newTotalMarks
-            }
-          }
-        }));
-
-        // Clear validation errors
-        setValidationErrors(prev => {
-          const e = { ...prev };
-          delete e.programmingTotalMarks;
-          if (prev.programmingLevelScoring) {
-            const ns = { ...prev.programmingLevelScoring };
-            delete ns[level];
-            if (Object.keys(ns).length) e.programmingLevelScoring = ns;
-            else delete e.programmingLevelScoring;
-          }
-          return e;
-        });
-      }
-    };
-
-    // Helper for selection level updates
-    const updateSelectionLevelCount = (level: 'easy' | 'medium' | 'hard', newCount: number) => {
-      const newCounts = {
-        ...formData.programmingConfig.selectionLevelCounts,
-        [level]: newCount
+    const evaluation = normalizeEvaluationMethod(formData.evaluationMethod);
+    const setEvaluation = (changes: Partial<EvaluationMethodSetting>) =>
+      setFormData(prev => ({ ...prev, evaluationMethod: { ...normalizeEvaluationMethod(prev.evaluationMethod), ...changes } }));
+    const rows: LevelRow[] = LEVELS.map(level => {
+      const count = counts?.[level] || 0;
+      const individual = ls[level]?.type === 'question_specific';
+      const marks = (individual ? ls[level]?.totalMarks : ls[level]?.marksPerQuestion) || 0;
+      const countKey = `programmingLevelCounts_${LEVEL_LABEL[level]}`;
+      return {
+        level, count, marks,
+        distribution: individual ? 'question_specific' : 'level_specific',
+        countError: touchedFields.has(countKey) ? validationErrors[countKey] : undefined,
+        marksError: scoringErrors[level],
+        marksMissing: count > 0 && marks <= 0,
+        off: isSelLevel && count === 0,
       };
-
-      // Calculate total marks from active levels
-      const easyTotal = (newCounts.easy || 0) * (ls.easy?.marksPerQuestion || 0);
-      const mediumTotal = (newCounts.medium || 0) * (ls.medium?.marksPerQuestion || 0);
-      const hardTotal = (newCounts.hard || 0) * (ls.hard?.marksPerQuestion || 0);
-      const newTotalMarks = easyTotal + mediumTotal + hardTotal;
-
-      // Update scoring config with new question count for this level
-      const updatedScoring = {
-        ...ls,
-        [level]: {
-          ...ls[level],
-          questionCount: newCount
-        }
-      };
-
+    });
+    const setCount = (level: Level, count: number) => {
+      const next = { ...counts, [level]: count };
       setFormData(prev => ({
         ...prev,
         programmingConfig: {
           ...prev.programmingConfig,
-          selectionLevelCounts: newCounts,
-          patternTotal: (newCounts.easy || 0) + (newCounts.medium || 0) + (newCounts.hard || 0),
+          [isSelLevel ? 'selectionLevelCounts' : 'levelBasedCounts']: next,
+          patternTotal: (next.easy || 0) + (next.medium || 0) + (next.hard || 0),
           scoreSettings: {
             ...prev.programmingConfig.scoreSettings,
-            levelScoringConfiguration: updatedScoring,
-            totalMarks: newTotalMarks
-          }
-        }
+            levelScoringConfiguration: {
+              ...ls,
+              [level]: { ...(ls[level] || { type: 'level_specific', marksPerQuestion: 5 }), questionCount: count },
+            },
+            totalMarks: LEVELS.reduce((sum, l) => sum + (next[l] || 0) * (ls[l]?.marksPerQuestion || 0), 0),
+          },
+        },
       }));
+      if (count > 0) setValidationErrors(prev => { const e = { ...prev }; delete e[`programmingLevelCounts_${LEVEL_LABEL[level]}`]; return e; });
     };
-
-    const progUsedMarks = programmingAllocatedMarks;
-    const progRemainingMarks = Math.max(0, totalToUse - progUsedMarks);
-
-    // Level column tints + dot colors, per the demo's difficulty matrix.
-    const LV = {
-      easy: { label: 'Easy', dot: '#0F9D58', text: '#046C4E', tint: '#F7FDF9' },
-      medium: { label: 'Medium', dot: '#F0A415', text: '#B54708', tint: '#FFFCF5' },
-      hard: { label: 'Hard', dot: '#E0503C', text: '#B42318', tint: '#FFFAF9' },
-    } as const;
-    const MATRIX_LABEL: React.CSSProperties = { fontSize: 11.5, fontWeight: 600, color: '#57606E' };
-    const MCELL: React.CSSProperties = { padding: '7px 9px', borderBottom: `1px solid ${D.border}` };
-    const MROW: React.CSSProperties = { display: 'grid', gridTemplateColumns: '110px repeat(3, minmax(0,1fr))' };
-    const SELECT_STYLE: React.CSSProperties = {
-      width: '100%', height: 34, padding: '0 28px 0 11px', borderRadius: 8,
-      border: `1px solid ${D.border2}`, background: '#fff', color: D.textMain,
-      fontSize: 12.6, outline: 'none', appearance: 'none',
-      backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' fill='none' stroke='%236B7280' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E")`,
-      backgroundRepeat: 'no-repeat', backgroundPosition: 'right 10px center',
-    };
-
-    const isSelLevel = formData.programmingConfig.questionConfigType === 'selectionLevel';
-    const isLevelMode = formData.programmingConfig.questionConfigType === 'levelBased' || isSelLevel;
-    const mCounts = isSelLevel
-      ? formData.programmingConfig.selectionLevelCounts
-      : formData.programmingConfig.levelBasedCounts;
-    // Mark Distribution / Marks / Calculated Total are always on screen in
-    // level mode. They used to appear only once every difficulty had a count,
-    // which hid the scoring controls behind a step the trainer had not been
-    // told about. Levels with a zero count still dim their own cells, so an
-    // unused level cannot be edited by accident.
-    const showScoringRows = true;
-    const patternSum = (mCounts.easy || 0) + (mCounts.medium || 0) + (mCounts.hard || 0);
-    const anyQuestionSpecific = (['easy', 'medium', 'hard'] as const)
-      .some(l => (mCounts[l] || 0) > 0 && ls[l]?.type === 'question_specific');
-
-    // Which levels are missing their marks. Same predicate programmingLevelMismatch
-    // uses, so the field-level message and the gate can never disagree — this
-    // only decides WHERE the error is shown, never whether it fires.
-    const marksMissing = (l: 'easy' | 'medium' | 'hard'): boolean => {
-      if ((mCounts[l] || 0) <= 0) return false;
-      const sc = ls?.[l];
-      if (!sc) return true;
-      return sc.type === 'level_specific'
-        ? !(sc.marksPerQuestion && sc.marksPerQuestion > 0)
-        : !(sc.totalMarks && sc.totalMarks > 0);
-    };
-    // The banner keeps only what has no single field to attach to. The
-    // "Please enter marks for: X" case now lives in the X column's own input.
-    const mismatchIsPerField = !!programmingLevelMismatch
-      && programmingLevelMismatch.startsWith('Please enter marks for:');
-
-    // The demo's ± stepper.
-
     return (
-      <div className="es-step" style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 13 }}>
-        {isCombined && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ width: 22, height: 22, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', background: D.surface2, color: D.textSub, flexShrink: 0 }}>
-              <Terminal size={13} />
+      <>
+        {strategyFields('programmingConfig')}
+        {strategy === '' ? <Hint>Pick a configuration strategy to set the questions and scoring.</Hint> : <>
+          {(strategy === 'levelBased' || isSelLevel) && (
+            <div className={ui.blockRule}>
+              <BlockHead title={graded ? 'Questions & scoring' : 'Questions'}>
+                {graded && <Allocated used={programmingAllocatedMarks} total={isCombined ? formData.totalMarksProgramming : formData.totalMarks} />}
+              </BlockHead>
+              <LevelTable rows={rows} graded={graded} onCount={setCount}
+                onPick={isSelLevel ? (level, picked) => pickLevel('programmingConfig', level, picked) : undefined}
+                onDistribution={(level, type) => updateLevelScoringConfig(level, type === 'level_specific'
+                  ? { type, marksPerQuestion: ls[level]?.marksPerQuestion || 0, totalMarks: undefined }
+                  : { type, totalMarks: ls[level]?.totalMarks || 0, marksPerQuestion: undefined })}
+                onMarks={(level, marks) => updateLevelScoringConfig(level,
+                  ls[level]?.type === 'question_specific' ? { totalMarks: marks } : { marksPerQuestion: marks })} />
+              {graded && <LevelNote rows={rows} mismatch={programmingLevelMismatch} />}
             </div>
-            <h3 style={{ fontSize: 12.6, fontWeight: 700, color: D.textMain }}>Programming Configuration</h3>
-          </div>
-        )}
-
-        {/* ── Config Strategy · Total Questions · Marks / question ──
-            One ConfigRow per field (label left, control right) — the same
-            .fieldRow shape the General section uses. */}
-        <div className={assignmentStyles.generalFields}>
-          <ConfigRow label="Config strategy" required
-            help="General: fixed question count; Level Based: questions by difficulty (Easy/Medium/Hard); Selection Level: pick up to 2 difficulty levels"
-            note={isConfigStrategyLocked ? 'Config strategy is locked once questions have been added.' : undefined}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ width: 280, maxWidth: '100%' }}>
-                <ODropdown
-                  value={formData.programmingConfig.questionConfigType}
-                  options={configOptions}
-                  disabled={isConfigStrategyLocked}
-                  onChange={isConfigStrategyLocked ? () => { } : v => {
-                    const applyChange = () => {
-                      setFormData(prev => ({
-                        ...prev,
-                        programmingConfig: {
-                          ...prev.programmingConfig,
-                          questionConfigType: v as any,
-                          patternTotal: 0,
-                          ...(v === 'general'
-                            ? { generalQuestionCount: 0, levelBasedCounts: { easy: 0, medium: 0, hard: 0 }, selectionLevelCounts: { easy: 0, medium: 0, hard: 0 } }
-                            : { levelBasedCounts: { easy: 0, medium: 0, hard: 0 }, selectionLevelCounts: { easy: 0, medium: 0, hard: 0 } }
-                          )
-                        }
-                      }));
-                      setLevelScoringOpen({ easy: false, medium: false, hard: false });
-                    };
-                    if (isEditing && formData.programmingConfig.questionConfigType &&
-                        formData.programmingConfig.questionConfigType !== v) {
-                      setWarningModal({
-                        title: 'Change Config strategy?',
-                        body: 'This will reset the question counts and per-level scoring for this exercise, and any questions attached under the previous strategy will be detached.',
-                        confirmLabel: 'Change strategy',
-                        onConfirm: applyChange,
-                      });
-                      return;
-                    }
-                    applyChange();
-                  }}
-                />
-              </div>
-              {isConfigStrategyLocked && <span className="es-pill" style={SPEC_PILL.amber}>Locked</span>}
-            </div>
-          </ConfigRow>
-
-          {formData.programmingConfig.questionConfigType === 'general' && (<>
-            <ConfigRow label="Total questions" required help="Total number of programming questions in this exercise"
-              error={touchedFields.has('programmingGeneralQuestionCount') ? validationErrors.programmingGeneralQuestionCount : undefined}>
-              <div style={{ width: 140 }}>
-                <ONumberInput
-                  value={formData.programmingConfig.generalQuestionCount}
-                  liveUpdate
-                  onChange={v => {
-                    if (v > 0) setValidationErrors(prev => { const e = { ...prev }; delete e.programmingGeneralQuestionCount; return e; });
-                    setFormData(prev => {
-                      const tot = prev.exerciseType === 'Combined' ? prev.totalMarksProgramming : prev.totalMarks;
-                      return {
-                        ...prev,
-                        programmingConfig: {
-                          ...prev.programmingConfig,
-                          generalQuestionCount: v,
-                          scoreSettings: { ...prev.programmingConfig.scoreSettings, equalDistribution: v > 0 && tot > 0 ? tot / v : 0 }
-                        }
-                      };
-                    });
-                  }}
-                  onBlur={() => markTouched('programmingGeneralQuestionCount')}
-                  min={0}
-                  placeholder="e.g. 5"
-                />
-              </div>
-            </ConfigRow>
-            {formData.isGraded !== false && (
-              <ConfigRow label="Marks per question" help="Auto-calculated: total marks divided by total questions"
-                note="Calculated automatically">
-                <input readOnly className={assignmentStyles.shortInput}
-                  value={formatDecimal(formData.programmingConfig.scoreSettings.equalDistribution || 0)} />
-              </ConfigRow>
-            )}
-          </>)}
-
-        </div>
-
-        {formData.programmingConfig.questionConfigType === '' ? (
-          <div className="es-note" style={SPEC_NOTE.warn}>
-            <span>⚠</span>
-            <span>Please select a Config Strategy above to configure questions and scoring.</span>
-          </div>
-        ) : (<>
-
-          {/* ── QUESTIONS & SCORING ──
-              Hidden in General mode entirely: Total Questions and
-              Marks / question already sit in the top row, so the section
-              body has nothing to render and the header pills duplicate the
-              tally that is one row away. Level Based / Selection Level
-              keep the section because they need the difficulty matrix and
-              the pills contextualise its per-level marks. */}
-          {isLevelMode && (
-          <div style={SPEC_CARD}>
-            <div className="es-card-h" style={SPEC_CARD_H}>
-              <span style={SPEC_CARD_T}>{formData.isGraded !== false ? 'Questions & Scoring' : 'Question distribution'}</span>
-              {formData.isGraded !== false && (
-                <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                  <span className="es-pill" style={SPEC_PILL.blue}>Total <strong>{totalToUse}</strong></span>
-                  <span className="es-pill" style={progUsedMarks > 0 ? SPEC_PILL.green : SPEC_PILL.grey}>
-                    Used <strong>{formatDecimal(progUsedMarks)}</strong>
-                  </span>
-                  <span className="es-pill" style={progRemainingMarks === 0 ? SPEC_PILL.green : (progRemainingMarks > 0 ? SPEC_PILL.amber : SPEC_PILL.red)}>
-                    Remaining <strong>{formatDecimal(progRemainingMarks)}</strong>
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="es-card-b" style={{ ...SPEC_CARD_B, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {(<>
-                {/* ── Difficulty matrix ── */}
-                <div className="es-matrix-wrap" style={{ border: `1px solid ${D.border2}`, borderRadius: 10, overflow: 'hidden' }}>
-                  {/* Header */}
-                  <div className="es-matrix" style={MROW}>
-                    <div className="es-mcell" style={{ ...MCELL, background: '#FCFBFA' }} />
-                    {(['easy', 'medium', 'hard'] as const).map(level => {
-                      const checked = (formData.programmingConfig.selectionLevelCounts?.[level] ?? 0) > 0;
-                      return (
-                        <div key={level} style={{ ...MCELL, background: LV[level].tint }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            {isSelLevel && (
-                              <input type="checkbox" checked={checked}
-                                onChange={e => {
-                                  const nc = { ...formData.programmingConfig.selectionLevelCounts, [level]: e.target.checked ? 1 : 0 };
-                                  const active = (['easy', 'medium', 'hard'] as const).filter(l => nc[l] > 0).length;
-                                  if (active > 2) {
-                                    setFormData(prev => ({
-                                      ...prev,
-                                      programmingConfig: {
-                                        ...prev.programmingConfig,
-                                        questionConfigType: 'levelBased',
-                                        levelBasedCounts: { easy: nc.easy > 0 ? nc.easy : 1, medium: nc.medium > 0 ? nc.medium : 1, hard: nc.hard > 0 ? nc.hard : 1 },
-                            patternTotal: (nc.easy > 0 ? nc.easy : 1) + (nc.medium > 0 ? nc.medium : 1) + (nc.hard > 0 ? nc.hard : 1),
-                                        selectionLevelCounts: { easy: 0, medium: 0, hard: 0 }
-                                      }
-                                    }));
-                                  } else {
-                                    setFormData(prev => ({
-                                      ...prev,
-                                        programmingConfig: { ...prev.programmingConfig, selectionLevelCounts: nc, patternTotal: nc.easy + nc.medium + nc.hard }
-                                    }));
-                                  }
-                                }}
-                                style={{ width: 15, height: 15, accentColor: D.orange, cursor: 'pointer' }} />
-                            )}
-                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: LV[level].dot, flex: 'none' }} />
-                            <span style={{ fontSize: 12, fontWeight: 700, color: LV[level].text }}>{LV[level].label}</span>
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Questions */}
-                  <div className="es-matrix" style={MROW}>
-                    <MatrixLabel className="es-mcell" style={{ ...MCELL, ...MATRIX_LABEL }} help={MATRIX_HELP.questions}>Questions</MatrixLabel>
-                    {(['easy', 'medium', 'hard'] as const).map(level => {
-                      const checked = isSelLevel ? (formData.programmingConfig.selectionLevelCounts?.[level] ?? 0) > 0 : true;
-                      const val = isSelLevel
-                        ? (formData.programmingConfig.selectionLevelCounts?.[level] ?? 0)
-                        : (formData.programmingConfig.levelBasedCounts?.[level] ?? 0);
-                      return (
-                        <div key={level} style={{ ...MCELL, background: LV[level].tint }}>
-                          <ONumberInput
-                            value={val}
-                            liveUpdate
-                            min={0}
-                            disabled={isSelLevel && !checked}
-                            placeholder={isSelLevel && !checked ? "—" : "Count"}
-                            onChange={v => { if (isSelLevel) updateSelectionLevelCount(level, v); else updateLevelCount(level, v); }}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {formData.isGraded !== false && showScoringRows && (<>
-                    {/* Marking */}
-                    <div className="es-matrix" style={MROW}>
-                      <MatrixLabel className="es-mcell" style={{ ...MCELL, ...MATRIX_LABEL }} help={MATRIX_HELP.distribution}>Mark Distribution</MatrixLabel>
-                      {(['easy', 'medium', 'hard'] as const).map(level => {
-                        const count = scoringCounts[level];
-                        const scoring = ls[level];
-                        const isDisabled = isSelLevel ? count === 0 : false;
-                        return (
-                          <div key={level} style={{ ...MCELL, background: LV[level].tint, opacity: isDisabled ? 0.4 : 1, pointerEvents: isDisabled ? 'none' : 'auto' }}>
-                            <ODropdown
-                              value={scoring?.type || 'level_specific'}
-                              options={[
-                                { value: 'level_specific',    label: 'Same Marks' },
-                                { value: 'question_specific', label: 'Individual' },
-                              ]}
-                              onChange={v => updateLevelScoringConfig(level, {
-                                type: v as any,
-                                ...(v === 'level_specific'
-                                  ? { marksPerQuestion: scoring?.marksPerQuestion || 0, totalMarks: undefined }
-                                  : { totalMarks: scoring?.totalMarks || 0, marksPerQuestion: undefined }
-                                )
-                              })}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Marks */}
-                    <div className="es-matrix" style={MROW}>
-                      <MatrixLabel className="es-mcell" style={{ ...MCELL, ...MATRIX_LABEL }} help={MATRIX_HELP.marks}>Marks</MatrixLabel>
-                      {(['easy', 'medium', 'hard'] as const).map(level => {
-                        const count = scoringCounts[level];
-                        const scoring = ls[level];
-                        const isQSpec = scoring?.type === 'question_specific';
-                        const isDisabled = isSelLevel ? count === 0 : false;
-                        return (
-                          <div key={level} style={{ ...MCELL, background: LV[level].tint, opacity: isDisabled ? 0.4 : 1, pointerEvents: isDisabled ? 'none' : 'auto' }}>
-                            <div className="es-marks-cell" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <ONumberInput
-                              value={isQSpec ? (scoring?.totalMarks || 0) : (scoring?.marksPerQuestion || 0)}
-                              liveUpdate
-                              // Errors belong on the field, not in a banner
-                              // below the matrix — the border reddens and the
-                              // message sits directly under the offending cell.
-                              error={scoringErrors[level] || (marksMissing(level) ? 'Enter marks' : undefined)}
-                              touched
-                              onChange={v => {
-                                if (isQSpec) {
-                                  updateLevelScoringConfig(level, { totalMarks: v });
-                                } else {
-                                  setFormData(prev => ({
-                                    ...prev,
-                                    programmingConfig: {
-                                      ...prev.programmingConfig,
-                                      scoreSettings: {
-                                        ...prev.programmingConfig.scoreSettings,
-                                        levelScoringConfiguration: {
-                                          ...prev.programmingConfig.scoreSettings.levelScoringConfiguration,
-                                          [level]: { ...prev.programmingConfig.scoreSettings.levelScoringConfiguration[level], marksPerQuestion: v }
-                                        }
-                                      }
-                                    }
-                                  }));
-                                }
-                              }}
-                            />
-                            {/* The unit sits beside the number so a column can
-                                never be misread — one may hold a pot for the
-                                level while its neighbour holds a rate. */}
-                            <span style={{ fontSize: 10.5, color: D.textMuted, whiteSpace: 'nowrap' }}>
-                              {isQSpec ? 'Total' : '/ Question'}
-                            </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Calculated Total — DERIVED, never an input */}
-                    <div className="es-matrix" style={MROW}>
-                      <MatrixLabel className="es-mcell" style={{ ...MCELL, ...MATRIX_LABEL, borderBottom: 'none' }} help={MATRIX_HELP.total}>Calculated Total</MatrixLabel>
-                      {(['easy', 'medium', 'hard'] as const).map(level => {
-                        const count = scoringCounts[level] || 0;
-                        const scoring = ls[level];
-                        const isQSpec = scoring?.type === 'question_specific';
-                        return (
-                          <div key={level} style={{ ...MCELL, background: LV[level].tint, borderBottom: 'none' }}>
-                            {/* Value only — the "split equally across N" /
-                                "N marks across N" sublines were redundant with
-                                the Questions row directly above. */}
-                            {count === 0 ? (
-                              <span style={{ fontSize: 12.6, color: D.textHint }}>—</span>
-                            ) : isQSpec ? (
-                              <div style={{ fontSize: 12.6, fontWeight: 600, color: D.textMain }}>
-                                {formatDecimal(scoring?.totalMarks || 0)} Marks
-                              </div>
-                            ) : (
-                              <>
-                                <div style={{ fontSize: 12.6, fontWeight: 600, color: D.textMain }}>
-                                  {formatDecimal(count * (scoring?.marksPerQuestion || 0))} Marks
-                                </div>
-                                {/* The arithmetic underneath — the cheapest
-                                    possible explanation of where it came from. */}
-                                <div style={{ fontSize: 10.5, color: D.textMuted }}>
-                                  {count} × {formatDecimal(scoring?.marksPerQuestion || 0)}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </>)}
-                </div>
-                <div className={assignmentStyles.questionTotal}>
-                  <span>Total questions</span>
-                  <strong>{patternSum}</strong>
-                </div>
-
-                {!isSelLevel && validationErrors.programmingLevelCounts && touchedFields.has('programmingLevelCounts') && (
-                  <p style={{ fontSize: 11.4, color: D.red }}>{validationErrors.programmingLevelCounts}</p>
-                )}
-
-                {formData.isGraded !== false && showScoringRows && (
-                  <div className="es-note" style={SPEC_NOTE.info}>
-                    <span>ⓘ</span>
-                    <span>{anyQuestionSpecific
-                      ? 'A level set to Individual holds a total here — you assign each question’s share while creating it.'
-                      : 'Same Marks gives every question in a level the same value, so the total is simply questions × marks.'}</span>
-                  </div>
-                )}
-
-                {formData.isGraded !== false && programmingLevelMismatch && !mismatchIsPerField && (
-                  <div className="es-note" style={SPEC_NOTE.bad}>
-                    <span>⚠</span>
-                    <span>{programmingLevelMismatch}</span>
-                  </div>
-                )}
-              </>)}
-            </div>
-          </div>
           )}
-
-          {/* ── EVALUATION METHOD · QUESTION FLOW ──
-              Both fields share a label rhythm (11px/600 #101828 with a 5px
-              gap under it) and their control below is 34px tall, so the
-              labels and control tops both align across the two columns.
-              Column order swapped 2026-09-01 — Evaluation Method leads the
-              row, Question Flow sits on the right.
-
-              Graded or not, the Evaluation Method is asked: a NON-GRADED
-              exercise records no marks, but Manual / Automation / AI Based
-              still decides how its submissions are checked — students get
-              pass/fail feedback without a score (see EvaluationMethodConfig's
-              `graded` prop). */}
-          <div className="es-2col" style={{ display: 'flex', flexDirection: 'column', gap: 0, marginTop: 12 }}>
-            <div className={`${assignmentStyles.generalFields} es-subfields`}>
-              <ConfigRow label="Execution type" required
-                help={formData.isGraded !== false
-                  ? "How programming submissions are scored — against the question's test cases, or by an AI evaluator."
-                  : "How submissions are checked — by the trainer, against the test cases, or by an AI evaluator. No marks are recorded: students see pass/fail feedback."}>
-                <div style={{ maxWidth: 420 }}>
+          <div className={ui.blockRule}>
+            <SettingList>
+              <SettingRow label="Execution type" required tall={evaluation.method === 'ai'}
+                help={graded
+                  ? "How programming submissions are scored: against the question's test cases, or by an AI evaluator."
+                  : 'How submissions are checked: by the trainer, against the test cases, or by an AI evaluator. No marks are recorded: students see pass/fail feedback.'}>
+                <div className={ui.evaluation}>
                   <EvaluationMethodConfig
                     value={formData.evaluationMethod}
                     onChange={next => setFormData(prev => ({ ...prev, evaluationMethod: next }))}
-                    D={D}
-                    ODropdown={ODropdown}
-                    SectionLabel={EvalMethodLabel}
-                    font={FONT}
-                    graded={formData.isGraded !== false}
+                    D={EVALUATION_TOKENS}
+                    ODropdown={MenuSelect}
+                    SectionLabel={EvaluationLabel}
+                    graded={graded}
                     dense
                   />
                 </div>
-              </ConfigRow>
-            </div>
-
-            {/* Live compiler — its own row (on by default): students run
-                their code in a live console and type input while it runs. */}
-            <div className={`${assignmentStyles.generalFields} es-subfields`}>
-              {(() => {
-                const liveOn = normalizeEvaluationMethod(formData.evaluationMethod).liveInteraction === true;
-                return (
-                  <ConfigRow label="Live compiler"
-                    help="Students get a Run button with a live console: the program runs and waits for their input as they type it. Run tests works as before."
-                    note={liveOn ? 'Students run their code in a live console and type input while it runs.' : 'Live console is off.'}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 40 }}>
-                      <button type="button" role="switch" aria-checked={liveOn} aria-label="Live compiler"
-                        onClick={() => setFormData(prev => {
-                          const em = normalizeEvaluationMethod(prev.evaluationMethod);
-                          return { ...prev, evaluationMethod: { ...em, liveInteraction: !em.liveInteraction } };
-                        })}
-                        style={{
-                          position: 'relative', width: 35, height: 20, borderRadius: 999, border: 'none',
-                          cursor: 'pointer', flexShrink: 0, transition: 'background .16s',
-                          background: liveOn ? D.emerald : '#DEDAD5',
-                        }}>
-                        <span style={{
-                          position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: '50%',
-                          background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'transform .16s',
-                          transform: liveOn ? 'translateX(15px)' : 'none',
-                        }} />
-                      </button>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: liveOn ? D.emerald : D.textHint }}>
-                        {liveOn ? 'Enabled' : 'Off'}
-                      </span>
-                    </div>
-                  </ConfigRow>
-                );
-              })()}
-            </div>
-
-            {/* AI code review — its own row (off by default): Submit asks the
-                student whether to add an AI review of their code. */}
-            <div className={`${assignmentStyles.generalFields} es-subfields`}>
-              {(() => {
-                const aiOn = normalizeEvaluationMethod(formData.evaluationMethod).aiReview === true;
-                return (
-                  <ConfigRow label="AI code review"
-                    help='When on, Submit asks students "Evaluate your code with AI?" — a Yes adds an AI review of their code (complexity, suggestions) to the results. When off, Submit just submits.'
-                    note={aiOn ? 'Submit asks students whether to add an AI review.' : 'Submit goes straight in — no AI question.'}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 40 }}>
-                      <button type="button" role="switch" aria-checked={aiOn} aria-label="AI code review"
-                        onClick={() => setFormData(prev => {
-                          const em = normalizeEvaluationMethod(prev.evaluationMethod);
-                          return { ...prev, evaluationMethod: { ...em, aiReview: !em.aiReview } };
-                        })}
-                        style={{
-                          position: 'relative', width: 35, height: 20, borderRadius: 999, border: 'none',
-                          cursor: 'pointer', flexShrink: 0, transition: 'background .16s',
-                          background: aiOn ? D.emerald : '#DEDAD5',
-                        }}>
-                        <span style={{
-                          position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: '50%',
-                          background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'transform .16s',
-                          transform: aiOn ? 'translateX(15px)' : 'none',
-                        }} />
-                      </button>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: aiOn ? D.emerald : D.textHint }}>
-                        {aiOn ? 'Enabled' : 'Off'}
-                      </span>
-                    </div>
-                  </ConfigRow>
-                );
-              })()}
-            </div>
-
-            <div className={`${assignmentStyles.generalFields} es-subfields`}
-              style={programmingLevelMismatch ? { opacity: 0.4, pointerEvents: 'none' as const } : undefined}>
-              <ConfigRow label="Question flow" required
-                help="Free Flow lets students answer in any order; Controlled Flow locks the sequence.">
-                <div style={{
-                  display: 'flex', background: D.surface2, border: `1px solid ${D.border2}`,
-                  borderRadius: 8, padding: 3, gap: 3, height: 40, boxSizing: 'border-box', maxWidth: 420,
-                }}>
-                  {questionFlowOptions.map(opt => {
-                    const sel = formData.programmingConfig.questionFlow === opt.value;
-                    return (
-                      <button key={opt.value} type="button" aria-pressed={sel}
-                        onClick={() => setFormData(prev => ({ ...prev, programmingConfig: { ...prev.programmingConfig, questionFlow: opt.value as any } }))}
-                        style={{
-                          flex: 1, height: '100%', border: 'none', borderRadius: 5, cursor: 'pointer',
-                          display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-                          fontSize: 13, fontWeight: 600,
-                          background: sel ? '#fff' : 'transparent',
-                          color: sel ? D.orangeDark : D.textMuted,
-                          boxShadow: sel ? '0 1px 3px rgba(15,23,42,.1)' : 'none',
-                        }}>
-                        <span style={{ display: 'inline-flex' }}>{opt.icon}</span>{opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </ConfigRow>
-            </div>
+              </SettingRow>
+              <SettingRow label="Live compiler"
+                help="Students get a Run button with a live console: the program runs and waits for their input as they type it. Run tests works as before."
+                note={evaluation.liveInteraction ? 'Students run their code in a live console and type input while it runs.' : 'Live console is off.'}>
+                <Switch label="Live compiler" checked={evaluation.liveInteraction === true} onChange={on => setEvaluation({ liveInteraction: on })} />
+              </SettingRow>
+              <SettingRow label="AI code review"
+                help='When on, Submit asks students "Evaluate your code with AI?" A Yes adds an AI review of their code (complexity, suggestions) to the results. When off, Submit just submits.'
+                note={evaluation.aiReview ? 'Submit asks students whether to add an AI review.' : 'Submit goes straight in, with no AI question.'}>
+                <Switch label="AI code review" checked={evaluation.aiReview === true} onChange={on => setEvaluation({ aiReview: on })} />
+              </SettingRow>
+              {questionFlowRow('programmingConfig', !!programmingLevelMismatch)}
+              {attemptLimitRow('programmingConfig')}
+              {!isCombined && allQuestionsRequiredRow}
+            </SettingList>
           </div>
-
-          {/* ── ATTEMPT LIMIT · ALL QUESTIONS REQUIRED ──
-              One 2-col row so the two toggles sit on the same line. Combined
-              renders this same config inside its Programming tab and keeps the
-              standalone All Questions Required strip below the tabs, so there
-              it stays a single full-width card. */}
-          <div className={`${assignmentStyles.generalFields} es-subfields`}>
-            <ConfigRow label="Attempt limit"
-              help="When ON, students can submit up to the number of attempts set below. When OFF, they can submit this exercise once."
-              note={formData.programmingConfig.attemptLimitEnabled ? undefined : 'Students can submit this exercise once.'}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 40 }}>
-                <button type="button" role="switch" aria-checked={formData.programmingConfig.attemptLimitEnabled}
-                  onClick={() => setFormData(prev => ({ ...prev, programmingConfig: { ...prev.programmingConfig, attemptLimitEnabled: !prev.programmingConfig.attemptLimitEnabled, submissionAttempts: !prev.programmingConfig.attemptLimitEnabled ? (prev.programmingConfig.submissionAttempts > 1 ? prev.programmingConfig.submissionAttempts : 2) : 1 } }))}
-                  style={{
-                    position: 'relative', width: 35, height: 20, borderRadius: 999, border: 'none',
-                    cursor: 'pointer', flexShrink: 0, transition: 'background .16s',
-                    background: formData.programmingConfig.attemptLimitEnabled ? D.emerald : '#DEDAD5',
-                  }}>
-                  <span style={{
-                    position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: '50%',
-                    background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'transform .16s',
-                    transform: formData.programmingConfig.attemptLimitEnabled ? 'translateX(15px)' : 'none',
-                  }} />
-                </button>
-                <span style={{
-                  fontSize: 13, fontWeight: 600,
-                  color: formData.programmingConfig.attemptLimitEnabled ? D.emerald : D.textHint,
-                }}>
-                  {formData.programmingConfig.attemptLimitEnabled ? 'Enabled' : 'Off'}
-                </span>
-              </div>
-            </ConfigRow>
-
-            {formData.programmingConfig.attemptLimitEnabled && (
-              <ConfigRow label="Attempts allowed" help="Maximum number of code submissions allowed per student (1–10)">
-                <div style={{ width: 140 }}>
-                  <ONumberInput
-                    value={formData.programmingConfig.submissionAttempts}
-                    onChange={v => setFormData(prev => ({ ...prev, programmingConfig: { ...prev.programmingConfig, submissionAttempts: Math.max(1, Math.min(10, v)) } }))}
-                    min={1} max={10} />
-                </div>
-              </ConfigRow>
-            )}
-
-            {!isCombined && allQuestionsRequiredRow}
-          </div>
-
-          {validationErrors.programmingTotalMarks && touchedFields.has('programmingTotalMarks') && (
-            <div className="es-note" style={SPEC_NOTE.bad}>
-              <span>⚠</span><span>{validationErrors.programmingTotalMarks}</span>
-            </div>
-          )}
-        </>)}
-      </div>
+        </>}
+      </>
     );
-  }, [
-    formData,
-    validationErrors,
-    touchedFields,
-    markTouched,
-    programmingAllocatedMarks,
-    programmingLevelMismatch,
-    getProgrammingTotalQuestions,
-    questionFlowOptions,
-    updateLevelScoringConfig,
-    configOptions,
-    allQuestionsRequiredRow,
-  ]);
+  };
   // ==========================================================================
   // RENDER: Schedule — matches ScheduleStep.tsx layout (compact, orange palette)
   // ==========================================================================
@@ -4995,43 +3859,30 @@ const renderNotifications = useCallback(() => (
         else if (formData.exerciseType === 'Combined') typeConfig = renderCombinedConfiguration();
         else if (formData.exerciseType === 'Other') typeConfig = renderOthersConfiguration();
         if (!typeConfig) return (
-          <StepEmptyState>
-            Choose {aNoun.split(' ')[0]} <strong>{Noun} type</strong> in the <strong>General</strong> section first —
-            the question settings shown here depend on it.
-          </StepEmptyState>
+          <Hint>Choose {aNoun.split(' ')[0]} <strong>{noun} type</strong> in <strong>General</strong> first. The question settings depend on it.</Hint>
         );
 
         return (
           <>
-            {/* Step-2 header removed 2026-09-01 — the modal's right-pane
-                header already renders "Question configuration" + subtitle
-                for this substep, so the inline h2 duplicated it. */}
             {typeConfig}
-            {/* Programming pairs this beside its Attempt Limit card inside
-                renderProgrammingConfiguration; MCQ / Other / Combined keep it
-                as a standalone strip here. */}
-            {formData.exerciseType !== 'Programming' && (
-              <div className={`${assignmentStyles.generalFields} es-subfields`}>{allQuestionsRequiredRow}</div>
-            )}
+            {/* Combined: this one is for both tabs. The other types have it among their own settings. */}
+            {formData.exerciseType === 'Combined' && <div className={ui.blockRule}><SettingList>{allQuestionsRequiredRow}</SettingList></div>}
           </>
         );
       }
       case 'Add Questions': {
         if (!formData.exerciseType) return (
-          <StepEmptyState>
-            Choose {aNoun.split(' ')[0]} <strong>{Noun} type</strong> in the <strong>General</strong> section first —
-            the available question sources depend on it.
-          </StepEmptyState>
+          <Hint>Choose {aNoun.split(' ')[0]} <strong>{noun} type</strong> in <strong>General</strong> first. The available question sources depend on it.</Hint>
         );
         {
           const needsStrategy =
             (formData.exerciseType === 'Programming' && !formData.programmingConfig.questionConfigType)
             || (formData.exerciseType === 'Other' && !formData.othersConfig.questionConfigType);
           if (needsStrategy) return (
-            <StepEmptyState>
-              Pick a <strong>Config strategy</strong> in <strong>Question Configuration</strong> first,
+            <Hint>
+              Pick a <strong>configuration strategy</strong> in <strong>Question configuration</strong> first,
               so we know how many questions to collect and at which difficulty.
-            </StepEmptyState>
+            </Hint>
           );
         }
         // Guard the Question sources UI behind the marks + level counts the
@@ -5071,13 +3922,13 @@ const renderNotifications = useCallback(() => (
 
           if (totalMarksMissing || levelCountsMissing) {
             const missingBits: string[] = [];
-            if (totalMarksMissing) missingBits.push('Total marks');
+            if (totalMarksMissing) missingBits.push('total marks');
             if (levelCountsMissing) missingBits.push('question counts');
             return (
-              <StepEmptyState>
-                Set <strong>{missingBits.join(' and ')}</strong> in <strong>Question Configuration</strong> first —
-                the source picker uses them to tell you how many questions still need attaching per difficulty.
-              </StepEmptyState>
+              <Hint>
+                Set the <strong>{missingBits.join(' and the ')}</strong> first. They tell you how many questions
+                still need attaching per difficulty.
+              </Hint>
             );
           }
         }
@@ -5154,7 +4005,7 @@ const renderNotifications = useCallback(() => (
         const noThirdParty = formData.exerciseType === 'MCQ';
 
         return (
-          <div className="px-10 pt-4 pb-6 space-y-4">
+          <>
             {/* Question Source picker — one always-visible checkbox row,
                 shared with the You_Do assessment modal. Ticking one source
                 = single-source exercise; ticking two or three = Custom
@@ -5162,39 +4013,127 @@ const renderNotifications = useCallback(() => (
                 storage from the checkbox set, so downstream (Add Question
                 quota gating, buildFullPayload, Custom distribution matrix
                 below) reads exactly what it always did. */}
-            <div style={{ paddingTop: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#263746' }}>Where the questions come from</span>
-                <SettingsHelp content="Pick where students' questions will come from: Manual (author your own), AI Automation (generate with AI), Other Platform (import from a question bank), or Custom (combine two or more sources). Hover any option below for a one-line summary of what it does." />
-              </div>
-              <QuestionSourcePicker
-                value={{ primary: questionSource, sub: customSources }}
-                onChange={next => {
-                  setQuestionSource(next.primary);
-                  setCustomSources(next.sub);
-                  // Zero the column of any un-ticked source so stale counts
-                  // from a prior Custom split don't linger invisibly in
-                  // `customDistribution` and turn the grand total red.
-                  const prev = new Set<CustomSubSource>(customSources);
-                  const cur = new Set<CustomSubSource>(next.sub);
-                  (['scratch', 'ai', 'thirdParty'] as const).forEach(src => {
-                    if (prev.has(src) && !cur.has(src)) {
-                      setCustomDistribution(d => ({
-                        easy:   { ...d.easy,   [src]: 0 },
-                        medium: { ...d.medium, [src]: 0 },
-                        hard:   { ...d.hard,   [src]: 0 },
-                      }));
-                    }
-                  });
-                }}
-                D={D}
-                hideThirdParty={noThirdParty}
-                title={formData.exerciseType === 'Combined' ? 'Programming sources' : 'Question sources'}
-                required
-                emptyHint="Pick a source to see how to add questions."
-                font={FONT}
-              />
-            </div>
+            <BlockHead required title={formData.exerciseType === 'Combined' ? 'Programming questions come from' : 'Where the questions come from'}
+              help="Manual: write your own. AI Automation: generate with AI. Other Platform: import from a question bank. Pick two or more to combine them." />
+            <QuestionSourcePicker
+              value={{ primary: questionSource, sub: customSources }}
+              onChange={next => {
+                setQuestionSource(next.primary);
+                setCustomSources(next.sub);
+                // Zero the column of any un-ticked source so stale counts
+                // from a prior Custom split don't linger invisibly in
+                // `customDistribution` and turn the grand total red.
+                const prev = new Set<CustomSubSource>(customSources);
+                const cur = new Set<CustomSubSource>(next.sub);
+                (['scratch', 'ai', 'thirdParty'] as const).forEach(src => {
+                  if (prev.has(src) && !cur.has(src)) {
+                    setCustomDistribution(d => ({
+                      easy:   { ...d.easy,   [src]: 0 },
+                      medium: { ...d.medium, [src]: 0 },
+                      hard:   { ...d.hard,   [src]: 0 },
+                    }));
+                  }
+                });
+              }}
+              D={D}
+              hideThirdParty={noThirdParty}
+              title={formData.exerciseType === 'Combined' ? 'Programming sources' : 'Question sources'}
+              emptyHint="Pick a source to see how to add questions."
+            />
+
+            {/* Custom distribution table — for Custom with ≥2 sub-sources.
+                Level-Based / Selection-Level patterns split per difficulty
+                (rows = E/M/H). MCQ and General-count configs have no levels,
+                so they get a single "Questions" row whose split lives in the
+                neutral 'medium' bucket — the same bucket every difficulty-less
+                question is normalized into when quota slices are counted. */}
+            {questionSource === 'custom' && customSources.length >= 2 && target.total > 0 && (() => {
+              const activeCols: CustomSubSource[] = (['scratch', 'ai', 'thirdParty'] as CustomSubSource[]).filter(c => customSources.includes(c));
+              const colLabel = (c: CustomSubSource) => c === 'scratch' ? 'Manual' : c === 'ai' ? 'AI Automation' : 'Other Platform';
+              const hasLevels = (target.easy + target.medium + target.hard) > 0;
+              const rowLabel = (r: Level) => (!hasLevels && r === 'medium' ? 'Questions' : LEVEL_LABEL[r]);
+              const rowTarget: Record<Level, number> = hasLevels
+                ? { easy: target.easy, medium: target.medium, hard: target.hard }
+                : { easy: 0, medium: target.total, hard: 0 };
+              const rowSum = (r: Level) => activeCols.reduce((s, c) => s + customDistribution[r][c], 0);
+              // Single-row mode still shows any bucket that HOLDS counts (stale
+              // split from a level-based phase) so the red grand total always
+              // has a visible, decrementable cause — same rule as the
+              // assessment modal's QuestionSourceStep.
+              const tableRows = LEVELS.filter(r => hasLevels || r === 'medium' || rowSum(r) > 0);
+              const colSum = (c: CustomSubSource) =>
+                customDistribution.easy[c] + customDistribution.medium[c] + customDistribution.hard[c];
+              // Grand total counts ALL buckets (not just visible rows) so a
+              // stale split left over from a config switch shows red instead
+              // of silently persisting.
+              const grandSum = rowSum('easy') + rowSum('medium') + rowSum('hard');
+              const grandBalanced = grandSum === target.total && LEVELS.every(r => rowSum(r) === rowTarget[r]);
+              return (
+                <div className={ui.blockRule}>
+                  <BlockHead title="How many from each" />
+                  <div className={ui.splitScroll}>
+                    <table className={ui.split}>
+                      <thead>
+                        <tr>
+                          <th scope="col">{hasLevels ? 'Difficulty' : ''}</th>
+                          {activeCols.map(col => <th key={col} scope="col">{colLabel(col)}</th>)}
+                          <th scope="col">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tableRows.map(row => (
+                          <tr key={row}>
+                            <th scope="row"><span><i className={ui.dot} data-level={hasLevels ? row : 'all'} aria-hidden="true" />{rowLabel(row)}</span></th>
+                            {activeCols.map(col => (
+                              <td key={col}>
+                                <Stepper label={`${rowLabel(row)}, ${colLabel(col)}`} value={customDistribution[row][col]}
+                                  max={customDistribution[row][col] + Math.max(0, rowTarget[row] - rowSum(row))}
+                                  onChange={value => setCustomDistribution(prev => ({ ...prev, [row]: { ...prev[row], [col]: value } }))} />
+                              </td>
+                            ))}
+                            <td data-ok={rowSum(row) === rowTarget[row]}>{rowSum(row)} / {rowTarget[row]}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <th scope="row">Total</th>
+                          {activeCols.map(col => <td key={col}>{colSum(col)}</td>)}
+                          <td data-ok={grandBalanced}>{grandSum} / {target.total}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                  <div className={ui.splitActions}>
+                    <button type="button" className={ui.ghost} onClick={() => {
+                      // Split each difficulty as evenly as possible across active sources.
+                      const n = Math.max(1, activeCols.length);
+                      const next = {
+                        easy: { scratch: 0, ai: 0, thirdParty: 0 },
+                        medium: { scratch: 0, ai: 0, thirdParty: 0 },
+                        hard: { scratch: 0, ai: 0, thirdParty: 0 },
+                      };
+                      (['easy', 'medium', 'hard'] as const).forEach(r => {
+                        const t = rowTarget[r];
+                        const base = Math.floor(t / n);
+                        const rem = t - base * n;
+                        activeCols.forEach((col, i) => {
+                          next[r][col] = base + (i < rem ? 1 : 0);
+                        });
+                      });
+                      setCustomDistribution(next);
+                    }}>
+                      <Shuffle size={16} aria-hidden="true" /> Split evenly
+                    </button>
+                    <button type="button" className={ui.linkButton} onClick={() => setCustomDistribution({
+                      easy: { scratch: 0, ai: 0, thirdParty: 0 },
+                      medium: { scratch: 0, ai: 0, thirdParty: 0 },
+                      hard: { scratch: 0, ai: 0, thirdParty: 0 },
+                    })}>Reset</button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Combined: the MCQ part's own source. Empty state (nothing
                 ticked, primary === '') means "inherit the Programming
@@ -5210,10 +4149,9 @@ const renderNotifications = useCallback(() => (
               const mcqTotal = formData.mcqConfig.generalQuestionCount || 0;
               const mcqSplitSum = customDistributionMcq.scratch + customDistributionMcq.ai + customDistributionMcq.thirdParty;
               const showMcqSplit = questionSourceMcq === 'custom' && customSourcesMcq.length >= 2 && mcqTotal > 0;
-              const bumpMcq = (c: CustomSubSource, delta: number) =>
-                setCustomDistributionMcq(prev => ({ ...prev, [c]: Math.max(0, (prev as any)[c] + delta) }));
               return (
-                <div className="px-3 py-2.5 rounded-md" style={{ background: '#FAFAF7', border: `1px solid ${D.border}` }}>
+                <div className={ui.blockRule}>
+                  <BlockHead title="MCQ questions come from" />
                   <QuestionSourcePicker
                     value={{ primary: questionSourceMcq, sub: customSourcesMcq }}
                     onChange={next => {
@@ -5233,179 +4171,24 @@ const renderNotifications = useCallback(() => (
                     // as the leftmost chip and represents the inherit state.
                     hideThirdParty
                     allowInherit
-                    label="MCQ Source"
-                    font={FONT}
                   />
                   {showMcqSplit && (
-                    <div className="mt-2 flex flex-wrap items-center gap-3">
-                      <span className="text-[11px] font-bold" style={{ color: D.textMain, fontFamily: FONT }}>MCQ Questions:</span>
+                    <div className={ui.splitLine}>
                       {mcqSubOptions.filter(o => customSourcesMcq.includes(o.id)).map(o => (
-                        <span key={o.id} className="inline-flex items-center gap-1.5">
-                          <span className="text-[11px] font-semibold" style={{ color: D.textMuted }}>{o.label}</span>
-                          <button type="button" onClick={() => bumpMcq(o.id, -1)} disabled={(customDistributionMcq as any)[o.id] === 0}
-                            className="w-5 h-5 rounded flex items-center justify-center"
-                            style={{ border: `1px solid ${D.border}`, background: '#fff', color: D.textMuted, cursor: (customDistributionMcq as any)[o.id] === 0 ? 'not-allowed' : 'pointer', opacity: (customDistributionMcq as any)[o.id] === 0 ? 0.5 : 1 }}>
-                            <Minus size={10} />
-                          </button>
-                          <span className="w-6 text-center text-[11px] font-bold" style={{ color: D.textMain }}>{(customDistributionMcq as any)[o.id]}</span>
-                          <button type="button" onClick={() => bumpMcq(o.id, +1)} disabled={mcqSplitSum >= mcqTotal}
-                            className="w-5 h-5 rounded flex items-center justify-center"
-                            style={{ border: `1px solid ${D.border}`, background: '#fff', color: D.orange, cursor: mcqSplitSum >= mcqTotal ? 'not-allowed' : 'pointer', opacity: mcqSplitSum >= mcqTotal ? 0.5 : 1 }}>
-                            <Plus size={10} />
-                          </button>
+                        <span key={o.id}>
+                          {o.label}
+                          <Stepper label={`MCQ questions, ${o.label}`} value={customDistributionMcq[o.id]}
+                            max={customDistributionMcq[o.id] + Math.max(0, mcqTotal - mcqSplitSum)}
+                            onChange={value => setCustomDistributionMcq(prev => ({ ...prev, [o.id]: value }))} />
                         </span>
                       ))}
-                      <span className="text-[11px] font-bold" style={{ color: mcqSplitSum === mcqTotal ? D.emerald : D.red }}>
-                        {mcqSplitSum} / {mcqTotal} {mcqSplitSum === mcqTotal && <Check size={10} style={{ display: 'inline' }} />}
-                      </span>
+                      <span data-ok={mcqSplitSum === mcqTotal}>{mcqSplitSum} / {mcqTotal}</span>
                     </div>
                   )}
                 </div>
               );
             })()}
-
-            {/* Custom distribution table — for Custom with ≥2 sub-sources.
-                Level-Based / Selection-Level patterns split per difficulty
-                (rows = E/M/H). MCQ and General-count configs have no levels,
-                so they get a single "Questions" row whose split lives in the
-                neutral 'medium' bucket — the same bucket every difficulty-less
-                question is normalized into when quota slices are counted. */}
-            {questionSource === 'custom' && customSources.length >= 2 && target.total > 0 && (() => {
-              const activeCols: CustomSubSource[] = (['scratch', 'ai', 'thirdParty'] as CustomSubSource[]).filter(c => customSources.includes(c));
-              const colLabel = (c: CustomSubSource) => c === 'scratch' ? 'Manual' : c === 'ai' ? 'AI Automation' : 'Other Platform';
-              const hasLevels = (target.easy + target.medium + target.hard) > 0;
-              const rowCaption = (r: 'easy' | 'medium' | 'hard') => (hasLevels ? r : r === 'medium' ? 'Questions' : r);
-              const rowTarget: Record<'easy' | 'medium' | 'hard', number> = hasLevels
-                ? { easy: target.easy, medium: target.medium, hard: target.hard }
-                : { easy: 0, medium: target.total, hard: 0 };
-              const rowSum = (r: 'easy' | 'medium' | 'hard') =>
-                activeCols.reduce((s, c) => s + customDistribution[r][c], 0);
-              // Single-row mode still shows any bucket that HOLDS counts (stale
-              // split from a level-based phase) so the red grand total always
-              // has a visible, decrementable cause — same rule as the
-              // assessment modal's QuestionSourceStep.
-              const matrixRows: Array<'easy' | 'medium' | 'hard'> = (['easy', 'medium', 'hard'] as const)
-                .filter(r => hasLevels || r === 'medium' || rowSum(r) > 0);
-              const colSum = (c: CustomSubSource) =>
-                customDistribution.easy[c] + customDistribution.medium[c] + customDistribution.hard[c];
-              // Grand total counts ALL buckets (not just visible rows) so a
-              // stale split left over from a config switch shows red instead
-              // of silently persisting.
-              const grandSum = rowSum('easy') + rowSum('medium') + rowSum('hard');
-              const grandBalanced = grandSum === target.total &&
-                (['easy', 'medium', 'hard'] as const).every(r => rowSum(r) === rowTarget[r]);
-              const bump = (r: 'easy' | 'medium' | 'hard', c: 'scratch' | 'ai' | 'thirdParty', delta: number) => {
-                setCustomDistribution(prev => {
-                  const next = { ...prev, [r]: { ...prev[r], [c]: Math.max(0, prev[r][c] + delta) } };
-                  return next;
-                });
-              };
-              return (
-                <div className="rounded-md" style={{ background: '#FAFAF7', border: `1px solid ${D.border}` }}>
-                  <div className="px-3 py-2 border-b flex items-center justify-between" style={{ borderColor: D.border }}>
-                    <div className="flex items-center gap-1.5">
-                      <Layers size={12} style={{ color: D.textMuted }} />
-                      <span className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: D.textMuted, fontFamily: FONT }}>Distribution</span>
-                    </div>
-                    <span className="text-[13px] font-semibold" style={{ color: grandBalanced ? D.emerald : D.red }}>
-                      {grandSum} / {target.total} {grandBalanced && <Check size={10} style={{ display: 'inline' }} />}
-                    </span>
-                  </div>
-                  <div className="overflow-hidden max-lg:overflow-x-auto">
-                    <table className="w-full text-[13px]" style={{ borderCollapse: 'collapse' }}>
-                      <thead>
-                        <tr style={{ background: '#fff' }}>
-                          <th className="px-2 py-1.5 text-left font-semibold" style={{ color: D.textMuted, borderBottom: `1px solid ${D.border}` }}></th>
-                          {activeCols.map(col => (
-                            <th key={col} className="px-2 py-1.5 text-center font-semibold" style={{ color: D.textMain, borderBottom: `1px solid ${D.border}` }}>{colLabel(col)}</th>
-                          ))}
-                          <th className="px-2 py-1.5 text-center font-semibold" style={{ color: D.textMuted, borderBottom: `1px solid ${D.border}` }}>Row / Target</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {matrixRows.map(row => {
-                          const rColor = !hasLevels ? D.textMain : row === 'easy' ? D.emerald : row === 'medium' ? D.amber : D.red;
-                          const rBalanced = rowSum(row) === rowTarget[row];
-                          return (
-                            <tr key={row}>
-                              <td className="px-2 py-1.5 font-semibold capitalize" style={{ color: rColor, borderBottom: `1px solid ${D.border}` }}>
-                                <span className="inline-flex items-center gap-1">
-                                  <Circle size={8} fill={rColor} style={{ color: rColor }} /> {rowCaption(row)}
-                                </span>
-                              </td>
-                              {activeCols.map(col => (
-                                <td key={col} className="px-2 py-1.5 text-center" style={{ borderBottom: `1px solid ${D.border}` }}>
-                                  <div className="inline-flex items-center gap-1">
-                                    <button type="button" onClick={() => bump(row, col, -1)}
-                                      disabled={customDistribution[row][col] === 0}
-                                      className="w-5 h-5 rounded flex items-center justify-center"
-                                      style={{ border: `1px solid ${D.border}`, background: '#fff', color: D.textMuted, cursor: customDistribution[row][col] === 0 ? 'not-allowed' : 'pointer', opacity: customDistribution[row][col] === 0 ? 0.5 : 1 }}>
-                                      <Minus size={10} />
-                                    </button>
-                                    <span className="w-6 text-center font-semibold" style={{ color: D.textMain }}>{customDistribution[row][col]}</span>
-                                    <button type="button" onClick={() => bump(row, col, +1)}
-                                      disabled={rowSum(row) >= rowTarget[row]}
-                                      className="w-5 h-5 rounded flex items-center justify-center"
-                                      style={{ border: `1px solid ${D.border}`, background: '#fff', color: D.orange, cursor: rowSum(row) >= rowTarget[row] ? 'not-allowed' : 'pointer', opacity: rowSum(row) >= rowTarget[row] ? 0.5 : 1 }}>
-                                      <Plus size={10} />
-                                    </button>
-                                  </div>
-                                </td>
-                              ))}
-                              <td className="px-2 py-1.5 text-center font-semibold" style={{ color: rBalanced ? D.emerald : D.red, borderBottom: `1px solid ${D.border}` }}>
-                                {rowSum(row)} / {rowTarget[row]} {rBalanced && <Check size={10} style={{ display: 'inline' }} />}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                        {/* Column totals */}
-                        <tr style={{ background: '#fff' }}>
-                          <td className="px-2 py-1.5 font-semibold uppercase text-[12px]" style={{ color: D.textMuted }}>Column</td>
-                          {activeCols.map(col => (
-                            <td key={col} className="px-2 py-1.5 text-center font-semibold" style={{ color: D.textMain }}>{colSum(col)}</td>
-                          ))}
-                          <td className="px-2 py-1.5 text-center font-semibold" style={{ color: grandBalanced ? D.emerald : D.red }}>
-                            {grandSum} / {target.total}
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="px-3 py-2 border-t flex items-center justify-between" style={{ borderColor: D.border }}>
-                    <button type="button" onClick={() => {
-                      // Split each difficulty as evenly as possible across active sources.
-                      const n = Math.max(1, activeCols.length);
-                      const next = {
-                        easy: { scratch: 0, ai: 0, thirdParty: 0 },
-                        medium: { scratch: 0, ai: 0, thirdParty: 0 },
-                        hard: { scratch: 0, ai: 0, thirdParty: 0 },
-                      };
-                      (['easy', 'medium', 'hard'] as const).forEach(r => {
-                        const t = rowTarget[r];
-                        const base = Math.floor(t / n);
-                        const rem = t - base * n;
-                        activeCols.forEach((col, i) => {
-                          next[r][col] = base + (i < rem ? 1 : 0);
-                        });
-                      });
-                      setCustomDistribution(next);
-                    }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold"
-                      style={{ background: 'transparent', color: D.orange, border: `1px solid ${D.orange}` }}>
-                      <Shuffle size={11} /> Split evenly
-                    </button>
-                    <button type="button" onClick={() => setCustomDistribution({
-                      easy: { scratch: 0, ai: 0, thirdParty: 0 },
-                      medium: { scratch: 0, ai: 0, thirdParty: 0 },
-                      hard: { scratch: 0, ai: 0, thirdParty: 0 },
-                    })}
-                      className="text-[11px] font-semibold underline" style={{ color: D.textMuted }}>Reset</button>
-                  </div>
-                </div>
-              );
-            })()}
-
-          </div>
+          </>
         );
       }
       case 'Schedule': return renderScheduleConfiguration();
@@ -5417,7 +4200,6 @@ const renderNotifications = useCallback(() => (
   // ==========================================================================
   // MAIN RENDER
   // ==========================================================================
-  const BreadcrumbArrow = () => <span className="mx-1" style={{ color: D.orange, fontWeight: 700, fontSize: 13 }}>»</span>;
   const isLastStep = currentStep === steps[steps.length - 1]?.id;
   // Finish is only allowed once the LAST step (Notifications for non-graded,
   // Grade Settings for graded) has been explicitly saved via its Save button.
@@ -5447,21 +4229,24 @@ const renderNotifications = useCallback(() => (
   // quiet; the moment Next/Save runs validateCurrentStep (which marks the
   // step's fields touched) the same errors light up the rail, the header pill
   // and the banner together.
-  const stepIssues = useMemo(() => {
-    const out: Record<string, string[]> = {};
+  const [stepIssues, listedIssues] = useMemo(() => {
+    const all: Record<string, string[]> = {};
+    const listed: Record<string, string[]> = {};
+    // Combined shows one part at a time: the messages of the other part are listed.
+    const hiddenPart = formData.exerciseType !== 'Combined' ? null : combinedConfigTab === 'mcq' ? 'programming' : 'mcq';
+    const messages = (fields: string[]) => Array.from(new Set(fields.flatMap(f => {
+      const v = validationErrors[f];
+      if (!v || !touchedFields.has(f)) return [];
+      // programmingLevelScoring / othersLevelScoring hold a per-level record.
+      return typeof v === 'string' ? [v] : Object.values(v).filter((m): m is string => typeof m === 'string' && !!m);
+    })));
     Object.entries(STEP_ERROR_FIELDS).forEach(([title, fields]) => {
-      const msgs: string[] = [];
-      fields.forEach(f => {
-        const v = validationErrors[f];
-        if (!v || !touchedFields.has(f)) return;
-        if (typeof v === 'string') msgs.push(v);
-        // programmingLevelScoring / othersLevelScoring hold a per-level record.
-        else if (typeof v === 'object') Object.values(v).forEach(m => { if (typeof m === 'string' && m) msgs.push(m); });
-      });
-      out[title] = Array.from(new Set(msgs));
+      all[title] = messages(fields);
+      listed[title] = messages(fields.filter(f => !SHOWN_AT_FIELD.has(f)
+        || (title === 'Question Configuration' && hiddenPart !== null && f.startsWith(hiddenPart))));
     });
-    return out;
-  }, [validationErrors, touchedFields]);
+    return [all, listed];
+  }, [validationErrors, touchedFields, formData.exerciseType, combinedConfigTab]);
   const previewErrors = {
     ...validateExerciseDetails(),
     ...((formData.exerciseType === 'MCQ' || formData.exerciseType === 'Combined') ? validateMCQConfiguration() : {}),
@@ -5491,8 +4276,10 @@ const renderNotifications = useCallback(() => (
       : lower.includes('module') || lower.includes('language') ? 'Exercise Details'
       : lower.includes('total marks') || lower.includes('mcq total') || lower.includes('programming total') ? 'Exercise Details'
       : lower.includes('question source') || lower.includes('sources') ? 'Add Questions'
-      : lower.includes('total number of questions') ? 'Question Configuration'
-      : lower.includes('config strategy') || lower.includes('question count') || lower.includes('marks per question')
+      : lower.includes('number of questions') || lower.includes('count required') || lower.includes('allocated')
+        || lower.includes('sum to') || lower.includes('short of total') || lower.includes('exceeds total')
+        || lower.includes('enter marks for') ? 'Question Configuration'
+      : lower.includes('configuration strategy') || lower.includes('question count') || lower.includes('marks per question')
         || lower.includes('level') || lower.includes('scoring') ? 'Question Configuration'
       : lower.includes('start') || lower.includes('end date') || lower.includes('cut-off') || lower.includes('grade by') || lower.includes('date') ? 'Schedule'
       : lower.includes('pass') || lower.includes('grade') ? 'Grade Settings'
@@ -5505,7 +4292,7 @@ const renderNotifications = useCallback(() => (
     // scroll to it, then flip data-flash so the orange keyframe animation
     // fires. Cleared on the next tick so re-clicking replays the animation.
     requestAnimationFrame(() => window.setTimeout(() => {
-      const card = document.getElementById(`assignment-section-${target.id}`)?.closest('.es-acc-card') as HTMLElement | null;
+      const card = document.getElementById(`assignment-section-${target.id}`)?.closest('section');
       const header = document.getElementById(`assignment-section-${target.id}`);
       header?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       if (card) {
@@ -5532,7 +4319,7 @@ const renderNotifications = useCallback(() => (
         if (field === 'exerciseName' || field === 'exerciseLevel' || field === 'exerciseType' ||
             field === 'selectedModule' || field === 'selectedLanguages' || field === 'totalDuration' ||
             field === 'totalMarks' || field === 'totalMarksMCQ' || field === 'totalMarksProgramming') bucketed.details.push(msg);
-        else if (msg.toLowerCase().includes('config strategy')) bucketed.strategy.push(msg);
+        else if (msg.toLowerCase().includes('configuration strategy')) bucketed.strategy.push(msg);
         else if (field.toLowerCase().includes('level') || field.toLowerCase().includes('scoring') ||
                  field.toLowerCase().includes('questioncount') || field.toLowerCase().includes('marks')) bucketed.counts.push(msg);
         else if (field === 'startDate' || field === 'endDate' || field === 'cutOffDate' || field === 'gracePeriod') bucketed.schedule.push(msg);
@@ -5546,7 +4333,7 @@ const renderNotifications = useCallback(() => (
     const out: string[] = [];
     if (!formData.exerciseType) out.push(`Choose ${aNoun} type to configure questions.`);
     out.push(...bucketed.details);
-    if (needsConfigStrategy) out.push('Please select a Config Strategy in Question Configuration.');
+    if (needsConfigStrategy) out.push('Please select a configuration strategy.');
     // "Set the total number of questions" only applies to General strategy —
     // for Level Based / Selection Level, the total is derived from the E/M/H
     // counts, and those already surface their own per-level errors below.
@@ -5609,68 +4396,6 @@ const renderNotifications = useCallback(() => (
     return cfg?.attemptLimitEnabled ? String(cfg.submissionAttempts || 1) : 'Unlimited';
   }, [formData.exerciseType, formData.mcqConfig, formData.othersConfig, formData.programmingConfig]);
 
-  // ── Sidebar display model — 2026-09-01 rebuild ──────────────────────────────
-  // Per user: the sidebar shows EVERY dynamic substep, not merged groups.
-  // We reuse the existing `steps` array but map each step's internal title
-  // onto a mockup-styled display title + subtitle + right-pane page header.
-  // Nothing about save payloads, validation, or gating changes.
-  //
-  //   • Exercise Details         → "Assignment Details"  (page: "Assignment setup")
-  //   • Question Configuration   → "Question Configuration"
-  //   • Add Questions            → "Add Questions"
-  //   • Schedule                 → "Schedule"
-  //   • Notifications            → "Notifications"
-  //   • Grade Settings           → "Grade Settings"     (only when isGraded)
-  type StepMeta = { title: string; description: string; pageHeader: string; pageSubtitle: string };
-  const STEP_META: Record<string, StepMeta> = useMemo(() => ({
-    'Exercise Details': {
-      title: 'General',
-      description: '',
-      pageHeader: 'Basic details',
-      pageSubtitle: '',
-    },
-    'Question Configuration': {
-      title: 'Question Configuration',
-      description: '',
-      pageHeader: 'Question configuration',
-      pageSubtitle: 'Define the number of questions, difficulty mix, and scoring rules.',
-    },
-    'Add Questions': {
-      title: 'Question sources',
-      description: '',
-      pageHeader: 'Question sources',
-      pageSubtitle: 'Pick a source and attach the questions students will answer.',
-    },
-    Schedule: {
-      title: 'Availability',
-      description: '',
-      pageHeader: 'Schedule & availability',
-      pageSubtitle: 'Control access, timing, deadlines and marking reminders.',
-    },
-    Notifications: {
-      title: 'Notifications',
-      description: '',
-      pageHeader: 'Notifications',
-      pageSubtitle: 'Choose who is notified and when reminders are sent.',
-    },
-    'Grade Settings': {
-      title: 'Grade',
-      description: '',
-      pageHeader: 'Grade Settings',
-      pageSubtitle: 'Configure passing score, mark distribution and grading rules.',
-    },
-  }), []);
-
-  const currentStepMeta = useMemo(() => {
-    const st = steps.find(s => s.id === currentStep);
-    const key = st?.title ?? '';
-    return STEP_META[key] ?? {
-      title: key || 'Step',
-      description: '',
-      pageHeader: key || 'Step',
-      pageSubtitle: '',
-    };
-  }, [steps, currentStep, STEP_META]);
   const currentStepIdx = useMemo(() => steps.findIndex(s => s.id === currentStep), [steps, currentStep]);
   const firstStepId = steps[0]?.id ?? 1;
 
@@ -5687,105 +4412,154 @@ const renderNotifications = useCallback(() => (
       ? '#12B76A'
       : '#98A2B3';
 
+  const pageTitle = `${isEditing ? 'Edit' : 'New'} ${noun}`;
+  const allOpen = steps.every(step => expandedSteps.has(step.id));
+  // "Review before saving": the last look before a new one is created.
+  const reviewRows: [string, React.ReactNode][] = [
+    ['Name', formData.exerciseName],
+    ['Type', formData.exerciseType],
+    ['Difficulty', formData.exerciseLevel && formData.exerciseLevel[0].toUpperCase() + formData.exerciseLevel.slice(1)],
+    ['Duration', formData.isTimeBased ? `${formData.totalDuration || 0} minutes` : 'Not time based'],
+    ...(!graded ? [] : [['Total marks', formData.exerciseType === 'Combined'
+      ? `${(formData.totalMarksMCQ || 0) + (formData.totalMarksProgramming || 0)} (${formData.totalMarksMCQ || 0} MCQ + ${formData.totalMarksProgramming || 0} programming)`
+      : formData.totalMarks] as [string, React.ReactNode]]),
+    ['Questions', previewQuestionCount],
+    ['Grading', graded ? 'Graded' : 'Non-graded'],
+    // Trainer-facing names: "scratch" is the hand-written source.
+    ['Question source', ({ scratch: 'Manual', ai: 'AI', thirdParty: 'Third party', custom: 'Custom' } as Record<string, string>)[questionSource]],
+  ];
+
   return (
-    <div className="fixed inset-0 flex items-stretch justify-stretch z-50" style={{ background: '#FFFFFF', fontFamily: FONT }}
+    <div className="fixed inset-0 z-50"
       // Arms the unsaved-changes baseline. Capture phase so it lands before the
       // handler that actually mutates state — the baseline has to freeze on the
       // value as it was *before* this interaction.
       onPointerDownCapture={armDirtyTracking}
       onKeyDownCapture={armDirtyTracking}>
-      {/* Unsaved-changes guard on the X — three-way prompt: Save, Discard, or
-          Cancel. Save runs the current-step Save (same as the footer button)
-          and then closes; Discard closes without saving; Cancel keeps the
-          wizard open so the trainer can keep editing. Inline so it can call
-          handleSave without going through a shared dialog signature. */}
-      {showDiscardConfirm && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="close-confirm-title"
-          onClick={(e) => { if (e.target === e.currentTarget) setShowDiscardConfirm(false); }}
-          style={{
-            position: 'fixed', inset: 0, zIndex: 1200,
-            background: 'rgba(15, 23, 42, 0.5)', backdropFilter: 'blur(2px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 16, fontFamily: FONT,
-          }}>
-          <div style={{
-            background: '#fff', borderRadius: 12,
-            width: '100%', maxWidth: 420,
-            boxShadow: '0 24px 60px rgba(15,23,42,.22)',
-            border: '1px solid #E4E7EC', overflow: 'hidden',
-          }}>
-            <div style={{ padding: '22px 24px 8px', textAlign: 'left' }}>
-              <div style={{
-                width: 40, height: 40, borderRadius: '50%',
-                background: '#FEF3C7', color: '#B45309',
-                display: 'grid', placeItems: 'center',
-                marginBottom: 14,
-              }}>
-                <AlertCircle size={20} />
+      <CompactSettingsContext.Provider value={true}>
+      <SettingsTooltipClass.Provider value={`${settingsFont.variable} ${ui.tooltip}`}>
+      <div className={`${ui.screen} ${settingsFont.variable} ${assignmentStyles.settingsScreen}`}
+        role="dialog" aria-modal="true" aria-labelledby="assignment-settings-title">
+        <header className={ui.nav}>
+          <button type="button" onClick={requestClose} className={ui.back} aria-label={`Back to the ${noun} list`} title="Back">
+            <ArrowLeft size={20} aria-hidden="true" />
+          </button>
+          <span className={ui.navRule} aria-hidden="true" />
+          <nav className={ui.crumbs} aria-label={`${Noun} location`}>
+            <Home size={20} aria-hidden="true" />
+            {breadcrumbs.map((crumb, index) => <React.Fragment key={`${crumb.type}-${index}`}>
+              {index > 0 && <ChevronRight size={16} aria-hidden="true" />}
+              <span title={crumb.name}>{crumb.name}</span>
+            </React.Fragment>)}
+            <ChevronRight size={16} aria-hidden="true" />
+            <span aria-current="page">{pageTitle}</span>
+          </nav>
+        </header>
+
+        <div className={ui.page}>
+          <div className={ui.titleRow}>
+            <h1 id="assignment-settings-title">{pageTitle}</h1>
+            {isLocked
+              ? <span className={ui.submitted}><Lock size={16} aria-hidden="true" />Submitted</span>
+              : <button type="button" className={ui.save} onClick={handleComplete} disabled={busy}>
+                  {busy ? <Loader2 size={21} className={ui.spin} aria-hidden="true" /> : <Save size={21} aria-hidden="true" />}
+                  {busy ? 'Saving…' : isEditing ? 'Save changes' : `Save ${noun}`}
+                </button>}
+          </div>
+
+          <div className={ui.columns}>
+            <main className={ui.card} aria-labelledby="assignment-settings-panel">
+              <div className={ui.cardHead}>
+                <SlidersHorizontal size={26} strokeWidth={1.9} aria-hidden="true" />
+                <h2 id="assignment-settings-panel">{Noun} settings</h2>
+                {/* One control at a time: Collapse all once every section is open, Expand all otherwise. */}
+                <button type="button" className={ui.expandAll} data-open={allOpen}
+                  onClick={() => setExpandedSteps(new Set(allOpen ? [] : steps.map(step => step.id)))}>
+                  {allOpen ? 'Collapse all' : 'Expand all'}<ChevronsRight size={18} aria-hidden="true" />
+                </button>
               </div>
-              <h3 id="close-confirm-title" style={{
-                margin: 0, fontSize: 16, fontWeight: 700,
-                color: '#101828', letterSpacing: '-.005em',
-              }}>
-                Save changes before closing?
-              </h3>
-              <p style={{
-                margin: '6px 0 0', fontSize: 13.5, color: '#475467', lineHeight: 1.5,
-              }}>
-                You have unsaved changes. Save them, or discard and close.
-              </p>
-            </div>
-            <div style={{
-              display: 'flex', justifyContent: 'flex-end',
-              gap: 8, padding: '14px 20px 18px',
-            }}>
-              <button
-                type="button"
-                onClick={() => setShowDiscardConfirm(false)}
-                style={{
-                  padding: '8px 14px', borderRadius: 8,
-                  border: '1px solid #D0D5DD', background: '#fff',
-                  color: '#344054', fontSize: 13, fontWeight: 600,
-                  cursor: 'pointer',
-                }}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => { setShowDiscardConfirm(false); onClose(); }}
-                style={{
-                  padding: '8px 14px', borderRadius: 8,
-                  border: '1px solid #EF4444', background: '#fff',
-                  color: '#EF4444', fontSize: 13, fontWeight: 600,
-                  cursor: 'pointer',
-                }}>
-                Discard
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  setShowDiscardConfirm(false);
-                  if (await handleSave()) onClose();
-                }}
-                disabled={busy}
-                style={{
-                  padding: '8px 16px', borderRadius: 8,
-                  border: 'none', background: D.orange,
-                  color: '#fff', fontSize: 13, fontWeight: 700,
-                  cursor: busy ? 'not-allowed' : 'pointer',
-                  opacity: busy ? 0.6 : 1,
-                  boxShadow: `0 4px 12px ${D.orangeGlow}`,
-                }}>
-                {isSavingStep ? 'Saving…' : 'Save & close'}
-              </button>
-            </div>
+              <div className={ui.sections}>
+                {isLocked && <p className={ui.readOnly}><Lock size={16} aria-hidden="true" />This {noun} has been submitted and is now read-only.</p>}
+                {steps.map(step => {
+                  const isOpen = expandedSteps.has(step.id);
+                  const issues = stepIssues[step.title] || [];
+                  // These two are already shown under their own marks table.
+                  const listed = (listedIssues[step.title] || []).filter(issue => issue !== programmingLevelMismatch && issue !== othersLevelMismatch);
+                  const activate = () => { if (!isLocked) setCurrentStep(step.id); };
+                  return (
+                    <section key={step.id} className={ui.section}>
+                      <h3>
+                        <button id={`assignment-section-${step.id}`} type="button" className={ui.sectionHead}
+                          onClick={() => handleStepClick(step.id)} aria-expanded={isOpen}
+                          aria-controls={`assignment-panel-${step.id}`}>
+                          <ChevronDown size={21} aria-hidden="true" />
+                          <span className={ui.sectionTitle}>{SECTION_TITLE[step.title] || step.title}</span>
+                          {issues.length > 0 && <span className={ui.toFix}><CircleAlert size={15} aria-hidden="true" />{issues.length} to fix</span>}
+                        </button>
+                      </h3>
+                      <div className={ui.sectionMotion} data-expanded={isOpen} inert={!isOpen}>
+                        <div id={`assignment-panel-${step.id}`} className={ui.sectionClip} role="region"
+                          aria-labelledby={`assignment-section-${step.id}`}
+                          onFocusCapture={activate} onPointerDownCapture={activate}>
+                          <fieldset disabled={isLocked} className={ui.sectionFields} data-step={step.title}>{renderCurrentStep(step.id)}</fieldset>
+                          {listed.length > 0 && <div role="alert" className={ui.sectionIssues}>
+                            {listed.map(issue => <p key={issue}>{issue}</p>)}
+                          </div>}
+                        </div>
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+              <p className={ui.cardFoot}><Info size={18} aria-hidden="true" />Only the {noun} name is needed to save progress.</p>
+            </main>
+            <LivePreview noun={noun} formData={formData} questionSource={questionSource} customSources={customSources}
+              questionCount={previewQuestionCount} allocatedMarks={calculateAllocatedMarks()} issues={previewIssues} onIssueClick={handleIssueJump}
+              location={hierarchyData.topicName || hierarchyData.moduleName || hierarchyData.courseName || nodeName} />
           </div>
         </div>
-      )}
 
+        {/* Unsaved changes on the way out. Save & close saves the open section (a
+            draft is fine) and then leaves; Cancel keeps the form open. */}
+        {showDiscardConfirm && <SettingsDialog title="Save changes before closing?" icon={<CircleAlert size={22} />}
+          lead="You have unsaved changes. Save them, or discard and close." onDismiss={() => setShowDiscardConfirm(false)}
+          actions={<>
+            <button type="button" onClick={() => setShowDiscardConfirm(false)}>Cancel</button>
+            <button type="button" data-kind="danger" onClick={() => { setShowDiscardConfirm(false); onClose(); }}>Discard</button>
+            <button type="button" data-kind="main" autoFocus disabled={busy} onClick={async () => {
+              setShowDiscardConfirm(false);
+              if (await handleSave()) onClose();
+            }}>Save &amp; close</button>
+          </>} />}
+
+        {warningModal && <SettingsDialog alert title={warningModal.title} lead={warningModal.body} tone="bad" icon={<TriangleAlert size={22} />}
+          onDismiss={() => setWarningModal(null)}
+          actions={<>
+            <button type="button" autoFocus onClick={() => setWarningModal(null)}>Cancel</button>
+            <button type="button" data-kind="stop" onClick={() => { const apply = warningModal.onConfirm; setWarningModal(null); apply(); }}>
+              {warningModal.confirmLabel ?? 'Continue'}
+            </button>
+          </>} />}
+
+        {confirmSaveOpen && <SettingsDialog wide title="Review before saving" lead={`Confirm the details below to create this ${noun}.`}
+          tone="orange" icon={<ClipboardCheck size={22} />} onDismiss={() => { if (!isLoading) setConfirmSaveOpen(false); }}
+          actions={<>
+            <button type="button" onClick={() => setConfirmSaveOpen(false)} disabled={isLoading}>Cancel</button>
+            <button type="button" data-kind="main" autoFocus disabled={isLoading}
+              onClick={async () => { setConfirmSaveOpen(false); await performCompleteSave(); }}>
+              <Check size={18} aria-hidden="true" />Confirm &amp; save
+            </button>
+          </>}>
+          <dl>
+            {reviewRows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}
+          </dl>
+          <p className={ui.dialogNote}>
+            Once saved, the {noun} will be created and visible to students according to the schedule. You can still edit it afterwards.
+          </p>
+        </SettingsDialog>}
+      </div>
+      </SettingsTooltipClass.Provider>
+      </CompactSettingsContext.Provider>
       {/* Phase 6 — Save Decision modal (Use only / Use + Save to Bank) */}
       {saveDecisionOpen && (
         <div className="fixed inset-0 flex items-center justify-center z-[60] p-4" style={{ background: 'rgba(15,23,42,0.55)', backdropFilter: 'blur(4px)' }}>
@@ -5843,255 +4617,6 @@ const renderNotifications = useCallback(() => (
           </div>
         </div>
       )}
-
-
-      <CompactSettingsContext.Provider value={true}>
-      <div className={`es-main es-acc-main ${assignmentStyles.reference} ${assignmentStyles.compact}`}
-        role="dialog" aria-modal="true" aria-labelledby="assignment-settings-title"
-        style={{ width: '100%', height: '100%', minHeight: 0, background: '#fff' }}>
-          <header className={assignmentStyles.header}>
-            <button type="button" onClick={requestClose} aria-label={`Back to the ${noun} list`} className={assignmentStyles.backButton}>
-              <ArrowLeft size={16} strokeWidth={2.25} />
-              <span>Back</span>
-            </button>
-            <nav className={assignmentStyles.breadcrumbs} aria-label={`${Noun} location`}>
-              <Home size={13} aria-hidden="true" />
-              {breadcrumbs.map((crumb, index) => <React.Fragment key={`${crumb.type}-${index}`}>
-                {index > 0 && <ChevronRight size={12} aria-hidden="true" />}
-                <span title={crumb.name}>{crumb.name}</span>
-              </React.Fragment>)}
-              <ChevronRight size={12} aria-hidden="true" />
-              <span aria-current="page">{isEditing ? `Edit ${noun}` : `New ${noun}`}</span>
-            </nav>
-            <h1 id="assignment-settings-title" style={{
-              position: 'absolute', width: 1, height: 1, padding: 0, margin: -1,
-              overflow: 'hidden', clip: 'rect(0,0,0,0)', whiteSpace: 'nowrap', border: 0,
-            }}>
-              {isEditing ? 'Edit' : 'New'} {noun === 'practice' ? 'Practice' : subcategory === 'assignment' ? 'Assignment' : 'Exercise'}
-            </h1>
-          </header>
-          <div className={assignmentStyles.workspace}>
-          <main className={`es-acc-scroll ${assignmentStyles.editorPane}`} aria-label={`${Noun} settings`}>
-          <div className={assignmentStyles.accordionToolbar}>
-            <span>{Noun} settings</span>
-            <div>
-              {/* One control at a time: Collapse all once every section is open, Expand all otherwise. */}
-              {steps.every(step => expandedSteps.has(step.id))
-                ? <button type="button" onClick={() => setExpandedSteps(new Set())}>Collapse all</button>
-                : <button type="button" onClick={() => setExpandedSteps(new Set(steps.map(step => step.id)))}>Expand all</button>}
-            </div>
-          </div>
-          {isLocked && <p className={assignmentStyles.lockedNote}>This {noun} has been submitted and is now read-only.</p>}
-          {steps.map(step => {
-            const isOpen = expandedSteps.has(step.id);
-            const meta = STEP_META[step.title];
-            const title = meta?.title || step.title;
-            // Every step is editable from the start. Locking only happens when
-            // the whole exercise is read-only (post-submission).
-            const stepLocked = false;
-            const issues = stepIssues[step.title] || [];
-            const activate = () => {
-              if (!stepLocked && !isLocked) setCurrentStep(step.id);
-            };
-            return (
-              <section key={step.id} className="es-acc-card" data-open={isOpen}
-                data-error={(issues.length > 0 || errorStepIds.has(step.id)) || undefined}>
-                <h2 style={{ margin: 0 }}>
-                  <button id={`assignment-section-${step.id}`} type="button" className="es-acc-head"
-                    onClick={() => handleStepClick(step.id)} aria-expanded={isOpen}
-                    aria-controls={`assignment-panel-${step.id}`}>
-                    <span className="es-acc-badge" aria-hidden="true">
-                      <ChevronRight size={26} strokeWidth={2} className="es-acc-badge-chev" />
-                    </span>
-                    <span className="es-acc-title-text">{title}</span>
-                  </button>
-                </h2>
-                <div className={assignmentStyles.accordionMotion} data-expanded={isOpen} inert={!isOpen}>
-                  <div className={assignmentStyles.accordionClip}>
-                  <div id={`assignment-panel-${step.id}`} role="region"
-                    aria-labelledby={`assignment-section-${step.id}`} className="es-acc-body"
-                    onFocusCapture={activate} onPointerDownCapture={activate}>
-                    {stepLocked && <p className={assignmentStyles.lockedNote}>Save General before editing this section.</p>}
-                    <fieldset disabled={stepLocked || isLocked} className={assignmentStyles.sectionFields}>
-                      <div className="es-acc-body-content">{renderCurrentStep(step.id)}</div>
-                    </fieldset>
-                    {issues.length > 0 && <div role="alert" className={assignmentStyles.issues}>
-                      {issues.map((issue, index) => <p key={index}>{issue}</p>)}
-                    </div>}
-                  </div>
-                  </div>
-                </div>
-              </section>
-            );
-          })}
-        </main>
-        <SettingsPreview noun={noun} issues={previewIssues} onIssueClick={handleIssueJump} allocatedMarks={calculateAllocatedMarks()} formData={formData} questionSource={questionSource} customSources={customSources}
-          questionCount={formData.exerciseType === 'MCQ' ? formData.mcqConfig.generalQuestionCount
-            : formData.exerciseType === 'Other' ? getOthersTotalQuestions()
-            : getProgrammingTotalQuestions() + (formData.exerciseType === 'Combined' ? formData.mcqConfig.generalQuestionCount : 0)}
-          location={hierarchyData.topicName || hierarchyData.moduleName || hierarchyData.courseName || nodeName} />
-        </div>
-        <footer className={assignmentStyles.footer}>
-          <span className={assignmentStyles.draftHint}>Only the {noun} name is needed to save progress.</span>
-          <span className={assignmentStyles.saveLabel}>
-            {isLocked ? 'Submitted' : `Editing: ${STEP_META[currentStepTitle]?.title || currentStepTitle}`}
-          </span>
-          {!isLocked && <button type="button" className={assignmentStyles.primary} onClick={handleComplete} disabled={busy}>
-            {isLoading ? 'Saving…' : isEditing ? 'Save changes' : 'Save'}
-          </button>}
-        </footer>
-      </div>
-      {warningModal && (
-        <div role="presentation"
-          onClick={() => setWarningModal(null)}
-          style={{
-            position: 'fixed', inset: 0, zIndex: 95,
-            background: 'rgba(15, 23, 42, 0.55)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 20,
-          }}>
-          <div role="alertdialog" aria-modal="true" aria-labelledby="warning-modal-title" aria-describedby="warning-modal-body"
-            onClick={event => event.stopPropagation()}
-            style={{
-              background: '#fff', borderRadius: 12,
-              width: 'min(480px, 100%)',
-              display: 'flex', flexDirection: 'column',
-              boxShadow: '0 20px 40px rgba(15, 23, 42, 0.25)',
-              overflow: 'hidden',
-              borderTop: '4px solid #D92D20',
-            }}>
-            <div style={{
-              padding: '18px 20px 6px', display: 'flex', gap: 14, alignItems: 'flex-start',
-            }}>
-              <div style={{
-                width: 40, height: 40, borderRadius: '50%',
-                background: '#FEE4E2', color: '#B42318',
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-              }}>
-                <AlertCircle size={22} strokeWidth={2.2} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <h2 id="warning-modal-title" style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#101828', lineHeight: 1.3 }}>
-                  {warningModal.title}
-                </h2>
-                <p id="warning-modal-body" style={{ margin: '6px 0 0', fontSize: 12.5, color: '#475467', lineHeight: 1.55 }}>
-                  {warningModal.body}
-                </p>
-              </div>
-            </div>
-            <div style={{
-              padding: '14px 20px 16px', display: 'flex', justifyContent: 'flex-end', gap: 8,
-            }}>
-              <button type="button" onClick={() => setWarningModal(null)}
-                style={{
-                  padding: '8px 14px', borderRadius: 6, border: '1px solid #d0d5dd',
-                  background: '#fff', color: '#344054', fontSize: 12.5, fontWeight: 600,
-                  cursor: 'pointer',
-                }}>Cancel</button>
-              <button type="button"
-                onClick={() => { const fn = warningModal.onConfirm; setWarningModal(null); fn(); }}
-                style={{
-                  padding: '8px 16px', borderRadius: 6, border: '1px solid #B42318',
-                  background: '#D92D20', color: '#fff', fontSize: 12.5, fontWeight: 700,
-                  boxShadow: '0 2px 6px rgba(217, 45, 32, 0.35)',
-                  cursor: 'pointer',
-                }}>
-                {warningModal.confirmLabel ?? 'Continue'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {confirmSaveOpen && (
-        <div role="presentation"
-          onClick={() => !isLoading && setConfirmSaveOpen(false)}
-          style={{
-            position: 'fixed', inset: 0, zIndex: 90,
-            background: 'rgba(15, 23, 42, 0.55)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 20,
-          }}>
-          <div role="dialog" aria-modal="true" aria-labelledby="confirm-save-title"
-            onClick={event => event.stopPropagation()}
-            style={{
-              background: '#fff', borderRadius: 12,
-              width: 'min(560px, 100%)', maxHeight: '86dvh',
-              display: 'flex', flexDirection: 'column',
-              boxShadow: '0 20px 40px rgba(15, 23, 42, 0.25)',
-              overflow: 'hidden',
-            }}>
-            <div style={{
-              padding: '16px 20px', borderBottom: '1px solid #e5e7eb',
-              display: 'flex', alignItems: 'center', gap: 10,
-              background: '#FDF0E9',
-            }}>
-              <CircleAlert size={20} style={{ color: '#EE6A22' }} />
-              <div>
-                <h2 id="confirm-save-title" style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#263746' }}>Review before saving</h2>
-                <p style={{ margin: 0, fontSize: 12, color: '#57606E' }}>Confirm the details below to create this {noun}.</p>
-              </div>
-            </div>
-            <div style={{ padding: '16px 20px', overflowY: 'auto', flex: 1 }}>
-              <dl className="max-sm:!grid-cols-[100px_minmax(0,1fr)]" style={{ margin: 0, display: 'grid', gridTemplateColumns: '140px 1fr', rowGap: 8, columnGap: 12, fontSize: 12.5, color: '#263746' }}>
-                <dt style={{ color: '#57606E' }}>Name</dt><dd style={{ margin: 0, fontWeight: 600 }}>{formData.exerciseName || '—'}</dd>
-                <dt style={{ color: '#57606E' }}>Type</dt><dd style={{ margin: 0, fontWeight: 600 }}>{formData.exerciseType || '—'}</dd>
-                <dt style={{ color: '#57606E' }}>Difficulty</dt><dd style={{ margin: 0, fontWeight: 600, textTransform: 'capitalize' }}>{formData.exerciseLevel || '—'}</dd>
-                <dt style={{ color: '#57606E' }}>Duration</dt><dd style={{ margin: 0, fontWeight: 600 }}>{formData.isTimeBased ? `${formData.totalDuration || 0} minutes` : 'Not time based'}</dd>
-                {formData.isGraded !== false && (
-                  <>
-                    <dt style={{ color: '#57606E' }}>Total marks</dt>
-                    <dd style={{ margin: 0, fontWeight: 600 }}>
-                      {formData.exerciseType === 'Combined'
-                        ? `${Number(formData.totalMarksMCQ || 0) + Number(formData.totalMarksProgramming || 0)} (${formData.totalMarksMCQ || 0} MCQ + ${formData.totalMarksProgramming || 0} Programming)`
-                        : (formData.totalMarks || 0)}
-                    </dd>
-                  </>
-                )}
-                <dt style={{ color: '#57606E' }}>Questions</dt>
-                <dd style={{ margin: 0, fontWeight: 600 }}>
-                  {formData.exerciseType === 'MCQ' ? formData.mcqConfig.generalQuestionCount
-                    : formData.exerciseType === 'Other' ? getOthersTotalQuestions()
-                    : getProgrammingTotalQuestions() + (formData.exerciseType === 'Combined' ? formData.mcqConfig.generalQuestionCount : 0)}
-                </dd>
-                <dt style={{ color: '#57606E' }}>Grading</dt><dd style={{ margin: 0, fontWeight: 600 }}>{formData.isGraded !== false ? 'Graded' : 'Non-graded'}</dd>
-                <dt style={{ color: '#57606E' }}>Question source</dt><dd style={{ margin: 0, fontWeight: 600 }}>{
-                  // Trainer-facing names: "scratch" is the hand-written source.
-                  ({ scratch: 'Manual', ai: 'AI', thirdParty: 'Third party', custom: 'Custom' } as Record<string, string>)[questionSource || ''] || questionSource || '—'
-                }</dd>
-              </dl>
-              <p style={{ margin: '14px 0 0', fontSize: 11.5, color: '#57606E', lineHeight: 1.5 }}>
-                Once saved, the {noun} will be created and visible to students according to the schedule. You can still edit it afterwards.
-              </p>
-            </div>
-            <div style={{
-              padding: '12px 20px', borderTop: '1px solid #e5e7eb',
-              display: 'flex', justifyContent: 'flex-end', gap: 8,
-            }}>
-              <button type="button" onClick={() => setConfirmSaveOpen(false)} disabled={isLoading}
-                style={{
-                  padding: '8px 14px', borderRadius: 6, border: '1px solid #d9dfe5',
-                  background: '#fff', color: '#263746', fontSize: 12.5, fontWeight: 600,
-                  cursor: isLoading ? 'not-allowed' : 'pointer',
-                }}>Cancel</button>
-              <button type="button"
-                onClick={async () => { setConfirmSaveOpen(false); await performCompleteSave(); }}
-                disabled={isLoading}
-                style={{
-                  // Tick and label on one line.
-                  display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
-                  padding: '8px 16px', borderRadius: 6, border: '1px solid #D65A16',
-                  background: '#EE6A22', color: '#fff', fontSize: 12.5, fontWeight: 700,
-                  boxShadow: '0 2px 6px rgba(238, 106, 34, 0.35)',
-                  cursor: isLoading ? 'not-allowed' : 'pointer',
-                }}>
-                {!isLoading && <Check size={13} style={{ flexShrink: 0 }} />}
-                {isLoading ? 'Saving…' : 'Confirm & save'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      </CompactSettingsContext.Provider>
     </div>
   );
 };

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Underline from '@tiptap/extension-underline';
@@ -24,8 +24,11 @@ import {
     AlignRight,
     Image as ImageIcon,
     Plus,
-    Minus
+    Minus,
+    Strikethrough,
+    ChevronDown
 } from "lucide-react";
+import compactStyles from './tiptopEditor.module.css';
 
 // Font families available
 const fontFamilies = [
@@ -402,6 +405,105 @@ const TipTapToolbar = ({ editor }) => {
     );
 };
 
+// Compact toolbar: the same tools in one row. Text size and font share one list;
+// alignment and colour are the browser's own pickers behind an icon.
+const ALIGN_ICONS = { left: AlignLeft, center: AlignCenter, right: AlignRight };
+
+const CompactToolbar = ({ editor }) => {
+    // Follow the caret: TipTap 3 does not re-render on a selection change by itself.
+    useEditorState({ editor, selector: ({ transactionNumber }) => transactionNumber });
+    if (!editor) return <div className={compactStyles.bar} style={{ minHeight: 61 }} />;
+
+    const textStyle = editor.getAttributes('textStyle');
+    const size = textStyle.fontSize || '14px';
+    const font = textStyle.fontFamily || '';
+    const sizes = [{ label: 'Tiny', value: '10px' }, ...fontSizes, { label: '4XL', value: '36px' }];
+    const align = ['center', 'right'].find(side => editor.isActive({ textAlign: side })) || 'left';
+    const AlignIcon = ALIGN_ICONS[align];
+    const run = () => editor.chain().focus();
+
+    const pickStyle = (picked) => {
+        // "Normal" is text without a size of its own.
+        if (picked === '14px') run().setMark('textStyle', { fontSize: null }).removeEmptyTextStyle().run();
+        else if (!picked.startsWith('font:')) run().setFontSize(picked).run();
+        else if (picked === 'font:') run().unsetFontFamily().run();
+        else run().setFontFamily(picked.slice(5)).run();
+    };
+    const insertImage = (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file?.type.startsWith('image/')) return;
+        const reader = new FileReader();
+        reader.onload = () => { if (reader.result) run().setImage({ src: reader.result }).run(); };
+        reader.readAsDataURL(file);
+    };
+    const tool = (name, Icon, onClick, { pressed, disabled } = {}) => (
+        <button type="button" className={compactStyles.tool} title={name} aria-label={name.replace(/ \(.*/, '')}
+            aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+            <Icon size={19} strokeWidth={2} aria-hidden="true" />
+        </button>
+    );
+
+    return (
+        <div className={compactStyles.bar} role="toolbar" aria-label="Text formatting">
+            <div className={compactStyles.group}>
+                <span className={compactStyles.size}>
+                    <select value={size} onChange={event => pickStyle(event.target.value)} title="Text size and font" aria-label="Text size and font">
+                        <optgroup label="Text size">
+                            {!sizes.some(option => option.value === size) && <option value={size}>{size}</option>}
+                            {sizes.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </optgroup>
+                        <optgroup label="Font">
+                            {fontFamilies.map(option => (
+                                <option key={option.value} value={`font:${option.value}`}>{option.value === font ? `✓ ${option.name}` : option.name}</option>
+                            ))}
+                        </optgroup>
+                    </select>
+                    <ChevronDown size={16} aria-hidden="true" />
+                </span>
+            </div>
+            <div className={compactStyles.group}>
+                {tool('Bold (Ctrl+B)', Bold, () => run().toggleBold().run(), { pressed: editor.isActive('bold') })}
+                {tool('Italic (Ctrl+I)', Italic, () => run().toggleItalic().run(), { pressed: editor.isActive('italic') })}
+                {tool('Underline (Ctrl+U)', UnderlineIcon, () => run().toggleUnderline().run(), { pressed: editor.isActive('underline') })}
+                {tool('Strikethrough', Strikethrough, () => run().toggleStrike().run(), { pressed: editor.isActive('strike') })}
+            </div>
+            <div className={compactStyles.group}>
+                {tool('Bullet list', List, () => run().toggleBulletList().run(), { pressed: editor.isActive('bulletList') })}
+                {tool('Numbered list', ListOrdered, () => run().toggleOrderedList().run(), { pressed: editor.isActive('orderedList') })}
+            </div>
+            <div className={compactStyles.group}>
+                <span className={compactStyles.tool} title="Alignment">
+                    <AlignIcon size={19} aria-hidden="true" /><ChevronDown size={14} aria-hidden="true" />
+                    <select value={align} aria-label="Alignment" onChange={event => run().setTextAlign(event.target.value).run()}>
+                        <option value="left">Align left</option>
+                        <option value="center">Align center</option>
+                        <option value="right">Align right</option>
+                    </select>
+                </span>
+            </div>
+            <div className={compactStyles.group}>
+                <span className={compactStyles.tool} title="Text colour">
+                    <span className={compactStyles.letter} aria-hidden="true">A<i style={{ background: textStyle.color || undefined }} /></span>
+                    <ChevronDown size={14} aria-hidden="true" />
+                    <input type="color" aria-label="Text colour" value={textStyle.color || '#000000'}
+                        onInput={event => run().setColor(event.currentTarget.value).run()} />
+                </span>
+            </div>
+            <div className={compactStyles.group}>
+                <span className={compactStyles.tool} title="Insert image">
+                    <ImageIcon size={19} aria-hidden="true" />
+                    <input type="file" accept="image/*" aria-label="Insert image" onChange={insertImage} />
+                </span>
+            </div>
+            <div className={compactStyles.group}>
+                {tool('Undo (Ctrl+Z)', Undo, () => run().undo().run(), { disabled: !editor.can().undo() })}
+                {tool('Redo (Ctrl+Y)', Redo, () => run().redo().run(), { disabled: !editor.can().redo() })}
+            </div>
+        </div>
+    );
+};
+
 const TipTapEditor = ({
     value,
     onChange,
@@ -409,7 +511,10 @@ const TipTapEditor = ({
     minHeight = "120px",
     maxHeight = "200px",
     showToolbar = true,
-    editable = true
+    editable = true,
+    // One-row toolbar and quieter box (the practice / assignment settings screen).
+    compact = false,
+    label = ''
 }) => {
     const [isMounted, setIsMounted] = useState(false);
 
@@ -470,6 +575,7 @@ const TipTapEditor = ({
         },
         editorProps: {
             attributes: {
+                ...(label ? { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label } : {}),
                 class: 'prose prose-sm max-w-none focus:outline-none p-4 text-slate-700 dark:text-gray-300 leading-relaxed min-h-full dark:prose-invert',
                 style: `
                     h1 { font-size: 1.875rem; font-weight: 700; margin: 0.5rem 0; line-height: 1.2; color: inherit; }
@@ -584,6 +690,23 @@ const TipTapEditor = ({
             editor.commands.setContent(value, false);
         }
     }, [value, editor]);
+
+    if (compact) {
+        return (
+            <div className={compactStyles.box}>
+                {showToolbar && editable && <CompactToolbar editor={isMounted ? editor : null} />}
+                <div className={compactStyles.text} style={{ minHeight, maxHeight }}
+                    onMouseDown={event => {
+                        if (editable && event.target === event.currentTarget) {
+                            event.preventDefault();
+                            editor?.chain().focus('end').run();
+                        }
+                    }}>
+                    {isMounted && <EditorContent editor={editor} />}
+                </div>
+            </div>
+        );
+    }
 
     if (!isMounted) {
         return (

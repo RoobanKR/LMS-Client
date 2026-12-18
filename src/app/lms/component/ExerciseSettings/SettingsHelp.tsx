@@ -1,15 +1,18 @@
-import React, { createContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './AssignmentSettings.module.css';
 import { pageZoom } from '@/lib/pageZoom';
 
 export const CompactSettingsContext = createContext(false);
+/** Extra class for the tooltip. It is rendered in <body>, outside the form, so a form with its own look passes it here. */
+export const SettingsTooltipClass = createContext('');
 
 export function SettingsHelp({ content }: { content: string }) {
   const id = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const tooltipClass = useContext(SettingsTooltipClass);
   const [position, setPosition] = useState({ left: 0, top: 0 });
   useLayoutEffect(() => {
     if (!open || !buttonRef.current || !tipRef.current) return;
@@ -41,7 +44,7 @@ export function SettingsHelp({ content }: { content: string }) {
     <button type="button" ref={buttonRef} className={styles.help} aria-label={content}
       aria-describedby={open ? id : undefined} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
       onClick={() => setOpen(previous => !previous)}>?</button>
-    {open && createPortal(<div ref={tipRef} id={id} role="tooltip" className={styles.tooltip}
+    {open && createPortal(<div ref={tipRef} id={id} role="tooltip" className={`${styles.tooltip} ${tooltipClass}`}
       style={position}>{content}</div>, document.body)}
   </span>;
 }

@@ -860,3 +860,117 @@ p.previewPlaceholder.previewMissing {
   .previewMissing { white-space: normal; max-width: 100%; }
   .previewIssueList li { display: block; white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* ── Practice / assignment settings screen ────────────────────────────
+   ExerciseSettings has its own look (SettingsScreen.module.css, which also
+   holds the --tokens used here). These are the steps it shares with the You Do
+   assessment form. Every rule sits under .settingsScreen, so that form keeps
+   its look. `!important` only where a step sets the style inline. */
+.settingsScreen .required { margin-left: 5px; color: var(--orange); font-size: inherit; font-weight: 600; }
+.settingsScreen .help { width: 17px; height: 17px; flex-basis: 17px; border: 1px solid #c3ccd8; background: #fff; color: var(--muted); font-size: 11px; font-weight: 700; transition: border-color 0.15s, color 0.15s; }
+.settingsScreen .help:is(:hover, :focus-visible) { border-color: var(--orange); color: var(--orange-ink); }
+.settingsScreen input[type='checkbox'] { accent-color: var(--orange) !important; }
+/* As on the other fields, the "?" shows while the pointer or focus is on its row. */
+.settingsScreen :is(.dateRow, .fieldRow) .helpWrap { opacity: 0; transition: opacity 0.15s; }
+.settingsScreen :is(.dateRow, .fieldRow):is(:hover, :focus-within) .helpWrap { opacity: 1; }
+@media (hover: none) { .settingsScreen :is(.dateRow, .fieldRow) .helpWrap { opacity: 1; } }
+
+/* Availability: a label, then its date, time and calendar. */
+.settingsScreen .availability { padding: 0; }
+.settingsScreen .dateRow { grid-template-columns: 148px minmax(0, 1fr); column-gap: 16px; min-height: 0; padding: 11px 0; }
+.settingsScreen .dateRow:first-child { padding-top: 0; }
+.settingsScreen .dateRow + .dateRow { border-top: 1px solid var(--line); }
+.settingsScreen .dateLabel { justify-content: flex-start; gap: 7px; min-height: 42px; color: var(--ink); font-size: 15px; font-weight: 500; }
+.settingsScreen .dateControls { gap: 10px; }
+.settingsScreen .dateInputs { flex-wrap: wrap; gap: 8px; }
+.settingsScreen .dateSelect { width: 66px; flex: 0 0 66px; }
+.settingsScreen .monthSelect { width: 128px; flex-basis: 128px; }
+.settingsScreen .yearSelect { width: 84px; flex-basis: 84px; margin-right: 8px; }
+.settingsScreen .periodSelect { width: 84px; flex-basis: 84px; }
+.settingsScreen :is(.dateSelect select, .approvalContent select) { height: 42px; padding: 0 22px 0 11px; border: 1px solid var(--field); border-radius: 10px; background-color: #fff; color: var(--ink); font-size: 15px; transition: border-color 0.15s, box-shadow 0.15s; }
+.settingsScreen :is(.dateSelect select, .approvalContent select):hover { border-color: #b3bfcf; }
+.settingsScreen :is(.dateSelect select, .approvalContent select):focus { border-color: var(--orange); outline: none; box-shadow: var(--ring); }
+.settingsScreen .selectArrows { right: 11px; margin-top: -2px; }
+.settingsScreen .selectArrows::before { display: none; }
+.settingsScreen .selectArrows::after { width: 7px; height: 7px; border: solid #475367; border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
+.settingsScreen .calendarButton { width: 42px; height: 42px; border: 1px solid var(--field); border-radius: 10px; background: #fff; color: var(--orange-ink); transition: background 0.15s, border-color 0.15s; }
+.settingsScreen .calendarButton:hover { border-color: #ffb48c; background: var(--orange-wash); }
+.settingsScreen .calendarButton svg { width: 18px; height: 18px; stroke-width: 2; }
+/* Cut off and Grade by are off until their switch is on; the date shows up only then. */
+.settingsScreen .enable { width: auto; min-height: 42px; gap: 11px; color: var(--muted); font-size: 15px; cursor: pointer; }
+.settingsScreen .enable[aria-hidden] { display: none; }
+.settingsScreen .enable:has(input:checked) { color: var(--ink); }
+.settingsScreen .enable input { width: 42px; height: 24px; border: 0; border-radius: 999px; background: #cbd3de radial-gradient(circle, #fff 8.6px, #fff0 9.1px) 0 0 / 24px 24px no-repeat; cursor: pointer; transition: background-color 0.18s, background-position 0.18s; }
+.settingsScreen .enable input:checked { background: var(--orange) radial-gradient(circle, #fff 8.6px, #fff0 9.1px) 100% 0 / 24px 24px no-repeat; }
+.settingsScreen .enable input:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.settingsScreen .enable:not([aria-hidden]) ~ .dateInputs { flex-basis: 100%; }
+.settingsScreen .enable:has(input:not(:checked)) ~ .dateInputs { display: none; }
+.settingsScreen .dateError { margin: 0; color: var(--bad); font-size: 13.5px; line-height: 1.5; }
+.settingsScreen .approval { margin: 0; padding: 16px 0 0; border-top: 1px solid var(--line); font-size: 15px; }
+.settingsScreen .approval summary { display: flex; align-items: center; gap: 12px; width: fit-content; padding: 2px 0 2px 3px; border-radius: 6px; color: var(--ink); font-weight: 500; list-style: none; }
+.settingsScreen .approval summary::-webkit-details-marker { display: none; }
+.settingsScreen .approval summary::before { content: ''; width: 7px; height: 7px; border: solid #475367; border-width: 0 1.7px 1.7px 0; transform: rotate(-45deg); transition: transform 0.2s; }
+.settingsScreen .approval[open] summary::before { transform: translateY(-2px) rotate(45deg); }
+.settingsScreen .approval summary:hover { color: var(--orange-ink); }
+.settingsScreen .approvalContent { justify-items: start; gap: 10px; padding: 14px 0 0; }
+.settingsScreen .approvalContent p { color: var(--muted); font-size: 14px; }
+.settingsScreen .approvalContent > span { padding: 5px 13px; border-radius: 8px; background: var(--soft); font-size: 14.5px; font-weight: 500; }
+.settingsScreen .approvalContent input { width: 17px; height: 17px; }
+.settingsScreen .approvalContent .issues { padding: 0; color: var(--bad); }
+
+/* Notification and answer review: a title per group, then its rows. */
+.settingsScreen .groupTitle { margin: 0 0 14px !important; padding: 0 !important; }
+.settingsScreen .groupTitle ~ .groupTitle { margin-top: 26px !important; padding-top: 24px !important; border-top: 1px solid var(--line); }
+.settingsScreen .groupTitle > span:first-child { color: var(--ink) !important; font-size: 17px !important; font-weight: 700 !important; letter-spacing: -0.015em !important; }
+.settingsScreen .groupTitle > span:last-child { display: none; }
+.settingsScreen .generalFields { padding: 0; }
+.settingsScreen .fieldRow { grid-template-columns: minmax(0, 1fr); row-gap: 0; padding: 14px 0; }
+.settingsScreen .fieldRow:first-child { padding-top: 0; }
+.settingsScreen .fieldRow:last-child { padding-bottom: 0; }
+.settingsScreen .fieldRow + .fieldRow { border-top: 1px solid var(--line); }
+.settingsScreen .fieldLabel { justify-content: flex-start; gap: 7px; min-height: 24px; }
+.settingsScreen .fieldLabel label { color: var(--ink); font-size: 15px; font-weight: 600; }
+.settingsScreen .fieldControl { max-width: none; font-size: 15px; }
+.settingsScreen .fieldNote { margin-top: 3px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+/* A row with a switch: text on the left, the switch on the right, "Notify via" below. */
+.settingsScreen .fieldRow:has([role='switch']) { grid-template-columns: minmax(0, 1fr) auto; column-gap: 32px; }
+.settingsScreen .fieldRow:has([role='switch']) > .fieldControl { display: contents; }
+.settingsScreen .fieldControl > div:has(> [role='switch']) { grid-area: 1 / 2 / span 2 / auto; height: auto !important; }
+.settingsScreen .fieldControl > div:has(> [role='switch']) > span { display: none; }
+.settingsScreen .fieldRow:has([role='switch']) .fieldNote { grid-area: 2 / 1; }
+.settingsScreen .fieldControl > div:has(> [role='switch']) + div { grid-area: 3 / 1 / auto / -1; gap: 8px !important; margin-top: 12px !important; padding: 0 !important; border: 0 !important; background: none !important; }
+.settingsScreen .fieldControl > div:has(> [role='switch']) + div > span { margin-right: 6px; color: var(--muted) !important; font-size: 14.5px !important; font-weight: 500 !important; }
+.settingsScreen .fieldControl > div:has(> [role='switch']) + div > label { height: 38px; padding: 0 14px 0 12px; gap: 9px !important; border: 1px solid var(--field); border-radius: 9px; background: #fff; transition: border-color 0.15s, background 0.15s; }
+.settingsScreen .fieldControl > div:has(> [role='switch']) + div > label:hover { border-color: #b3bfcf; }
+.settingsScreen .fieldControl > div:has(> [role='switch']) + div > label:has(input:checked) { border-color: #ffb48c; background: var(--orange-wash); }
+.settingsScreen .fieldControl > div:has(> [role='switch']) + div > label span { color: var(--ink) !important; font-size: 14.5px !important; }
+.settingsScreen .fieldControl > div:has(> [role='switch']) + div > label svg { width: 16px; height: 16px; color: var(--muted); }
+.settingsScreen .fieldControl [role='switch'] { width: 42px !important; height: 24px !important; background: #cbd3de !important; }
+.settingsScreen .fieldControl [role='switch'][aria-checked='true'] { background: var(--orange) !important; }
+.settingsScreen .fieldControl [role='switch'] > span { top: 3px !important; left: 3px !important; width: 18px !important; height: 18px !important; }
+.settingsScreen .fieldControl [role='switch'][aria-checked='true'] > span { transform: translateX(18px) !important; }
+.settingsScreen .fieldControl input[type='checkbox'] { width: 17px !important; height: 17px !important; }
+/* "After submitting": one box per choice, then what the student gets. */
+.settingsScreen .fieldRow:not(:has([role='switch'])) > .fieldControl { margin-top: 10px; }
+.settingsScreen .fieldRow:not(:has([role='switch'])) > .fieldControl > div { max-width: none !important; gap: 10px !important; }
+.settingsScreen .fieldRow:not(:has([role='switch'])) .fieldNote { margin-top: 12px; }
+.settingsScreen .fieldControl > div > label:has(> span > span + span) { gap: 12px !important; padding: 12px 16px !important; border-color: var(--line) !important; border-radius: 10px !important; background: #fff !important; transition: border-color 0.15s, background 0.15s; }
+.settingsScreen .fieldControl > div > label:has(> span > span + span):hover { border-color: #b3bfcf !important; }
+.settingsScreen .fieldControl > div > label:has(> span > span + span):has(input:checked) { border-color: #ffb48c !important; background: var(--orange-wash) !important; }
+.settingsScreen .fieldControl > div > label > span > span:first-child:not(:only-child) { color: var(--ink) !important; font-size: 15px !important; }
+.settingsScreen .fieldControl > div > label > span > span:last-child:not(:only-child) { color: var(--muted) !important; font-size: 14px !important; line-height: 1.5 !important; }
+.settingsScreen .fieldRow:not(:has([role='switch'])) > .fieldControl > div > div > span { color: var(--muted) !important; font-size: 14.5px !important; }
+.settingsScreen .fieldRow:not(:has([role='switch'])) > .fieldControl > div > div > span:has(svg) { height: 36px !important; border-color: var(--line) !important; border-radius: 9px !important; color: var(--ink) !important; }
+
+@media (min-width: 1263px) and (max-width: 1340px) {
+  .settingsScreen .dateRow { grid-template-columns: 126px minmax(0, 1fr); column-gap: 12px; }
+}
+/* No room for the label beside the date: it goes above. */
+@media (min-width: 1024px) and (max-width: 1262px), (max-width: 790px) {
+  .settingsScreen .dateRow { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+  .settingsScreen .dateLabel { min-height: 26px; }
+  .settingsScreen .dateRow:has(.enable input) { grid-template-columns: minmax(0, 1fr) auto; }
+  .settingsScreen .dateRow:has(.enable input) > .dateControls { display: contents; }
+  .settingsScreen .dateRow .enable { grid-area: 1 / 2; min-height: 26px; }
+  .settingsScreen .dateRow:has(.enable input) :is(.dateInputs, .dateError) { grid-column: 1 / -1; }
+}

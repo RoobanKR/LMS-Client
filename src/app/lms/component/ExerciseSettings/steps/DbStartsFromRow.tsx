@@ -5,8 +5,9 @@
 // trainer's answer query for each of its questions — server services/dbChain.js),
 // so exercise 2, 3, 4 … can each continue where the previous one ends.
 import React, { useEffect, useMemo, useState } from 'react';
-import styles from '../AssignmentSettings.module.css';
-import { SettingsHelp } from '../SettingsHelp';
+import { ChevronDown } from 'lucide-react';
+import ui from '../SettingsScreen.module.css';
+import { Field } from '../FormControls';
 import {
   fetchDbExercises, type DbExerciseOption, type DbStartsFrom,
 } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
@@ -55,38 +56,32 @@ export function DbStartsFromRow({ nodeId, exerciseId, value, onChange, disabled 
     `${e.code ? `${e.code} · ` : ''}${e.name || 'Untitled exercise'} (${e.questions} q${e.engines.length ? ` · ${e.engines.map(x => ENGINE_NAME[x] || x).join('/')}` : ''})`;
   const noAnswer = picked ? picked.questions - picked.withSolution : 0;
 
-  return <div className={styles.fieldRow}>
-    <div className={styles.fieldLabel}>
-      <label htmlFor="exercise-db-starts-from">Database starts from</label>
-      <SettingsHelp content="Empty database: every question starts with nothing (or its own setup script). Pick an earlier exercise to start where it ends: its answer queries run first, then the student's query. Every student gets the same data, so the auto-check stays fair. Exercise 3 can start from exercise 2, which starts from exercise 1, and so on." />
-    </div>
-    <div className={styles.fieldControl}>
-      <span className={styles.selectControl} style={{ width: 440 }}>
-        <select id="exercise-db-starts-from" value={value?.exerciseId || ''} disabled={disabled || (list === null && !failed)}
-          onChange={event => {
-            const id = event.target.value;
-            if (!id) return onChange(null);
-            const e = (list || []).find(x => x.exerciseId === id);
-            if (e) onChange({ exerciseId: e.exerciseId, nodeId: e.nodeId, nodeType: e.nodeType, exerciseName: e.name });
-          }}>
-          <option value="">Empty database (default)</option>
-          {value && list && !picked && <option value={value.exerciseId}>{value.exerciseName || 'An exercise no longer in this course'}</option>}
-          {groups.map(([title, items]) => <optgroup key={title} label={title}>
-            {items.map(e => <option key={e.exerciseId} value={e.exerciseId}>{labelOf(e)}</option>)}
-          </optgroup>)}
-        </select>
-        <span className={styles.selectArrows} aria-hidden="true" />
-      </span>
-      {list === null && !failed && <p className={styles.fieldNote}>Loading this course&apos;s database exercises…</p>}
-      {failed && <p className={styles.fieldNote}>{failed}</p>}
-      {list && !choices.length && <p className={styles.fieldNote}>No other database exercise in this course yet.</p>}
-      {value && list && !picked && <p className={styles.fieldError} role="alert">That exercise is no longer in this course. Pick another one or Empty database.</p>}
-      {picked && <p className={styles.fieldNote}>
-        Questions here start on the database &ldquo;{picked.name}&rdquo; leaves: its answer queries run first, then the student&apos;s query. Every student gets the same data.
-      </p>}
-      {picked && noAnswer > 0 && <p className={styles.fieldError} role="alert">
-        {noAnswer} of its {picked.questions} questions {noAnswer === 1 ? 'has' : 'have'} no answer query, so {noAnswer === 1 ? 'its' : 'their'} changes are not in that database. Add the answer queries in that exercise.
-      </p>}
-    </div>
-  </div>;
+  const gone = !!(value && list && !picked);
+  return <Field label="Database starts from" htmlFor="exercise-db-starts-from"
+    help="Empty database: every question starts with nothing (or its own setup script). Pick an earlier exercise to start where it ends: its answer queries run first, then the student's query. Every student gets the same data, so the auto-check stays fair. Exercise 3 can start from exercise 2, which starts from exercise 1, and so on."
+    error={gone ? 'That exercise is no longer in this course. Pick another one or Empty database.'
+      : picked && noAnswer > 0 ? `${noAnswer} of its ${picked.questions} questions ${noAnswer === 1 ? 'has' : 'have'} no answer query, so ${noAnswer === 1 ? 'its' : 'their'} changes are not in that database. Add the answer queries in that exercise.`
+      : undefined}
+    note={list === null && !failed ? "Loading this course's database exercises…"
+      : failed || (list && !choices.length ? 'No other database exercise in this course yet.' : undefined)}>
+    <span className={ui.select}>
+      <select id="exercise-db-starts-from" value={value?.exerciseId || ''} disabled={disabled || (list === null && !failed)}
+        onChange={event => {
+          const id = event.target.value;
+          if (!id) return onChange(null);
+          const e = (list || []).find(x => x.exerciseId === id);
+          if (e) onChange({ exerciseId: e.exerciseId, nodeId: e.nodeId, nodeType: e.nodeType, exerciseName: e.name });
+        }}>
+        <option value="">Empty database (default)</option>
+        {value && gone && <option value={value.exerciseId}>{value.exerciseName || 'An exercise no longer in this course'}</option>}
+        {groups.map(([title, items]) => <optgroup key={title} label={title}>
+          {items.map(e => <option key={e.exerciseId} value={e.exerciseId}>{labelOf(e)}</option>)}
+        </optgroup>)}
+      </select>
+      <ChevronDown size={17} aria-hidden="true" />
+    </span>
+    {picked && <p className={ui.note}>
+      Questions here start on the database &ldquo;{picked.name}&rdquo; leaves: its answer queries run first, then the student&apos;s query. Every student gets the same data.
+    </p>}
+  </Field>;
 }

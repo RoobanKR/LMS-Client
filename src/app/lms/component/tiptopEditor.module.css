@@ -1,0 +1,97 @@
+/* The compact look of TipTapEditor (`compact`): one quiet toolbar row over the text. */
+.box {
+  container: rich-editor / inline-size;
+  overflow: hidden;
+  border: 1px solid #ccd4df;
+  border-radius: 12px;
+  background: #fff;
+  color: #27334a;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.box:hover { border-color: #b3bfcf; }
+.box:focus-within { border-color: #ff5b00; box-shadow: 0 0 0 3px rgb(255 91 0 / 0.16); }
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  padding: 11px 14px;
+  border-bottom: 1px solid #e4e8ef;
+  background: #f5f7fa;
+}
+.group { display: flex; align-items: center; gap: 4px; padding: 0 11px; }
+.group + .group { border-left: 1px solid #dbe1ea; }
+.group:first-child { padding-left: 0; }
+.group:last-child { padding-right: 0; }
+.size { position: relative; display: block; width: 134px; }
+.size select {
+  width: 100%;
+  height: 38px;
+  padding: 0 32px 0 14px;
+  appearance: none;
+  border: 1px solid #ccd4df;
+  border-radius: 8px;
+  background: #fff;
+  color: #1c2738;
+  font-size: 14.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.size svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: #475367; pointer-events: none; }
+.tool {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #263143;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.tool:hover { background: #e7ebf1; }
+.tool[aria-pressed='true'] { background: #ffe9dc; color: #c64500; }
+.tool:disabled { background: none; color: #b0bac8; cursor: not-allowed; }
+/* A native control laid over its icon, so the keyboard and the phone's own picker work. */
+.tool > :is(select, input) { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; font-size: 14px; }
+.tool:focus-visible, .tool:has(:focus-visible), .size select:focus-visible { outline: 2px solid #ff5b00; outline-offset: 1px; }
+.letter { display: grid; justify-items: center; gap: 1px; font-size: 17px; font-weight: 600; line-height: 1; }
+.letter i { width: 16px; height: 3px; border-radius: 2px; background: currentColor; }
+.text { display: flex; flex-direction: column; overflow-y: auto; cursor: text; scrollbar-width: thin; scrollbar-color: #d3dae4 transparent; }
+.text > div { display: flex; flex: 1 1 auto; min-height: 0; }
+.text :global(.ProseMirror) { flex: 1 1 auto; width: 100%; max-width: none; padding: 16px 22px; color: #27334a; font-size: 15.5px; line-height: 1.65; overflow-wrap: anywhere; }
+.text :global(.ProseMirror) :is(p, ul, ol) { margin: 0 0 8px; font-size: inherit; line-height: inherit; }
+.text :global(.ProseMirror) > :last-child { margin-bottom: 0; }
+.text :global(.ProseMirror) ul { padding-left: 1.5rem; list-style: disc; }
+.text :global(.ProseMirror) ol { padding-left: 1.5rem; list-style: decimal; }
+.text :global(.ProseMirror) li p { margin: 0; }
+.text :global(.ProseMirror) li::marker { color: #5c6880; }
+.text :global(.ProseMirror) img { max-width: 100%; height: auto; border-radius: 8px; }
+.text :global(.ProseMirror) p:global(.is-editor-empty):first-child::before { content: attr(data-placeholder); float: left; height: 0; color: #98a2b3; pointer-events: none; }
+/* A narrower box: tighter tools, so they still fit on one row. */
+@container rich-editor (max-width: 770px) {
+  .group { padding: 0 8px; }
+  .size { width: 118px; }
+}
+@container rich-editor (max-width: 690px) {
+  .bar { padding-inline: 10px; }
+  .group { gap: 1px; padding: 0 5px; }
+  .tool { min-width: 32px; padding: 0 6px; }
+  .size { width: 104px; }
+  .size select { padding: 0 28px 0 11px; }
+}
+@container rich-editor (max-width: 600px) {
+  .group { padding: 0 3px; }
+  .tool { min-width: 30px; padding: 0 5px; }
+}
+@container rich-editor (max-width: 520px) { /* more than one row: no lines between the groups */
+  .group + .group { border-left: 0; }
+}
+@media (max-width: 640px) { .bar { padding: 8px; } .group { padding: 0 6px; gap: 0; } .text :global(.ProseMirror) { padding: 13px 15px; } }
+@media (max-height: 780px) and (min-width: 1024px) { .bar { padding: 8px 12px; } .text :global(.ProseMirror) { padding: 13px 20px; font-size: 15px; line-height: 1.6; } }

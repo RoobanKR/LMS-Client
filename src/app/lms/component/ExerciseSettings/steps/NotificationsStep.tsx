@@ -68,7 +68,7 @@ const SpecSwitch: React.FC<{ on: boolean; onClick: () => void }> = ({ on, onClic
 // ── Section title — matches ExerciseDetailsStep's group titles: orange band
 // with a hairline. Used to separate Graders / Students groups.
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div style={{
+  <div className={styles.groupTitle} style={{
     display: 'flex', alignItems: 'center', gap: 12,
     margin: '4px 0 10px', padding: '0 12px',
   }}>

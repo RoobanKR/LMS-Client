@@ -1,27 +1,11 @@
-import styles from '../AssignmentSettings.module.css';
 import React from 'react';
-import {
-  Award, EyeOff, Hash, Layers, List, Plus, Shield, Terminal, Trash2,
-} from 'lucide-react';
-import { D as sharedColors, FONT } from '../../../pages/courses/uploadcourseresources/components/youdo/assessments/shared/tokens';
-const D = { ...sharedColors, orange: '#EE6A22', orangeDark: '#D65A16', orangeLight: '#FDF0E9', orangeMed: '#FADFCE', orangeGlow: '#FADFCE', border: '#e0e5eb', border2: '#b6c0cb', surface: '#f7f9fc', surface2: '#f1f5f9' };
-import { InfoTooltip, ONumberInput } from '../../../pages/courses/uploadcourseresources/components/youdo/assessments/shared/UIComponents';
+import { Plus, Trash2 } from 'lucide-react';
+import ui from '../SettingsScreen.module.css';
+import { BlockHead, Field, Hint, LockedValue, NumberBox, SettingList, SettingRow, Switch } from '../FormControls';
+import { LEVEL_LABEL, LEVELS, tidy, type Level } from '../LevelTable';
 
-// ── SectionHeading ───────────────────────────────────────────────────────────
-// Same orange-title + hairline pattern used in ScheduleStep and
-// NotificationsStep so all wizard steps read as one flat surface.
-const SectionHeading: React.FC<{ children: React.ReactNode; right?: React.ReactNode }> = ({ children, right }) => (
-  <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0 10px' }}>
-    <span style={{
-      fontSize: 12, fontWeight: 700, color: D.orange, letterSpacing: '-.01em',
-      whiteSpace: 'nowrap', textTransform: 'none', fontFamily: FONT,
-    }}>
-      {children}
-    </span>
-    <span aria-hidden style={{ flex: 1, height: 1, background: D.border }} />
-    {right && <span className="flex items-center flex-shrink-0" style={{ gap: 8 }}>{right}</span>}
-  </div>
-);
+// The "Grade" section: the marks needed to pass (for the whole exercise, for each part
+// of a Combined one, or per difficulty level), the grade bands, and who sees whose name.
 
 // Recommended performance scale shown by default (percentage of Total Mark).
 // Always rendered; teachers can edit labels/percentages, add rows, or remove them.
@@ -32,92 +16,39 @@ const DEFAULT_GRADE_BANDS = [
   { id: 'band_excellent', label: 'Excellent', fromPercent: 80, toPercent: 100 },
 ];
 
-// ─── Demo-spec presentational helpers (styling only — no state, no logic) ────
+interface PassRow {
+  level: Level;
+  total: number;
+  value: number;
+  onChange: (marks: number) => void;
+  onBlur?: () => void;
+  error?: string;
+}
 
-const LEVEL_DOT: Record<'easy' | 'medium' | 'hard', string> = { easy: '#0F9D58', medium: '#F0A415', hard: '#E0503C' };
-const LEVEL_TEXT: Record<'easy' | 'medium' | 'hard', string> = { easy: '#046C4E', medium: '#B54708', hard: '#B42318' };
-
-const pill = (bg: string, line: string, color: string): React.CSSProperties => ({
-  display: 'inline-flex', alignItems: 'center', gap: 5, height: 23, padding: '0 9px',
-  borderRadius: 999, fontSize: 10.8, fontWeight: 600, whiteSpace: 'nowrap',
-  background: bg, border: `1px solid ${line}`, color,
-});
-const BLUE_PILL = pill('#EFF6FF', '#CFE0FB', '#175CD3');
-const PURPLE_PILL = pill('#F4F0FF', '#DDD1FB', '#6941C6');
-const ORANGE_PILL = pill('#FFF2E8', '#FBD8BE', '#D65A16');
-const GREY_PILL = pill('#F4F4F5', '#E7E5E4', '#57606E');
-
-// spec table header cell
-const TH: React.CSSProperties = {
-  fontSize: 10.6, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em',
-  color: '#57606E', padding: '7px 9px',
-};
-// spec table wrapper: radius 10, 1px --line border
-const TABLE_WRAP: React.CSSProperties = {
-  borderRadius: 10, border: `1px solid ${D.border2}`, overflow: 'hidden', background: '#fff',
-};
-// spec input metrics layered onto the shared ONumberInput
-const INPUT_STYLE: React.CSSProperties = { height: 34, borderRadius: 8, padding: '0 11px', fontSize: 12.6 };
-const INPUT_SM_STYLE: React.CSSProperties = { height: 30, borderRadius: 8, padding: '0 9px', fontSize: 12 };
-
-// 35×20 demo switch — green track when on
-const SpecSwitch: React.FC<{ on: boolean; onClick: () => void; label: string }> = ({ on, onClick, label }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={on}
-    aria-label={label}
-    onClick={onClick}
-    className="flex-shrink-0"
-    style={{
-      position: 'relative', width: 35, height: 20, borderRadius: 999, border: 'none', padding: 0,
-      cursor: 'pointer', background: on ? D.emerald : '#DEDAD5', transition: 'background .16s',
-    }}
-  >
-    <span
-      style={{
-        position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: 999, background: '#fff',
-        boxShadow: '0 1px 3px rgba(0,0,0,.25)', transform: on ? 'translateX(15px)' : 'translateX(0)',
-        transition: 'transform .16s',
-      }}
-    />
-  </button>
-);
-
-// Flat section — SectionHeading + plain body. Replaces the old bordered
-// SpecCard so the whole step reads as one flat surface, matching the
-// ScheduleStep pattern. The `icon` slot from the old signature is ignored
-// (SectionHeading has no icon slot); every call site's `right` and
-// `bodyStyle` overrides still flow through unchanged.
-const SpecCard: React.FC<{
-  title: string; icon?: React.ReactNode; right?: React.ReactNode;
-  bodyStyle?: React.CSSProperties; children: React.ReactNode;
-}> = ({ title, right, bodyStyle, children }) => (
-  <div>
-    <SectionHeading right={right}>{title}</SectionHeading>
-    <div style={bodyStyle}>{children}</div>
-  </div>
-);
-
-// Row: label + control sit adjacent so the value never trails to the far
-// right when the label is short. Fixed label column keeps rows lined up
-// across the whole card, matching the ScheduleStep field-row pattern.
-const MarkRow: React.FC<{
-  icon?: React.ReactNode; label: React.ReactNode; info?: string; sub?: string;
-  first?: boolean; right: React.ReactNode;
-}> = ({ label, info, sub, right }) => (
-  <div className={styles.fieldRow}>
-    <div className={styles.fieldLabel}><label>{label}</label>{info && <InfoTooltip content={info} />}</div>
-    <div className={styles.fieldControl}>{right}{sub && <p className={styles.fieldNote}>{sub}</p>}</div>
-  </div>
-);
-
-// read-only auto-calculated value: ink text + blue "Auto" pill (NOT an input)
-const AutoValue: React.FC<{ value: number | string }> = ({ value }) => (
-  <span style={{ fontSize: 12.6, fontWeight: 600, color: D.textMain }}>
-    {value === 'Auto' ? '—' : value}
-  </span>
-);
+/** Easy / Medium / Hard: the marks each one holds and the marks needed to pass it. */
+function PassTable({ title, rows }: { title?: string; rows: PassRow[] }) {
+  return <table className={ui.split}>
+    <thead><tr>
+      <th scope="col">{title || 'Difficulty'}</th>
+      <th scope="col">Total marks</th>
+      <th scope="col">Marks to pass</th>
+    </tr></thead>
+    <tbody>
+      {rows.map(({ level, total, value, onChange, onBlur, error }) => {
+        const message = total > 0 && value > total ? `Cannot exceed ${tidy(total)}` : error;
+        return <tr key={level}>
+          <th scope="row"><span><i className={ui.dot} data-level={level} aria-hidden="true" />{LEVEL_LABEL[level]}</span></th>
+          <td>{tidy(total)}</td>
+          <td>
+            <NumberBox value={value} max={total || 1000} onChange={onChange} onBlur={onBlur} placeholder="0" invalid={!!message}
+              ariaLabel={`${title ? `${title}, ` : ''}${LEVEL_LABEL[level]} marks to pass`} />
+            {message && <p className={ui.error} role="alert">{message}</p>}
+          </td>
+        </tr>;
+      })}
+    </tbody>
+  </table>;
+}
 
 interface GradeSettingsStepProps {
   formData: any;
@@ -138,14 +69,63 @@ export const GradeSettingsStep: React.FC<GradeSettingsStepProps> = ({
   markTouched,
   levelTotalsFromConfig,
 }) => {
-  const et = formData.exerciseType;
-  const sep = formData.grades.separateMarks;
   const g = formData.grades;
-  const ve = validationErrors;
-  const tf = touchedFields;
-  const diffEnabled = g.difficultyPassEnabled;
+  const isCombined = formData.exerciseType === 'Combined';
+  const separate = isCombined && !!g.separateMarks;
+  const perLevel = !!g.difficultyPassEnabled;
+  const mcqMarks = formData.totalMarksMCQ || 0;
+  const programmingMarks = formData.totalMarksProgramming || 0;
+  const setGrades = (changes: Record<string, unknown>) =>
+    setFormData((prev: any) => ({ ...prev, grades: { ...prev.grades, ...changes } }));
+  const errorFor = (key: string): string | undefined => (touchedFields.has(key) ? validationErrors[key] : undefined);
 
-  // ── Grade bands (performance scale by % of Total Mark) — UI + state only ──
+  // The marks worked out from the questions, and next to them the marks needed to pass.
+  const marksFields = (total: number, key: 'mcqGradeToPass' | 'programmingGradeToPass' | 'combinedGradeToPass', part = '', withPass = true) => (
+    <React.Fragment key={key}>
+      <Field span={4} label={part ? `${part} marks` : 'Total marks'} htmlFor={`grade-${key}-total`}
+        help={isCombined && !part ? 'MCQ marks plus programming marks.' : 'Worked out from the marks in General.'}>
+        <LockedValue id={`grade-${key}-total`} value={total > 0 ? tidy(total) : '—'} />
+      </Field>
+      {withPass && (
+        <Field span={separate ? 8 : 4} label={part ? `${part} marks to pass` : 'Marks to pass'} htmlFor={`grade-${key}`}
+          help="The lowest score that passes. Leave it empty when there is no pass mark." error={errorFor(key)}>
+          <NumberBox id={`grade-${key}`} value={g[key] ?? 0} max={1000} placeholder="Optional" invalid={!!errorFor(key)}
+            suffix={total > 0 ? `of ${tidy(total)}` : undefined}
+            onChange={marks => setGrades({ [key]: marks })} onBlur={() => markTouched(key)} />
+        </Field>
+      )}
+    </React.Fragment>
+  );
+
+  // ── Pass marks per difficulty ──
+  const levelRows: PassRow[] = LEVELS.filter(level => (levelTotalsFromConfig?.[level] ?? 0) > 0).map(level => {
+    const key = `${level}PassMark`;
+    return {
+      level,
+      total: levelTotalsFromConfig?.[level] ?? 0,
+      value: g[key] ?? 0,
+      onChange: marks => {
+        setGrades({ [key]: marks });
+        if (marks > 0) setValidationErrors((prev: any) => { const e = { ...prev }; delete e[key]; return e; });
+      },
+      onBlur: () => markTouched(key),
+      error: errorFor(key),
+    };
+  });
+  // An MCQ part has no levels of its own: its marks are split in three, with the rest on Easy.
+  const third = Math.floor(mcqMarks / 3);
+  const mcqRows: PassRow[] = LEVELS.map(level => {
+    const key = `mcq${LEVEL_LABEL[level]}PassMark`;
+    return {
+      level,
+      total: level === 'easy' ? mcqMarks - third * 2 : third,
+      value: g[key] ?? 0,
+      onChange: marks => setGrades({ [key]: marks }),
+    };
+  });
+  const canPassPerLevel = formData.exerciseType !== 'MCQ' && !separate && levelRows.length > 0;
+
+  // ── Grade bands (performance scale by % of Total Mark) ──
   const gradeBands: any[] = Array.isArray(g.gradeBands) ? g.gradeBands : DEFAULT_GRADE_BANDS;
   const updateGradeBands = (updater: (curr: any[]) => any[]) =>
     setFormData((prev: any) => ({
@@ -155,588 +135,120 @@ export const GradeSettingsStep: React.FC<GradeSettingsStepProps> = ({
         gradeBands: updater(Array.isArray(prev.grades.gradeBands) ? prev.grades.gradeBands : DEFAULT_GRADE_BANDS),
       },
     }));
-  const updateGradeBand = (id: string, patch: any) =>
-    updateGradeBands(curr => curr.map(b => (b.id === id ? { ...b, ...patch } : b)));
-  const removeGradeBand = (id: string) =>
-    updateGradeBands(curr => curr.filter(b => b.id !== id));
-  const addGradeBand = () =>
-    updateGradeBands(curr => [...curr, { id: `band_${Date.now()}`, label: '', fromPercent: 0, toPercent: 0 }]);
+  const updateGradeBand = (index: number, patch: any) =>
+    updateGradeBands(curr => curr.map((band, i) => (i === index ? { ...band, ...patch } : band)));
 
-  const levelLabels = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
-
-  const isCombinedDiff = et === 'Combined';
-  const showDifficultyPass = (et === 'Programming' || et === 'Other' || et === 'Combined') && !!levelTotalsFromConfig;
-
-  const renderLevelTable = (titleLabel: string | null) => {
-    if (!levelTotalsFromConfig) return null;
-    const activeLevels = (['easy', 'medium', 'hard'] as const).filter(
-      l => (levelTotalsFromConfig[l] ?? 0) > 0
-    );
-    if (activeLevels.length === 0) return null;
-    return (
-      <div style={{ ...TABLE_WRAP, marginTop: 8 }}>
-        {titleLabel && (
-          <div style={{ padding: '7px 9px', background: '#FCFBFA', borderBottom: `1px solid ${D.border}` }}>
-            <span style={ORANGE_PILL}>{titleLabel}</span>
-          </div>
-        )}
-        <div
-          className="grid"
-          style={{ gridTemplateColumns: '110px 1fr 1fr', background: '#FCFBFA', borderBottom: `1px solid ${D.border}` }}
-        >
-          <span style={TH}>Level</span>
-          <span className="text-center" style={TH}>Total Marks</span>
-          <span className="text-center" style={TH}>Mark to Pass</span>
-        </div>
-
-        {activeLevels.map((level, idx) => {
-          const levelTotal = levelTotalsFromConfig[level] ?? 0;
-          const passMarkKey = `${level}PassMark` as 'easyPassMark' | 'mediumPassMark' | 'hardPassMark';
-          const passMarkValue = g[passMarkKey];
-          const errorKey = `${level}PassMark`;
-          const hasError = tf.has(errorKey) && !!(ve as any)[errorKey];
-
-          return (
-            <div
-              key={level}
-              className="grid items-center"
-              style={{
-                gridTemplateColumns: '110px 1fr 1fr',
-                gap: 8,
-                padding: '7px 9px',
-                borderTop: idx > 0 ? `1px solid ${D.border}` : 'none',
-                background: '#fff',
-              }}
-            >
-              <div className="flex items-center" style={{ gap: 6 }}>
-                <span className="flex-shrink-0" style={{ width: 7, height: 7, borderRadius: 999, background: LEVEL_DOT[level] }} />
-                <span style={{ fontSize: 11.5, fontWeight: 600, color: LEVEL_TEXT[level] }}>
-                  {levelLabels[level]}
-                </span>
-              </div>
-              <div className="flex items-center justify-center">
-                <span style={{ fontSize: 12.6, fontWeight: 600, color: D.textMain }}>{levelTotal}</span>
-              </div>
-              <div>
-                <ONumberInput
-                  value={passMarkValue ?? 0}
-                  onChange={v => {
-                    setFormData((prev: any) => ({ ...prev, grades: { ...prev.grades, [passMarkKey]: v } }));
-                    if (v > 0) setValidationErrors((prev: any) => { const e = { ...prev }; delete (e as any)[errorKey]; return e; });
-                  }}
-                  onBlur={() => markTouched(errorKey)}
-                  placeholder="0"
-                  max={levelTotal}
-                  error={(ve as any)[errorKey]}
-                  touched={hasError}
-                  style={INPUT_SM_STYLE}
-                />
-                {levelTotal > 0 && (passMarkValue ?? 0) > levelTotal && (
-                  <p style={{ marginTop: 2, fontSize: 11.4, color: '#912018' }}>Cannot exceed {levelTotal}</p>
-                )}
-              </div>
-            </div>
-          );
-        })}
-
-        <div style={{ padding: '7px 9px', background: '#FCFBFA', borderTop: `1px solid ${D.border}`, fontSize: 11.4, color: D.textMuted }}>
-          Students must score at or above the level pass mark to pass that difficulty tier.
-        </div>
-      </div>
-    );
-  };
-
-  const renderMcqTable = () => {
-    const mcqTotal = formData.totalMarksMCQ || 0;
-    const splitTotals = (() => {
-      if (mcqTotal <= 0) return { easy: 0, medium: 0, hard: 0 };
-      const base = Math.floor(mcqTotal / 3);
-      const remainder = mcqTotal - base * 3;
-      return { easy: base + remainder, medium: base, hard: base };
-    })();
-
-    const rows = [
-      { level: 'easy' as const,   label: 'Easy',   total: splitTotals.easy,   stateKey: 'mcqEasyPassMark'   as const },
-      { level: 'medium' as const, label: 'Medium', total: splitTotals.medium, stateKey: 'mcqMediumPassMark' as const },
-      { level: 'hard' as const,   label: 'Hard',   total: splitTotals.hard,   stateKey: 'mcqHardPassMark'   as const },
-    ];
-
-    return (
-      <div style={{ ...TABLE_WRAP, marginTop: 8 }}>
-        <div style={{ padding: '7px 9px', background: '#FCFBFA', borderBottom: `1px solid ${D.border}` }}>
-          <span style={BLUE_PILL}>MCQ Section</span>
-        </div>
-        <div
-          className="grid"
-          style={{ gridTemplateColumns: '110px 1fr 1fr', background: '#FCFBFA', borderBottom: `1px solid ${D.border}` }}
-        >
-          <span style={TH}>Level</span>
-          <span className="text-center" style={TH}>Total Marks</span>
-          <span className="text-center" style={TH}>Mark to Pass</span>
-        </div>
-
-        {rows.map((row, idx) => {
-          const value = g[row.stateKey];
-          return (
-            <div
-              key={row.level}
-              className="grid items-center"
-              style={{
-                gridTemplateColumns: '110px 1fr 1fr',
-                gap: 8,
-                padding: '7px 9px',
-                background: '#fff',
-                borderTop: idx === 0 ? 'none' : `1px solid ${D.border}`,
-              }}
-            >
-              <div className="flex items-center" style={{ gap: 6 }}>
-                <span className="flex-shrink-0" style={{ width: 7, height: 7, borderRadius: 999, background: LEVEL_DOT[row.level] }} />
-                <span style={{ fontSize: 11.5, fontWeight: 600, color: LEVEL_TEXT[row.level] }}>
-                  {row.label}
-                </span>
-              </div>
-              <div className="flex items-center justify-center">
-                <span style={{ fontSize: 12.6, fontWeight: 600, color: D.textMain }}>{row.total}</span>
-              </div>
-              <div>
-                <ONumberInput
-                  value={value ?? 0}
-                  onChange={v =>
-                    setFormData((prev: any) => ({
-                      ...prev,
-                      grades: { ...prev.grades, [row.stateKey]: v },
-                    }))
-                  }
-                  placeholder="0"
-                  max={row.total || undefined}
-                  style={INPUT_SM_STYLE}
-                />
-                {row.total > 0 && (value ?? 0) > row.total && (
-                  <p style={{ marginTop: 2, fontSize: 11.4, color: '#912018' }}>Cannot exceed {row.total}</p>
-                )}
-              </div>
-            </div>
-          );
-        })}
-
-        <div style={{ padding: '7px 9px', background: '#FCFBFA', borderTop: `1px solid ${D.border}`, fontSize: 11.4, color: D.textMuted }}>
-          Students must score at or above each difficulty’s pass mark to pass the MCQ section.
-        </div>
-      </div>
-    );
-  };
-
-  const DifficultyPassSection = () => {
-    if (!showDifficultyPass || !levelTotalsFromConfig) return null;
-    const activeLevels = (['easy', 'medium', 'hard'] as const).filter(
-      l => (levelTotalsFromConfig[l] ?? 0) > 0
-    );
-    if (activeLevels.length === 0) return null;
-
-    return (
-      <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${D.border}` }}>
-        <div className="flex items-center flex-wrap" style={{ gap: 12 }}>
-          <div className="flex items-center" style={{ gap: 8, minWidth: 220 }}>
-            <span className="flex items-center flex-shrink-0" style={{ color: D.textHint }}>
-              <Hash size={13} />
-            </span>
-            <div>
-              <div className="flex items-center" style={{ gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: '#101828', fontFamily: FONT }}>
-                  Mark to Pass by Difficulty
-                </span>
-                <span style={PURPLE_PILL}>Per level</span>
-                <InfoTooltip
-                  content="Set separate passing marks for each difficulty level. When enabled, the overall Mark to Pass field is hidden."
-                  side="right"
-                />
-              </div>
-              <p style={{ fontSize: 11.4, color: D.textMuted, marginTop: 1 }}>
-                {isCombinedDiff
-                  ? 'Configure MCQ and Programming pass marks separately — each section stores its own data.'
-                  : 'Configure minimum passing marks per difficulty level'}
-              </p>
-            </div>
-          </div>
-          <SpecSwitch
-            on={g.difficultyPassEnabled}
-            onClick={() =>
-              setFormData((prev: any) => ({
-                ...prev,
-                grades: { ...prev.grades, difficultyPassEnabled: !prev.grades.difficultyPassEnabled },
-              }))
-            }
-            label="Mark to Pass by Difficulty"
-          />
-        </div>
-
-        {g.difficultyPassEnabled && (
-          isCombinedDiff ? (
-            <div className="space-y-3">
-              {renderMcqTable()}
-              {renderLevelTable('Programming Section')}
-            </div>
-          ) : (
-            renderLevelTable(null)
-          )
-        )}
-
-        {g.difficultyPassEnabled && <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${D.border}` }}>
-          <div className="flex items-start" style={{ gap: 7 }}>
-            <input
-              type="checkbox"
-              id="overallMarkToPassEnabled"
-              checked={g.overallMarkToPassEnabled ?? false}
-              onChange={e => setFormData((prev: any) => ({
-                ...prev,
-                grades: { ...prev.grades, overallMarkToPassEnabled: e.target.checked, overallMarkToPass: e.target.checked ? prev.grades.overallMarkToPass : null }
-              }))}
-              className="cursor-pointer flex-shrink-0"
-              style={{ width: 15, height: 15, accentColor: D.orange, marginTop: 2 }}
-            />
-            <div className="flex-1">
-              <label htmlFor="overallMarkToPassEnabled" className="cursor-pointer" style={{ fontSize: 11, fontWeight: 600, color: '#101828', fontFamily: FONT }}>
-                Mark to Pass <span style={{ fontWeight: 400, color: D.textMuted }}>(Optional)</span>
-              </label>
-              <p style={{ fontSize: 11.4, color: D.textMuted, marginTop: 2 }}>
-                When enabled, this single value overrides per-difficulty pass/fail rules.
-              </p>
-              {(g.overallMarkToPassEnabled) && (
-                <div className="w-32" style={{ marginTop: 8 }}>
-                  <ONumberInput
-                    value={g.overallMarkToPass ?? 0}
-                    onChange={v => setFormData((prev: any) => ({ ...prev, grades: { ...prev.grades, overallMarkToPass: v || null } }))}
-                    placeholder="0"
-                    min={0}
-                    style={INPUT_STYLE}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>}
-      </div>
-    );
-  };
+  const setOption = (key: 'anonymousSubmissions' | 'hideGraderIdentity', on: boolean) =>
+    setFormData((prev: any) => ({ ...prev, additionalOptions: { ...prev.additionalOptions, [key]: on } }));
 
   return (
-    <div className={styles.gradeFields}>
-
-      {/* ── Grading card: total mark / mark to pass / difficulty pass ── */}
-      <SpecCard title="Grading" icon={<Award size={13} />} bodyStyle={{ padding: '2px 13px 6px' }}>
-
-        {/* MCQ */}
-        {et === 'MCQ' && (<>
-          <MarkRow first icon={<List size={13} />} label="Total Mark"
-            info="Auto-calculated from MCQ total marks"
-            right={<AutoValue value={formData.totalMarks || 'Auto'} />} />
-          <MarkRow icon={<Award size={13} />} label="Mark to Pass"
-            info="Minimum marks to pass — cannot exceed Total Mark (optional)"
-            right={
-              <div className="w-32">
-                <ONumberInput
-                  value={g.mcqGradeToPass ?? 0}
-                  onChange={v => setFormData((prev: any) => ({ ...prev, grades: { ...prev.grades, mcqGradeToPass: v } }))}
-                  onBlur={() => markTouched('mcqGradeToPass')}
-                  placeholder="0"
-                  error={ve.mcqGradeToPass}
-                  touched={tf.has('mcqGradeToPass')}
-                  style={INPUT_STYLE}
-                />
-              </div>
-            } />
-        </>)}
-
-        {/* Other */}
-        {et === 'Other' && (<>
-          <MarkRow first icon={<Terminal size={13} />} label="Total Mark"
-            info="Auto-calculated from total marks"
-            right={<AutoValue value={formData.totalMarks || 'Auto'} />} />
-          {!diffEnabled && (
-            <MarkRow icon={<Award size={13} />} label="Mark to Pass"
-              info="Minimum marks required to pass — cannot exceed Total Mark (optional)"
-              right={
-                <div className="w-32">
-                  <ONumberInput
-                    value={g.programmingGradeToPass ?? 0}
-                    onChange={v => setFormData((prev: any) => ({ ...prev, grades: { ...prev.grades, programmingGradeToPass: v } }))}
-                    onBlur={() => markTouched('programmingGradeToPass')}
-                    placeholder="0"
-                    error={ve.programmingGradeToPass}
-                    touched={tf.has('programmingGradeToPass')}
-                    style={INPUT_STYLE}
-                  />
-                </div>
-              } />
-          )}
-          {showDifficultyPass && (
-            <DifficultyPassSection />
-          )}
-        </>)}
-
-        {/* Programming */}
-        {et === 'Programming' && (<>
-          <MarkRow first icon={<Terminal size={13} />} label="Total Mark"
-            info="Auto-calculated from Step 1 total marks — read only"
-            right={<AutoValue value={formData.totalMarks || 'Auto'} />} />
-          {!diffEnabled && (
-            <MarkRow icon={<Award size={13} />} label="Mark to Pass"
-              info="Minimum marks required to pass — cannot exceed Total Mark (optional)"
-              right={
-                <div className="w-32">
-                  <ONumberInput
-                    value={g.programmingGradeToPass ?? 0}
-                    onChange={v => setFormData((prev: any) => ({ ...prev, grades: { ...prev.grades, programmingGradeToPass: v } }))}
-                    onBlur={() => markTouched('programmingGradeToPass')}
-                    placeholder="0"
-                    error={ve.programmingGradeToPass}
-                    touched={tf.has('programmingGradeToPass')}
-                    style={INPUT_STYLE}
-                  />
-                </div>
-              } />
-          )}
-          {showDifficultyPass && (
-            <DifficultyPassSection />
-          )}
-        </>)}
-
-        {/* Combined */}
-        {et === 'Combined' && (<>
-          <MarkRow first icon={<Layers size={13} />} label="Separate Marks"
-            sub={'Mark each section (MCQ & Programming) independently'}
-            right={
-              <SpecSwitch
-                on={sep}
-                onClick={() => setFormData((prev: any) => {
-                  const next = !sep;
-                  return {
-                    ...prev,
-                    grades: {
-                      ...prev.grades,
-                      separateMarks: next,
-                      ...(next ? { difficultyPassEnabled: false } : {}),
-                    },
-                  };
-                })}
-                label="Separate Marks"
-              />
-            } />
-
-          {!sep ? (<>
-            {(() => {
-              const ag = (formData.totalMarksMCQ || 0) + (formData.totalMarksProgramming || 0);
-              return (<>
-                <MarkRow icon={<Layers size={13} />} label="Mark"
-                  info="Auto-calculated: MCQ total + Programming total"
-                  right={<AutoValue value={ag > 0 ? ag : 'Auto'} />} />
-                {!diffEnabled && (
-                  <MarkRow icon={<Award size={13} />} label="Mark to Pass"
-                    info={`Overall passing marks — cannot exceed Mark${ag > 0 ? ` (${ag})` : ''} (optional)`}
-                    right={
-                      <div className="w-32">
-                        <ONumberInput
-                          value={g.combinedGradeToPass ?? 0}
-                          onChange={v => setFormData((prev: any) => ({ ...prev, grades: { ...prev.grades, combinedGradeToPass: v } }))}
-                          onBlur={() => markTouched('combinedGradeToPass')}
-                          placeholder="0"
-                          error={ve.combinedGradeToPass}
-                          touched={tf.has('combinedGradeToPass')}
-                          style={INPUT_STYLE}
-                        />
-                      </div>
-                    } />
-                )}
-              </>);
-            })()}
-          </>) : (<>
-            <div className="flex items-center" style={{ padding: '10px 0 4px', borderTop: `1px solid ${D.border}` }}>
-              <span style={BLUE_PILL}>MCQ Section</span>
-            </div>
-            <MarkRow first icon={<List size={13} />} label="MCQ Mark"
-              info="Auto-calculated from MCQ Marks in Exercise Details"
-              right={<AutoValue value={formData.totalMarksMCQ || 'Auto'} />} />
-            <MarkRow icon={<Award size={13} />} label="MCQ Mark to Pass"
-              info="Minimum marks to pass the MCQ section (optional)"
-              right={
-                <div className="w-32">
-                  <ONumberInput
-                    value={g.mcqGradeToPass ?? 0}
-                    onChange={v => setFormData((prev: any) => ({ ...prev, grades: { ...prev.grades, mcqGradeToPass: v } }))}
-                    onBlur={() => markTouched('mcqGradeToPass')}
-                    placeholder="0"
-                    error={ve.mcqGradeToPass}
-                    touched={tf.has('mcqGradeToPass')}
-                    style={INPUT_STYLE}
-                  />
-                </div>
-              } />
-            <div className="flex items-center" style={{ padding: '10px 0 4px', borderTop: `1px solid ${D.border}` }}>
-              <span style={ORANGE_PILL}>Programming Section</span>
-            </div>
-            <MarkRow first icon={<Terminal size={13} />} label="Programming Mark"
-              info="Auto-calculated from Programming Marks in Exercise Details"
-              right={<AutoValue value={formData.totalMarksProgramming || 'Auto'} />} />
-            <MarkRow icon={<Award size={13} />} label="Programming Mark to Pass"
-              info="Minimum marks to pass the programming section (optional)"
-              right={
-                <div className="w-32">
-                  <ONumberInput
-                    value={g.programmingGradeToPass ?? 0}
-                    onChange={v => setFormData((prev: any) => ({ ...prev, grades: { ...prev.grades, programmingGradeToPass: v } }))}
-                    onBlur={() => markTouched('programmingGradeToPass')}
-                    placeholder="0"
-                    error={ve.programmingGradeToPass}
-                    touched={tf.has('programmingGradeToPass')}
-                    style={INPUT_STYLE}
-                  />
-                </div>
-              } />
-          </>)}
-
-          {!sep && showDifficultyPass && (
-            <DifficultyPassSection />
-          )}
-        </>)}
-      </SpecCard>
-
-      {/* ── Grade Bands — performance scale by % of Total Mark (always shown) ── */}
-      <SpecCard
-        title="Grade Bands"
-        icon={<List size={13} />}
-        right={<>
-          <span style={GREY_PILL}>Optional</span>
-          <button
-            type="button"
-            onClick={addGradeBand}
-            className="inline-flex items-center bg-white hover:bg-[#FAF9F8] transition-colors flex-shrink-0"
-            style={{
-              height: 29, padding: '0 10px', borderRadius: 8, border: `1px solid ${D.border2}`,
-              fontSize: 11.5, fontWeight: 600, color: D.textMain, gap: 6, cursor: 'pointer',
-            }}
-          >
-            <Plus size={12} /> Add
-          </button>
+    <>
+      <div className={ui.grid}>
+        {formData.exerciseType === 'MCQ' && marksFields(formData.totalMarks || 0, 'mcqGradeToPass')}
+        {(formData.exerciseType === 'Programming' || formData.exerciseType === 'Other')
+          && marksFields(formData.totalMarks || 0, 'programmingGradeToPass', '', !perLevel)}
+        {isCombined && !separate && marksFields(mcqMarks + programmingMarks, 'combinedGradeToPass', '', !perLevel)}
+        {separate && <>
+          {marksFields(mcqMarks, 'mcqGradeToPass', 'MCQ')}
+          {marksFields(programmingMarks, 'programmingGradeToPass', 'Programming')}
         </>}
-      >
-        <p style={{ fontSize: 11.4, color: D.textMuted, marginBottom: 10 }}>
-          Label performance by score percentage. Recommended values shown — edit, add or remove.
-        </p>
+      </div>
 
-        <div style={TABLE_WRAP}>
-          <div
-            className="grid"
-            style={{ gridTemplateColumns: 'minmax(72px, 1fr) minmax(140px, 190px) 30px', gap: 8, background: '#FCFBFA', borderBottom: `1px solid ${D.border}` }}
-          >
-            <span style={TH}>Grade</span>
-            <span className="text-center" style={TH}>Score Range (%)</span>
-            <span />
-          </div>
-          {gradeBands.length === 0 ? (
-            <div style={{ padding: '7px 9px', fontSize: 11.4, color: D.textMuted, background: '#fff' }}>
-              No grade bands. Click <strong>Add</strong> to create one.
+      {(isCombined || canPassPerLevel) && (
+        <div className={ui.blockRule}>
+          <SettingList>
+            {isCombined && (
+              <SettingRow label="Separate marks" note="Mark the MCQ and programming parts on their own.">
+                <Switch label="Separate marks" checked={separate}
+                  onChange={on => setGrades({ separateMarks: on, ...(on ? { difficultyPassEnabled: false } : {}) })} />
+              </SettingRow>
+            )}
+            {canPassPerLevel && (
+              <SettingRow label="Pass marks per difficulty"
+                help="Set a pass mark for each difficulty level. The single marks to pass above is then not used."
+                note={isCombined ? 'MCQ and programming each get their own pass marks.' : 'Students must reach the pass mark of every level.'}>
+                <Switch label="Pass marks per difficulty" checked={perLevel} onChange={on => setGrades({ difficultyPassEnabled: on })} />
+              </SettingRow>
+            )}
+            {canPassPerLevel && perLevel && <>
+              <div className={ui.passTables}>
+                {isCombined && <PassTable title="MCQ" rows={mcqRows} />}
+                <PassTable title={isCombined ? 'Programming' : undefined} rows={levelRows} />
+              </div>
+              <SettingRow label="Overall marks to pass" note="Optional. When on, this one value replaces the pass marks per difficulty.">
+                {g.overallMarkToPassEnabled && (
+                  <NumberBox value={g.overallMarkToPass ?? 0} max={1000} placeholder="Marks" ariaLabel="Overall marks to pass"
+                    onChange={marks => setGrades({ overallMarkToPass: marks || null })} />
+                )}
+                <Switch label="Overall marks to pass" checked={!!g.overallMarkToPassEnabled}
+                  onChange={on => setGrades({ overallMarkToPassEnabled: on, overallMarkToPass: on ? g.overallMarkToPass : null })} />
+              </SettingRow>
+            </>}
+          </SettingList>
+        </div>
+      )}
+
+      <div className={ui.blockRule}>
+        <BlockHead title="Grade bands" help="Optional. Names a score by its percentage. Change the suggested bands, add your own, or remove them.">
+          <button type="button" className={ui.ghost}
+            onClick={() => updateGradeBands(curr => [...curr, { id: `band_${Date.now()}`, label: '', fromPercent: 0, toPercent: 0 }])}>
+            <Plus size={16} aria-hidden="true" />Add band
+          </button>
+        </BlockHead>
+        {gradeBands.length === 0 ? <p className={ui.plainNote}>No grade bands. Add one to name the scores.</p> : (
+          <div className={ui.bands} role="table" aria-label="Grade bands">
+            <div role="row" className={ui.bandsHead}>
+              <span role="columnheader">Grade</span>
+              <span role="columnheader">From</span>
+              <span role="columnheader">To</span>
+              <span role="columnheader" aria-label="Remove" />
             </div>
-          ) : (
-            gradeBands.map((b: any, idx: number) => {
-              const from = b.fromPercent ?? 0;
-              const to = b.toPercent ?? 0;
+            {gradeBands.map((band, index) => {
+              const from = band.fromPercent ?? 0;
+              const to = band.toPercent ?? 0;
+              const name = band.label || `Band ${index + 1}`;
               const invalid = from < 0 || to > 100 || from >= to;
               return (
-                <div key={b.id} className="grid items-center"
-                  style={{ gridTemplateColumns: 'minmax(72px, 1fr) minmax(140px, 190px) 30px', gap: 8, padding: '7px 9px', borderTop: idx > 0 ? `1px solid ${D.border}` : 'none', background: '#fff' }}>
-                  <input
-                    type="text"
-                    value={b.label}
-                    onChange={e => updateGradeBand(b.id, { label: e.target.value })}
-                    placeholder="Grade name"
-                    className="w-full border border-[#E9E5E1] bg-white outline-none transition-all focus:border-[#EE6A22] focus:shadow-[0_0_0_3px_rgba(238,106,34,0.13)]"
-                    style={{ height: 30, borderRadius: 8, padding: '0 11px', fontSize: 12, color: D.textMain }}
-                  />
-                  <div>
-                    <div className="flex items-center" style={{ gap: 5 }}>
-                      <ONumberInput
-                        value={from}
-                        onChange={v => updateGradeBand(b.id, { fromPercent: v })}
-                        placeholder="0"
-                        min={0}
-                        max={100}
-                        style={INPUT_SM_STYLE}
-                      />
-                      <span className="flex-shrink-0" style={{ fontSize: 11.5, fontWeight: 600, color: D.textMuted }}>–</span>
-                      <ONumberInput
-                        value={to}
-                        onChange={v => updateGradeBand(b.id, { toPercent: v })}
-                        placeholder="0"
-                        min={0}
-                        max={100}
-                        style={INPUT_SM_STYLE}
-                      />
-                      <span className="flex-shrink-0" style={{ fontSize: 11.5, fontWeight: 600, color: D.textMuted }}>%</span>
-                    </div>
-                    {invalid && (
-                      <p style={{ marginTop: 2, fontSize: 11.4, color: '#912018' }}>From must be less than To (0–100)</p>
-                    )}
+                <div key={band.id ?? index} role="row" className={ui.bandRow}>
+                  <div role="cell">
+                    <input type="text" className={ui.text} value={band.label} placeholder="Grade name" aria-label={`Name of grade band ${index + 1}`}
+                      onChange={event => updateGradeBand(index, { label: event.target.value })} />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => removeGradeBand(b.id)}
-                    className="flex items-center justify-center bg-transparent text-[#6B7280] hover:text-[#D92D20] hover:bg-[#FEF3F2] transition-colors"
-                    style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid transparent', padding: 0, cursor: 'pointer' }}
-                    aria-label="Remove grade band"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  <div role="cell">
+                    <NumberBox value={from} max={100} suffix="%" zero="0" invalid={invalid} ariaLabel={`${name}, from`}
+                      onChange={percent => updateGradeBand(index, { fromPercent: percent })} />
+                  </div>
+                  <div role="cell">
+                    <NumberBox value={to} max={100} suffix="%" zero="0" invalid={invalid} ariaLabel={`${name}, to`}
+                      onChange={percent => updateGradeBand(index, { toPercent: percent })} />
+                  </div>
+                  <div role="cell">
+                    <button type="button" className={ui.remove} aria-label={`Remove ${name}`} title="Remove"
+                      onClick={() => updateGradeBands(curr => curr.filter((_, i) => i !== index))}>
+                      <Trash2 size={17} aria-hidden="true" />
+                    </button>
+                  </div>
+                  {invalid && <p className={ui.error} role="alert">From must be less than To, within 0 to 100.</p>}
                 </div>
               );
-            })
-          )}
-          <div style={{ padding: '7px 9px', background: '#FCFBFA', borderTop: `1px solid ${D.border}`, fontSize: 11.4, color: D.textMuted }}>
-            A student whose score percentage falls within a band’s range earns that grade. Percentages are of the Total Mark.
+            })}
           </div>
-        </div>
-      </SpecCard>
+        )}
+        <Hint>A score inside a band earns that grade. Percentages are of the total marks.</Hint>
+      </div>
 
-      {/* ── Additional Options ── */}
-      <SpecCard title="Additional Options" icon={<Shield size={13} />} bodyStyle={{ padding: '2px 13px 6px' }}>
-        {[
-          {
-            key: 'anonymousSubmissions',
-            label: 'Anonymous Submissions',
-            sub: "Enable for unbiased grading — graders won't see student names",
-            icon: <EyeOff size={14} />,
-            val: formData.additionalOptions.anonymousSubmissions,
-          },
-          {
-            key: 'hideGraderIdentity',
-            label: 'Hide Grader Identity',
-            sub: 'Hide evaluator details from students',
-            icon: <Shield size={14} />,
-            val: formData.additionalOptions.hideGraderIdentity,
-          },
-        ].map((row, idx) => (
-          <div key={row.key}
-            className="flex items-center flex-wrap"
-            style={{ gap: 12, padding: '9px 0', borderTop: idx > 0 ? `1px solid ${D.border}` : 'none' }}>
-            <div className="flex items-center" style={{ gap: 8, minWidth: 220 }}>
-              <span className="flex items-center flex-shrink-0" style={{ color: D.textHint }}>{row.icon}</span>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#101828', fontFamily: FONT }}>
-                  {row.label}
-                </div>
-                <div style={{ fontSize: 11.4, color: D.textMuted, marginTop: 1 }}>{row.sub}</div>
-              </div>
-            </div>
-            <SpecSwitch
-              on={row.val}
-              onClick={() => setFormData((prev: any) => ({
-                ...prev,
-                additionalOptions: { ...prev.additionalOptions, [row.key]: !row.val },
-              }))}
-              label={row.label}
-            />
-          </div>
-        ))}
-      </SpecCard>
-    </div>
+      <div className={ui.blockRule}>
+        <SettingList>
+          <SettingRow label="Anonymous submissions" note="Graders do not see student names, for unbiased grading.">
+            <Switch label="Anonymous submissions" checked={!!formData.additionalOptions.anonymousSubmissions}
+              onChange={on => setOption('anonymousSubmissions', on)} />
+          </SettingRow>
+          <SettingRow label="Hide grader identity" note="Students do not see who graded their work.">
+            <Switch label="Hide grader identity" checked={!!formData.additionalOptions.hideGraderIdentity}
+              onChange={on => setOption('hideGraderIdentity', on)} />
+          </SettingRow>
+        </SettingList>
+      </div>
+    </>
   );
 };
