@@ -31,9 +31,13 @@ export function deriveTestStatus(s: StudentProgress): TestStatus {
   // starts a new attempt), so a stale "attending" flag doesn't count.
   if (s.attemptStatus === "terminated") return "submitted";
 
-  // Attending right now → Started.
+  // Attending right now → Started. So is an attempt under way whose page is
+  // offline (network down, the system off, the test closed): it began, its
+  // clock is paused, and it carries on when they are back. It used to read
+  // as Not Started when no answer was saved yet, which also hid its Offline
+  // mark (18 Dec 2026).
   if (s.inProgress) return "started";
-  if (s.attemptStatus === "active" && s.isOnline !== false) return "started";
+  if (s.attemptStatus === "active") return "started";
 
   // Finished → Completed. `attemptStatus` is the server's word (the You Do
   // exam session, or a We Do assignment's Finish); `parentSubmitted` is the

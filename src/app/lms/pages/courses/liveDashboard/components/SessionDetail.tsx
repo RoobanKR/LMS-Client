@@ -861,7 +861,11 @@ export default function SessionDetail() {
     <div className="min-h-full bg-[#f6f8ff]">
       {/* A learner broke an enabled security setting: left the test tab,
           tried to copy or paste, left fullscreen, a face check failed… */}
-      <SecurityAlerts alerts={securityAlerts} onDismiss={dismissSecurityAlert} />
+      <SecurityAlerts
+        alerts={securityAlerts}
+        onDismiss={dismissSecurityAlert}
+        onOpenLog={(studentId) => setActivityLog({ studentId })}
+      />
       <div className="flex items-center gap-2.5 px-3 py-2.5 sm:px-6">
         <button
           type="button"
