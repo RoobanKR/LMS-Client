@@ -4,6 +4,7 @@ import { API_BASE_URL } from "@/lib/http";
 import { getToken } from "@/lib/session";
 import { getDeviceId } from "@/lib/deviceId";
 import { onConnectionBack } from "./connectionPause";
+import { TEST_BACK_EVENT } from "./testAway";
 
 // ─── Test activity → the Live Dashboard's Activity log ─────────────────────
 // What only the test page knows: Start clicked, the network going off and
@@ -192,8 +193,10 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
     logTestActivity(id, { type: "online", seconds });
     void flush();
   };
+  // Back in the test: the tab shown and the page in front again (testAway.ts
+  // also tells when an app that was on top of it is gone).
   const onVisible = () => {
-    if (document.hidden) return;
+    if (document.hidden || !document.hasFocus()) return;
     const at = leftAt.get(id);
     if (at == null) return;
     leftAt.delete(id);
@@ -212,6 +215,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
   window.addEventListener("offline", onOffline);
   window.addEventListener("online", onOnline);
   document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener(TEST_BACK_EVENT, onVisible);
   document.addEventListener("fullscreenchange", onFullscreen);
   window.addEventListener("pagehide", onHide);
   // Anything left from before (a page closed while offline).
@@ -224,6 +228,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(TEST_BACK_EVENT, onVisible);
       document.removeEventListener("fullscreenchange", onFullscreen);
       window.removeEventListener("pagehide", onHide);
     },

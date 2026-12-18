@@ -12,6 +12,10 @@
 //                                  timer is paused and nothing can be worked
 //                                  on until the connection is back, which
 //                                  lifts it by itself (18 Dec 2026).
+//   away from the test (testAway.ts) → a solid cover, so the questions can't
+//                                  be read beside another app (Notepad, the
+//                                  Start menu); its button takes them back,
+//                                  into fullscreen again (18 Dec 2026).
 //   unauthorized (login ran out) → "log in again" dialog over the test
 //                                  (SessionExpiredDialog), whatever offlineOnly says.
 //
@@ -19,10 +23,11 @@
 // fixed at top so the exam layout doesn't reshuffle when the banner appears.
 
 import React, { useEffect, useState } from "react";
-import { CloudOff, Loader2, CheckCircle2, WifiOff } from "lucide-react";
+import { CloudOff, Loader2, CheckCircle2, WifiOff, EyeOff } from "lucide-react";
 import { NetStatus } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/useAttemptSession";
 import SessionExpiredDialog from "./SessionExpiredDialog";
 import { useConnectionLostSince } from "./connectionPause";
+import { useTestAway, dismissAway, type TestAway } from "./testAway";
 
 const awayClock = (seconds: number) => {
   const s = Math.max(0, Math.floor(seconds));
@@ -78,6 +83,77 @@ function OfflineCover({ since }: { since: number }) {
   );
 }
 
+// Away from the test (another tab, or an app on top of it): the test is
+// covered, solid, until the student is back and presses the button.
+function AwayCover({ away }: { away: TestAway }) {
+  const byWindow = away.how === "window";
+  const counted = away.count != null && away.max != null && away.max > 0
+    ? `Tab switch ${away.count} of ${away.max}`
+    : null;
+  const used = away.count != null && away.max != null && away.max > 0 && away.count >= away.max;
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="away-cover-title"
+      style={{
+        position: "fixed", inset: 0, zIndex: 10000, background: "#0f172a",
+        display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+      }}
+    >
+      <div style={{
+        width: "100%", maxWidth: 440, background: "#fff", borderRadius: 14, padding: "24px 24px 20px",
+        boxShadow: "0 20px 50px rgba(0,0,0,0.4)", textAlign: "center", fontFamily: "inherit",
+      }}>
+        <div style={{
+          width: 52, height: 52, borderRadius: "50%", background: "#fee2e2", color: "#b91c1c",
+          display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px",
+        }}>
+          <EyeOff size={26} />
+        </div>
+        <h2 id="away-cover-title" style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#111827" }}>
+          You left the test
+        </h2>
+        <p style={{ margin: "8px 0 0", fontSize: 13.5, lineHeight: 1.5, color: "#374151" }}>
+          {byWindow
+            ? "Another window came in front of the test (the Start menu, Notepad or another app)."
+            : "You switched to another tab or window."}
+          {" "}The test stays hidden until you come back, and the timer keeps running.
+          Leaving the test counts as a tab switch and your trainer is told.
+        </p>
+        {counted && (
+          <div style={{
+            margin: "14px auto 0", display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 12px",
+            borderRadius: 999, background: used ? "#fee2e2" : "#f3f4f6",
+            fontSize: 12.5, fontWeight: 700, color: used ? "#b91c1c" : "#4b5563",
+          }}>
+            {counted}{used ? " · limit reached" : ""}
+          </div>
+        )}
+        <div style={{ marginTop: 16 }}>
+          {away.back ? (
+            <button
+              type="button"
+              autoFocus
+              onClick={dismissAway}
+              style={{
+                padding: "10px 22px", borderRadius: 10, border: "none", background: "#0f766e", color: "#fff",
+                fontSize: 14, fontWeight: 700, cursor: "pointer",
+              }}
+            >
+              Back to the test
+            </button>
+          ) : (
+            <p style={{ margin: 0, fontSize: 12.5, fontWeight: 600, color: "#6b7280" }}>
+              Close the other window and click here to come back.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface Props {
   netStatus: NetStatus;
   queueCount: number;
@@ -88,11 +164,14 @@ interface Props {
 
 export default function ConnectionStatusBanner({ netStatus, queueCount, offlineOnly = false }: Props) {
   const lostSince = useConnectionLostSince();
+  const away = useTestAway();
   // The server refused the login: nothing can be saved until the student logs
   // in again. The answers stay queued on this device meanwhile.
   if (netStatus === "unauthorized") return <SessionExpiredDialog />;
   // No connection: the timer is paused, so the test waits under a cover.
   if (lostSince != null) return <OfflineCover since={lostSince} />;
+  // Left the test (another tab, or an app on top): covered until they're back.
+  if (away) return <AwayCover away={away} />;
 
   // Priority: offline first (user needs to know NOW), then syncing (only
   // meaningful when the queue is non-empty), else invisible.

@@ -80,8 +80,17 @@ export function describeActivity(e: ActivityEntry, questions: Map<string, { n: n
       return { label: "Handed in by the server", detail: e.detail, tone: "amber", icon: ClipboardCheck };
     case "page_closed":
       return { label: "Closed or left the test page", detail: "", tone: "amber", icon: DoorOpen };
-    case "tab_switch":
-      return { label: `Left the test tab${of}`, detail: e.limit != null && e.count != null && e.count >= e.limit ? "Limit reached" : "", tone: "red", icon: TAB_SWITCH_META.icon };
+    case "tab_switch": {
+      // The server says "Another app came on top of the test…" when the page
+      // lost focus to another app rather than being hidden (18 Dec 2026).
+      const atLimit = e.limit != null && e.count != null && e.count >= e.limit;
+      const overApp = /another app/i.test(e.detail || "");
+      return {
+        label: overApp ? `Opened another app over the test${of}` : `Left the test tab${of}`,
+        detail: [overApp ? e.detail : "", atLimit ? "Limit reached" : ""].filter(Boolean).join(" · "),
+        tone: "red", icon: TAB_SWITCH_META.icon,
+      };
+    }
     case "tab_returned":
       return { label: "Came back to the test tab", detail: e.seconds != null ? `Away ${secs(e.seconds)}` : "", tone: "gray", icon: ArrowLeftRight };
     case "violation": {

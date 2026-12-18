@@ -159,6 +159,7 @@ export function useLiveDashboard({
       studentId: p.studentId,
       studentName: row.studentName || "A learner",
       kind: "tabSwitch",
+      how: p.away === "window" ? "window" : "tab",
       count: p.tabSwitchCount,
       limit,
       limitReached: limit != null && limit > 0 && p.tabSwitchCount >= limit,

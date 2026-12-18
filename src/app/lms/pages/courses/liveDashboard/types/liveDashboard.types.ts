@@ -210,6 +210,9 @@ export interface DashboardStudentTabSwitch {
   tabSwitchCount: number;
   tabSwitchLimit: number | null;
   lastTabSwitchAt: string;
+  /** "window": another app came on top of the test (the page lost focus);
+   *  "tab": the page was hidden. Sent since 18 Dec 2026. */
+  away?: "tab" | "window";
 }
 
 /** The security settings other than tab switching, as the test page
@@ -257,6 +260,8 @@ export interface SecurityAlert {
   seconds?: number | null;
   /** The system's IP address, when known. */
   ip?: string;
+  /** tabSwitch: "window" when another app came on top of the test. */
+  how?: "tab" | "window";
 }
 
 /** "dashboard:student_joined" — a full new student row. */

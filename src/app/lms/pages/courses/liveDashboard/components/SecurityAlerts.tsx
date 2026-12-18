@@ -104,10 +104,13 @@ function AlertCard({ alert, onDismiss, onOpenLog }: {
   }, [alert.key, alert.at, onDismiss]);
 
   const tab = alert.kind === "tabSwitch";
+  // Another app came on top of the test (the Start menu, Notepad…): counted
+  // as a tab switch, said as what it was.
+  const overApp = tab && alert.how === "window";
   const meta = tab ? TAB_SWITCH_META : violationMeta(alert.kind as SecurityViolationType);
   const Icon = meta.icon;
   const title = !alert.limitReached
-    ? meta.title
+    ? (overApp ? "Another app opened" : meta.title)
     : tab ? "Tab switch limit reached" : `${meta.title} · limit reached`;
   const times = `${alert.count} ${alert.count === 1 ? "time" : "times"}`;
   return (
@@ -125,9 +128,18 @@ function AlertCard({ alert, onDismiss, onOpenLog }: {
           <span className="text-[10.5px] font-medium text-gray-400">just now</span>
         </div>
         <p className="mt-0.5 text-[12.5px] leading-[17px] text-gray-700">
-          <span className="font-semibold text-gray-900">{alert.studentName}</span> {meta.did}
-          {" "}{times}
-          {alert.limit != null && alert.limit > 0 ? ` (${alert.limit} allowed)` : ""}.
+          <span className="font-semibold text-gray-900">{alert.studentName}</span>
+          {overApp ? (
+            <>
+              {" "}opened another app over the test (the Start menu, Notepad…). Tab switch {alert.count}
+              {alert.limit != null && alert.limit > 0 ? ` of ${alert.limit}` : ""}.
+            </>
+          ) : (
+            <>
+              {" "}{meta.did} {times}
+              {alert.limit != null && alert.limit > 0 ? ` (${alert.limit} allowed)` : ""}.
+            </>
+          )}
         </p>
         {onOpenLog && (
           <button

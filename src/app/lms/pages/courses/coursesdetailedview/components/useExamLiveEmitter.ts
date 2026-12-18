@@ -95,7 +95,10 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
       noteTabLeft(assessmentId);
       // lockDisabled: test mode — the server then counts the switch but
       // doesn't end the attempt at the limit (Server utils/attemptSecurityEnd.js).
-      emit("student:tab_switch", { count: d.count, max: d.max, timestamp: Date.now(), lockDisabled: ASSESSMENT_LOCK_DISABLED });
+      // away "window": another app came on top of the test (testAway.ts).
+      emit("student:tab_switch", {
+        count: d.count, max: d.max, away: d.how ?? "tab", timestamp: Date.now(), lockDisabled: ASSESSMENT_LOCK_DISABLED,
+      });
     };
 
     const onViolation = (e: Event) => {
