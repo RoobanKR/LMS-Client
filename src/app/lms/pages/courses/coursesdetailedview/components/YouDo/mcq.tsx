@@ -1074,7 +1074,7 @@ const finishAutoSubmit = async () => {
   setAutoSubmitPending(null);
   // Time-up is an ordinary auto-submit. A proctoring limit ends a Final test
   // for good (terminated + locked), as in the code editor test; Mock never locks.
-  if (reason !== TIME_UP && !isMockAssessment(exerciseData, urlSubcategory || subcategory)) await lockTerminated(reason);
+  if (reason !== TIME_UP && !ASSESSMENT_LOCK_DISABLED && !isMockAssessment(exerciseData, urlSubcategory || subcategory)) await lockTerminated(reason);
   stopRecording(); // stop proctoring recording on timeout
   if (timerRef.current) clearInterval(timerRef.current);
   if (exerciseData?._id) {
@@ -1152,10 +1152,11 @@ const lockTerminated = async (reason: string) => {
 
 // A proctoring limit (tab switches, face warnings) ends the test: cover and
 // freeze the page at once, stop counting, then hand the answers in with the
-// reason (handleTimeUp). Test-mode builds only warn.
+// reason (handleTimeUp). Test-mode builds only warn on the face limits; the
+// tab-switch limit hands the answers in there too, without the lock.
 const endByLimit = (reason: string) => {
   if (embedded || endingRef.current || quizCompleted) return;
-  if (ASSESSMENT_LOCK_DISABLED) {
+  if (ASSESSMENT_LOCK_DISABLED && reason !== TAB_LIMIT) {
     hotToast(`${reason} — ignored (test mode).`, { icon: '⚠️', id: 'mcq-test-mode', duration: 4000 });
     return;
   }

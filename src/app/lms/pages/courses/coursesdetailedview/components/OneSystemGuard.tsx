@@ -56,6 +56,18 @@ export type TestContext = {
 };
 
 type Done = { reason: "submitted" | "ended"; mock: boolean; message: string };
+
+/** The test's own list on its course page (the node and tab it lives on). */
+function courseListHref(context?: TestContext): string {
+  const courseId = context?.courseId ? String(context.courseId) : "";
+  if (!courseId) return "/lms/pages/courses";
+  const qs = new URLSearchParams();
+  if (context?.nodeId) qs.set("restoreNodeId", String(context.nodeId));
+  qs.set("method", context?.category === "We_Do" ? "we-do" : "you-do");
+  if (context?.subcategory) qs.set("activity", String(context.subcategory));
+  qs.set("refresh", "true");
+  return `/lms/pages/courses/coursesdetailedview/${courseId}?${qs.toString()}`;
+}
 type Blocked = { reason: "elsewhere" | "taken"; deviceLabel: string; retryAt: number };
 type Phase =
   | { kind: "checking" }
@@ -294,7 +306,7 @@ export default function OneSystemGuard({
           : phase.mock ? "Your answers are saved."
           : "Your answers are saved. See your result on the assessment list."}
         onBack={onBack}
-        courseId={context?.courseId}
+        backHref={courseListHref(context)}
       />
     );
   }
@@ -318,21 +330,27 @@ export default function OneSystemGuard({
       }
       onRetry={() => { void retry(); }}
       onBack={onBack}
-      courseId={context?.courseId}
+      backHref={courseListHref(context)}
     />
   );
 }
 
-function GuardScreen({ icon, tone, title, body, hint, onRetry, onBack, courseId }: {
+function GuardScreen({ icon, tone, title, body, hint, onRetry, onBack, backHref }: {
   icon: ReactNode; tone: "orange" | "green"; title: string; body: string; hint: string;
-  onRetry?: () => void; onBack?: () => void; courseId?: string | null;
+  onRetry?: () => void; onBack?: () => void; backHref: string;
 }) {
   const router = useRouter();
+  // A You Do test opens in a tab of its own (assessment list → instructions →
+  // test), in fullscreen. Going back a page landed on the instructions, still
+  // in fullscreen, with the course tab left behind (18 Dec 2026). So: leave
+  // fullscreen and close this tab, which shows the course tab again (it
+  // reloads its list when shown). A tab the browser won't close (opened by
+  // hand) goes to the test's list on its course page instead.
   const goBack = () => {
     if (onBack) return onBack();
-    // A test opened in a tab of its own has nothing to go back to: its course.
-    if (typeof window !== "undefined" && window.history.length > 1) router.back();
-    else router.push(courseId ? `/lms/pages/courses/coursesdetailedview/${courseId}` : "/lms/pages/courses");
+    try { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); } catch { /* ignore */ }
+    try { window.close(); } catch { /* not closable */ }
+    window.setTimeout(() => { if (!window.closed) router.push(backHref); }, 150);
   };
   return (
     <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-gray-50 dark:bg-gray-950 p-6" role="alertdialog" aria-labelledby="one-system-title">

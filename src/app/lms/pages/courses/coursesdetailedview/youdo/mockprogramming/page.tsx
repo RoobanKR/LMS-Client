@@ -97,6 +97,18 @@ const MockProgrammingContent = () => {
     router.push(`/lms/pages/courses/coursesdetailedview/${courseId}?${qs.toString()}`);
   };
 
+  // Left without handing in (Back on an "already submitted" or blocked
+  // screen, Cancel, a breadcrumb): the test opened in a tab of its own from
+  // the assessment list, so leave fullscreen and close it, which shows the
+  // course tab again (it reloads its list when shown). A tab the browser
+  // won't close (opened by hand) goes to the list here. After a hand-in the
+  // list opens here, as before.
+  const leaveTab = () => {
+    try { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); } catch { /* ignore */ }
+    try { window.close(); } catch { /* not closable */ }
+    window.setTimeout(() => { if (!window.closed) backToList(); }, 150);
+  };
+
   if (isLoading) {
     return (
       <div className="w-full h-screen bg-white flex items-center justify-center">
@@ -129,7 +141,7 @@ const MockProgrammingContent = () => {
       hierarchy={hierarchy}
       securityAck={securityAck}
       mock={isMockAssessment(exerciseData, subcategory)}
-      onExit={backToList}
+      onExit={({ submitted }) => (submitted ? backToList() : leaveTab())}
     />
   );
 };

@@ -270,8 +270,9 @@ export default function MockMultiFileTest({
         return;
       }
       finishedRef.current = true;
-      // Time-up is an ordinary auto-submit; Mock tests never lock.
-      if (reason && reason !== TIME_UP && !mock) await lockTerminated(reason);
+      // Time-up is an ordinary auto-submit; Mock tests never lock, nor does
+      // anything in test mode.
+      if (reason && reason !== TIME_UP && !mock && !ASSESSMENT_LOCK_DISABLED) await lockTerminated(reason);
       if (tabKey) { try { localStorage.removeItem(tabKey); } catch { /* ignore */ } }
       dropCodeCopies("");
       try { live.submitted(); } catch { /* ignore */ }
@@ -328,9 +329,13 @@ export default function MockMultiFileTest({
   handInOnceRef.current = handInOnce;
 
   // Time-up or a proctoring limit: submit what the student has, with the reason.
+  // Test mode (NEXT_PUBLIC_DISABLE_ASSESSMENT_LOCK) only warns on the other
+  // limits (face checks); the tab-switch limit hands the code in there too
+  // (18 Dec 2026: staging runs in test mode and the test went on at 5/3),
+  // without the lock below.
   const autoSubmit = useCallback(async (reason: string) => {
     if (endingRef.current || finishedRef.current || codeDoneRef.current) return;
-    if (ASSESSMENT_LOCK_DISABLED && reason !== TIME_UP) {
+    if (ASSESSMENT_LOCK_DISABLED && reason !== TIME_UP && reason !== TAB_LIMIT) {
       // One toast, replaced in place — never a growing stack.
       toast(`${reason} — ignored (test mode).`, { icon: "⚠️", id: "mock-test-mode", duration: 4000 });
       return;
