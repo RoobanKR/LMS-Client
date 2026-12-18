@@ -3,7 +3,7 @@ import {
   LogIn, MonitorX, Maximize2, PlayCircle, RotateCcw, Send, ShieldAlert, Wifi, WifiOff, XCircle,
   type LucideIcon,
 } from "lucide-react";
-import type { ActivityEntry } from "../api/activityLogApi";
+import type { ActivityEntry, ActivitySystems } from "../api/activityLogApi";
 import type { StudentProgress } from "../types/liveDashboard.types";
 import { TAB_SWITCH_META, violationMeta } from "./securityViolations";
 
@@ -152,6 +152,62 @@ export function passesFilters(e: ActivityEntry, active: ActivityFilter[]): boole
     || (!!e.kind && (f.kinds?.includes(e.kind) ?? false))
     || (f.types?.includes(e.type) ?? false));
 }
+
+// ── Systems: a student who opened the test on more than one ────────────────
+
+/** One of a student's systems: its place (first seen first), browser and IP. */
+export interface SystemName {
+  n: number;
+  label: string;
+  /** The latest IP address it came from. */
+  ip: string;
+  /** Another of the student's systems has the same IP (one network): "#n" tells them apart. */
+  shared: boolean;
+}
+
+/**
+ * studentId → (systemId → its place, label and IP), in the order the systems
+ * were first seen; only for a student who used two or more (one system needs
+ * no tag).
+ */
+export function systemNames(systems: ActivitySystems | undefined): Map<string, Map<string, SystemName>> {
+  const out = new Map<string, Map<string, SystemName>>();
+  for (const [studentId, list] of Object.entries(systems || {})) {
+    if (!Array.isArray(list) || list.length < 2) continue;
+    const ips = list.map((s) => s.ip || "");
+    out.set(studentId, new Map(list.map((s, i) => [s.id, {
+      n: i + 1,
+      label: s.label || "",
+      ip: s.ip || "",
+      shared: !!s.ip && ips.filter((ip) => ip === s.ip).length > 1,
+    }])));
+  }
+  return out;
+}
+
+/** "49.37.10.5", or "49.37.10.5 #2" when another of the student's systems shares it. */
+export function systemText(system: SystemName, ip?: string | null): string {
+  const shown = ip || system.ip;
+  if (!shown) return `System ${system.n}`;
+  return system.shared ? `${shown} #${system.n}` : shown;
+}
+
+/** The systems, with a live entry's system added last when it is new (else the same object). */
+export function withLiveSystem(systems: ActivitySystems, e: ActivityEntry): ActivitySystems {
+  if (!e.systemId) return systems;
+  const list = systems[e.studentId] || [];
+  if (list.some((s) => s.id === e.systemId)) return systems;
+  return { ...systems, [e.studentId]: [...list, { id: e.systemId, label: e.systemLabel || "", ip: e.ip || "", firstAt: e.at }] };
+}
+
+const SYSTEM_TAG_CLASSES = [
+  "bg-sky-50 text-sky-700 ring-sky-200",
+  "bg-amber-50 text-amber-800 ring-amber-200",
+  "bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200",
+  "bg-teal-50 text-teal-700 ring-teal-200",
+];
+/** Each of a student's systems its own colour (first blue, second amber, third pink…). */
+export const systemTagClass = (n: number) => SYSTEM_TAG_CLASSES[(Math.max(n, 1) - 1) % SYSTEM_TAG_CLASSES.length];
 
 export const TONE_CLASSES: Record<ActivityTone, string> = {
   red: "bg-red-50 text-red-600 ring-red-200",

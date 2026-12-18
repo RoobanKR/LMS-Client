@@ -20,12 +20,32 @@ export interface ActivityEntry {
   limit: number | null;
   seconds: number | null;
   source: "client" | "server";
+  /** The system (browser) it came from; null: the server's own doing. */
+  systemId?: string | null;
+  /** "Chrome on Windows". */
+  systemLabel?: string;
+  /** The IP address it reached the server from ("" when none). */
+  ip?: string;
   at: string;
 }
+
+/** A system a student used, as the server lists them (first seen first). */
+export interface ActivitySystem {
+  id: string;
+  label: string;
+  /** The latest IP address the system came from. */
+  ip?: string;
+  firstAt: string;
+}
+
+/** studentId → the systems they used in the test, in the order first seen. */
+export type ActivitySystems = Record<string, ActivitySystem[]>;
 
 export interface ActivityQuery {
   assessmentId: string;
   studentId?: string | null;
+  /** One system's entries only. */
+  systemId?: string | null;
   categories?: string[];
   kinds?: string[];
   types?: string[];
@@ -34,9 +54,13 @@ export interface ActivityQuery {
   limit?: number;
 }
 
-export async function fetchActivityLog(q: ActivityQuery): Promise<{ events: ActivityEntry[]; hasMore: boolean }> {
+/** A page of the log; the first page (no `before`) also lists the systems. */
+export async function fetchActivityLog(
+  q: ActivityQuery,
+): Promise<{ events: ActivityEntry[]; hasMore: boolean; systems?: ActivitySystems }> {
   const params = new URLSearchParams({ assessmentId: q.assessmentId, limit: String(q.limit ?? 100) });
   if (q.studentId) params.set("studentId", q.studentId);
+  if (q.systemId) params.set("systemId", q.systemId);
   if (q.categories?.length) params.set("categories", q.categories.join(","));
   if (q.kinds?.length) params.set("kinds", q.kinds.join(","));
   if (q.types?.length) params.set("types", q.types.join(","));
@@ -47,5 +71,9 @@ export async function fetchActivityLog(q: ActivityQuery): Promise<{ events: Acti
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((body && typeof body.message === "string" && body.message) || `HTTP ${res.status}`);
-  return { events: Array.isArray(body.events) ? body.events : [], hasMore: !!body.hasMore };
+  return {
+    events: Array.isArray(body.events) ? body.events : [],
+    hasMore: !!body.hasMore,
+    systems: body.systems && typeof body.systems === "object" ? (body.systems as ActivitySystems) : undefined,
+  };
 }

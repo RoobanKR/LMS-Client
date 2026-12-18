@@ -6,6 +6,7 @@ import {
   type AssessmentTabSwitchDetail, type AssessmentViolationDetail, type AssessmentViolationType,
 } from "./YouDo/useAssessmentSecurity";
 import { noteTabLeft, watchTestPage } from "./YouDo/testActivityLog";
+import { getDeviceId } from "@/lib/deviceId";
 
 // The last tab switch sent, by its browser-event time: a page that mounts
 // this hook (or the security hook) twice still sends each switch once.
@@ -53,7 +54,8 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
     (event: string, payload: Record<string, any> = {}) => {
       if (!assessmentId || !studentId) return;
       try {
-        getSocket().emit(event, { assessmentId, studentId, ...payload });
+        // deviceId: this system, for the Activity log (System 1, 2…).
+        getSocket().emit(event, { assessmentId, studentId, deviceId: getDeviceId(), ...payload });
       } catch {
         /* silent — never break the exam on a socket hiccup */
       }

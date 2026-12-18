@@ -2,6 +2,7 @@
 
 import { API_BASE_URL } from "@/lib/http";
 import { getToken } from "@/lib/session";
+import { getDeviceId } from "@/lib/deviceId";
 
 // ─── Test activity → the Live Dashboard's Activity log ─────────────────────
 // What only the test page knows: Start clicked, the network going off and
@@ -12,6 +13,8 @@ import { getToken } from "@/lib/session";
 //
 // Entries wait in this browser's storage until the server has them: one made
 // while offline is sent once the network is back, with the time it happened.
+// Each carries this browser's system id (lib/deviceId), so a student on two
+// or three systems shows as System 1, 2, 3 in the log.
 // Logging never throws and never holds up the test.
 
 export type TestActivityType =
@@ -27,7 +30,7 @@ export interface TestActivity {
   seconds?: number;
 }
 
-type Queued = TestActivity & { id: string; at: number; assessmentId: string; courseId?: string };
+type Queued = TestActivity & { id: string; at: number; assessmentId: string; courseId?: string; deviceId?: string };
 
 const KEY = "lms:test-activity:v1";
 const MAX_QUEUED = 300;
@@ -90,7 +93,7 @@ async function flush(keepalive = false): Promise<void> {
             sentAt: Date.now(),
             events: g.map((e) => ({
               id: e.id, at: e.at, type: e.type, kind: e.kind, detail: e.detail,
-              questionId: e.questionId, count: e.count, seconds: e.seconds,
+              questionId: e.questionId, count: e.count, seconds: e.seconds, deviceId: e.deviceId,
             })),
           }),
         });
@@ -134,6 +137,7 @@ export function logTestActivity(
       at: Date.now(),
       assessmentId: String(assessmentId),
       ...(opts.courseId ? { courseId: String(opts.courseId) } : {}),
+      deviceId: getDeviceId() || undefined,
     });
     writeQueue(q);
     if (opts.now) void flush(true);

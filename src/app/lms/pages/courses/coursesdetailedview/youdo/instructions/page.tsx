@@ -31,6 +31,7 @@ import { isMockAssessment } from "@/app/lms/pages/courses/coursesdetailedview/co
 import { attemptsAllowedOf } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat";
 import { resumeDeadlineMs, studentCloseMs, timeLeftLabel, whenLabel } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/resumeWindow";
 import { logTestActivity } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/testActivityLog";
+import { getDeviceId } from "@/lib/deviceId";
 import {
   Home, ChevronRight, ArrowLeft, CalendarDays, Clock, ClipboardList, Award,
   RotateCcw, Trophy, Code2, Gauge, ListChecks, SlidersHorizontal, Play,
@@ -1084,6 +1085,7 @@ function InstructionsContent() {
           nodeId: context?.nodeId || "",
           nodeType: context?.nodeType || "",
           category: context?.category || "You_Do",
+          deviceId: getDeviceId(), // the Activity log's System 1, 2…
         }),
         keepalive: true,
       }).catch(() => { /* attendance is best effort */ });

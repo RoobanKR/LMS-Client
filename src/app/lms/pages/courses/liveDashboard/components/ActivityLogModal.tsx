@@ -3,11 +3,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { History, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { getSocket } from "@/apiServices/socketClient";
-import { fetchActivityLog, type ActivityEntry } from "../api/activityLogApi";
+import { fetchActivityLog, type ActivityEntry, type ActivitySystems } from "../api/activityLogApi";
 import {
-  activityFilters, describeActivity, passesFilters, questionIndex, TONE_CLASSES, type ActivityFilter,
+  activityFilters, describeActivity, passesFilters, questionIndex, systemNames, systemText, TONE_CLASSES,
+  withLiveSystem, type ActivityFilter,
 } from "../utils/activityLog";
 import type { StudentProgress } from "../types/liveDashboard.types";
+import SystemTag from "./SystemTag";
 
 // ─── Activity log ───────────────────────────────────────────────────────────
 // Everything the students did in this test, newest first: Start clicked,
@@ -16,6 +18,11 @@ import type { StudentProgress } from "../types/liveDashboard.types";
 // closed, the test finished or handed in. Opened from the dashboard's top
 // corner (all students) or a row's ⋮ (that student). New entries come in
 // live ("dashboard:activity").
+//
+// A student who opened the test on more than one system: each entry is
+// tagged with the IP address it came from (one colour per system), and with
+// that student picked, a System list shows one system's entries alone. A
+// student on one system gets no tag.
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the exercise document, as stored
 type Loose = Record<string, any>;
@@ -45,6 +52,8 @@ export default function ActivityLogModal({
   open, onClose, assessmentId, assessmentName, exercise, students, studentId: initialStudent = null,
 }: ActivityLogModalProps) {
   const [studentId, setStudentId] = useState<string | null>(initialStudent);
+  const [systemId, setSystemId] = useState<string | null>(null);
+  const [systems, setSystems] = useState<ActivitySystems>({});
   const [active, setActive] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [events, setEvents] = useState<ActivityEntry[]>([]);
@@ -61,19 +70,28 @@ export default function ActivityLogModal({
     setSearch("");
   }, [open, initialStudent]);
 
+  // Another student: their systems are not this one's.
+  useEffect(() => { setSystemId(null); }, [studentId, open]);
+
   const filters = useMemo(() => activityFilters(exercise, students), [exercise, students]);
   const activeFilters = useMemo(() => filters.filter((f) => active.has(f.key)), [filters, active]);
   const questions = useMemo(() => questionIndex(exercise), [exercise]);
   const byId = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
+  // Only students with two or more systems are in here.
+  const names = useMemo(() => systemNames(systems), [systems]);
+  const systemFor = useCallback(
+    (e: ActivityEntry) => (e.systemId ? names.get(e.studentId)?.get(e.systemId) : undefined),
+    [names],
+  );
 
   const query = useCallback((before: string | null) => {
     const pick = (k: keyof ActivityFilter) =>
       Array.from(new Set(activeFilters.flatMap((f) => (f[k] as string[] | undefined) || [])));
     return fetchActivityLog({
-      assessmentId, studentId, before, limit: PAGE,
+      assessmentId, studentId, systemId: studentId ? systemId : null, before, limit: PAGE,
       categories: pick("categories"), kinds: pick("kinds"), types: pick("types"),
     });
-  }, [assessmentId, studentId, activeFilters]);
+  }, [assessmentId, studentId, systemId, activeFilters]);
 
   const load = useCallback(async () => {
     const id = ++loadId.current;
@@ -84,6 +102,7 @@ export default function ActivityLogModal({
       if (id !== loadId.current) return;
       setEvents(page.events);
       setHasMore(page.hasMore);
+      if (page.systems) setSystems(page.systems);
     } catch (e) {
       if (id !== loadId.current) return;
       setError(e instanceof Error ? e.message : "Could not load the activity log");
@@ -122,12 +141,15 @@ export default function ActivityLogModal({
     const onEntry = (e: ActivityEntry) => {
       if (!e || !e.id) return;
       if (studentId && e.studentId !== studentId) return;
+      // A system seen for the first time is numbered next.
+      setSystems((prev) => withLiveSystem(prev, e));
+      if (studentId && systemId && e.systemId !== systemId) return;
       if (!passesFilters(e, activeFilters)) return;
       setEvents((prev) => (prev.some((p) => p.id === e.id) ? prev : [e, ...prev]));
     };
     socket.on("dashboard:activity", onEntry);
     return () => { socket?.off("dashboard:activity", onEntry); };
-  }, [open, studentId, activeFilters]);
+  }, [open, studentId, systemId, activeFilters]);
 
   useEffect(() => {
     if (!open) return;
@@ -148,9 +170,11 @@ export default function ActivityLogModal({
     return events.filter((e) => {
       const s = byId.get(e.studentId);
       const v = describeActivity(e, questions);
-      return [s?.studentName, s?.email, v.label, v.detail].some((t) => (t || "").toLowerCase().includes(term));
+      const sys = systemFor(e);
+      return [s?.studentName, s?.email, v.label, v.detail, sys ? e.ip || sys.ip : "", sys?.label]
+        .some((t) => (t || "").toLowerCase().includes(term));
     });
-  }, [events, search, byId, questions]);
+  }, [events, search, byId, questions, systemFor]);
 
   const groups = useMemo(() => {
     const out: { day: string; rows: ActivityEntry[] }[] = [];
@@ -171,6 +195,8 @@ export default function ActivityLogModal({
     return next;
   });
   const one = studentId ? byId.get(studentId) : undefined;
+  const oneSystems = studentId ? systems[studentId] || [] : [];
+  const oneNames = studentId ? names.get(studentId) : undefined;
 
   return (
     <div
@@ -235,6 +261,24 @@ export default function ActivityLogModal({
                 <option key={s.id} value={s.id}>{s.studentName || s.email || s.id}</option>
               ))}
             </select>
+            {oneSystems.length > 1 && (
+              <select
+                value={systemId || ""}
+                onChange={(e) => setSystemId(e.target.value || null)}
+                aria-label="System"
+                className="h-8 max-w-[260px] rounded-md border border-gray-200 bg-white px-2 text-[12px] text-gray-800 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
+              >
+                <option value="">All {oneSystems.length} systems</option>
+                {oneSystems.map((s, i) => {
+                  const n = oneNames?.get(s.id);
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {n ? systemText(n) : s.ip || `System ${i + 1}`}{s.label ? ` · ${s.label}` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
             <div className="relative min-w-[180px] flex-1">
               <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
@@ -306,6 +350,7 @@ export default function ActivityLogModal({
                   const Icon = v.icon;
                   const s = byId.get(e.studentId);
                   const name = s?.studentName || s?.email || "Student";
+                  const sys = systemFor(e);
                   return (
                     <li key={e.id} className="flex items-start gap-3 border-b border-gray-50 px-5 py-2.5 hover:bg-gray-50/70">
                       <time dateTime={e.at} className="w-[64px] shrink-0 pt-1 text-[11.5px] font-medium tabular-nums text-gray-500">
@@ -315,7 +360,10 @@ export default function ActivityLogModal({
                         <Icon size={14} strokeWidth={2.2} aria-hidden="true" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[12.5px] font-semibold text-gray-800">{v.label}</p>
+                        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] font-semibold text-gray-800">
+                          {v.label}
+                          {sys && <SystemTag system={sys} ip={e.ip} />}
+                        </p>
                         {v.detail && <p className="mt-0.5 break-words text-[11.5px] text-gray-500">{v.detail}</p>}
                       </div>
                       {!studentId && (

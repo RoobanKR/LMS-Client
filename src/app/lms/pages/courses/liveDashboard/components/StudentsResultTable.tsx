@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
-  Zap, CircleCheck, ArrowLeftRight, X, Lock, AlertTriangle, History,
+  Zap, CircleCheck, ArrowLeftRight, X, Lock, AlertTriangle, History, Monitor,
 } from "lucide-react";
 
 import type { StudentProgress } from "../types/liveDashboard.types";
@@ -19,8 +19,9 @@ import { resolveAvatarUrl, initialsOfName } from "@/lib/avatarUrl";
 import { searchesTrial } from "@/lib/trialParticipants";
 import { TrialBadge } from "@/components/TrialBadge";
 import { violationCounts, violationMeta, violationTotal } from "../utils/securityViolations";
-import { fetchActivityLog, type ActivityEntry } from "../api/activityLogApi";
-import { describeActivity, questionIndex } from "../utils/activityLog";
+import { fetchActivityLog, type ActivityEntry, type ActivitySystem } from "../api/activityLogApi";
+import { describeActivity, questionIndex, systemNames, type SystemName } from "../utils/activityLog";
+import SystemTag from "./SystemTag";
 import { findExercise } from "../utils/assessmentHeader";
 
 // ── Overview tab — the learner list ─────────────────────────────────────────
@@ -184,9 +185,14 @@ function securityFlashClass(s: StudentProgress, nowMs: number): string {
 }
 
 // The learner broke a security setting: a warning sign beside their name
-// (the row stays red until cleared). Hovering it shows what they did — the
-// counts by setting and their latest activity — with the way into their
-// Activity log, and Clear while it is still red.
+// (the row stays red until cleared). Hovering it shows the security side
+// only — the counts by setting and their latest security entries (tab
+// switches, fullscreen and the other settings' tries, offline / online; no
+// starts or submits, 18 Dec 2026) — with the way into their full Activity
+// log, and Clear while it is still red. A student who opened the test on
+// more than one system: "Used 2 systems" with their IP addresses, and each
+// entry's IP.
+const SECURITY_CATEGORIES = ["security", "connection"];
 function SecurityBadge({
   student, active, flashing, onClear, onOpenLog, assessmentId, questions,
 }: {
@@ -201,7 +207,13 @@ function SecurityBadge({
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const [recent, setRecent] = useState<{ at: number; rows: ActivityEntry[] } | null>(null);
+  const [recent, setRecent] = useState<{
+    at: number;
+    rows: ActivityEntry[];
+    /** The systems they used, first seen first; numbered only when two or more. */
+    used: ActivitySystem[];
+    names: Map<string, SystemName>;
+  } | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const hideTimer = useRef<number | null>(null);
 
@@ -221,11 +233,16 @@ function SecurityBadge({
       setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left - 12, window.innerWidth - width - 8)) });
     }
     setOpen(true);
-    // The latest few entries, read again after 15 s.
+    // The latest few security entries, read again after 15 s.
     if (!recent || Date.now() - recent.at > 15000) {
-      fetchActivityLog({ assessmentId, studentId: student.id, limit: 5 })
-        .then((page) => setRecent({ at: Date.now(), rows: page.events }))
-        .catch(() => setRecent({ at: Date.now(), rows: [] }));
+      fetchActivityLog({ assessmentId, studentId: student.id, categories: SECURITY_CATEGORIES, limit: 6 })
+        .then((page) => setRecent({
+          at: Date.now(),
+          rows: page.events,
+          used: page.systems?.[student.id] || [],
+          names: systemNames(page.systems).get(student.id) || new Map(),
+        }))
+        .catch(() => setRecent({ at: Date.now(), rows: [], used: [], names: new Map() }));
     }
   };
   useEffect(() => () => cancelHide(), []);
@@ -294,23 +311,46 @@ function SecurityBadge({
                 </li>
               );
             })}
+            {recent && recent.used.length > 1 && (
+              <li className="flex items-start gap-2 text-[12px] text-gray-700">
+                <Monitor size={13} className="mt-0.5 shrink-0 text-sky-600" />
+                <span>
+                  Used {recent.used.length} systems
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    {recent.used.map((s, i) => (
+                      <SystemTag
+                        key={s.id}
+                        system={recent.names.get(s.id) || { n: i + 1, label: s.label, ip: s.ip || "", shared: false }}
+                      />
+                    ))}
+                  </span>
+                </span>
+              </li>
+            )}
           </ul>
           <div className="border-t border-gray-100 px-3.5 py-2.5">
-            <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400">Latest activity</p>
+            <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400">Latest security activity</p>
             {!recent ? (
               <p className="text-[11.5px] text-gray-400">Loading…</p>
             ) : recent.rows.length === 0 ? (
-              <p className="text-[11.5px] text-gray-400">Nothing logged yet.</p>
+              <p className="text-[11.5px] text-gray-400">No security entries logged yet.</p>
             ) : (
               <ul className="space-y-1">
                 {recent.rows.map((e) => {
                   const v = describeActivity(e, questions);
+                  const sys = e.systemId ? recent.names.get(e.systemId) : undefined;
                   return (
-                    <li key={e.id} className="flex gap-2 text-[11.5px]">
+                    <li key={e.id} className="flex items-center gap-2 text-[11.5px]">
                       <time className="w-[52px] shrink-0 tabular-nums text-gray-400">
                         {new Date(e.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                       </time>
-                      <span className={`min-w-0 truncate ${v.tone === "red" ? "text-red-600" : "text-gray-700"}`} title={v.detail || v.label}>{v.label}</span>
+                      <span
+                        className={`min-w-0 truncate ${v.tone === "red" ? "text-red-600" : v.tone === "green" ? "text-emerald-600" : "text-gray-700"}`}
+                        title={v.detail ? `${v.label} — ${v.detail}` : v.label}
+                      >
+                        {v.label}{v.detail && e.type === "tab_returned" ? ` · ${v.detail.toLowerCase()}` : ""}
+                      </span>
+                      {sys && <SystemTag system={sys} ip={e.ip} className="ml-auto" />}
                     </li>
                   );
                 })}
