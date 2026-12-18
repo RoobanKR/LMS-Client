@@ -74,7 +74,17 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
       joinedRef.current = true;
     }
 
-    const onReconnect = () => emit("student:reconnected", { timestamp: Date.now() });
+    // Back after the socket dropped (network down and up): tell the server
+    // which test this is again, so it logs Back online and keeps watching.
+    // socket.io v4 fires "reconnect" on the manager, never on the socket, so
+    // a new "connect" after a "disconnect" is the sign (18 Dec 2026).
+    let dropped = false;
+    const onDrop = () => { dropped = true; };
+    const onReconnect = () => {
+      if (!dropped) return;
+      dropped = false;
+      emit("student:reconnected", { timestamp: Date.now() });
+    };
     const onUnload = () => emit("student:disconnected", { timestamp: Date.now() });
 
     const onTabSwitch = (e: Event) => {
@@ -104,14 +114,16 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
     // fullscreen, the page closed (YouDo/testActivityLog.ts).
     const stopWatch = watchTestPage(assessmentId);
 
-    socket.on("reconnect", onReconnect);
+    socket.on("disconnect", onDrop);
+    socket.on("connect", onReconnect);
     window.addEventListener("beforeunload", onUnload);
     window.addEventListener(ASSESSMENT_TAB_SWITCH_EVENT, onTabSwitch);
     window.addEventListener(ASSESSMENT_VIOLATION_EVENT, onViolation);
 
     return () => {
       stopWatch();
-      socket.off("reconnect", onReconnect);
+      socket.off("disconnect", onDrop);
+      socket.off("connect", onReconnect);
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener(ASSESSMENT_TAB_SWITCH_EVENT, onTabSwitch);
       window.removeEventListener(ASSESSMENT_VIOLATION_EVENT, onViolation);

@@ -417,7 +417,7 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       try {
         const resp = await jsonFetch<{ remainingSeconds?: number | null; attemptStatus?: AttemptStatus; terminationReason?: TerminationReason }>(HEARTBEAT, {
           method: "PATCH",
-          body: JSON.stringify({ exerciseId }),
+          body: JSON.stringify({ exerciseId, deviceId: getDeviceId() }),
         });
         if (stopped) return;
         setConnectionLost(false);
@@ -465,7 +465,8 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
           method: "PATCH",
           keepalive: true,
           headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-          body: JSON.stringify({ exerciseId }),
+          // leaving: the page is closing, not coming back from offline.
+          body: JSON.stringify({ exerciseId, deviceId: getDeviceId(), leaving: true }),
         }).catch(() => { /* best effort */ });
       } catch { /* best effort */ }
     };

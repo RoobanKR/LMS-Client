@@ -3,6 +3,7 @@
 import { API_BASE_URL } from "@/lib/http";
 import { getToken } from "@/lib/session";
 import { getDeviceId } from "@/lib/deviceId";
+import { onConnectionBack } from "./connectionPause";
 
 // ─── Test activity → the Live Dashboard's Activity log ─────────────────────
 // What only the test page knows: Start clicked, the network going off and
@@ -60,11 +61,20 @@ function writeQueue(list: Queued[]) {
 }
 
 let flushing = false;
+let flushAgain = false;
 let flushTimer: number | null = null;
+// After a send that did not get through: try again, 2 s, 4 s … up to 30 s,
+// until the entries are in. Without it an entry made as the network came
+// back waited for the next one (a tab switch) to go. 18 Dec 2026.
+const RETRY_FIRST_MS = 2000;
+const RETRY_MAX_MS = 30000;
+let retryMs = RETRY_FIRST_MS;
 
 /** Send what is waiting (at most 50 an assessment a call). */
 async function flush(keepalive = false): Promise<void> {
-  if (typeof window === "undefined" || flushing) return;
+  if (typeof window === "undefined") return;
+  // Asked while a send is under way: send again once it is done.
+  if (flushing) { flushAgain = true; return; }
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   const token = getToken();
   if (!token) return;
@@ -72,6 +82,7 @@ async function flush(keepalive = false): Promise<void> {
   if (!queue.length) return;
   flushing = true;
   let more = false;
+  let failed = false;
   try {
     const groups = new Map<string, Queued[]>();
     for (const e of queue) {
@@ -100,16 +111,22 @@ async function flush(keepalive = false): Promise<void> {
         // Refused for good (a bad entry): drop it rather than resend forever.
         if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 429)) {
           g.forEach((e) => sent.add(e.id));
-        }
-      } catch { /* offline or server down: sent next time */ }
+        } else failed = true;
+      } catch { failed = true; /* offline or server down: tried again soon */ }
     }
     if (sent.size) writeQueue(readQueue().filter((e) => !sent.has(e.id)));
     more = sent.size > 0 && readQueue().length > 0;
   } finally {
     flushing = false;
   }
+  if (keepalive) return;
+  if (flushAgain) { flushAgain = false; scheduleFlush(50); return; }
   // More waiting after a full batch went: carry on soon.
-  if (more && !keepalive) scheduleFlush(2000);
+  if (more) { retryMs = RETRY_FIRST_MS; scheduleFlush(2000); return; }
+  if (failed && readQueue().length) {
+    scheduleFlush(retryMs);
+    retryMs = Math.min(RETRY_MAX_MS, retryMs * 2);
+  } else retryMs = RETRY_FIRST_MS;
 }
 
 function scheduleFlush(ms = 400) {
@@ -190,6 +207,8 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
     logTestActivity(id, { type: "page_closed" }, { now: true });
   };
 
+  // The test's heartbeat got through again (connectionPause): send now.
+  const stopBack = onConnectionBack(() => { retryMs = RETRY_FIRST_MS; void flush(); });
   window.addEventListener("offline", onOffline);
   window.addEventListener("online", onOnline);
   document.addEventListener("visibilitychange", onVisible);
@@ -201,6 +220,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
   watching.set(id, {
     n: 1,
     stop: () => {
+      stopBack();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisible);
