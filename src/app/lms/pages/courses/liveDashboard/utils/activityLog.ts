@@ -103,6 +103,13 @@ export function describeActivity(e: ActivityEntry, questions: Map<string, { n: n
       return { label: "Network went off", detail: "Seen by the test page on this system. The timer is paused", tone: "red", icon: WifiOff };
     case "online":
       return { label: "Network back", detail: e.seconds != null ? `Offline for ${secs(e.seconds)}. The timer runs again` : "The network came back", tone: "green", icon: Wifi };
+    case "left_offline":
+      // Out of the test while it was offline, to fix the network (18 Dec 2026).
+      return {
+        label: "Went out of the test while offline",
+        detail: [e.seconds != null ? `Away ${secs(e.seconds)}` : "", e.detail, "Not counted as a tab switch"].filter(Boolean).join(" · "),
+        tone: "amber", icon: WifiOff,
+      };
     case "connection_lost":
       return { label: "Offline", detail: e.detail || "No signal from the test page", tone: "red", icon: WifiOff };
     case "connection_back":

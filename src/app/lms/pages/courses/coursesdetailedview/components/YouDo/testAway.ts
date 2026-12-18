@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { isConnectionLost } from "./connectionPause";
 
 // ─── Away from the test: another tab, or another app on top ─────────────────
 // A hidden page (another tab, the browser minimised) was the only tab switch
@@ -17,9 +18,23 @@ import { useSyncExternalStore } from "react";
 // Activity log notes the return (TEST_BACK_EVENT), and ConnectionStatusBanner
 // covers the test while away. A web page cannot stop Windows opening an app;
 // it can notice, cover the test and count it.
+//
+// While the test is offline (the "You are offline" cover, connectionPause)
+// the student may go out to fix the network: the Wi-Fi button on that cover
+// (openWifiSettings), Win+A, the settings. Such a time away is `offline`:
+// not a tab switch, but the Activity log notes it with how long.
 
 export type AwayHow = "tab" | "window";
-export interface TestAwayDetail { how: AwayHow; stamp: number }
+export interface TestAwayDetail {
+  how: AwayHow;
+  stamp: number;
+  /** It began while the test was offline: not counted. */
+  offline: boolean;
+  /** Just after the offline cover's Wi-Fi button. */
+  viaWifi: boolean;
+}
+/** TEST_BACK_EVENT's detail. */
+export interface TestBackDetail { how: AwayHow; offline: boolean; viaWifi: boolean; seconds: number }
 
 /** One time away. `back`: they are in the test again, and the cover waits
  *  for its button (dismissAway), so a click that brings the window back
@@ -30,6 +45,9 @@ export interface TestAway {
   /** The test was in fullscreen when they left: the button goes back into it. */
   fullscreen: boolean;
   back: boolean;
+  /** Began while the test was offline (to fix the network): not counted. */
+  offline: boolean;
+  viaWifi: boolean;
   /** The tab switches counted so far, and the limit (noteAwayCount). */
   count?: number;
   max?: number;
@@ -41,27 +59,62 @@ export const TEST_AWAY_EVENT = "lms:test-away";
 export const TEST_BACK_EVENT = "lms:test-back";
 
 const AWAY_GRACE_MS = 1000;
+/** Away within this long of the Wi-Fi button is "from the Wi-Fi button". */
+const WIFI_BUTTON_MS = 5000;
+/** Windows' own list of Wi-Fi networks (the taskbar's network panel). */
+const WIFI_LIST_URI = "ms-availablenetworks:";
 /** A file picker the page opened: its window is not "away" for this long. */
 const PICKER_MS = 3 * 60 * 1000;
 
 let away: TestAway | null = null;
+let wifiAt = 0;
+/** The test runs in fullscreen (useAssessmentSecurity): back means back into it. */
+let wantsFullscreen = false;
+export function setAwayWantsFullscreen(on: boolean) { wantsFullscreen = on; }
 const listeners = new Set<() => void>();
 const notify = () => { for (const fn of listeners) { try { fn(); } catch { /* its own problem */ } } };
 
-function goAway(how: AwayHow) {
+function goAway(how: AwayHow, at = Date.now()) {
   if (away && !away.back) return; // one time away, however it went on
-  away = { since: Date.now(), how, fullscreen: !!document.fullscreenElement, back: false };
+  const offline = isConnectionLost();
+  const viaWifi = offline && Date.now() - wifiAt < WIFI_BUTTON_MS;
+  away = {
+    since: at, how, fullscreen: wantsFullscreen || !!document.fullscreenElement, back: false, offline, viaWifi,
+  };
   notify();
-  const detail: TestAwayDetail = { how, stamp: performance.now() };
+  const detail: TestAwayDetail = { how, stamp: performance.now(), offline, viaWifi };
   window.dispatchEvent(new CustomEvent(TEST_AWAY_EVENT, { detail }));
 }
 
 function comeBack() {
   if (!away || away.back) return;
-  away = { ...away, back: true };
+  const was = away;
+  // Out only to fix the network, and still in fullscreen (or none needed):
+  // nothing to come back through.
+  const plain = was.offline && (!was.fullscreen || !!document.fullscreenElement);
+  away = plain ? null : { ...was, back: true };
   notify();
-  window.dispatchEvent(new CustomEvent(TEST_BACK_EVENT));
+  const detail: TestBackDetail = {
+    how: was.how, offline: was.offline, viaWifi: was.viaWifi, seconds: Math.round((Date.now() - was.since) / 1000),
+  };
+  window.dispatchEvent(new CustomEvent(TEST_BACK_EVENT, { detail }));
 }
+
+/** Windows' Wi-Fi list, for the offline cover's button. Opened from a frame
+ *  of its own, so the test page sees no "leaving the page" (which would tell
+ *  the server the student left once the connection is back). */
+export function openWifiSettings() {
+  wifiAt = Date.now();
+  const frame = document.createElement("iframe");
+  frame.style.display = "none";
+  frame.setAttribute("aria-hidden", "true");
+  document.body.appendChild(frame);
+  try { frame.src = WIFI_LIST_URI; } catch { /* the browser refused */ }
+  window.setTimeout(() => frame.remove(), 3000);
+}
+
+/** The Wi-Fi button is for Windows (the list is Windows' own). */
+export const canOpenWifiList = () => typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
 /** The tab-switch count this time away came to (useAssessmentSecurity). */
 export function noteAwayCount(count: number, max: number) {
@@ -76,7 +129,7 @@ export function dismissAway() {
   if (!was || !was.back) return;
   away = null;
   notify();
-  if (was.fullscreen && !document.fullscreenElement) {
+  if ((was.fullscreen || wantsFullscreen) && !document.fullscreenElement) {
     document.documentElement.requestFullscreen?.().catch(() => {});
   }
 }
@@ -129,7 +182,7 @@ function attach(): () => void {
     if (!hadFocus || !elsewhere()) { lostAt = null; return; }
     // A moment's grace: focus moving into a preview frame, a picker opening.
     lostAt ??= Date.now();
-    if (Date.now() - lostAt >= AWAY_GRACE_MS) goAway("window");
+    if (Date.now() - lostAt >= AWAY_GRACE_MS) goAway("window", lostAt);
   };
 
   const onVisibility = () => check();

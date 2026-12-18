@@ -4,7 +4,7 @@ import { API_BASE_URL } from "@/lib/http";
 import { getToken } from "@/lib/session";
 import { getDeviceId } from "@/lib/deviceId";
 import { onConnectionBack } from "./connectionPause";
-import { TEST_BACK_EVENT } from "./testAway";
+import { TEST_BACK_EVENT, type TestBackDetail } from "./testAway";
 
 // ─── Test activity → the Live Dashboard's Activity log ─────────────────────
 // What only the test page knows: Start clicked, the network going off and
@@ -21,7 +21,9 @@ import { TEST_BACK_EVENT } from "./testAway";
 
 export type TestActivityType =
   | "start_clicked" | "start_confirmed" | "run_code" | "page_closed"
-  | "tab_returned" | "fullscreen_entered" | "offline" | "online";
+  | "tab_returned" | "fullscreen_entered" | "offline" | "online"
+  // Out of the test while it was offline, to fix the network: not a tab switch.
+  | "left_offline";
 
 export interface TestActivity {
   type: TestActivityType;
@@ -202,6 +204,12 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
     leftAt.delete(id);
     logTestActivity(id, { type: "tab_returned", kind: "tabSwitch", seconds: Math.round((Date.now() - at) / 1000) });
   };
+  // Back from fixing the network while the test was offline (not counted).
+  const onBackOffline = (e: Event) => {
+    const b = (e as CustomEvent<TestBackDetail>).detail;
+    if (!b || !b.offline) return;
+    logTestActivity(id, { type: "left_offline", seconds: b.seconds, detail: b.viaWifi ? "From the Wi-Fi button" : "" });
+  };
   const onFullscreen = () => {
     if (document.fullscreenElement) logTestActivity(id, { type: "fullscreen_entered", kind: "fullscreenExit" });
   };
@@ -216,6 +224,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
   window.addEventListener("online", onOnline);
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener(TEST_BACK_EVENT, onVisible);
+  window.addEventListener(TEST_BACK_EVENT, onBackOffline);
   document.addEventListener("fullscreenchange", onFullscreen);
   window.addEventListener("pagehide", onHide);
   // Anything left from before (a page closed while offline).
@@ -229,6 +238,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(TEST_BACK_EVENT, onVisible);
+      window.removeEventListener(TEST_BACK_EVENT, onBackOffline);
       document.removeEventListener("fullscreenchange", onFullscreen);
       window.removeEventListener("pagehide", onHide);
     },

@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useCallback } from 'react';
 import { isConnectionLost } from './connectionPause';
-import { startAwayWatch, noteAwayCount, TEST_AWAY_EVENT, type AwayHow, type TestAwayDetail } from './testAway';
+import {
+  startAwayWatch, noteAwayCount, setAwayWantsFullscreen, TEST_AWAY_EVENT, type AwayHow, type TestAwayDetail,
+} from './testAway';
 
 // ─── Testing/dev kill-switch ──────────────────────────────────────────────────
 // When NEXT_PUBLIC_DISABLE_ASSESSMENT_LOCK is 'true' (or '1'), proctoring
@@ -395,6 +397,7 @@ export function useAssessmentSecurity({
       }
     };
     requestFs();
+    setAwayWantsFullscreen(true);
     const stopWatching = watchPageFullscreenExit();
     // In fullscreen, Keyboard Lock gives the test the keys Windows would take:
     // the Windows key, Alt+Tab, Esc (held to leave). HTTPS only; Ctrl+Alt+Del
@@ -405,7 +408,9 @@ export function useAssessmentSecurity({
 
     const onChange = (e: Event) => {
       if (!document.fullscreenElement) {
-        if (Date.now() - pageFsExitAt > PAGE_FS_EXIT_MS) {
+        // Offline, fixing the network (the Wi-Fi list, the settings): not
+        // counted, as leaving the test isn't then (testAway.ts).
+        if (Date.now() - pageFsExitAt > PAGE_FS_EXIT_MS && !isConnectionLost()) {
           reportAssessmentViolation({ type: 'fullscreenExit', stamp: e.timeStamp });
         }
         setTimeout(requestFs, 800);
@@ -414,6 +419,7 @@ export function useAssessmentSecurity({
     document.addEventListener('fullscreenchange', onChange);
     return () => {
       document.removeEventListener('fullscreenchange', onChange);
+      setAwayWantsFullscreen(false);
       stopWatching();
       try { kb?.unlock?.(); } catch { /* not locked */ }
       // Exit fullscreen when assessment ends
@@ -433,6 +439,9 @@ export function useAssessmentSecurity({
     const stopAway = startAwayWatch();
     const handler = (e: Event) => {
       const away = (e as CustomEvent<TestAwayDetail>).detail;
+      // Out to fix the network while the test is offline: not a switch (the
+      // Activity log notes it, testActivityLog.ts).
+      if (away?.offline) return;
       tabCountRef.current += 1;
       noteAwayCount(tabCountRef.current, max);
       onTabSwitchRef.current?.(tabCountRef.current, max);

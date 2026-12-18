@@ -1956,7 +1956,8 @@ console.log('Project utilities available at window.projectUtils');`,
     if (!hasStarted || isTerminated || isLocked || !isAssessmentMode) return;
 
     const handleVisibility = () => {
-      if (document.hidden) {
+      // Offline, fixing the network: not a switch (YouDo/testAway.ts).
+      if (document.hidden && !isConnectionLost()) {
         setTabSwitchCount(c => {
           const newCount = c + 1;
 

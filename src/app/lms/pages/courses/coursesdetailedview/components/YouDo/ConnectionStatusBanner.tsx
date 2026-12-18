@@ -23,11 +23,11 @@
 // fixed at top so the exam layout doesn't reshuffle when the banner appears.
 
 import React, { useEffect, useState } from "react";
-import { CloudOff, Loader2, CheckCircle2, WifiOff, EyeOff } from "lucide-react";
+import { CloudOff, Loader2, CheckCircle2, WifiOff, EyeOff, Wifi } from "lucide-react";
 import { NetStatus } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/useAttemptSession";
 import SessionExpiredDialog from "./SessionExpiredDialog";
 import { useConnectionLostSince } from "./connectionPause";
-import { useTestAway, dismissAway, type TestAway } from "./testAway";
+import { useTestAway, dismissAway, openWifiSettings, canOpenWifiList, type TestAway } from "./testAway";
 
 const awayClock = (seconds: number) => {
   const s = Math.max(0, Math.floor(seconds));
@@ -37,6 +37,8 @@ const awayClock = (seconds: number) => {
 
 // The connection is lost: the timer stands still, so the test is covered
 // until it is back (answers already typed stay as they are underneath).
+// Its Wi-Fi button opens Windows' Wi-Fi list; going out of the test to fix
+// the network while this is up is not a tab switch (testAway.ts).
 function OfflineCover({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -78,6 +80,26 @@ function OfflineCover({ since }: { since: number }) {
           <span>Offline since {at} · {awayClock((now - since) / 1000)}</span>
         </div>
         <p style={{ margin: "10px 0 0", fontSize: 11.5, color: "#6b7280" }}>Trying to reconnect…</p>
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid #e5e7eb" }}>
+          {canOpenWifiList() && (
+            <button
+              type="button"
+              onClick={openWifiSettings}
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 10,
+                border: "none", background: "#0f766e", color: "#fff", fontSize: 13.5, fontWeight: 700, cursor: "pointer",
+              }}
+            >
+              <Wifi size={16} /> Wi-Fi settings
+            </button>
+          )}
+          <p style={{ margin: "10px 0 0", fontSize: 12, lineHeight: 1.5, color: "#4b5563" }}>
+            {canOpenWifiList()
+              ? <>Pick your network and connect (or press <b>Windows key + A</b>). If the browser asks “Open Settings?”, choose Open. </>
+              : <>Connect to your network from your system&apos;s network settings. </>}
+            Going out of the test to fix the network while this screen is up is <b>not counted</b> as a tab switch.
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -112,14 +134,20 @@ function AwayCover({ away }: { away: TestAway }) {
           <EyeOff size={26} />
         </div>
         <h2 id="away-cover-title" style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#111827" }}>
-          You left the test
+          {away.offline ? "Welcome back" : "You left the test"}
         </h2>
         <p style={{ margin: "8px 0 0", fontSize: 13.5, lineHeight: 1.5, color: "#374151" }}>
-          {byWindow
+          {away.offline ? (
+            <>You went out of the test while it was offline, to fix the network. This is <b>not counted</b> as a tab switch.</>
+          ) : byWindow
             ? "Another window came in front of the test (the Start menu, Notepad or another app)."
             : "You switched to another tab or window."}
-          {" "}The test stays hidden until you come back, and the timer keeps running.
-          Leaving the test counts as a tab switch and your trainer is told.
+          {!away.offline && (
+            <>
+              {" "}The test stays hidden until you come back, and the timer keeps running.
+              Leaving the test counts as a tab switch and your trainer is told.
+            </>
+          )}
         </p>
         {counted && (
           <div style={{
