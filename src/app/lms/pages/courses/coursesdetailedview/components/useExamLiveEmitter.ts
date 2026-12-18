@@ -5,6 +5,7 @@ import {
   ASSESSMENT_LOCK_DISABLED, ASSESSMENT_TAB_SWITCH_EVENT, ASSESSMENT_VIOLATION_EVENT,
   type AssessmentTabSwitchDetail, type AssessmentViolationDetail, type AssessmentViolationType,
 } from "./YouDo/useAssessmentSecurity";
+import { noteTabLeft, watchTestPage } from "./YouDo/testActivityLog";
 
 // The last tab switch sent, by its browser-event time: a page that mounts
 // this hook (or the security hook) twice still sends each switch once.
@@ -78,6 +79,8 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
       const d = (e as CustomEvent<AssessmentTabSwitchDetail>).detail;
       if (!d || d.stamp === lastTabSwitchStamp) return;
       lastTabSwitchStamp = d.stamp;
+      // The Activity log notes when they come back (testActivityLog).
+      noteTabLeft(assessmentId);
       // lockDisabled: test mode — the server then counts the switch but
       // doesn't end the attempt at the limit (Server utils/attemptSecurityEnd.js).
       emit("student:tab_switch", { count: d.count, max: d.max, timestamp: Date.now(), lockDisabled: ASSESSMENT_LOCK_DISABLED });
@@ -95,12 +98,17 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
       });
     };
 
+    // The Activity log's own watch: network off / on, back in the tab or in
+    // fullscreen, the page closed (YouDo/testActivityLog.ts).
+    const stopWatch = watchTestPage(assessmentId);
+
     socket.on("reconnect", onReconnect);
     window.addEventListener("beforeunload", onUnload);
     window.addEventListener(ASSESSMENT_TAB_SWITCH_EVENT, onTabSwitch);
     window.addEventListener(ASSESSMENT_VIOLATION_EVENT, onViolation);
 
     return () => {
+      stopWatch();
       socket.off("reconnect", onReconnect);
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener(ASSESSMENT_TAB_SWITCH_EVENT, onTabSwitch);

@@ -51,6 +51,7 @@ import ResumeGate from "./ResumeGate";
 import TestMessageBell from "./TestMessageBell";
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
 import type { MockExercise } from "./mockTest";
+import { logTestActivity } from "./testActivityLog";
 
 const FONT = "'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
 const TIME_UP = "Time limit reached";
@@ -599,8 +600,14 @@ export default function MockMultiFileTest({
   const onAnswerSaved = useCallback((qid: string) => {
     try { liveRef.current.answerSaved(qid); } catch { /* ignore */ }
   }, []);
+  // Run code / Run tests: the Live Dashboard's Activity log.
+  const onRun = useCallback((what: "code" | "tests", qid: string | null) => {
+    logTestActivity(exerciseId, {
+      type: "run_code", detail: what === "tests" ? "Ran the tests" : "Ran the code", ...(qid ? { questionId: qid } : {}),
+    }, { courseId });
+  }, [exerciseId, courseId]);
   const examHooks: MultiFileExamHooks = {
-    headerSlot, registerFinalSubmit, onQuestionChange, onAnswerSaved,
+    headerSlot, registerFinalSubmit, onQuestionChange, onAnswerSaved, onRun,
     initialQuestionId: attempt.resumeQuestionId,
     localBackupKey: codeKey || undefined,
   };

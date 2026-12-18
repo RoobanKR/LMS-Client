@@ -30,6 +30,7 @@ import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLa
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
 import { resumeDeadlineMs, studentCloseMs, timeLeftLabel, useOpenAttempts, whenLabel, type OpenAttempt } from "./YouDo/resumeWindow"
+import { logTestActivity } from "./YouDo/testActivityLog"
 
 // ─── Interfaces ────────────────────────────────────────────────────────────────
 
@@ -1466,7 +1467,11 @@ export default function Assessments({
   // "Start Test" button routes on to the real youdo/* test page.
   // `target` — a tab already opened inside the click (Retest opens it before
   // its network call, so the browser's popup blocker allows it).
-  const openInstructionsTab = (exercise: Exercise, target?: Window | null) => {
+  const openInstructionsTab = (exercise: Exercise, target?: Window | null, how?: string) => {
+    // The Live Dashboard's Activity log: Start Assessment (or Retest) clicked.
+    logTestActivity(String(exercise._id), { type: 'start_clicked', ...(how ? { detail: how } : {}) }, {
+      courseId: courseId != null ? String(courseId) : null,
+    })
     const qs = Array.isArray((exercise as any).questions) ? (exercise as any).questions : []
     const payload = {
       exercise: { ...exercise, questions: qs },
@@ -1512,7 +1517,7 @@ export default function Assessments({
     // `attempt_active`: an attempt is still running — just continue it.
     if (res.success || res.code === 'attempt_active') {
       onSectionSubmit?.()   // refetch answers so this row shows the fresh attempt
-      openInstructionsTab(exercise, tab)
+      openInstructionsTab(exercise, tab, 'Retest')
       return
     }
     try { tab?.close() } catch { /* ignore */ }

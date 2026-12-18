@@ -602,6 +602,10 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
         body: JSON.stringify({
           exerciseId: a.exerciseId,
           terminationReason: submitOpts?.submitType === "AUTO" ? "timer" : "submit",
+          // What ended it on its own, for the Live Dashboard's Activity log.
+          ...(submitOpts?.submitType === "AUTO" && submitOpts.autoSubmitReason
+            ? { autoReason: submitOpts.autoSubmitReason }
+            : {}),
         }),
       });
       setAttempt(resp.attempt);

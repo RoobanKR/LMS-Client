@@ -1,0 +1,211 @@
+"use client";
+
+import { API_BASE_URL } from "@/lib/http";
+import { getToken } from "@/lib/session";
+
+// ─── Test activity → the Live Dashboard's Activity log ─────────────────────
+// What only the test page knows: Start clicked, the network going off and
+// back on, back in the test tab or in fullscreen, the page closed. The server
+// records the rest itself (test started or reopened, instructions ticked,
+// question submitted, finished, tab switches, security tries, lost
+// connection — Server utils/assessmentActivityLog.js).
+//
+// Entries wait in this browser's storage until the server has them: one made
+// while offline is sent once the network is back, with the time it happened.
+// Logging never throws and never holds up the test.
+
+export type TestActivityType =
+  | "start_clicked" | "start_confirmed" | "run_code" | "page_closed"
+  | "tab_returned" | "fullscreen_entered" | "offline" | "online";
+
+export interface TestActivity {
+  type: TestActivityType;
+  kind?: string;
+  detail?: string;
+  questionId?: string;
+  count?: number;
+  seconds?: number;
+}
+
+type Queued = TestActivity & { id: string; at: number; assessmentId: string; courseId?: string };
+
+const KEY = "lms:test-activity:v1";
+const MAX_QUEUED = 300;
+const BATCH = 50;
+const ENDPOINT = "/api/assessment/activity-log";
+
+const newId = () =>
+  typeof globalThis.crypto?.randomUUID === "function"
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+function readQueue(): Queued[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((e) => e && e.id && e.type && e.assessmentId) : [];
+  } catch {
+    return [];
+  }
+}
+function writeQueue(list: Queued[]) {
+  try {
+    if (list.length) window.localStorage.setItem(KEY, JSON.stringify(list.slice(-MAX_QUEUED)));
+    else window.localStorage.removeItem(KEY);
+  } catch { /* full or private mode: the entries are lost, the test goes on */ }
+}
+
+let flushing = false;
+let flushTimer: number | null = null;
+
+/** Send what is waiting (at most 50 an assessment a call). */
+async function flush(keepalive = false): Promise<void> {
+  if (typeof window === "undefined" || flushing) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  const token = getToken();
+  if (!token) return;
+  const queue = readQueue();
+  if (!queue.length) return;
+  flushing = true;
+  let more = false;
+  try {
+    const groups = new Map<string, Queued[]>();
+    for (const e of queue) {
+      const k = `${e.assessmentId}|${e.courseId || ""}`;
+      const g = groups.get(k) || [];
+      if (g.length < BATCH) g.push(e);
+      groups.set(k, g);
+    }
+    const sent = new Set<string>();
+    for (const g of groups.values()) {
+      try {
+        const res = await fetch(`${API_BASE_URL}${ENDPOINT}`, {
+          method: "POST",
+          keepalive,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            assessmentId: g[0].assessmentId,
+            courseId: g[0].courseId,
+            sentAt: Date.now(),
+            events: g.map((e) => ({
+              id: e.id, at: e.at, type: e.type, kind: e.kind, detail: e.detail,
+              questionId: e.questionId, count: e.count, seconds: e.seconds,
+            })),
+          }),
+        });
+        // Refused for good (a bad entry): drop it rather than resend forever.
+        if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 429)) {
+          g.forEach((e) => sent.add(e.id));
+        }
+      } catch { /* offline or server down: sent next time */ }
+    }
+    if (sent.size) writeQueue(readQueue().filter((e) => !sent.has(e.id)));
+    more = sent.size > 0 && readQueue().length > 0;
+  } finally {
+    flushing = false;
+  }
+  // More waiting after a full batch went: carry on soon.
+  if (more && !keepalive) scheduleFlush(2000);
+}
+
+function scheduleFlush(ms = 400) {
+  if (typeof window === "undefined") return;
+  if (flushTimer != null) window.clearTimeout(flushTimer);
+  flushTimer = window.setTimeout(() => { flushTimer = null; void flush(); }, ms);
+}
+
+/**
+ * Note something the student did in test `assessmentId`. `now`: send at once
+ * with keepalive (the page is going away).
+ */
+export function logTestActivity(
+  assessmentId: string | null | undefined,
+  entry: TestActivity,
+  opts: { courseId?: string | null; now?: boolean } = {},
+): void {
+  if (typeof window === "undefined" || !assessmentId) return;
+  try {
+    const q = readQueue();
+    q.push({
+      ...entry,
+      ...(entry.detail ? { detail: String(entry.detail).slice(0, 300) } : {}),
+      id: newId(),
+      at: Date.now(),
+      assessmentId: String(assessmentId),
+      ...(opts.courseId ? { courseId: String(opts.courseId) } : {}),
+    });
+    writeQueue(q);
+    if (opts.now) void flush(true);
+    else scheduleFlush();
+  } catch { /* never in the test's way */ }
+}
+
+// ── The test page's own watch ───────────────────────────────────────────────
+// Network off / on, back in the tab after a counted switch, back in
+// fullscreen, the page closed. Once per assessment however many components
+// of the page ask (useExamLiveEmitter mounts it).
+const watching = new Map<string, { n: number; stop: () => void }>();
+
+/** Mark that a counted tab switch just happened (the page left the tab). */
+const leftAt = new Map<string, number>();
+export function noteTabLeft(assessmentId: string) {
+  leftAt.set(assessmentId, Date.now());
+}
+
+export function watchTestPage(assessmentId: string | null | undefined): () => void {
+  if (typeof window === "undefined" || !assessmentId) return () => {};
+  const id = String(assessmentId);
+  const have = watching.get(id);
+  if (have) {
+    have.n += 1;
+    return () => release(id);
+  }
+
+  const onOffline = () => logTestActivity(id, { type: "offline" });
+  const onOnline = () => { logTestActivity(id, { type: "online" }); void flush(); };
+  const onVisible = () => {
+    if (document.hidden) return;
+    const at = leftAt.get(id);
+    if (at == null) return;
+    leftAt.delete(id);
+    logTestActivity(id, { type: "tab_returned", kind: "tabSwitch", seconds: Math.round((Date.now() - at) / 1000) });
+  };
+  const onFullscreen = () => {
+    if (document.fullscreenElement) logTestActivity(id, { type: "fullscreen_entered", kind: "fullscreenExit" });
+  };
+  const onHide = (e: PageTransitionEvent) => {
+    if (e.persisted) return; // into the back-forward cache, not closed
+    logTestActivity(id, { type: "page_closed" }, { now: true });
+  };
+
+  window.addEventListener("offline", onOffline);
+  window.addEventListener("online", onOnline);
+  document.addEventListener("visibilitychange", onVisible);
+  document.addEventListener("fullscreenchange", onFullscreen);
+  window.addEventListener("pagehide", onHide);
+  // Anything left from before (a page closed while offline).
+  scheduleFlush(1000);
+
+  watching.set(id, {
+    n: 1,
+    stop: () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("fullscreenchange", onFullscreen);
+      window.removeEventListener("pagehide", onHide);
+    },
+  });
+  return () => release(id);
+}
+
+function release(id: string) {
+  const w = watching.get(id);
+  if (!w) return;
+  w.n -= 1;
+  if (w.n > 0) return;
+  w.stop();
+  watching.delete(id);
+  leftAt.delete(id);
+}

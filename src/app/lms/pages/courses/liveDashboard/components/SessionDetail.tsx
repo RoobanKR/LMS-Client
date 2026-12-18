@@ -15,6 +15,7 @@ import {
   FlaskConical,
   ClipboardList,
   Loader2,
+  History,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useSectionHref } from "@/lib/sectionRoute";
@@ -24,6 +25,7 @@ import { UnlockModal, type UnlockTarget } from "@/app/lms/pages/courses/manageUs
 import { BULK_BAR_BTN, BULK_BAR_BTN_DANGER } from "@/app/lms/pages/usermanagement/components/userManagement.constants";
 
 import AssessmentReportHeader from "./AssessmentReportHeader";
+import ActivityLogModal from "./ActivityLogModal";
 import StudentsResultTable from "./StudentsResultTable";
 import MessageStudentModal from "./MessageStudentModal";
 import LearnerDetailModal from "./LearnerDetailModal";
@@ -264,6 +266,8 @@ export default function SessionDetail() {
   // Row ⋮ ▸ Unlock Assessment, or a Pending request's Unlock in the Request
   // List, opens the same Unlock dialog (manageUsers/RetestControls).
   const [requestsOpen, setRequestsOpen] = useState(false);
+  // The Activity log: every student (top corner) or one (row ⋮, warning sign).
+  const [activityLog, setActivityLog] = useState<{ studentId: string | null } | null>(null);
   const [unlockTarget, setUnlockTarget] = useState<UnlockTarget | null>(null);
   // The selection bar's Unlock: every learner in it, one retest window.
   const [unlockGroup, setUnlockGroup] = useState<StudentProgress[] | null>(null);
@@ -889,7 +893,16 @@ export default function SessionDetail() {
         </nav>
         {/* Share + kebab removed — trainer feedback: the header should not
             carry extra actions; the assessment header + report modal cover
-            everything they need. */}
+            everything they need. The one action here is the Activity log. */}
+        <button
+          type="button"
+          onClick={() => setActivityLog({ studentId: null })}
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-violet-200 bg-white px-3 text-[12px] font-semibold text-violet-700 transition-colors hover:border-violet-300 hover:bg-violet-50"
+          title="Everything the students did in this test: start, submits, tab switches, security, offline / online"
+        >
+          <History size={14} aria-hidden="true" />
+          <span className="hidden sm:inline">Activity log</span>
+        </button>
       </div>
 
       <div className="px-3 sm:px-5 pt-2 pb-6 flex flex-col gap-3">
@@ -945,6 +958,7 @@ export default function SessionDetail() {
             onSendMessage={openSendMessage}
             onRerunStudent={canRerun ? ((student) => setRerunAsk(student)) : undefined}
             onUnlock={canUnlock ? ((student) => setUnlockTarget({ studentId: student.id, name: student.studentName })) : undefined}
+            onOpenActivityLog={(student) => setActivityLog({ studentId: student.id })}
             selectedIds={selectedIds}
             onSelectedIdsChange={setSelectedIds}
             renderBulkActions={renderBulkActions}
@@ -1076,6 +1090,16 @@ export default function SessionDetail() {
 
       {/* Request List + Unlock — Manage Users' own, opened from the toolbar
           and the row ⋮ menu. Unlock sits above the Request List. */}
+      <ActivityLogModal
+        open={!!activityLog}
+        onClose={() => setActivityLog(null)}
+        assessmentId={assessmentId}
+        assessmentName={assessmentName || "Session"}
+        exercise={exercise}
+        students={studentsWithMarks}
+        studentId={activityLog?.studentId ?? null}
+      />
+
       <RequestListModal
         open={requestsOpen}
         assessmentName={assessmentName || "Session"}

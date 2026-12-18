@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
-  Zap, CircleCheck, ArrowLeftRight, ShieldAlert, X, Lock,
+  Zap, CircleCheck, ArrowLeftRight, X, Lock, AlertTriangle, History,
 } from "lucide-react";
 
 import type { StudentProgress } from "../types/liveDashboard.types";
@@ -19,6 +19,9 @@ import { resolveAvatarUrl, initialsOfName } from "@/lib/avatarUrl";
 import { searchesTrial } from "@/lib/trialParticipants";
 import { TrialBadge } from "@/components/TrialBadge";
 import { violationCounts, violationMeta, violationTotal } from "../utils/securityViolations";
+import { fetchActivityLog, type ActivityEntry } from "../api/activityLogApi";
+import { describeActivity, questionIndex } from "../utils/activityLog";
+import { findExercise } from "../utils/assessmentHeader";
 
 // ── Overview tab — the learner list ─────────────────────────────────────────
 //
@@ -69,6 +72,9 @@ export interface StudentsResultTableProps {
    *  who missed the test gets their own window), so a Not Started row shows
    *  the kebab with this item alone. */
   onUnlock?: (student: StudentProgress) => void;
+  /** Kebab entry #7 and the warning sign's card — this learner's entries in
+   *  the Activity log. */
+  onOpenActivityLog?: (student: StudentProgress) => void;
   search?: string;
   statusFilter?: string;
   /** "all" | "present" | "absent" — see utils/attendance.ts. */
@@ -177,72 +183,166 @@ function securityFlashClass(s: StudentProgress, nowMs: number): string {
   return ((s.tabSwitchCount || 0) + violationTotal(s)) % 2 ? "ld-tab-flash-a" : "ld-tab-flash-b";
 }
 
+// The learner broke a security setting: a warning sign beside their name
+// (the row stays red until cleared). Hovering it shows what they did — the
+// counts by setting and their latest activity — with the way into their
+// Activity log, and Clear while it is still red.
 function SecurityBadge({
-  student, active, flashing, onClear,
+  student, active, flashing, onClear, onOpenLog, assessmentId, questions,
 }: {
   student: StudentProgress;
-  /** Not cleared yet: red, with the ✕ that clears it. Else quiet counts. */
+  /** Not cleared yet: red, with Clear in the card. Else a quiet amber sign. */
   active: boolean;
   flashing: boolean;
   onClear: () => void;
+  onOpenLog?: () => void;
+  assessmentId: string;
+  questions: Map<string, { n: number; title: string }>;
 }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [recent, setRecent] = useState<{ at: number; rows: ActivityEntry[] } | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const hideTimer = useRef<number | null>(null);
+
   const tabs = student.tabSwitchCount || 0;
   const kinds = violationCounts(student);
   const other = kinds.reduce((n, k) => n + k.count, 0);
-  if (tabs <= 0 && other <= 0) return null;
   const limit = student.tabSwitchLimit && student.tabSwitchLimit > 0 ? student.tabSwitchLimit : null;
   const reached = tabs > 0 && limit != null && tabs >= limit;
-  // Tab switches as "2/3", the other settings' tries together; the tooltip
-  // lists them by kind.
-  const lines: string[] = [];
-  if (tabs > 0) lines.push(`Left the test tab ${tabs} ${tabs === 1 ? "time" : "times"}${limit != null ? ` (${limit} allowed)` : ""}`);
-  for (const k of kinds) lines.push(`${violationMeta(k.type).short}: ${k.count}`);
-  const title = lines.join("\n");
-  const counts = (
+
+  const cancelHide = () => { if (hideTimer.current != null) { window.clearTimeout(hideTimer.current); hideTimer.current = null; } };
+  const hide = () => { cancelHide(); hideTimer.current = window.setTimeout(() => setOpen(false), 160); };
+  const show = () => {
+    cancelHide();
+    const r = btnRef.current?.getBoundingClientRect();
+    if (r) {
+      const width = 320;
+      setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left - 12, window.innerWidth - width - 8)) });
+    }
+    setOpen(true);
+    // The latest few entries, read again after 15 s.
+    if (!recent || Date.now() - recent.at > 15000) {
+      fetchActivityLog({ assessmentId, studentId: student.id, limit: 5 })
+        .then((page) => setRecent({ at: Date.now(), rows: page.events }))
+        .catch(() => setRecent({ at: Date.now(), rows: [] }));
+    }
+  };
+  useEffect(() => () => cancelHide(), []);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
+  }, [open]);
+
+  if (tabs <= 0 && other <= 0) return null;
+
+  const lines: { key: string; icon: React.ComponentType<{ size?: number; className?: string }>; text: string }[] = [];
+  if (tabs > 0) {
+    lines.push({
+      key: "tab", icon: ArrowLeftRight,
+      text: `Left the test tab ${tabs} ${tabs === 1 ? "time" : "times"}${limit != null ? ` (${limit} allowed)` : ""}`,
+    });
+  }
+  for (const k of kinds) {
+    const meta = violationMeta(k.type);
+    lines.push({ key: k.type, icon: meta.icon, text: `${meta.short}: ${k.count} ${k.count === 1 ? "time" : "times"}` });
+  }
+  const label = `Security: ${lines.map((l) => l.text).join("; ")}`;
+
+  return (
     <>
-      {tabs > 0 && (
-        <span className="inline-flex items-center gap-1">
-          <ArrowLeftRight size={10} strokeWidth={2.5} aria-hidden="true" />
-          {limit != null ? `${tabs}/${limit}` : `${tabs}×`}
-        </span>
-      )}
-      {other > 0 && (
-        <span className="inline-flex items-center gap-1">
-          <ShieldAlert size={10} strokeWidth={2.5} aria-hidden="true" />
-          {other}
-        </span>
+      <button
+        ref={btnRef}
+        type="button"
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        onClick={(e) => { e.stopPropagation(); if (open) setOpen(false); else show(); }}
+        aria-label={label}
+        aria-expanded={open}
+        className={`inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full transition-colors ${active
+          ? reached ? "bg-red-600 text-white" : "bg-red-100 text-red-600 ring-1 ring-inset ring-red-300"
+          : "text-amber-500 hover:bg-amber-50"} ${flashing ? "animate-pulse" : ""}`}
+      >
+        <AlertTriangle size={12} strokeWidth={2.5} aria-hidden="true" />
+      </button>
+      {open && pos && typeof document !== "undefined" && createPortal(
+        <div
+          role="tooltip"
+          onMouseEnter={cancelHide}
+          onMouseLeave={hide}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-[930] w-[320px] overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-xl"
+          style={{ top: pos.top, left: pos.left }}
+        >
+          <div className={`flex items-center gap-2 px-3.5 py-2.5 ${active ? "bg-red-50" : "bg-amber-50"}`}>
+            <AlertTriangle size={14} className={active ? "text-red-600" : "text-amber-600"} aria-hidden="true" />
+            <span className="min-w-0 truncate text-[12.5px] font-bold text-gray-900">{student.studentName || "Student"}</span>
+            {reached && <span className="ml-auto shrink-0 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-semibold text-white">Limit reached</span>}
+          </div>
+          <ul className="space-y-1.5 px-3.5 py-2.5">
+            {lines.map((l) => {
+              const Icon = l.icon;
+              return (
+                <li key={l.key} className="flex items-center gap-2 text-[12px] text-gray-700">
+                  <Icon size={13} className="shrink-0 text-red-500" />
+                  <span>{l.text}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="border-t border-gray-100 px-3.5 py-2.5">
+            <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400">Latest activity</p>
+            {!recent ? (
+              <p className="text-[11.5px] text-gray-400">Loading…</p>
+            ) : recent.rows.length === 0 ? (
+              <p className="text-[11.5px] text-gray-400">Nothing logged yet.</p>
+            ) : (
+              <ul className="space-y-1">
+                {recent.rows.map((e) => {
+                  const v = describeActivity(e, questions);
+                  return (
+                    <li key={e.id} className="flex gap-2 text-[11.5px]">
+                      <time className="w-[52px] shrink-0 tabular-nums text-gray-400">
+                        {new Date(e.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                      </time>
+                      <span className={`min-w-0 truncate ${v.tone === "red" ? "text-red-600" : "text-gray-700"}`} title={v.detail || v.label}>{v.label}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+          <div className="flex items-center justify-end gap-2 border-t border-gray-100 bg-gray-50/70 px-3.5 py-2">
+            {active && (
+              <button
+                type="button"
+                onClick={() => { onClear(); setOpen(false); }}
+                title="Clear the highlight. It comes back if they break a security setting again."
+                className="rounded-md px-2.5 py-1 text-[11.5px] font-semibold text-gray-600 hover:bg-gray-100"
+              >
+                Clear highlight
+              </button>
+            )}
+            {onOpenLog && (
+              <button
+                type="button"
+                onClick={() => { setOpen(false); onOpenLog(); }}
+                className="inline-flex items-center gap-1 rounded-md bg-violet-600 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-violet-700"
+              >
+                <History size={12} aria-hidden="true" />
+                Activity log
+              </button>
+            )}
+          </div>
+        </div>,
+        document.body,
       )}
     </>
-  );
-  if (!active) {
-    return (
-      <span
-        title={title}
-        aria-label={title}
-        className="inline-flex h-[18px] shrink-0 items-center gap-1.5 rounded-full bg-gray-50 px-1.5 text-[10.5px] font-semibold tabular-nums text-gray-500 ring-1 ring-inset ring-gray-200"
-      >
-        {counts}
-      </span>
-    );
-  }
-  return (
-    <span
-      title={title}
-      className={`inline-flex h-[20px] shrink-0 items-center gap-1.5 rounded-full pl-1.5 pr-0.5 text-[10.5px] font-semibold tabular-nums ${reached
-        ? "bg-red-600 text-white"
-        : "bg-red-100 text-red-700 ring-1 ring-inset ring-red-300"} ${flashing ? "animate-pulse" : ""}`}
-    >
-      <span aria-label={title} className="inline-flex items-center gap-1.5">{counts}</span>
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); onClear(); }}
-        title="Clear the highlight. It comes back if they break a security setting again."
-        aria-label={`Clear the security highlight for ${student.studentName || "this learner"}`}
-        className={`ml-0.5 flex h-4 w-4 items-center justify-center rounded-full ${reached ? "hover:bg-red-700" : "hover:bg-red-200"}`}
-      >
-        <X size={11} strokeWidth={2.75} aria-hidden="true" />
-      </button>
-    </span>
   );
 }
 
@@ -494,6 +594,7 @@ export default function StudentsResultTable({
   onSendMessage,
   onRerunStudent,
   onUnlock,
+  onOpenActivityLog,
   search = "",
   statusFilter = "all",
   attendanceFilter = "all",
@@ -512,6 +613,8 @@ export default function StudentsResultTable({
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Security highlights this trainer has cleared (SecurityBadge's ✕).
   const { seen: tabSeen, markSeen: markTabSeen } = useTabSwitchSeen(assessmentId);
+  // Question numbers and titles for the warning sign's latest activity.
+  const questionsById = useMemo(() => questionIndex(findExercise(courseData, assessmentId)), [courseData, assessmentId]);
   useEffect(() => {
     setNowMs(Date.now());
     if (!anyClockRunning) return;
@@ -936,6 +1039,9 @@ export default function StudentsResultTable({
                               active={tabAlert}
                               flashing={!!flash}
                               onClear={() => { const at = securityTime(s); if (at) markTabSeen(s.id, new Date(at).toISOString()); }}
+                              onOpenLog={onOpenActivityLog ? () => onOpenActivityLog(s) : undefined}
+                              assessmentId={assessmentId}
+                              questions={questionsById}
                             />
                           </div>
                           {/* Reg No lives in its own column now, so the
@@ -1180,6 +1286,18 @@ export default function StudentsResultTable({
             >
               <Video size={13} className="text-gray-400" />
               Video Assessment
+            </button>
+          )}
+          {/* Activity log — everything this learner did in the test. */}
+          {onOpenActivityLog && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onOpenActivityLog(openMenuStudent); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <History size={13} className="text-gray-400" />
+              Activity log
             </button>
           )}
           {onSendMessage && menuStatus !== "not-started" && (

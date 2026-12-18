@@ -149,6 +149,8 @@ export interface MultiFileExamHooks {
   /** Live Dashboard hooks. */
   onQuestionChange?: (fromQuestionId: string | null, toQuestionId: string | null) => void
   onAnswerSaved?: (questionId: string) => void
+  /** Run code / Run tests clicked (the Live Dashboard's Activity log). */
+  onRun?: (what: "code" | "tests", questionId: string | null) => void
   /** A reopened attempt: the question the student was on when it closed —
    *  the editor opens there instead of at question 1. */
   initialQuestionId?: string | null
@@ -2872,7 +2874,7 @@ export default function MultiFileCodeEditor({
               {/* Run keeps the existing interactive terminal behavior. */}
               {exercise && liveInteraction && !interactiveActive && (
                 <button
-                  onClick={() => void runLive()}
+                  onClick={() => { exam?.onRun?.("code", currentQuestion?._id ? String(currentQuestion._id) : null); void runLive() }}
                   disabled={!ready || vizRunning}
                   title="Run your code in the Console: type input while it runs"
                   aria-label="Run code"
@@ -2904,7 +2906,7 @@ export default function MultiFileCodeEditor({
               {/* Automated checks do not submit or mark the question solved. */}
               {exercise && !isManualEval && (
                 <button
-                  onClick={runTestCases}
+                  onClick={() => { exam?.onRun?.("tests", currentQuestion?._id ? String(currentQuestion._id) : null); void runTestCases() }}
                   disabled={!ready || isRunningTestCases || isSubmittingQuestion || isSubmitting}
                   title="Run your code against the testcases (does not submit)"
                   aria-label="Run tests"
