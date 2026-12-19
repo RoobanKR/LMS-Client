@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, useCallback } from 'react';
 import { isConnectionLost } from './connectionPause';
-import {
-  startAwayWatch, noteAwayCount, setAwayWantsFullscreen, TEST_AWAY_EVENT, type AwayHow, type TestAwayDetail,
-} from './testAway';
+import { startAwayWatch, noteAwayCount, TEST_AWAY_EVENT, type AwayHow, type TestAwayDetail } from './testAway';
+import { startFullscreenGuard } from './testFullscreen';
 
 // ─── Testing/dev kill-switch ──────────────────────────────────────────────────
 // When NEXT_PUBLIC_DISABLE_ASSESSMENT_LOCK is 'true' (or '1'), proctoring
@@ -20,21 +19,31 @@ export const ASSESSMENT_LOCK_DISABLED =
 // ─── Canonical security config (matches backend securitySettings shape) ────────
 /**
  * Fired on `window` each time the student leaves the test while Prevent Tab
- * Switching is on: the tab hidden, or another app on top of it (testAway.ts).
+ * Switching is on: the tab hidden, another app on top of it, or fullscreen
+ * left when the test needs it (testAway.ts).
  * `detail` = { count, max, stamp, how }. useExamLiveEmitter sends it to the
  * trainer's live dashboard. `stamp` is the same for every listener, so one
  * switch is sent once even when a page runs this hook twice.
  */
 export const ASSESSMENT_TAB_SWITCH_EVENT = "assessment:tab-switch";
-export interface AssessmentTabSwitchDetail { count: number; max: number; stamp: number; how?: AwayHow }
+export interface AssessmentTabSwitchDetail {
+  count: number; max: number; stamp: number; how?: AwayHow;
+  /** Went out while offline and did not come back once the network was. */
+  afterOffline?: boolean;
+}
 
 // Keys that open the browser's own windows over the test: help, find, caret
 // browsing (F7), the address bar, the menu, save / open / downloads / history
-// / bookmarks. Blocked in every test. Only the browser's action is stopped:
-// an editor on the page (Monaco's find, Ctrl+S) still gets the key.
-const BROWSER_KEYS = new Set(['F1', 'F3', 'F6', 'F7', 'F10', 'ContextMenu']);
-const BROWSER_CTRL_KEYS = new Set(['f', 'g', 'h', 'j', 'd', 'o', 's', 'e', 'k', 'l']);
-const BROWSER_CTRL_SHIFT_KEYS = new Set(['delete', 'o', 'b', 'a', 'm']);
+// / bookmarks; and that open, close or change tabs and windows. Blocked in
+// every test. Only the browser's action is stopped: an editor on the page
+// (Monaco's find, Ctrl+S) still gets the key. The browser keeps the tab and
+// window keys to itself outside fullscreen; in fullscreen the page gets them.
+const BROWSER_KEYS = new Set(['F1', 'F3', 'F6', 'F7', 'F10', 'F11', 'ContextMenu']);
+const BROWSER_CTRL_KEYS = new Set([
+  'f', 'g', 'h', 'j', 'd', 'o', 's', 'e', 'k', 'l',
+  't', 'n', 'w', 'tab', 'pageup', 'pagedown', 'f4', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+]);
+const BROWSER_CTRL_SHIFT_KEYS = new Set(['delete', 'o', 'b', 'a', 'm', 't', 'n', 'w', 'tab']);
 const isBrowserKey = (e: KeyboardEvent, ctrl: boolean) => {
   const k = e.key.toLowerCase();
   if (BROWSER_KEYS.has(e.key)) return true;
@@ -42,12 +51,6 @@ const isBrowserKey = (e: KeyboardEvent, ctrl: boolean) => {
   if (ctrl && !e.altKey && !e.shiftKey && BROWSER_CTRL_KEYS.has(k)) return true;
   return ctrl && e.shiftKey && !e.altKey && BROWSER_CTRL_SHIFT_KEYS.has(k);
 };
-
-type KeyboardLock = { lock?: (codes?: string[]) => Promise<void>; unlock?: () => void };
-/** The browser's Keyboard Lock (Chrome, Edge), or undefined: it only exists
- *  on HTTPS (and localhost), not on a plain http:// address. */
-const keyboardLock = (): KeyboardLock | undefined =>
-  typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
 
 /**
  * Fired on `window` each time the student tries something an enabled
@@ -79,35 +82,6 @@ export interface AssessmentViolationDetail {
 export function reportAssessmentViolation(detail: AssessmentViolationDetail): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(ASSESSMENT_VIOLATION_EVENT, { detail }));
-}
-
-// The page leaves fullscreen itself when the test ends (submit, time up, a
-// rule ending it). That is not the student leaving it, so it is not reported:
-// while a test needs fullscreen, document.exitFullscreen notes when the page
-// called it. One wrapper however many tests watch, put back when none do.
-const PAGE_FS_EXIT_MS = 2000;
-let pageFsExitAt = 0;
-let fsWatchers = 0;
-let restoreExitFullscreen: (() => void) | null = null;
-function watchPageFullscreenExit(): () => void {
-  if (fsWatchers++ === 0 && typeof document.exitFullscreen === "function") {
-    const native = document.exitFullscreen;
-    const hadOwn = Object.prototype.hasOwnProperty.call(document, "exitFullscreen");
-    document.exitFullscreen = () => { pageFsExitAt = Date.now(); return native.call(document); };
-    restoreExitFullscreen = () => {
-      if (hadOwn) document.exitFullscreen = native;
-      else Reflect.deleteProperty(document, "exitFullscreen");
-    };
-  }
-  let done = false;
-  return () => {
-    if (done) return;
-    done = true;
-    if (--fsWatchers === 0 && restoreExitFullscreen) {
-      restoreExitFullscreen();
-      restoreExitFullscreen = null;
-    }
-  };
 }
 
 export interface AssessmentSecurityConfig {
@@ -391,51 +365,22 @@ export function useAssessmentSecurity({
   useEffect(() => {
     if (!isActive || !config.requireFullscreen) return;
 
-    const requestFs = () => {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => {});
-      }
-    };
-    requestFs();
-    setAwayWantsFullscreen(true);
-    const stopWatching = watchPageFullscreenExit();
-    // In fullscreen, Keyboard Lock gives the test the keys Windows would take:
-    // the Windows key, Alt+Tab, Esc (held to leave). HTTPS only; Ctrl+Alt+Del
-    // and Win+L stay with Windows. On http:// the away watch (testAway.ts)
-    // still counts and covers whatever opens on top.
-    const kb = keyboardLock();
-    kb?.lock?.().catch(() => {});
-
-    const onChange = (e: Event) => {
-      if (!document.fullscreenElement) {
-        // Offline, fixing the network (the Wi-Fi list, the settings): not
-        // counted, as leaving the test isn't then (testAway.ts).
-        if (Date.now() - pageFsExitAt > PAGE_FS_EXIT_MS && !isConnectionLost()) {
-          reportAssessmentViolation({ type: 'fullscreenExit', stamp: e.timeStamp });
-        }
-        setTimeout(requestFs, 800);
-      }
-    };
-    document.addEventListener('fullscreenchange', onChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', onChange);
-      setAwayWantsFullscreen(false);
-      stopWatching();
-      try { kb?.unlock?.(); } catch { /* not locked */ }
-      // Exit fullscreen when assessment ends
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
-      }
-    };
-  }, [isActive, config.requireFullscreen]);
+    // Leaving it counts as a tab switch when those are limited (the handler
+    // below); else it is reported on its own.
+    return startFullscreenGuard({
+      countsAsSwitch: !!config.preventTabSwitch,
+      onExit: (stamp) => reportAssessmentViolation({ type: 'fullscreenExit', stamp }),
+    });
+  }, [isActive, config.requireFullscreen, config.preventTabSwitch]);
 
   // ── Tab-switch detection ──────────────────────────────────────────────────
   useEffect(() => {
     if (!isActive || !config.preventTabSwitch) return;
     const max = config.maxTabSwitches ?? 3;
 
-    // Left the test: another tab, or another app on top of it (the Start
-    // menu, Notepad, a Windows panel). testAway.ts tells, once each time.
+    // Left the test: another tab, another app on top of it (the Start menu,
+    // Notepad, a Windows panel), or out of fullscreen. testAway.ts tells,
+    // once each time.
     const stopAway = startAwayWatch();
     const handler = (e: Event) => {
       const away = (e as CustomEvent<TestAwayDetail>).detail;
@@ -447,6 +392,7 @@ export function useAssessmentSecurity({
       onTabSwitchRef.current?.(tabCountRef.current, max);
       const detail: AssessmentTabSwitchDetail = {
         count: tabCountRef.current, max, stamp: away?.stamp ?? e.timeStamp, how: away?.how ?? 'tab',
+        ...(away?.afterOffline ? { afterOffline: true } : {}),
       };
       window.dispatchEvent(new CustomEvent(ASSESSMENT_TAB_SWITCH_EVENT, { detail }));
     };

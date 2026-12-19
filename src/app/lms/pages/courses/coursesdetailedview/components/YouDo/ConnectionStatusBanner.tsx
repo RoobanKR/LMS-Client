@@ -16,6 +16,9 @@
 //                                  be read beside another app (Notepad, the
 //                                  Start menu); its button takes them back,
 //                                  into fullscreen again (18 Dec 2026).
+//   out of fullscreen, when the test runs in it (testFullscreen.ts) → the
+//                                  same solid cover; any click or key goes
+//                                  back into fullscreen (19 Dec 2026).
 //   unauthorized (login ran out) → "log in again" dialog over the test
 //                                  (SessionExpiredDialog), whatever offlineOnly says.
 //
@@ -23,11 +26,13 @@
 // fixed at top so the exam layout doesn't reshuffle when the banner appears.
 
 import React, { useEffect, useState } from "react";
-import { CloudOff, Loader2, CheckCircle2, WifiOff, EyeOff, Wifi } from "lucide-react";
+import { CloudOff, Loader2, CheckCircle2, WifiOff, EyeOff, Wifi, Maximize2 } from "lucide-react";
 import { NetStatus } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/useAttemptSession";
 import SessionExpiredDialog from "./SessionExpiredDialog";
 import { useConnectionLostSince } from "./connectionPause";
-import { useTestAway, dismissAway, openWifiSettings, canOpenWifiList, type TestAway } from "./testAway";
+import {
+  useTestAway, dismissAway, openWifiSettings, canOpenWifiList, BACK_GRACE_MS, type TestAway,
+} from "./testAway";
 
 const awayClock = (seconds: number) => {
   const s = Math.max(0, Math.floor(seconds));
@@ -98,6 +103,8 @@ function OfflineCover({ since }: { since: number }) {
               ? <>Pick your network and connect (or press <b>Windows key + A</b>). If the browser asks “Open Settings?”, choose Open. </>
               : <>Connect to your network from your system&apos;s network settings. </>}
             Going out of the test to fix the network while this screen is up is <b>not counted</b> as a tab switch.
+            Once the network is back, return within {BACK_GRACE_MS / 1000} seconds: staying out longer, or opening
+            another tab, counts.
           </p>
         </div>
       </div>
@@ -105,22 +112,65 @@ function OfflineCover({ since }: { since: number }) {
   );
 }
 
-// Away from the test (another tab, or an app on top of it): the test is
-// covered, solid, until the student is back and presses the button.
+const MODIFIER_KEYS = new Set(["Escape", "Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Tab"]);
+
+const FULLSCREEN_TITLE: Record<NonNullable<TestAway["why"]>, string> = {
+  left: "You left fullscreen",
+  network: "The network is back",
+  needed: "This test runs in fullscreen",
+};
+
+// Away from the test (another tab, or an app on top of it), or out of
+// fullscreen: the test is covered, solid, until the student is back. From
+// another tab or app the button brings them back; into fullscreen any click
+// or key does (a browser only enters it from one).
 function AwayCover({ away }: { away: TestAway }) {
   const byWindow = away.how === "window";
-  const counted = away.count != null && away.max != null && away.max > 0
-    ? `Tab switch ${away.count} of ${away.max}`
-    : null;
-  const used = away.count != null && away.max != null && away.max > 0 && away.count >= away.max;
+  const outOfFullscreen = away.how === "fullscreen";
+  // Went out to fix the network, and it is back: a moment to return.
+  const returning = away.offline && !away.back;
+  const anyInput = outOfFullscreen || returning;
+  const limited = away.max != null && away.max > 0;
+  const counted = away.count == null ? null
+    : limited ? `Tab switch ${away.count} of ${away.max}`
+      : outOfFullscreen ? `Left fullscreen ${away.count} ${away.count === 1 ? "time" : "times"}` : null;
+  const used = away.count != null && limited && away.count >= (away.max ?? 0);
+
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (away.graceUntil == null) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [away.graceUntil]);
+  const secondsLeft = away.graceUntil == null ? null : Math.max(0, Math.ceil((away.graceUntil - now) / 1000));
+
+  // Keys go to the cover, never to the test underneath.
+  useEffect(() => {
+    if (!anyInput) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || MODIFIER_KEYS.has(e.key)) return;
+      dismissAway();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [anyInput]);
+
+  const title = outOfFullscreen ? FULLSCREEN_TITLE[away.why ?? "needed"]
+    : returning ? "The network is back"
+      : "You left the test";
   return (
     <div
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="away-cover-title"
+      onClick={anyInput ? dismissAway : undefined}
       style={{
         position: "fixed", inset: 0, zIndex: 10000, background: "#0f172a",
         display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+        cursor: anyInput ? "pointer" : undefined,
       }}
     >
       <div style={{
@@ -128,22 +178,36 @@ function AwayCover({ away }: { away: TestAway }) {
         boxShadow: "0 20px 50px rgba(0,0,0,0.4)", textAlign: "center", fontFamily: "inherit",
       }}>
         <div style={{
-          width: 52, height: 52, borderRadius: "50%", background: "#fee2e2", color: "#b91c1c",
+          width: 52, height: 52, borderRadius: "50%",
+          background: counted || !anyInput ? "#fee2e2" : "#ccfbf1", color: counted || !anyInput ? "#b91c1c" : "#0f766e",
           display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px",
         }}>
-          <EyeOff size={26} />
+          {returning ? <Wifi size={26} /> : outOfFullscreen ? <Maximize2 size={24} /> : <EyeOff size={26} />}
         </div>
         <h2 id="away-cover-title" style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#111827" }}>
-          {away.offline ? "Welcome back" : "You left the test"}
+          {title}
         </h2>
         <p style={{ margin: "8px 0 0", fontSize: 13.5, lineHeight: 1.5, color: "#374151" }}>
-          {away.offline ? (
-            <>You went out of the test while it was offline, to fix the network. This is <b>not counted</b> as a tab switch.</>
-          ) : byWindow
-            ? "Another window came in front of the test (the Start menu, Notepad or another app)."
-            : "You switched to another tab or window."}
-          {!away.offline && (
+          {returning ? (
             <>
+              The timer is running again. Come back to the test
+              {secondsLeft != null ? <> within <b>{secondsLeft}&nbsp;s</b></> : " now"}: staying out longer counts
+              as a tab switch and your trainer is told.
+            </>
+          ) : outOfFullscreen ? (
+            away.why === "left" ? (
+              <>
+                The test stays in fullscreen until you hand it in. Leaving it
+                {limited ? " counts as a tab switch and" : " is noted and"} your trainer is told. The timer keeps running.
+              </>
+            ) : <>Go back into fullscreen to carry on. The timer is running.</>
+          ) : (
+            <>
+              {away.afterOffline
+                ? "The network was back, but you stayed out of the test."
+                : byWindow
+                  ? "Another window came in front of the test (the Start menu, Notepad or another app)."
+                  : "You switched to another tab or window."}
               {" "}The test stays hidden until you come back, and the timer keeps running.
               Leaving the test counts as a tab switch and your trainer is told.
             </>
@@ -159,21 +223,28 @@ function AwayCover({ away }: { away: TestAway }) {
           </div>
         )}
         <div style={{ marginTop: 16 }}>
-          {away.back ? (
+          {away.back || returning ? (
             <button
               type="button"
               autoFocus
-              onClick={dismissAway}
+              onClick={(e) => { e.stopPropagation(); dismissAway(); }}
               style={{
                 padding: "10px 22px", borderRadius: 10, border: "none", background: "#0f766e", color: "#fff",
                 fontSize: 14, fontWeight: 700, cursor: "pointer",
               }}
             >
-              Back to the test
+              {outOfFullscreen ? "Return to fullscreen" : "Back to the test"}
             </button>
           ) : (
             <p style={{ margin: 0, fontSize: 12.5, fontWeight: 600, color: "#6b7280" }}>
               Close the other window and click here to come back.
+            </p>
+          )}
+          {outOfFullscreen && (
+            <p role="status" style={{
+              margin: "10px 0 0", fontSize: 12.5, fontWeight: 600, color: away.refused ? "#b91c1c" : "#6b7280",
+            }}>
+              {away.refused ? "The browser did not allow it. Click the button again." : "Click anywhere or press any key."}
             </p>
           )}
         </div>

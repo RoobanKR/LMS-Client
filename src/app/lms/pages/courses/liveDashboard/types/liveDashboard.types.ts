@@ -211,8 +211,11 @@ export interface DashboardStudentTabSwitch {
   tabSwitchLimit: number | null;
   lastTabSwitchAt: string;
   /** "window": another app came on top of the test (the page lost focus);
-   *  "tab": the page was hidden. Sent since 18 Dec 2026. */
-  away?: "tab" | "window";
+   *  "tab": the page was hidden (both sent since 18 Dec 2026); "fullscreen":
+   *  they left fullscreen, which uses the same allowance (19 Dec 2026). */
+  away?: "tab" | "window" | "fullscreen";
+  /** Went out while offline and did not come back once the network was. */
+  afterOffline?: boolean;
 }
 
 /** The security settings other than tab switching, as the test page
@@ -260,8 +263,11 @@ export interface SecurityAlert {
   seconds?: number | null;
   /** The system's IP address, when known. */
   ip?: string;
-  /** tabSwitch: "window" when another app came on top of the test. */
-  how?: "tab" | "window";
+  /** tabSwitch: "window" when another app came on top of the test,
+   *  "fullscreen" when they left fullscreen. */
+  how?: "tab" | "window" | "fullscreen";
+  /** tabSwitch: stayed out of the test once the network was back. */
+  afterOffline?: boolean;
 }
 
 /** "dashboard:student_joined" — a full new student row. */

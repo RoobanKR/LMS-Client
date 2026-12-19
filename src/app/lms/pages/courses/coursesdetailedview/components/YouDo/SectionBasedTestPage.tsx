@@ -407,8 +407,9 @@ export default function SectionBasedTestPage({
   // Called when a section is submitted (MCQ via onCloseExercise, others via button)
   const handleSectionComplete = useCallback(() => {
     // Exit browser-native fullscreen that a sub-component (e.g. code-editor)
-    // may have requested, so it doesn't bleed into the next section.
-    if (document.fullscreenElement) {
+    // may have requested, so it doesn't bleed into the next section. A test
+    // that requires fullscreen stays in it to the end.
+    if (document.fullscreenElement && !securityConfig.requireFullscreen) {
       document.exitFullscreen().catch(() => {})
     }
 
@@ -420,7 +421,7 @@ export default function SectionBasedTestPage({
       // Last section — open the final submit confirmation
       setShowSubmitConfirm(true)
     }
-  }, [currentSectionKey, activeSectionIndex, sections.length])
+  }, [currentSectionKey, activeSectionIndex, sections.length, securityConfig.requireFullscreen])
 
   // ── Final submit ──────────────────────────────────────────────────────────
   const [isSubmitting, setIsSubmitting] = useState(false)

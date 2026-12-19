@@ -107,7 +107,6 @@ export default function MockMultiFileTest({
   // Fullscreen is required and the page is out of it (a held Esc, Firefox, an
   // http address): the "Fullscreen required" box covers the test until it is
   // back in.
-  const [fsLost, setFsLost] = useState(false);
   const autoReasonRef = useRef<string | null>(null);
   const endingRef = useRef(false);
   const finishedRef = useRef(false);
@@ -393,57 +392,9 @@ export default function MockMultiFileTest({
     if (running && sec.preventTabSwitch && tabSwitches > 0 && tabSwitches >= maxTabs) void autoSubmitRef.current(TAB_LIMIT);
   }, [running, sec.preventTabSwitch, tabSwitches, maxTabs]);
 
-  // Fullscreen required: the test stays in fullscreen until it is handed in.
-  //  • Esc belongs to the page (Keyboard Lock), so pressing it does not leave
-  //    fullscreen. Chrome / Edge on https only: the browser itself still lets
-  //    the student out by holding Esc for 2 seconds, and Firefox and http
-  //    addresses have no lock at all.
-  //  • Out of fullscreen anyway, the "Fullscreen required" box covers the
-  //    test and the editor takes no input. Its button, or any real key, takes
-  //    the test back into fullscreen (a browser enters fullscreen only from a
-  //    click or a key press).
-  useEffect(() => {
-    if (!running || !sec.requireFullscreen) { setFsLost(false); return; }
-    const check = () => setFsLost(!document.fullscreenElement);
-    check();
-    document.addEventListener("fullscreenchange", check);
-    return () => document.removeEventListener("fullscreenchange", check);
-  }, [running, sec.requireFullscreen]);
-  useEffect(() => {
-    if (!running || !sec.requireFullscreen) return;
-    const kb = (navigator as Navigator & { keyboard?: { lock?: (keys?: string[]) => Promise<void>; unlock?: () => void } }).keyboard;
-    if (!kb?.lock) return;
-    // The lock acts only in fullscreen: take it again each time the page is back in.
-    const lock = () => { if (document.fullscreenElement) kb.lock?.(["Escape"]).catch(() => { /* not https / refused */ }); };
-    lock();
-    document.addEventListener("fullscreenchange", lock);
-    return () => {
-      document.removeEventListener("fullscreenchange", lock);
-      try { kb.unlock?.(); } catch { /* ignore */ }
-    };
-  }, [running, sec.requireFullscreen]);
-  const fsBack = running && fsLost;
-  const backToFullscreen = (fromClick: boolean) => {
-    if (document.fullscreenElement) return;
-    document.documentElement.requestFullscreen().catch(() => {
-      if (fromClick) toast.error("Allow fullscreen to continue the test.", { id: "mock-fs" });
-    });
-  };
-  const backToFullscreenRef = useRef(backToFullscreen);
-  backToFullscreenRef.current = backToFullscreen;
-  useEffect(() => {
-    if (!fsBack) return;
-    // Keys: swallowed, and any real key (not Esc, a modifier or a held key)
-    // goes back into fullscreen. Clicks go to the box's button below.
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.repeat || e.key === "Escape" || ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"].includes(e.key)) return;
-      backToFullscreenRef.current(false);
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [fsBack]);
+  // Fullscreen required: useAssessmentSecurity keeps the test in it until it
+  // is handed in, and ConnectionStatusBanner covers it while it is out
+  // (testFullscreen.ts).
 
   useFaceProctor({
     isActive: running && cameraOn,
@@ -725,7 +676,7 @@ export default function MockMultiFileTest({
         courseId={courseId}
         waitForSharedStream={screenOn}
       />
-      <div className="w-full h-full" inert={!!ending || fsBack}>
+      <div className="w-full h-full" inert={!!ending}>
         <MultiFileCodeEditor
           exercise={exercise}
           courseId={courseId}
@@ -767,19 +718,6 @@ export default function MockMultiFileTest({
               )}
             </>
           )}
-        </>,
-      )}
-      {/* Out of fullscreen: the "Fullscreen required" box. */}
-      {fsBack && cover(
-        <>
-          <Monitor size={30} style={{ color: "#F97316", margin: "0 auto 12px" }} />
-          <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>Fullscreen required</h3>
-          <p style={{ fontSize: 13, color: "#475467", marginTop: 8, lineHeight: 1.6 }}>
-            This test runs in fullscreen. Go back to fullscreen to continue.
-          </p>
-          <button type="button" onClick={() => backToFullscreen(true)} style={{ marginTop: 16, padding: "10px 18px", borderRadius: 6, border: "none", background: "#F97316", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-            Return to fullscreen
-          </button>
         </>,
       )}
     </div>

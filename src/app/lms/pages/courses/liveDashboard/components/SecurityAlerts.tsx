@@ -107,11 +107,18 @@ function AlertCard({ alert, onDismiss, onOpenLog }: {
   // Another app came on top of the test (the Start menu, Notepad…): counted
   // as a tab switch, said as what it was.
   const overApp = tab && alert.how === "window";
-  const meta = tab ? TAB_SWITCH_META : violationMeta(alert.kind as SecurityViolationType);
+  const leftFullscreen = tab && alert.how === "fullscreen";
+  const stayedOut = tab && !!alert.afterOffline;
+  const meta = leftFullscreen ? violationMeta("fullscreenExit")
+    : tab ? TAB_SWITCH_META : violationMeta(alert.kind as SecurityViolationType);
   const Icon = meta.icon;
   const title = !alert.limitReached
-    ? (overApp ? "Another app opened" : meta.title)
+    ? (stayedOut ? "Stayed out of the test" : overApp ? "Another app opened" : meta.title)
     : tab ? "Tab switch limit reached" : `${meta.title} · limit reached`;
+  // Told as what it was, with the allowance it used.
+  const said = stayedOut ? "did not come back to the test when the network was on again"
+    : leftFullscreen ? "left fullscreen"
+      : overApp ? "opened another app over the test (the Start menu, Notepad…)" : null;
   const times = `${alert.count} ${alert.count === 1 ? "time" : "times"}`;
   return (
     <div
@@ -129,9 +136,9 @@ function AlertCard({ alert, onDismiss, onOpenLog }: {
         </div>
         <p className="mt-0.5 text-[12.5px] leading-[17px] text-gray-700">
           <span className="font-semibold text-gray-900">{alert.studentName}</span>
-          {overApp ? (
+          {said ? (
             <>
-              {" "}opened another app over the test (the Start menu, Notepad…). Tab switch {alert.count}
+              {" "}{said}. Tab switch {alert.count}
               {alert.limit != null && alert.limit > 0 ? ` of ${alert.limit}` : ""}.
             </>
           ) : (

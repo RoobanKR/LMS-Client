@@ -91,13 +91,17 @@ export function useExamLiveEmitter(assessmentId?: string, totalQuestions?: numbe
       const d = (e as CustomEvent<AssessmentTabSwitchDetail>).detail;
       if (!d || d.stamp === lastTabSwitchStamp) return;
       lastTabSwitchStamp = d.stamp;
-      // The Activity log notes when they come back (testActivityLog).
-      noteTabLeft(assessmentId);
+      // The Activity log notes when they come back (testActivityLog); from
+      // leaving fullscreen, "Back in fullscreen" says it.
+      if (d.how !== "fullscreen") noteTabLeft(assessmentId);
       // lockDisabled: test mode — the server then counts the switch but
       // doesn't end the attempt at the limit (Server utils/attemptSecurityEnd.js).
-      // away "window": another app came on top of the test (testAway.ts).
+      // away "window": another app came on top of the test; "fullscreen":
+      // they left fullscreen. afterOffline: stayed out once the network was
+      // back (testAway.ts).
       emit("student:tab_switch", {
-        count: d.count, max: d.max, away: d.how ?? "tab", timestamp: Date.now(), lockDisabled: ASSESSMENT_LOCK_DISABLED,
+        count: d.count, max: d.max, away: d.how ?? "tab", afterOffline: !!d.afterOffline,
+        timestamp: Date.now(), lockDisabled: ASSESSMENT_LOCK_DISABLED,
       });
     };
 

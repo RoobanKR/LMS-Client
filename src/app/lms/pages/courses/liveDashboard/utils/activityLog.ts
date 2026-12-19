@@ -84,10 +84,13 @@ export function describeActivity(e: ActivityEntry, questions: Map<string, { n: n
       // The server says "Another app came on top of the test…" when the page
       // lost focus to another app rather than being hidden (18 Dec 2026).
       const atLimit = e.limit != null && e.count != null && e.count >= e.limit;
-      const overApp = /another app/i.test(e.detail || "");
+      // "The network was back, but…": out to fix it, and stayed out after.
+      const stayedOut = /network was back/i.test(e.detail || "");
+      const overApp = !stayedOut && /another app/i.test(e.detail || "");
       return {
-        label: overApp ? `Opened another app over the test${of}` : `Left the test tab${of}`,
-        detail: [overApp ? e.detail : "", atLimit ? "Limit reached" : ""].filter(Boolean).join(" · "),
+        label: stayedOut ? `Did not come back when the network was on${of}`
+          : overApp ? `Opened another app over the test${of}` : `Left the test tab${of}`,
+        detail: [overApp || stayedOut ? e.detail : "", atLimit ? "Limit reached" : ""].filter(Boolean).join(" · "),
         tone: "red", icon: TAB_SWITCH_META.icon,
       };
     }

@@ -1758,8 +1758,7 @@ export default function CodeEditor({
         //   2. Pop up ExitConfirmationModal (REMOVED — auto-prompting on a
         //      passive event was a UX trap; the toolbar "Exit" button still
         //      uses the modal for the explicit-intent case).
-        //   3. Auto re-enter fullscreen (moved into the dedicated effect
-        //      below, which is correctly gated on securitySettings.fullScreenMode).
+        //   3. Auto re-enter fullscreen (moved to useAssessmentSecurity).
         // ESC suppression now also respects the security setting — if the
         // teacher didn't require fullscreen, ESC must work normally.
         const handleFullscreenChange = () => {
@@ -1853,36 +1852,9 @@ export default function CodeEditor({
         });
     }, [exercise, category, isAssessmentMode, hasStarted]);
     // --- Security Effects ---
-    // Fullscreen enforcement: only run when the teacher actually required it.
-    // Previously this effect attached its listener unconditionally and warned
-    // the student "Fullscreen Required" + auto re-entered fullscreen even when
-    // the assessment's security settings had `fullScreenMode: false`. Gate the
-    // whole thing on the setting so disabled = no listener, no toast, no
-    // re-entry.
-    useEffect(() => {
-        if (!securitySettings.fullScreenMode) return;
-
-        const handleFullscreenChange = () => {
-            const isFullscreen = !!document.fullscreenElement;
-            setIsFullscreen(isFullscreen);
-            setIsInFullscreenMode(isFullscreen);
-
-            if (isAssessmentMode && hasStarted && !isFullscreen) {
-                showToast({
-                    type: 'warning',
-                    title: 'Fullscreen Required',
-                    message: 'Please return to fullscreen mode',
-                    duration: 3000
-                });
-                setTimeout(() => {
-                    document.documentElement.requestFullscreen().catch(() => { });
-                }, 1000);
-            }
-        }
-
-        document.addEventListener('fullscreenchange', handleFullscreenChange)
-        return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
-    }, [isAssessmentMode, hasStarted, securitySettings.fullScreenMode])
+    // Fullscreen: useAssessmentSecurity keeps a test that requires it in it
+    // (testFullscreen.ts). A second re-entry here would pull the test back
+    // into fullscreen over the Wi-Fi list while it is offline.
 
     // --- Tab Switch Detection ---
     // Removed: this useEffect ran a SECOND visibilitychange listener that

@@ -13,7 +13,7 @@ import {
   GripVertical, Sparkles, Brain, Award, Timer, BarChart, Bookmark,
   Circle, CircleDot, PenTool, ListChecks, Grid3x3, Maximize2, Minimize2,
   ShieldCheck, Shield, EyeOff, MonitorOff, Wifi, Lock, Video, Camera,
-  AlertTriangle, Monitor, Loader2
+  AlertTriangle, Loader2
 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast, ToastContainer } from 'react-toastify';
@@ -750,9 +750,6 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
   const [autoSubmitPending, setAutoSubmitPending] = useState<DeliveryFailure | null>(null);
   const finishAutoSubmitRef = useRef<() => Promise<void>>(async () => {});
   const autoRetryBusyRef = useRef(false);
-  // Fullscreen is required and the student left it: the test is covered until
-  // they go back in (a browser only enters fullscreen from a click).
-  const [fsLost, setFsLost] = useState(false);
   // localStorage key for the tab switches of this attempt (survives a reload).
   const tabKeyRef = useRef('');
   // The security callbacks below are created once; they reach the latest
@@ -823,22 +820,8 @@ const [showOverviewModal, setShowOverviewModal] = useState(false);
     if (secRunning && securityConfig.preventTabSwitch && tabSwitchCount > 0 && tabSwitchCount >= maxTabs) endByLimitRef.current(TAB_LIMIT);
   }, [secRunning, securityConfig.preventTabSwitch, tabSwitchCount, maxTabs]);
 
-  // Fullscreen required: leaving it (Esc, or a switch that drops it) covers the
-  // test until the student goes back in. The security hook's own retry can't
-  // work — a browser only enters fullscreen from a click — so the cover
-  // carries a "Return to fullscreen" button, as in the code editor test.
-  useEffect(() => {
-    if (!secRunning || !securityConfig.requireFullscreen) { setFsLost(false); return; }
-    const check = () => setFsLost(!document.fullscreenElement);
-    check();
-    document.addEventListener('fullscreenchange', check);
-    return () => document.removeEventListener('fullscreenchange', check);
-  }, [secRunning, securityConfig.requireFullscreen]);
-  const backToFullscreen = () => {
-    document.documentElement.requestFullscreen().catch(() => {
-      hotToast.error('Allow fullscreen to continue the test.', { id: 'mcq-fs' });
-    });
-  };
+  // Fullscreen required: useAssessmentSecurity keeps the test in it, and
+  // ConnectionStatusBanner covers it while it is out (testFullscreen.ts).
 
   // Copy / paste / right-click: the code editor test's rules and message.
   // Blocked in the capture phase, before anything on the page sees the event.
@@ -1693,7 +1676,6 @@ const submitQuiz = async () => {
 
   // Covers over the running test (same look as the code editor test): the page
   // under them is inert, so nothing can be answered while they show.
-  const showFsCover = !ending && secRunning && fsLost;
   const noSelect = secRunning && !!securityConfig.preventCopyPaste;
   // An auto-submit that has not reached the server yet (see finishAutoSubmit).
   const pendingNote = autoSubmitPending ? (
@@ -1723,7 +1705,7 @@ const submitQuiz = async () => {
 
   return (
     <>
-    <div inert={!!ending || showFsCover || !!autoSubmitPending} className={noSelect ? 'mcq-noselect' : undefined} style={{ position:'fixed',inset:0,background:T.pageBg,fontFamily:"'Poppins',-apple-system,BlinkMacSystemFont,sans-serif",color:T.textMain,display:'flex',flexDirection:'column',overflow:'hidden' }}>
+    <div inert={!!ending || !!autoSubmitPending} className={noSelect ? 'mcq-noselect' : undefined} style={{ position:'fixed',inset:0,background:T.pageBg,fontFamily:"'Poppins',-apple-system,BlinkMacSystemFont,sans-serif",color:T.textMain,display:'flex',flexDirection:'column',overflow:'hidden' }}>
       {/* Recovery & Resume connection status banner — invisible when online +
           empty queue, orange when offline, blue while syncing pending writes.
           Hidden in embedded mode; the section parent owns its own banner. */}
@@ -2041,18 +2023,6 @@ const submitQuiz = async () => {
           <Loader2 className="animate-spin" size={16} style={{ color:'#F97316' }} /> Submitting your answers…
         </p>
         {pendingNote}
-      </>,
-    )}
-    {showFsCover && cover(
-      <>
-        <Monitor size={30} style={{ color:'#F97316',margin:'0 auto 12px' }} />
-        <h3 style={{ fontSize:16,fontWeight:700,color:'#101828',margin:0 }}>Fullscreen required</h3>
-        <p style={{ fontSize:13,color:'#475467',marginTop:8,lineHeight:1.6 }}>
-          This test runs in fullscreen. Go back to fullscreen to continue.
-        </p>
-        <button type="button" onClick={backToFullscreen} style={{ marginTop:16,padding:'10px 18px',borderRadius:6,border:'none',background:'#F97316',color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit' }}>
-          Return to fullscreen
-        </button>
       </>,
     )}
     </>

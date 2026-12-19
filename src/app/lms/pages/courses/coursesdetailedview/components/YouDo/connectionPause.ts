@@ -49,6 +49,16 @@ export function onConnectionBack(fn: () => void): () => void {
   });
 }
 
+/** Calls `fn` each time the connection is lost. Returns the unsubscribe. */
+export function onConnectionLost(fn: () => void): () => void {
+  let was = lostSince != null;
+  return subscribe(() => {
+    const now = lostSince != null;
+    if (!was && now) fn();
+    was = now;
+  });
+}
+
 /** When the connection went (ms), or null while it is up; re-renders on change. */
 export function useConnectionLostSince(): number | null {
   return useSyncExternalStore(subscribe, connectionLostSince, () => null);

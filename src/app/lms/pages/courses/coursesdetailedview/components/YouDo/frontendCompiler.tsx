@@ -1303,6 +1303,7 @@ console.log('Project utilities available at window.projectUtils');`,
     // A reload carries on from the switches this attempt already used.
     initialTabSwitches: attemptSession.tabSwitchesAtOpen,
     onTabSwitchViolation: (count, max) => {
+      setTabSwitchCount(count);
       toast.warning(`⚠️ Tab switch ${count}/${max}`, { toastId: 'fc-tab-sw' });
       if (count >= max) handleTermination('Maximum tab switches exceeded', 'terminated');
     },
@@ -1952,36 +1953,10 @@ console.log('Project utilities available at window.projectUtils');`,
     return () => clearInterval(timer);
   }, [activeSecurity.timerEnabled, hasStarted, timeLeft, handleTermination]);
 
-  useEffect(() => {
-    if (!hasStarted || isTerminated || isLocked || !isAssessmentMode) return;
-
-    const handleVisibility = () => {
-      // Offline, fixing the network: not a switch (YouDo/testAway.ts).
-      if (document.hidden && !isConnectionLost()) {
-        setTabSwitchCount(c => {
-          const newCount = c + 1;
-
-          if (!activeSecurity.tabSwitchAllowed) {
-            handleTermination("Tab switching is strictly prohibited.");
-            return newCount;
-          }
-
-          if (activeSecurity.tabSwitchAllowed && activeSecurity.maxTabSwitches && newCount > activeSecurity.maxTabSwitches) {
-            handleTermination(`Tab switch limit (${activeSecurity.maxTabSwitches}) exceeded.`);
-            return newCount;
-          }
-
-          const limitText = activeSecurity.maxTabSwitches ? `/${activeSecurity.maxTabSwitches}` : '';
-          toast.warn(`Warning: Tab switch detected! (${newCount}${limitText})`);
-
-          return newCount;
-        });
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => document.removeEventListener("visibilitychange", handleVisibility);
-  }, [activeSecurity, hasStarted, isTerminated, isLocked, isAssessmentMode, handleTermination]);
+  // Tab switches and fullscreen: useAssessmentSecurity (above) counts them to
+  // the test's own limit. A second counter here ended the test on the first
+  // switch whatever the limit, and one more ended it when fullscreen could not
+  // be entered again at once (19 Dec 2026).
 
   useEffect(() => {
     if (!hasStarted || !activeSecurity.disableClipboard || !isAssessmentMode) return;
@@ -2001,24 +1976,6 @@ console.log('Project utilities available at window.projectUtils');`,
       document.removeEventListener('cut', preventCopyPaste);
     };
   }, [activeSecurity.disableClipboard, hasStarted, isAssessmentMode]);
-
-  useEffect(() => {
-    if (!hasStarted || !activeSecurity.fullScreenMode || !isAssessmentMode) return;
-
-    const handleFullscreenChange = () => {
-      if (!document.fullscreenElement) {
-        toast.error("Full screen mode is required! Returning to full screen...");
-        setTimeout(() => {
-          document.documentElement.requestFullscreen().catch(() => {
-            handleTermination("Failed to maintain full screen mode");
-          });
-        }, 1000);
-      }
-    };
-
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, [activeSecurity.fullScreenMode, hasStarted, isAssessmentMode, handleTermination]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -4601,7 +4558,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 <span className="w-2 h-2 bg-red-600 rounded-full animate-pulse" /> REC
               </div>
             )}
-            {isAssessmentMode && tabSwitchCount > 0 && activeSecurity.tabSwitchAllowed && (
+            {isAssessmentMode && tabSwitchCount > 0 && !activeSecurity.tabSwitchAllowed && (
               <div className={`flex items-center gap-1 h-[34px] px-2.5 rounded-md text-xs font-medium ${tabSwitchCount >= (activeSecurity.maxTabSwitches || 3) ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
                 <Eye size={13} /> Tab switches: {tabSwitchCount}/{activeSecurity.maxTabSwitches || 3}
               </div>
