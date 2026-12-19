@@ -4,7 +4,7 @@ import { API_BASE_URL } from "@/lib/http";
 import { getToken } from "@/lib/session";
 import { getDeviceId } from "@/lib/deviceId";
 import { onConnectionBack } from "./connectionPause";
-import { TEST_BACK_EVENT, type TestBackDetail } from "./testAway";
+import { TEST_AWAY_EVENT, TEST_BACK_EVENT, type TestAwayDetail, type TestBackDetail } from "./testAway";
 
 // ─── Test activity → the Live Dashboard's Activity log ─────────────────────
 // What only the test page knows: Start clicked, the network going off and
@@ -22,7 +22,8 @@ import { TEST_BACK_EVENT, type TestBackDetail } from "./testAway";
 export type TestActivityType =
   | "start_clicked" | "start_confirmed" | "run_code" | "page_closed"
   | "tab_returned" | "fullscreen_entered" | "offline" | "online"
-  // Out of the test while it was offline, to fix the network: not a tab switch.
+  // Out of the test while it was offline, to fix the network: not a tab
+  // switch. Two entries: going out (no `seconds`), and back (`seconds` away).
   | "left_offline";
 
 export interface TestActivity {
@@ -32,6 +33,8 @@ export interface TestActivity {
   questionId?: string;
   count?: number;
   seconds?: number;
+  /** When it happened (ms), when that was not just now. */
+  at?: number;
 }
 
 type Queued = TestActivity & { id: string; at: number; assessmentId: string; courseId?: string; deviceId?: string };
@@ -154,7 +157,7 @@ export function logTestActivity(
       ...entry,
       ...(entry.detail ? { detail: String(entry.detail).slice(0, 300) } : {}),
       id: newId(),
-      at: Date.now(),
+      at: entry.at ?? Date.now(),
       assessmentId: String(assessmentId),
       ...(opts.courseId ? { courseId: String(opts.courseId) } : {}),
       deviceId: getDeviceId() || undefined,
@@ -204,11 +207,17 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
     leftAt.delete(id);
     logTestActivity(id, { type: "tab_returned", kind: "tabSwitch", seconds: Math.round((Date.now() - at) / 1000) });
   };
-  // Back from fixing the network while the test was offline (not counted).
+  // Out to fix the network while the test was offline (not counted), and
+  // back: an entry each, at the time it happened. One entry on the return
+  // read as if they had left after the network was back (19 Dec 2026).
+  const WIFI = "From the Wi-Fi button";
+  const onAwayOffline = (e: Event) => {
+    const a = (e as CustomEvent<TestAwayDetail>).detail;
+    if (a?.offline) logTestActivity(id, { type: "left_offline", at: a.at, detail: a.viaWifi ? WIFI : "" });
+  };
   const onBackOffline = (e: Event) => {
     const b = (e as CustomEvent<TestBackDetail>).detail;
-    if (!b || !b.offline) return;
-    logTestActivity(id, { type: "left_offline", seconds: b.seconds, detail: b.viaWifi ? "From the Wi-Fi button" : "" });
+    if (b?.offline) logTestActivity(id, { type: "left_offline", at: b.at, seconds: b.seconds, detail: b.viaWifi ? WIFI : "" });
   };
   const onFullscreen = () => {
     if (document.fullscreenElement) logTestActivity(id, { type: "fullscreen_entered", kind: "fullscreenExit" });
@@ -224,6 +233,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
   window.addEventListener("online", onOnline);
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener(TEST_BACK_EVENT, onVisible);
+  window.addEventListener(TEST_AWAY_EVENT, onAwayOffline);
   window.addEventListener(TEST_BACK_EVENT, onBackOffline);
   document.addEventListener("fullscreenchange", onFullscreen);
   window.addEventListener("pagehide", onHide);
@@ -238,6 +248,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(TEST_BACK_EVENT, onVisible);
+      window.removeEventListener(TEST_AWAY_EVENT, onAwayOffline);
       window.removeEventListener(TEST_BACK_EVENT, onBackOffline);
       document.removeEventListener("fullscreenchange", onFullscreen);
       window.removeEventListener("pagehide", onHide);

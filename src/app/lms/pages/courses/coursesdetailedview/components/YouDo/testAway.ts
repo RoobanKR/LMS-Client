@@ -22,19 +22,29 @@ import { isConnectionLost } from "./connectionPause";
 // While the test is offline (the "You are offline" cover, connectionPause)
 // the student may go out to fix the network: the Wi-Fi button on that cover
 // (openWifiSettings), Win+A, the settings. Such a time away is `offline`:
-// not a tab switch, but the Activity log notes it with how long.
+// not a tab switch, but the Activity log notes going out and coming back,
+// each at its own time.
 
 export type AwayHow = "tab" | "window";
 export interface TestAwayDetail {
   how: AwayHow;
   stamp: number;
+  /** When they left (ms). */
+  at: number;
   /** It began while the test was offline: not counted. */
   offline: boolean;
   /** Just after the offline cover's Wi-Fi button. */
   viaWifi: boolean;
 }
 /** TEST_BACK_EVENT's detail. */
-export interface TestBackDetail { how: AwayHow; offline: boolean; viaWifi: boolean; seconds: number }
+export interface TestBackDetail {
+  how: AwayHow;
+  offline: boolean;
+  viaWifi: boolean;
+  /** When they were back (ms), and how long they were away. */
+  at: number;
+  seconds: number;
+}
 
 /** One time away. `back`: they are in the test again, and the cover waits
  *  for its button (dismissAway), so a click that brings the window back
@@ -82,11 +92,11 @@ function goAway(how: AwayHow, at = Date.now()) {
     since: at, how, fullscreen: wantsFullscreen || !!document.fullscreenElement, back: false, offline, viaWifi,
   };
   notify();
-  const detail: TestAwayDetail = { how, stamp: performance.now(), offline, viaWifi };
+  const detail: TestAwayDetail = { how, stamp: performance.now(), at, offline, viaWifi };
   window.dispatchEvent(new CustomEvent(TEST_AWAY_EVENT, { detail }));
 }
 
-function comeBack() {
+function comeBack(at = Date.now()) {
   if (!away || away.back) return;
   const was = away;
   // Out only to fix the network, and still in fullscreen (or none needed):
@@ -95,7 +105,8 @@ function comeBack() {
   away = plain ? null : { ...was, back: true };
   notify();
   const detail: TestBackDetail = {
-    how: was.how, offline: was.offline, viaWifi: was.viaWifi, seconds: Math.round((Date.now() - was.since) / 1000),
+    how: was.how, offline: was.offline, viaWifi: was.viaWifi,
+    at, seconds: Math.max(0, Math.round((at - was.since) / 1000)),
   };
   window.dispatchEvent(new CustomEvent(TEST_BACK_EVENT, { detail }));
 }
@@ -155,6 +166,10 @@ function attach(): () => void {
   let pickerUntil = 0;
   let hadFocus = document.hasFocus();
   let graceTimer: number | null = null;
+  let focusTimer: number | null = null;
+  // The browser can say "focus" a moment before hasFocus() agrees: the return
+  // is then noticed by a later look, but happened here.
+  let focusedAt: number | null = null;
 
   // Focus went somewhere that is not this page (and not its own parts).
   const elsewhere = () =>
@@ -174,7 +189,7 @@ function attach(): () => void {
       hadFocus = true;
       lostAt = null;
       if (wasOut) { wasOut = false; pickerUntil = 0; }
-      comeBack();
+      comeBack(focusedAt ?? undefined);
       return;
     }
     wasOut = true;
@@ -187,11 +202,17 @@ function attach(): () => void {
 
   const onVisibility = () => check();
   const onBlur = () => {
+    focusedAt = null;
     check();
     if (graceTimer != null) window.clearTimeout(graceTimer);
     graceTimer = window.setTimeout(() => { graceTimer = null; check(); }, AWAY_GRACE_MS + 50);
   };
-  const onFocus = () => check();
+  const onFocus = () => {
+    focusedAt = Date.now();
+    check();
+    if (focusTimer != null) window.clearTimeout(focusTimer);
+    focusTimer = window.setTimeout(() => { focusTimer = null; check(); }, 100);
+  };
   // An upload's file picker: opened by the page, not away while it is open.
   const onClick = (e: MouseEvent) => {
     const t = e.target as HTMLElement | null;
@@ -212,6 +233,7 @@ function attach(): () => void {
   document.addEventListener("cancel", onPicked, true);
   return () => {
     if (graceTimer != null) window.clearTimeout(graceTimer);
+    if (focusTimer != null) window.clearTimeout(focusTimer);
     window.clearInterval(poll);
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("blur", onBlur);

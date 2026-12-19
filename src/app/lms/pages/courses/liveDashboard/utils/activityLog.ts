@@ -104,10 +104,19 @@ export function describeActivity(e: ActivityEntry, questions: Map<string, { n: n
     case "online":
       return { label: "Network back", detail: e.seconds != null ? `Offline for ${secs(e.seconds)}. The timer runs again` : "The network came back", tone: "green", icon: Wifi };
     case "left_offline":
-      // Out of the test while it was offline, to fix the network (18 Dec 2026).
+      // Out of the test while it was offline, to fix the network, and back
+      // again: the entry with `seconds` is the return (as was the only entry
+      // made before 19 Dec 2026).
+      if (e.seconds != null) {
+        return {
+          label: "Came back to the test",
+          detail: `Away ${secs(e.seconds)}. The network was off when they left, so not counted as a tab switch`,
+          tone: "gray", icon: ArrowLeftRight,
+        };
+      }
       return {
-        label: "Went out of the test while offline",
-        detail: [e.seconds != null ? `Away ${secs(e.seconds)}` : "", e.detail, "Not counted as a tab switch"].filter(Boolean).join(" · "),
+        label: /wi-?fi button/i.test(e.detail || "") ? "Clicked Wi-Fi settings" : "Left the test while offline",
+        detail: "Left the test while the network was off. Not counted as a tab switch",
         tone: "amber", icon: WifiOff,
       };
     case "connection_lost":
@@ -121,6 +130,20 @@ export function describeActivity(e: ActivityEntry, questions: Map<string, { n: n
     default:
       return { label: e.type.replace(/_/g, " "), detail: e.detail, tone: "gray", icon: e.category === "security" ? ShieldAlert : XCircle };
   }
+}
+
+/**
+ * `list` (newest first) with a live entry put in at its own time: what a test
+ * page noted while it was offline arrives after newer entries. `hasMore`:
+ * older entries are not loaded yet, so one older than the last shown waits
+ * for them.
+ */
+export function insertByTime(list: ActivityEntry[], e: ActivityEntry, hasMore = false): ActivityEntry[] {
+  if (list.some((p) => p.id === e.id)) return list;
+  const at = new Date(e.at).getTime();
+  const i = list.findIndex((p) => new Date(p.at).getTime() <= at);
+  if (i === -1) return hasMore ? list : [...list, e];
+  return [...list.slice(0, i), e, ...list.slice(i)];
 }
 
 // ── Filters ─────────────────────────────────────────────────────────────────
@@ -161,7 +184,7 @@ export function activityFilters(exercise: Loose | null | undefined, students: St
   }
   const out: ActivityFilter[] = [
     { key: "flow", label: "Test steps", categories: ["flow"] },
-    { key: "offline", label: "Offline", types: ["offline", "connection_lost"] },
+    { key: "offline", label: "Offline", types: ["offline", "connection_lost", "left_offline"] },
     { key: "online", label: "Online", types: ["online", "connection_back"] },
   ];
   for (const f of SECURITY_FILTERS) {

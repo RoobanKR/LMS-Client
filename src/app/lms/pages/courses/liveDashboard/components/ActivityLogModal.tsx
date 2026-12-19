@@ -5,7 +5,7 @@ import { History, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { getSocket } from "@/apiServices/socketClient";
 import { fetchActivityLog, type ActivityEntry, type ActivitySystems } from "../api/activityLogApi";
 import {
-  activityFilters, describeActivity, passesFilters, questionIndex, systemNames, systemText, TONE_CLASSES,
+  activityFilters, describeActivity, insertByTime, passesFilters, questionIndex, systemNames, systemText, TONE_CLASSES,
   withLiveSystem, type ActivityFilter,
 } from "../utils/activityLog";
 import type { StudentProgress } from "../types/liveDashboard.types";
@@ -145,11 +145,11 @@ export default function ActivityLogModal({
       setSystems((prev) => withLiveSystem(prev, e));
       if (studentId && systemId && e.systemId !== systemId) return;
       if (!passesFilters(e, activeFilters)) return;
-      setEvents((prev) => (prev.some((p) => p.id === e.id) ? prev : [e, ...prev]));
+      setEvents((prev) => insertByTime(prev, e, hasMore));
     };
     socket.on("dashboard:activity", onEntry);
     return () => { socket?.off("dashboard:activity", onEntry); };
-  }, [open, studentId, systemId, activeFilters]);
+  }, [open, studentId, systemId, activeFilters, hasMore]);
 
   useEffect(() => {
     if (!open) return;
