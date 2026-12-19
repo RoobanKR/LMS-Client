@@ -1463,7 +1463,7 @@ export default function PPTViewer({
       </button>
     </div>
   ) : showMode ? (
-    <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showInOffice}
+    <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showInOffice} canUpload={!isStudent && isTeacher}
       onState={s => { setShowState(s); setCurrentSlide(s.slide) }} />
   ) : (
     <SlideCanvas

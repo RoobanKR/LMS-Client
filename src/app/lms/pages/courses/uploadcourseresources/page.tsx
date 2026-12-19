@@ -89,7 +89,7 @@ import { youDoExercisesQuery } from "@/app/lms/pages/courses/hooks/useYouDoExerc
 import { NotionResourceModal } from "./components/Notionresourcemodal";
 import { FileUploadModal, type UploadOptions } from "./components/FileUploadModal";
 import {
-  buildAllowedRules, partitionFiles, fmtLimit, TYPE_FILE_RULES, UPLOADABLE_TYPE_KEYS,
+  buildAllowedRules, partitionFiles, leaveOutCutShort, fmtLimit, TYPE_FILE_RULES, UPLOADABLE_TYPE_KEYS,
 } from "./components/resourceFileFormats";
 import { PlainBreadcrumb, type PlainCrumb } from "./components/PlainBreadcrumb";
 import FolderBuilderDialog, { type FbExistingItem, type FbProgress, type FbTreeNode } from "./components/FolderBuilderDialog";
@@ -2436,12 +2436,14 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   const fbGetExistingAtCurrentLevel = () => fbExistingFor(fbNavPath);
 
   /** Add files at current nav level. Same routing rules as addVirtualFolder. */
-  const fbAddFilesHere = (incoming: File[]) => {
+  const fbAddFilesHere = async (incoming: File[]) => {
     // Same gate as the Upload Files modal — the Folder Builder is just another
     // way into the same course, so it can't accept a format the course didn't
     // enable, or a file over that type's size limit.
-    const { allowed: files, blockedMessage } = partitionFiles(incoming, uploadFileRules);
-    if (blockedMessage) showErrorToast(blockedMessage);
+    const { allowed, blockedMessage } = partitionFiles(incoming, uploadFileRules);
+    const { whole: files, message: cutShort } = await leaveOutCutShort(allowed);
+    const left = [blockedMessage, cutShort].filter(Boolean).join(" · ");
+    if (left) showErrorToast(left);
     if (!files.length) return;
 
     const toAdd = files.map(fbMakeVFF);
@@ -2981,7 +2983,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     setFileDisplayNames({});
     setReferenceDisplayName("Reference Material"); // ← add this
   };
-  const handleFileSelection = (rawFiles: FileList | null) => {
+  const handleFileSelection = async (rawFiles: FileList | null) => {
     if (!rawFiles?.length) return;
 
     // This modal is scoped to one chosen type, so it validates against that
@@ -2997,6 +2999,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       if (!allowed.length) return;
       files = allowed;
     }
+    const { whole, message: cutShort } = await leaveOutCutShort(files);
+    if (cutShort) showErrorToast(cutShort);
+    if (!whole.length) return;
+    files = whole;
 
     if (updateFileId) {
       // UPDATE MODE — replace existing selection with new file

@@ -160,3 +160,44 @@ export function partitionFiles(files: File[], rules: AllowedFileRules) {
 
   return { allowed, wrongFormat, tooLarge, blockedMessage: messages.join(" · ") };
 }
+
+/** What a whole file of these kinds is called. All of them are ZIP files inside. */
+const ZIP_KINDS: Record<string, string> = { pptx: "PowerPoint", ppsx: "PowerPoint", docx: "Word", odt: "Word", xlsx: "Excel", zip: "ZIP" };
+
+const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * Finds files that are only part of a file. A browser download that stopped
+ * half way keeps its name and type, so it would upload like any other and then
+ * open in no viewer at all. A ZIP's list of contents stands at its very end, so
+ * a file without it was cut short. The server checks the same
+ * (utils/officeFileCheck.js); here the trainer hears it before the upload.
+ */
+async function isCutShort(file: File): Promise<boolean> {
+  if (!ZIP_KINDS[getFileExt(file.name)]) return false;
+  if (!file.size) return true;
+  try {
+    if (hex(await file.slice(0, 4).arrayBuffer()) !== "504b0304") return false;
+    const tail = new Uint8Array(await file.slice(Math.max(0, file.size - 22 - 65535)).arrayBuffer());
+    for (let i = tail.length - 22; i >= 0; i--) {
+      if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 0x05 && tail[i + 3] === 0x06) return false;
+    }
+    return true;
+  } catch {
+    return false; // can't be read here: the server decides
+  }
+}
+
+/** Splits off the files that are cut short, with a ready-to-show message. */
+export async function leaveOutCutShort(files: File[]): Promise<{ whole: File[]; message: string }> {
+  const cut = await Promise.all(files.map(isCutShort));
+  const broken = files.filter((_, i) => cut[i]);
+  const whole = files.filter((_, i) => !cut[i]);
+  if (!broken.length) return { whole, message: "" };
+  return {
+    whole,
+    message: broken.length === 1
+      ? `"${broken[0].name}" is not complete (${fmtFileSize(broken[0].size)}): the end of the file is missing, as when a download stops half way. Download it again, then upload that copy.`
+      : `${broken.length} files are not complete, as when a download stops half way: ${broken.map(f => `"${f.name}"`).join(", ")}. Download them again, then upload those copies.`,
+  };
+}

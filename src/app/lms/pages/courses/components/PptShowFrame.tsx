@@ -16,14 +16,10 @@ export type PptViewerMode = "default" | "libreoffice" | "office"
 export const pptShowMode = (mode?: string | null): "libreoffice" | "office" | null =>
   mode === "libreoffice" || mode === "office" ? mode : null
 
-// A deck bigger than this opens in Office Online even on a LibreOffice course:
-// its slideshow is one SVG about three times the deck's size (a 5 MB deck made
-// a 16 MB show), and LibreOffice seldom builds one that big in its time limit.
-const SHOW_MAX_DECK_BYTES = 40 * 1024 * 1024
-
-// The viewer a deck is really shown with. On a LibreOffice course, a deck too
-// big for a slideshow, or one whose slideshow can't be built, falls back to
-// Office Online (PptShowFrame calls onUnavailable) instead of an error page.
+// The viewer a deck is really shown with. On a LibreOffice course, a deck whose
+// slideshow can't be built falls back to Office Online (PptShowFrame calls
+// onUnavailable) instead of an error page. A deck's size doesn't decide, so all
+// decks of a course open in the same viewer.
 // Render PptShowFrame with key={mode} so the fallback starts a fresh frame.
 export function usePptShowMode(viewerMode: string | null | undefined, pptUrl: string) {
   const configured = pptShowMode(viewerMode)
@@ -48,29 +44,41 @@ const officeFrameBlocked = () =>
   !("credentialless" in HTMLIFrameElement.prototype)
 // A little over the server's 3-minute LibreOffice limit, after which it fails the deck
 const SHOW_MAX_WAIT_MS = 6 * 60 * 1000
+// A slideshow reports its first slide as soon as its page is in. This long
+// after the page without a word, it isn't coming (the file is gone, say).
+const SHOW_START_MS = 12 * 1000
 
 const PptShowFrame = forwardRef<PptShowHandle, {
   pptUrl: string
   mode: "libreoffice" | "office"
   title?: string
   onState?: (state: PptShowState) => void
-  // LibreOffice mode: this deck gets no slideshow (too big, or it can't be built)
+  // LibreOffice mode: this deck's slideshow can't be built
   onUnavailable?: () => void
+  // A damaged file is told differently to who can upload it again
+  canUpload?: boolean
   // Laid over the slide, inside the frame's box. The trainer viewer puts a
   // transparent layer here: right-clicks inside the frame (another origin)
   // never reach this page, so the layer catches them, and moves the show on a
   // click or the mouse wheel as the frame itself would.
   overlay?: React.ReactNode
-}>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable, overlay }, ref) {
+}>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable, canUpload, overlay }, ref) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const onStateRef = useRef(onState)
   onStateRef.current = onState
   const onUnavailableRef = useRef(onUnavailable)
   onUnavailableRef.current = onUnavailable
+  const canUploadRef = useRef(canUpload)
+  canUploadRef.current = canUpload
   const [showUrl, setShowUrl] = useState(mode === "libreoffice" ? showUrlCache[pptUrl] || "" : "")
   // final = the server remembered this deck as one it can't show — nothing to retry
-  const [error, setError] = useState<{ message: string; final: boolean } | null>(null)
+  const [error, setError] = useState<{ message: string; final: boolean; title?: string } | null>(null)
   const [retry, setRetry] = useState(0)
+  // The first slide is there, its pictures too. Until then the frame is an empty
+  // white page, so a cover says that the slides are on their way.
+  const [started, setStarted] = useState(false)
+  const reported = useRef(false)
+  const startTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [frameBlocked] = useState(() => mode === "office" && officeFrameBlocked())
 
   // Fit the frame to the stage in pixels, kept up to date as the stage resizes
@@ -97,6 +105,8 @@ const PptShowFrame = forwardRef<PptShowHandle, {
 
   useEffect(() => {
     if (mode !== "libreoffice" || !pptUrl) return
+    setStarted(false)
+    reported.current = false
     if (showUrlCache[pptUrl]) { setShowUrl(showUrlCache[pptUrl]); return }
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -123,6 +133,15 @@ const PptShowFrame = forwardRef<PptShowHandle, {
         if (data?.success && data.showUrl) { showUrlCache[pptUrl] = data.showUrl; setShowUrl(data.showUrl) }
         else if (data?.pending && Date.now() - startedAt < SHOW_MAX_WAIT_MS) timer = setTimeout(ask, 2000)
         else if (data?.pending) unavailable("The slideshow is taking too long to prepare. Try again later.", false)
+        // Half a file: Office Online can't open it either (it only says "Sorry, we
+        // can't open this presentation"), so say what is wrong with it here.
+        else if (data?.failed && data.reason === "damaged") setError({
+          title: "This file is damaged",
+          message: canUploadRef.current
+            ? "Only part of it was uploaded, so no viewer can open it. Upload a complete copy of the file."
+            : "Only part of it was uploaded, so it can't be opened. Please tell your trainer.",
+          final: true,
+        })
         else if (data?.error && data.failed) unavailable(data.error, true)
         else if (data?.error) setError({ message: data.error, final: false })
         // Not JSON: a gateway page (502 / 504) while the server restarts or stalls
@@ -136,17 +155,7 @@ const PptShowFrame = forwardRef<PptShowHandle, {
         if (!cancelled) setError({ message: "Couldn't reach the server. Check the connection and try again.", final: false })
       }
     }
-    // A deck too big for a slideshow goes straight to Office Online. The file
-    // server sends the size (with CORS) on HEAD; without it, ask as before.
-    const start = async () => {
-      if (onUnavailableRef.current) {
-        const head = await fetch(pptUrl, { method: "HEAD" }).catch(() => null)
-        if (cancelled) return
-        if (Number(head?.headers.get("content-length") || 0) > SHOW_MAX_DECK_BYTES) { onUnavailableRef.current?.(); return }
-      }
-      ask()
-    }
-    start()
+    ask()
     return () => { cancelled = true; clearTimeout(timer) }
   }, [mode, pptUrl, retry])
 
@@ -154,12 +163,26 @@ const PptShowFrame = forwardRef<PptShowHandle, {
     if (mode !== "libreoffice") return
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frameRef.current?.contentWindow || e.data?.type !== "lms-ppt-state") return
+      clearTimeout(startTimer.current)
+      reported.current = true
+      if (e.data.drawn !== false) setStarted(true)
       const { slide, total, canNext, canPrev } = e.data
       onStateRef.current?.({ slide, total, canNext: !!canNext, canPrev: !!canPrev })
     }
     window.addEventListener("message", onMessage)
-    return () => window.removeEventListener("message", onMessage)
+    return () => { window.removeEventListener("message", onMessage); clearTimeout(startTimer.current) }
   }, [mode])
+
+  // The frame's page is in (also when it is an error page): now the show must report.
+  const onFrameLoad = () => {
+    if (mode !== "libreoffice" || reported.current) return
+    clearTimeout(startTimer.current)
+    startTimer.current = setTimeout(() => {
+      delete showUrlCache[pptUrl]
+      setShowUrl("")
+      setError({ message: "The slideshow didn't start. Check the connection and try again.", final: false })
+    }, SHOW_START_MS)
+  }
 
   const send = (cmd: string, slide?: number) =>
     frameRef.current?.contentWindow?.postMessage({ type: "lms-ppt", cmd, slide }, "*")
@@ -176,9 +199,9 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   if (error) {
     return (
       <div style={{ textAlign: "center", padding: "48px 24px", maxWidth: 420, margin: "0 auto" }}>
-        <FileText size={28} style={{ color: "#ef4444", marginBottom: 12 }} />
-        <p style={{ fontWeight: 700, color: "#6b7280", marginBottom: 8, fontSize: 15 }}>Can't show this presentation</p>
-        <p style={{ color: "#9ca3af", fontSize: 12, marginBottom: 20, lineHeight: 1.5 }}>{error.message}</p>
+        <FileText size={28} style={{ color: "#ef4444", display: "block", margin: "0 auto 12px" }} />
+        <p style={{ fontWeight: 700, color: "#374151", marginBottom: 8, fontSize: 15 }}>{error.title || "Can't show this presentation"}</p>
+        <p style={{ color: "#4b5563", fontSize: 13, marginBottom: 20, lineHeight: 1.5 }}>{error.message}</p>
         {!error.final && (
           <button onClick={() => setRetry(c => c + 1)}
             style={{ padding: "10px 20px", background: "linear-gradient(135deg,#F97316,#EA580C)", color: "white", border: "none", borderRadius: 10, fontWeight: 600, cursor: "pointer", fontSize: 13 }}>
@@ -192,9 +215,9 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   if (frameBlocked) {
     return (
       <div style={{ textAlign: "center", padding: "48px 24px", maxWidth: 420, margin: "0 auto" }}>
-        <FileText size={28} style={{ color: "#F97316", marginBottom: 12 }} />
-        <p style={{ fontWeight: 700, color: "#6b7280", marginBottom: 8, fontSize: 15 }}>{title || "Presentation"}</p>
-        <p style={{ color: "#9ca3af", fontSize: 12, marginBottom: 20, lineHeight: 1.5 }}>
+        <FileText size={28} style={{ color: "#F97316", display: "block", margin: "0 auto 12px" }} />
+        <p style={{ fontWeight: 700, color: "#374151", marginBottom: 8, fontSize: 15 }}>{title || "Presentation"}</p>
+        <p style={{ color: "#4b5563", fontSize: 13, marginBottom: 20, lineHeight: 1.5 }}>
           This browser can't show the slideshow inside the page. Open it in a new tab, or use Chrome or Edge to view it here.
         </p>
         <a href={`https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(pptUrl)}`} target="_blank" rel="noopener noreferrer"
@@ -205,15 +228,7 @@ const PptShowFrame = forwardRef<PptShowHandle, {
     )
   }
 
-  if (!src) {
-    return (
-      <div style={{ textAlign: "center", padding: "48px 24px" }}>
-        <div style={{ width: 48, height: 48, border: "4px solid rgba(249,115,22,0.15)", borderTopColor: "#F97316", borderRadius: "50%", animation: "spin 0.75s linear infinite", margin: "0 auto 16px" }} />
-        <p style={{ fontSize: 14, fontWeight: 700, color: "#6b7280", marginBottom: 6 }}>Preparing slideshow…</p>
-        <p style={{ fontSize: 12, color: "#9ca3af", margin: 0 }}>Large presentations can take a few minutes the first time</p>
-      </div>
-    )
-  }
+  if (!src) return <Waiting title="Preparing slideshow…" note="Large presentations can take a few minutes the first time" />
 
   // The frame takes the whole stage its viewer gives it, sized to the slide:
   // as large a 16:9 slide as fits, plus Office Online's own control bar below
@@ -231,9 +246,14 @@ const PptShowFrame = forwardRef<PptShowHandle, {
           {/* Client pages send COEP (next.config.ts). Our slideshow file opts in by
               its headers; Microsoft's viewer can't, so it loads as a credentialless
               frame (Chrome / Edge) instead. */}
-          <iframe ref={frameRef} key={src} src={src} title={title || "Presentation"} allow="fullscreen"
+          <iframe ref={frameRef} key={src} src={src} title={title || "Presentation"} allow="fullscreen" onLoad={onFrameLoad}
             {...(mode === "office" ? { credentialless: "" } : {})}
             style={{ width: "100%", height: "100%", border: "none", background: "white" }} />
+          {mode === "libreoffice" && !started && (
+            <div role="status" style={{ position: "absolute", inset: 0, zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", background: "white" }}>
+              <Waiting title="Opening slides…" />
+            </div>
+          )}
           {overlay}
           {/* Office's bar can't be changed from here (another site's frame, and
               its URL options don't hide anything), so its right corner — the
@@ -251,6 +271,16 @@ const PptShowFrame = forwardRef<PptShowHandle, {
     </div>
   )
 })
+
+function Waiting({ title, note }: { title: string; note?: string }) {
+  return (
+    <div style={{ textAlign: "center", padding: "48px 24px" }}>
+      <div style={{ width: 48, height: 48, border: "4px solid rgba(249,115,22,0.15)", borderTopColor: "#F97316", borderRadius: "50%", animation: "spin 0.75s linear infinite", margin: "0 auto 16px" }} />
+      <p style={{ fontSize: 14, fontWeight: 700, color: "#374151", margin: note ? "0 0 6px" : 0 }}>{title}</p>
+      {note && <p style={{ fontSize: 12, color: "#4b5563", margin: 0 }}>{note}</p>}
+    </div>
+  )
+}
 
 // Office Online's control bar under the slide (Prev / Slide N of M / Next),
 // its colour, and the width of its right-hand menu + fullscreen buttons.

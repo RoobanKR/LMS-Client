@@ -1143,7 +1143,7 @@ export default function PPTViewer({
 
               {/* LibreOffice slideshow / Office Online (Course Setup › PPT › Viewer) */}
               {showMode && (
-                <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showInOffice}
+                <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showInOffice} canUpload={teacherMode}
                   onState={s => { setShowState(s); setCurrentSlide(s.slide) }} overlay={showCover} />
               )}
 

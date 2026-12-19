@@ -29,7 +29,7 @@ import type { HierarchyInfo } from "./Pagecreationmodal";
 import { getUploadErrorMessage } from "./uploadError";
 import TipTapEditor from "@/app/lms/component/tiptopEditor";
 import {
-  buildAllowedRules, getFileExt, partitionFiles, fmtLimit,
+  buildAllowedRules, getFileExt, partitionFiles, leaveOutCutShort, fmtLimit,
   LEGACY_ALLOWED_TYPES, type MaxSizeByType,
 } from "./resourceFileFormats";
 
@@ -505,7 +505,8 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
   const showModalToast = useCallback((msg: string, ok: boolean) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setModalToast({ msg, ok });
-    toastTimer.current = setTimeout(() => setModalToast(null), 3200);
+    // A problem stays long enough to be read
+    toastTimer.current = setTimeout(() => setModalToast(null), ok ? 3200 : Math.max(5000, msg.length * 75));
   }, []);
 
   const hasWork = editMode ? !!fileName.trim() : (assignedFiles.length > 0 || sessionFolders.length > 0);
@@ -694,10 +695,12 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
     }));
   }, []);
 
-  const addFiles = useCallback((incoming: File[]) => {
+  const addFiles = useCallback(async (incoming: File[]) => {
     const snap = [...selectedFolderPath];
-    const { allowed, blockedMessage } = partitionFiles(incoming, allowedRules);
-    if (blockedMessage) showModalToast(blockedMessage, false);
+    const { allowed: rightKind, blockedMessage } = partitionFiles(incoming, allowedRules);
+    const { whole: allowed, message: cutShort } = await leaveOutCutShort(rightKind);
+    const left = [blockedMessage, cutShort].filter(Boolean).join(" · ");
+    if (left) showModalToast(left, false);
     if (!allowed.length) return;
     // Editing one file: only one new version — a second pick takes the place of
     // the first. (The page used only the first of several and dropped the rest.)
