@@ -17,11 +17,11 @@ const poppins = Poppins({
 });
 import {
   Brain, Users, HelpCircle, FileText, Video, FileArchive,
-  Link2, BookOpen, FolderPlus, Download, Eye, RefreshCw,
+  Link2, BookOpen, FolderPlus, Download, Eye,
   Settings, X, Loader2, Folder, Globe, Lock, EyeOff,
-  Upload, File as FileIcon, Plus, BookPlus, AlertCircle,
+  File as FileIcon, Plus, BookPlus, AlertCircle,
   Presentation, Trash2, Home, Library, FolderOpen,
-  File as FileLucide, Monitor, ChevronRight,
+  Monitor, ChevronRight,
   GraduationCap, LayoutDashboard, BookMarked, Layers,
   User, LogOut, UserCheck2, Zap,
   ChevronDown,
@@ -34,7 +34,6 @@ import {
   Sparkles,
 } from "lucide-react";
 import { motion } from "framer-motion";
-import dynamic from "next/dynamic";
 import { getCurrentUser } from "@/apiServices/tokenVerify"
 import { postLogout } from "@/apiServices/activityLog"
 // import "react-quill/dist/quill.snow.css";
@@ -44,7 +43,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getActiveBatchId, reconcileBatch, setActiveBatchId, withBatchUrl } from "@/app/lms/pages/courses/api/resourceBatch";
 import { BatchScopeBar } from "./components/ResourceBatchStrip";
 import {
-  courseDataApi, entityApi, updateFileSettingsInComponent, setResourceVisibility,
+  courseDataApi, entityApi, setResourceVisibility,
 } from "@/app/lms/pages/courses/api/coursesData";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import ContentSkeleton from "@/components/ContentSkeleton";
@@ -88,10 +87,11 @@ import {
 import { youDoExercisesQuery } from "@/app/lms/pages/courses/hooks/useYouDoExercises";
 import { NotionResourceModal } from "./components/Notionresourcemodal";
 import { FileUploadModal, type UploadOptions } from "./components/FileUploadModal";
+import AddUrlDialog from "./components/AddUrlDialog";
+import UploadReferenceDialog from "./components/UploadReferenceDialog";
 import {
-  buildAllowedRules, partitionFiles, leaveOutCutShort, fmtLimit, TYPE_FILE_RULES, UPLOADABLE_TYPE_KEYS,
+  buildAllowedRules, partitionFiles, leaveOutCutShort, UPLOADABLE_TYPE_KEYS,
 } from "./components/resourceFileFormats";
-import { PlainBreadcrumb, type PlainCrumb } from "./components/PlainBreadcrumb";
 import FolderBuilderDialog, { type FbExistingItem, type FbProgress, type FbTreeNode } from "./components/FolderBuilderDialog";
 import { NotificationBell } from "@/app/lms/component/NotificationBell";
 
@@ -100,13 +100,10 @@ import {
   Tag, FileTypeConfig, VideoItem, BreadcrumbItem, FolderNavState, isFolderItem, isUploadedFile
 } from "../uploadcourseresources/components/Types";
 import toast from "react-hot-toast";
-import TipTapEditor from "@/app/lms/component/tiptopEditor";
 import ImageViewer from "../components/ImageViewer";
 import WordViewer from "../components/wordView";
 import TxtViewer from "../../../component/textdoc";
 import TxtViewerTeacher from "../../../component/textdoc";
-
-const Editor = dynamic(() => import("primereact/editor").then((m) => m.Editor), { ssr: false });
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const T = {
@@ -138,6 +135,9 @@ const NODE_PEDAGOGY_GC_MS = 20 * 60 * 1000;
 // transformToCourseNodes now lives in ./components/courseTree so the Grades
 // detail screen can build the same SYLLABUS rail from one implementation.
 
+/** A link, not a file: saved as "url/link" (or "text/uri-list"). */
+const isLinkFile = (f: any): boolean => /ur[il]|link/i.test(String(f?.fileType ?? f?.type ?? ""));
+
 const toBackendTab = (tab: "I_Do" | "We_Do" | "You_Do" | null): "I_Do" | "We_Do" | "You_Do" => {
   if (tab === "We_Do") return "We_Do";
   if (tab === "You_Do") return "You_Do";
@@ -148,22 +148,6 @@ const toBackendTab = (tab: "I_Do" | "We_Do" | "You_Do" | null): "I_Do" | "We_Do"
 // html.dark) since this page moved into StaffLayout — the page must not write
 // the html class itself or it clobbers the navbar's toggle. The `.dark .ql-*`
 // styles below keep working off the shared class.
-
-// ─── Orange Toggle ────────────────────────────────────────────────────────────
-const OrangeToggle = ({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) => (
-  <label className="relative inline-flex items-center cursor-pointer">
-    <input type="checkbox" className="sr-only peer" checked={checked} onChange={e => onChange(e.target.checked)} />
-    <div
-      className="w-10 h-5 rounded-full transition-colors relative"
-      style={{ background: checked ? T.orange : T.border }}
-    >
-      <div
-        className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform"
-        style={{ left: checked ? '22px' : '2px' }}
-      />
-    </div>
-  </label>
-);
 
 const CourseWorkspaceLoader = ({
   courseName,
@@ -975,24 +959,9 @@ export default function DynamicLMSCoordinator() {
   const [currentPDFFileId, setCurrentPDFFileId] = useState("");
 
   const [showNotionModal, setShowNotionModal] = useState(false);
-  const [showUploadModal, setShowUploadModal] = useState(false);
-  const [selectedFileType, setSelectedFileType] = useState("");
-  const [uploadingFiles, setUploadingFiles] = useState<UploadedFile[]>([]);
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [fileDisplayNames, setFileDisplayNames] = useState<Record<string, string>>({});
-  const [fileNames, setFileNames] = useState<Record<string, string>>({});
-  const [uploadDescription, setUploadDescription] = useState("");
-  const [uploadTags, setUploadTags] = useState<Tag[]>([]);
-  const [uploadCurrentTag, setUploadCurrentTag] = useState("");
-  const [uploadTagColor, setUploadTagColor] = useState("#FB923C");
-  const [uploadAccessLevel, setUploadAccessLevel] = useState("private");
+  /** "Add URL" or "Upload reference" is open. */
+  const [addWindow, setAddWindow] = useState<"url" | "reference" | null>(null);
   const [isButtonLoading, setIsButtonLoading] = useState(false);
-  const [expandedUploadSection, setExpandedUploadSection] = useState<string | null>("description");
-  const [text, setText] = useState("");
-  const [folderUrl, setFolderUrl] = useState("");
-  const [urlFileName, setUrlFileName] = useState("");
-  const [urlFileType, setUrlFileType] = useState("url/link");
-  const [documentSettings, setDocumentSettings] = useState<Record<string, { studentShow: boolean; downloadAllow: boolean }>>({});
   // Menu "Hide from students" / "Show to students" waiting for its Yes / No
   const [visibilityTarget, setVisibilityTarget] = useState<VisibilityRequest | null>(null);
   const [isSavingVisibility, setIsSavingVisibility] = useState(false);
@@ -1002,7 +971,6 @@ export default function DynamicLMSCoordinator() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [updateFileId, setUpdateFileId] = useState<string | null>(null);
-  const [updateFileType, setUpdateFileType] = useState("");
   const [updateTabType, setUpdateTabType] = useState<"I_Do" | "We_Do" | "You_Do">("I_Do");
   const [updateSubcategory, setUpdateSubcategory] = useState("");
   const [showFileUploadModal, setShowFileUploadModal] = useState(false);
@@ -1020,11 +988,13 @@ export default function DynamicLMSCoordinator() {
   const [uploadModalInitialDesc, setUploadModalInitialDesc] = useState<string | undefined>(undefined);
   const [uploadModalInitialShow, setUploadModalInitialShow] = useState<boolean | undefined>(undefined);
   const [uploadModalInitialDl, setUploadModalInitialDl] = useState<boolean | undefined>(undefined);
+  /** The address of the link being edited; undefined: it isn't a link. */
+  const [uploadModalLinkUrl, setUploadModalLinkUrl] = useState<string | undefined>(undefined);
   // ── Edit-mode seed data for FileUploadModal ─────────────────────────────────
   // Pre-existing files / folders that already live on the server for the resource
   // being edited. The modal renders these as rows with the "saved" pill so the
   // user can see what's currently attached and delete individual items.
-  const [uploadModalInitialFiles, setUploadModalInitialFiles] = useState<Array<{ name: string; size?: string | number; path?: string[] }> | undefined>(undefined);
+  const [uploadModalInitialFiles, setUploadModalInitialFiles] = useState<Array<{ name: string; size?: string | number; path?: string[]; link?: boolean }> | undefined>(undefined);
   const [uploadModalInitialFolders, setUploadModalInitialFolders] = useState<Array<{ name: string; path: string[] }> | undefined>(undefined);
   // When editing a folder, this overrides the modal's `currentFolderPath` so
   // newly-added files land INSIDE the folder being edited, not at activity root.
@@ -1052,6 +1022,7 @@ export default function DynamicLMSCoordinator() {
     setUploadModalInitialDesc(undefined);
     setUploadModalInitialShow(undefined);
     setUploadModalInitialDl(undefined);
+    setUploadModalLinkUrl(undefined);
     setUploadModalInitialFiles(undefined);
     setUploadModalInitialFolders(undefined);
     setUploadModalForcedPath(undefined);
@@ -1082,7 +1053,7 @@ export default function DynamicLMSCoordinator() {
     id: string;            // unique id for this entry (key)
     name: string;          // display name
     kind?: "virtual" | "existing" | "group";
-    existingPath?: string[]; // full existing-folder path from activity root
+    existingPath?: string[]; // folder names from the window's top level down
     groupId?: string;        // present for "group" entries
   };
   const [fbNavPath, setFbNavPath] = useState<FbNavEntry[]>([]);
@@ -1132,7 +1103,6 @@ export default function DynamicLMSCoordinator() {
   const [isDummyStudent, setIsDummyStudent] = useState(false)
   const [originalRoleInfo, setOriginalRoleInfo] = useState<{ roleName: string; renameRole: string } | null>(null)
   const userRef = useRef<HTMLDivElement>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const hasInitialized = useRef(false);
   const isFetchingRef = useRef<string | null>(null);
   const lastFetchedDataRef = useRef<string>("");
@@ -1146,7 +1116,6 @@ export default function DynamicLMSCoordinator() {
   const [isSidebarLoading, setIsSidebarLoading] = useState(true);
   const [cachedContentData, setCachedContentData] = useState<Record<string, ContentData>>({});
   const [loadingNodes, setLoadingNodes] = useState<Set<string>>(new Set());
-  const [referenceDisplayName, setReferenceDisplayName] = useState("Reference Material");
   // Add these state variables with your other state declarations
   const [isContentLoading, setIsContentLoading] = useState(false);
   // First full load of a node: the id whose content AND active-section list
@@ -2241,26 +2210,22 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   const fbNavigateTo = (index: number) =>
     setFbNavPath(prev => prev.slice(0, index));
 
-  /** Push an existing folder onto the FolderBuilder nav path. */
-  const fbNavigateIntoExisting = (folderName: string, fullPath: string[]) =>
-    setFbNavPath(prev => [
-      ...prev,
-      {
-        id: `ex-${fullPath.join("/")}-${Date.now()}`,
-        name: folderName,
-        kind: "existing",
-        existingPath: fullPath,
-      },
-    ]);
+  /** The nav entry that opens a folder the server has in the folder `parent`. */
+  const fbFolderEntry = (parent: string[], name: string): FbNavEntry =>
+    ({ id: `ex-${[...parent, name].join("/")}`, name, kind: "existing", existingPath: [...parent, name] });
 
-  /** Push a group anchor onto the FolderBuilder nav path. The user lands
-   *  "inside the group" — meaning anything they add at this level gets
-   *  parentGroupId set on the server. */
-  const fbNavigateIntoGroup = (groupId: string, groupName: string) =>
-    setFbNavPath(prev => [
-      ...prev,
-      { id: `grp-${groupId}`, name: groupName, kind: "group", groupId },
-    ]);
+  /** The nav entry that opens a group. The user lands "inside the group" —
+   *  meaning anything they add at this level gets parentGroupId set on the
+   *  server. */
+  const fbGroupEntry = (g: { groupId: string; groupName: string }): FbNavEntry =>
+    ({ id: `grp-${g.groupId}`, name: g.groupName, kind: "group", groupId: g.groupId });
+
+  /** The saved folder a nav path ends in, from the window's top level down
+   *  ([] in a group: its items lie at the top level themselves). */
+  const fbFolderPathOf = (nav: FbNavEntry[]): string[] => {
+    const last = nav[nav.length - 1];
+    return last?.kind === "existing" ? last.existingPath ?? [] : [];
+  };
 
   /** True when the current location's virtual additions should be stored
    *  in fbVirtualByPath (rather than the virtualFolders tree at root).
@@ -2292,8 +2257,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   const fbCurrentPathKey = (): string => fbKeyFor(fbNavPath);
 
   /** Read existing folders/files/pages from the live pedagogy state at a
-   *  folder path within the active tab + subcategory. Used to merge "what's
-   *  already on the server" into the FolderBuilder's view. Pages live in
+   *  folder path within the active tab + subcategory. The path starts at the
+   *  folder the page is in: that is the window's top level, and where a Save
+   *  puts things. Used to merge "what's already on the server" into the
+   *  FolderBuilder's view. Pages live in
    *  their own array on each folder document — surfacing them keeps the
    *  FolderBuilder's view consistent with the main resource list. */
   const fbReadPedagogyAt = useCallback((path: string[], groupId?: string)
@@ -2311,7 +2278,16 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     let curFiles: any[]   = Array.isArray(element.files)   ? element.files   : [];
     let curPages: any[]   = Array.isArray(element.pages)   ? element.pages   : [];
 
-    // If a groupId is in scope, restrict the activity-root view to that group
+    // Walk into the folder path. Each segment matches a folder by name.
+    for (const seg of [...getCurrentNavState().currentFolderPath, ...path]) {
+      const folder = curFolders.find((f: any) => f.name === seg);
+      if (!folder) return { folders: [], files: [], pages: [] };
+      curFolders = Array.isArray(folder.subfolders) ? folder.subfolders : [];
+      curFiles   = Array.isArray(folder.files)      ? folder.files      : [];
+      curPages   = Array.isArray(folder.pages)      ? folder.pages      : [];
+    }
+
+    // If a groupId is in scope, restrict the top-level view to that group
     // (the user is "inside the muthu group" → only show items tagged with
     // parentGroupId === groupId).
     if (groupId && path.length === 0) {
@@ -2320,31 +2296,22 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       curPages   = curPages.filter((p: any) => (p.groupId || null) === groupId);
     }
 
-    // Walk into the folder path. Each segment matches a folder by name.
-    for (const seg of path) {
-      const folder = curFolders.find((f: any) => f.name === seg);
-      if (!folder) return { folders: [], files: [], pages: [] };
-      curFolders = Array.isArray(folder.subfolders) ? folder.subfolders : [];
-      curFiles   = Array.isArray(folder.files)      ? folder.files      : [];
-      curPages   = Array.isArray(folder.pages)      ? folder.pages      : [];
-    }
-
     return { folders: curFolders, files: curFiles, pages: curPages };
-  }, [selectedNode, activeTab, activeSubcategory]);
+  }, [selectedNode, activeTab, activeSubcategory, getCurrentNavState]);
 
   /** Group(s) visible at the current activity-root view. Each group is
    *  shown as a virtual "group folder" in the FolderBuilder so the user
-   *  can click into it just like a real folder. Derived from existing
-   *  folders that carry `parentGroupId`. */
+   *  can click into it just like a real folder. Derived from the existing
+   *  folders, files and pages that carry a group. */
   const fbReadGroupsAtRoot = useCallback((): Array<{ groupId: string; groupName: string }> => {
-    const { folders, files } = fbReadPedagogyAt([]);
+    const { folders, files, pages } = fbReadPedagogyAt([]);
     const map = new Map<string, string>();
     folders.forEach((f: any) => {
       if (f.parentGroupId) {
         map.set(String(f.parentGroupId), String(f.groupName || "Untitled group"));
       }
     });
-    files.forEach((f: any) => {
+    [...pages, ...files].forEach((f: any) => {
       if (f.groupId) {
         map.set(String(f.groupId), String(f.groupName || "Untitled group"));
       }
@@ -2505,15 +2472,18 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     }));
   };
 
-  /** Inside an existing folder or a group, what was put into a folder added
-   *  here is stored under that folder's own path (fbVirtualByPath), not in the
-   *  folder: it follows a rename (`to`) and goes with a removal (no `to`). */
-  const fbFollowFolder = (folder: VirtualFolderItem, to?: string) => {
-    if (!fbAtPathKeyedLevel()) return;
-    const keyOf = (name: string) => fbKeyFor([...fbNavPath, { id: folder.id, name }]);
-    const from = keyOf(folder.name);
+  /** What was added inside a saved folder or a group, at any depth, is stored
+   *  under its path (fbVirtualByPath): it follows a rename (`to`) of a folder or
+   *  group on the way, and goes with its removal (no `to`). `entry` opens that
+   *  one from the current nav level. (In a folder added at the top level it is in
+   *  the virtualFolders tree instead, and goes along by itself.) */
+  const fbFollow = (entry: FbNavEntry, to?: string) => {
+    if (!fbIsKeyed([...fbNavPath, entry])) return;
+    const keyOf = (name: string) => fbKeyFor([...fbNavPath, { ...entry, name }]);
+    const from = keyOf(entry.name);
+    const below = entry.kind === "group" ? from : `${from}/`;
     setFbVirtualByPath(prev => Object.fromEntries(Object.entries(prev).flatMap(([key, added]): [string, FbAdditions][] => {
-      if (key !== from && !key.startsWith(`${from}/`)) return [[key, added]];
+      if (key !== from && !key.startsWith(below)) return [[key, added]];
       return to ? [[keyOf(to) + key.slice(from.length), added]] : [];
     })));
   };
@@ -2525,7 +2495,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       folders: folders.filter(f => !folderIds.includes(f.id)),
       files: files.filter(f => !fileIds.includes(f.id)),
     }));
-    gone.forEach(f => fbFollowFolder(f));
+    gone.forEach(f => fbFollow({ id: f.id, name: f.name }));
   };
 
   /** Rename a file added at the current nav level (its extension stays). */
@@ -2547,7 +2517,148 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       folders: folders.map(f => f.id === folderId ? { ...f, name } : f),
       files,
     }));
-    fbFollowFolder(folder, name);
+    fbFollow({ id: folder.id, name: folder.name }, name);
+  };
+
+  // ── What the server has, renamed and deleted in the window ──────────────────
+  // Saved at once, with the calls the resource list makes (what was added waits
+  // for Save). The window asks Yes / No before a delete.
+  type FbSaved = {
+    key: string;           // what the window knows it by
+    kind: FbExistingItem["kind"];
+    name: string;
+    raw: any;              // as the server gave it; a group: { groupId, groupName }
+    entry?: FbNavEntry;    // opens it (a folder, a group)
+  };
+  const fbIdOf = (x: any): string => String(x?._id?.$oid ?? x?._id ?? "");
+
+  /** What the server has in the open folder. */
+  const fbSavedHere = (): FbSaved[] => {
+    const { folders, files, pages, groups } = fbGetExistingAtCurrentLevel();
+    return [
+      ...groups.map((g): FbSaved => ({ key: `exg-${g.groupId}`, kind: "group", name: g.groupName, raw: g, entry: fbGroupEntry(g) })),
+      ...folders.map((f): FbSaved => ({ key: `exf-${fbIdOf(f) || f.name}`, kind: "folder", name: f.name, raw: f, entry: fbFolderEntry(fbFolderPathOf(fbNavPath), f.name) })),
+      ...files.map((f): FbSaved => {
+        const name = f.name || f.fileName || "Untitled";
+        return { key: `exfile-${fbIdOf(f) || name}`, kind: "file", name, raw: f };
+      }),
+      ...pages.map((p): FbSaved => ({ key: `expage-${fbIdOf(p) || p.title}`, kind: "page", name: p.title || "Untitled page", raw: p })),
+    ];
+  };
+
+  /** A group and the groups in it (their files name it as their parent). */
+  const fbGroupsIn = (groupId: string) => {
+    const { files } = fbReadPedagogyAt([]);
+    const ids = [groupId];
+    for (const id of ids) files.forEach((f: any) => {
+      if (f.groupId && f.parentGroupId === id && !ids.includes(f.groupId)) ids.push(f.groupId);
+    });
+    return fbReadGroupsAtRoot().filter(g => ids.includes(g.groupId));
+  };
+
+  /** The server looks a folder up by its name and takes the first one there.
+   *  Folders of different groups can share a name, and then only the first of
+   *  them can be reached: why `folder` can't be, or "". */
+  const fbOutOfReach = (siblings: any[], folder: any): string => {
+    const first = siblings.find(f => f.name === folder.name);
+    if (!first || first === folder) return "";
+    return `there is another “${folder.name}” ${first.parentGroupId ? `in the group “${first.groupName}”` : "outside the group"}; rename that one first`;
+  };
+
+  /** Where a call for something in the open folder goes. */
+  const fbServerPlace = () => ({
+    at: { tabType: toBackendTab(activeTab), subcategory: activeSubcategory },
+    path: [...getCurrentNavState().currentFolderPath, ...fbFolderPathOf(fbNavPath)],
+    /** Every folder there, also those of other groups. */
+    folders: fbReadPedagogyAt(fbFolderPathOf(fbNavPath)).folders,
+  });
+
+  /** Rename something the server has. Resolves to why it couldn't, or "". */
+  const fbRenameSaved = async (key: string, name: string): Promise<string> => {
+    const item = fbSavedHere().find(x => x.key === key);
+    if (!selectedNode || !item) return "It isn’t here any more.";
+    const type = selectedNode.type as any;
+    const { at, path, folders } = fbServerPlace();
+    try {
+      if (item.kind === "group") {
+        await entityApi.updateGroup(type, selectedNode.id, { ...at, groupId: item.raw.groupId, groupName: name });
+        if (uploadGroupId === item.raw.groupId) setUploadGroupName(name);
+      } else if (item.kind === "folder") {
+        const twin = folders.find(f => f.name === name && f !== item.raw);
+        const why = fbOutOfReach(folders, item.raw)
+          || (twin ? `there is already a “${name}” ${twin.parentGroupId ? `in the group “${twin.groupName}”` : "outside the group"}` : "");
+        if (why) return `Not renamed: ${why}.`;
+        await entityApi.updateFolder(type, selectedNode.id, { ...at, folderName: name, folderPath: path.join("/"), originalFolderName: item.name });
+      } else if (item.kind === "page") {
+        await entityApi.updatePage(type, selectedNode.id, fbIdOf(item.raw), { ...at, title: name, folderPath: path });
+      } else {
+        // The server sets both switches from what is sent: send them as they are.
+        const { showToStudents, allowDownload } = item.raw.fileSettings ?? {};
+        const fd = new FormData();
+        Object.entries({
+          ...at, folderPath: path.join("/"), isUpdate: "true", metadataOnly: "true",
+          updateFileId: fbIdOf(item.raw), updateFileName: name,
+          showToStudents: String(showToStudents ?? true), allowDownload: String(allowDownload ?? false),
+        }).forEach(([field, value]) => fd.append(field, value));
+        await entityApi.updateEntity(type, selectedNode.id, fd);
+      }
+    } catch (err) {
+      return `Not renamed: ${getUploadErrorMessage(err)}`;
+    }
+    if (item.entry) fbFollow(item.entry, name);
+    await fetchAndRefresh(selectedNode);
+    showSuccessToast(`Renamed to “${name}”`);
+    return "";
+  };
+
+  /** Delete things the server has, one after the other. Resolves to what
+   *  couldn't be deleted and why, or "". */
+  const fbDeleteSaved = async (keys: string[], onStep: (done: number) => void): Promise<string> => {
+    if (!selectedNode) return "";
+    const type = selectedNode.type as any, nodeId = selectedNode.id;
+    const { at, path, folders } = fbServerPlace();
+    // A group takes the groups in it along, and those may be picked as well.
+    const gone = new Set<any>();
+    const once = (call: (x: any) => Promise<unknown>) => async (x: any) => {
+      if (gone.has(x)) return;
+      await call(x);
+      gone.add(x);
+    };
+    const del = {
+      folder: once(async f => {
+        const why = fbOutOfReach(folders.filter(x => !gone.has(x)), f);
+        if (why) throw new Error(why);
+        await entityApi.deleteFolder(type, nodeId, { ...at, folderName: f.name, folderPath: path.join("/") });
+      }),
+      file: once(f => entityApi.deleteFile(type, nodeId, { ...at, folderPath: path.join("/"), action: "deleteFile", updateFileId: fbIdOf(f) })),
+      page: once(p => entityApi.deletePage(type, nodeId, fbIdOf(p), { ...at, folderPath: path })),
+      // A group is only what its items say: it is gone when they are.
+      group: async ({ groupId }: { groupId: string }) => {
+        for (const g of fbGroupsIn(groupId)) {
+          const inIt = fbReadPedagogyAt([], g.groupId);
+          for (const f of inIt.folders) await del.folder(f);
+          for (const f of inIt.files) await del.file(f);
+          for (const p of inIt.pages) await del.page(p);
+          fbFollow(fbGroupEntry(g));
+          if (uploadGroupId === g.groupId) { setUploadGroupId(undefined); setUploadGroupName(undefined); }
+        }
+      },
+    };
+    const failed: string[] = [];
+    let done = 0;
+    for (const item of fbSavedHere().filter(x => keys.includes(x.key))) {
+      try {
+        await del[item.kind](item.raw);
+        if (item.entry) fbFollow(item.entry);
+      } catch (err) {
+        failed.push(`“${item.name}” (${getUploadErrorMessage(err)})`);
+      }
+      onStep(++done);
+    }
+    await fetchAndRefresh(selectedNode);
+    const ok = done - failed.length;
+    if (ok) showSuccessToast(`${ok} item${ok !== 1 ? "s" : ""} deleted`);
+    return failed.join("; ");
   };
 
   /** Count all folders + file-upload entries (for progress tracking) */
@@ -2647,7 +2758,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     setFolderBuilderUploading(true);
 
     // Helper: upload a batch of files to a server path
-    const uploadFileBatch = async (files: VirtualFolderFile[], serverPath: string[], progressKey: string) => {
+    const uploadFileBatch = async (files: VirtualFolderFile[], serverPath: string[], progressKey: string, group = { groupId: uploadGroupId, groupName: uploadGroupName }) => {
       if (!files.length) return;
       const fd = new FormData();
       if (selectedNode.originalData) {
@@ -2668,8 +2779,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       // up rendered inside the group row via Coursecontent's grouping
       // logic; folder-nested files inherit their parent folder's group
       // anyway so the extra tag is a no-op there.
-      if (uploadGroupId) fd.append("groupId", uploadGroupId);
-      if (uploadGroupName) fd.append("groupName", uploadGroupName);
+      if (group.groupId) fd.append("groupId", group.groupId);
+      if (group.groupName) fd.append("groupName", group.groupName);
       files.forEach(({ file, displayName }) => {
         const ext = file.name.includes('.') ? '.' + file.name.split('.').pop() : '';
         const base = displayName.trim() || (file.name.includes('.') ? file.name.slice(0, file.name.lastIndexOf('.')) : file.name);
@@ -2768,12 +2879,11 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         if (additions.files.length > 0) {
           const progKey = `byPath-${pathKey}-files`;
           setFolderBuilderProgress(prev => ({ ...prev, [progKey]: 0 }));
-          // Pass groupId via formData on the file uploads when relevant.
-          // The existing uploadFileBatch closure reads uploadGroupId from
-          // closure scope — but here we want THIS key's group, not whatever
-          // uploadGroupId currently is. For now, only tag with groupId when
-          // basePath is empty (files dropped at group root).
-          try { await uploadFileBatch(additions.files, serverBase, progKey); }
+          // Files dropped at the top of a group are tagged with THIS key's
+          // group, not whatever uploadGroupId currently is: without the tag
+          // they ended up outside the group.
+          const intoGroup = groupId && basePath.length === 0 ? { groupId, groupName: groupPrefix } : undefined;
+          try { await uploadFileBatch(additions.files, serverBase, progKey, intoGroup); }
           catch (err) { note(`${additions.files.length} file${additions.files.length > 1 ? 's' : ''} in "${serverBase[serverBase.length - 1] || 'this folder'}"`, err); }
         }
 
@@ -2928,234 +3038,47 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   // handleDeletePage — replace refresh call
 
 
-  const resetUploadModalStates = () => {
-    setShowUploadModal(false);
-    setSelectedFileType("");
-    setUploadingFiles([]);
-    setUpdateFileId(null);
-    setFileNames({});
-    setSelectedFiles([]);
-    setUploadDescription("");
-    setUploadTags([]);
-    setUploadCurrentTag("");
-    setUploadTagColor("#FB923C");
-    setUploadAccessLevel("private");
-    setFolderUrl("");
-    setUrlFileName("");
-    setUrlFileType("url/link");
-    setIsButtonLoading(false);
-    setText("");
-    setFileDisplayNames({});
-    setReferenceDisplayName("Reference Material"); // ← add this
-  };
-  const handleFileSelection = async (rawFiles: FileList | null) => {
-    if (!rawFiles?.length) return;
+  // ── "Add URL" and "Upload reference" ──
+  /** Closing one of them goes back to "Add a new resource", where it was chosen. */
+  const backToPicker = () => { setAddWindow(null); setShowNotionModal(true); };
 
-    // This modal is scoped to one chosen type, so it validates against that
-    // type alone — picking "PDF" and dropping a .mp4 is wrong even when the
-    // course also enabled Video, and a 3.5 MB file is wrong when PDF is capped
-    // at 3 MB. Types with no format rule (reference, which accepts anything)
-    // pass through untouched.
-    let files: File[] = Array.from(rawFiles);
-    if (TYPE_FILE_RULES[selectedFileType]) {
-      const rules = buildAllowedRules([selectedFileType], uploadMaxSizeByType);
-      const { allowed, blockedMessage } = partitionFiles(files, rules);
-      if (blockedMessage) showErrorToast(blockedMessage);
-      if (!allowed.length) return;
-      files = allowed;
-    }
-    const { whole, message: cutShort } = await leaveOutCutShort(files);
-    if (cutShort) showErrorToast(cutShort);
-    if (!whole.length) return;
-    files = whole;
-
-    if (updateFileId) {
-      // UPDATE MODE — replace existing selection with new file
-      const existingFileName = fileDisplayNames[updateFileId] || "";
-
-      setSelectedFiles([]);
-      setUploadingFiles([]);
-
-      const newDisplay: Record<string, string> = {};
-      const newSelectedFiles = Array.from(files);
-
-      newSelectedFiles.forEach((f) => {
-        newDisplay[f.name] = existingFileName || (selectedFileType === "reference" ? (referenceDisplayName.trim() || "Reference Material") : f.name);
-      });
-
-      setFileDisplayNames({ ...newDisplay });
-      setSelectedFiles(newSelectedFiles);
-
-      const newUploadingFiles: UploadedFile[] = newSelectedFiles.map((f, i) => ({
-        id: `${Date.now()}-${i}-${Math.random()}`,
-        name: newDisplay[f.name] || f.name,
-        progress: 0,
-        status: "preparing" as const,
-        subcategory: activeSubcategory,
-        folderId: getCurrentNavState().currentFolderId,
-        type: f.type || "unknown",
-        size: f.size,
-        url: "",
-        uploadedAt: new Date(),
-        tags: [],
-        folderPath: getCurrentNavState().currentFolderPath.join("/"),
-        isReference: selectedFileType === "reference",
-        isVideo: f.type.startsWith("video/"),
-      }));
-
-      setUploadingFiles(newUploadingFiles);
-
-      newUploadingFiles.forEach((u) => {
-        let p = 0;
-        const interval = setInterval(() => {
-          p += 10;
-          if (p < 100) {
-            setUploadingFiles((prev) =>
-              prev.map((f) =>
-                f.id === u.id ? { ...f, progress: p, status: "uploading" } : f
-              )
-            );
-          } else {
-            clearInterval(interval);
-            setUploadingFiles((prev) =>
-              prev.map((f) =>
-                f.id === u.id ? { ...f, progress: 100, status: "ready" } : f
-              )
-            );
-          }
-        }, 100);
-      });
-
-    } else {
-      // NEW FILE MODE — allow multiple files
-      const newDisplay: Record<string, string> = {};
-      const newSelectedFiles = Array.from(files);
-
-      newSelectedFiles.forEach((f) => {
-        if (selectedFileType === "reference") {
-          // Carry over the pre-typed reference name; append original extension
-          const ext = f.name.includes(".") ? "." + f.name.split(".").pop() : "";
-          const baseName = referenceDisplayName.trim() || "Reference Material";
-          newDisplay[f.name] = baseName + ext;
-        } else {
-          newDisplay[f.name] = f.name;
-        }
-      });
-
-      setFileDisplayNames((prev) => ({ ...prev, ...newDisplay }));
-      setSelectedFiles(newSelectedFiles);
-
-      const newUploadingFiles: UploadedFile[] = newSelectedFiles.map((f, i) => ({
-        id: `${Date.now()}-${i}`,
-        name: newDisplay[f.name] || f.name,
-        progress: 0,
-        status: "preparing" as const,
-        subcategory: activeSubcategory,
-        folderId: getCurrentNavState().currentFolderId,
-        type: f.type || "unknown",
-        size: f.size,
-        url: "",
-        uploadedAt: new Date(),
-        tags: [],
-        folderPath: getCurrentNavState().currentFolderPath.join("/"),
-        isReference: selectedFileType === "reference",
-        isVideo: f.type.startsWith("video/"),
-      }));
-
-      setUploadingFiles((prev) => [...prev, ...newUploadingFiles]);
-
-      newUploadingFiles.forEach((u) => {
-        let p = 0;
-        const interval = setInterval(() => {
-          p += 10;
-          if (p < 100) {
-            setUploadingFiles((prev) =>
-              prev.map((f) =>
-                f.id === u.id ? { ...f, progress: p, status: "uploading" } : f
-              )
-            );
-          } else {
-            clearInterval(interval);
-            setUploadingFiles((prev) =>
-              prev.map((f) =>
-                f.id === u.id ? { ...f, progress: 100, status: "ready" } : f
-              )
-            );
-          }
-        }, 100);
-      });
-    }
-  };
-  // Add this useEffect to reset file input when selections are cleared
-  useEffect(() => {
-    if (uploadingFiles.length === 0 && fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-  }, [uploadingFiles]);
-  const handleFileUpload = async (files: FileList | null, tabType: "I_Do" | "We_Do" | "You_Do" | null, subcategory: string) => {
-    if (!files || !selectedNode) return;
-
-    const navState = getCurrentNavState();
+  /** Saves what one of them made, where the page is. Resolves to why it couldn't, or "". */
+  const saveNewResource = async (fields: Record<string, string>, files: File[], done: string, onProgress?: (pct: number) => void): Promise<string> => {
+    if (!selectedNode) return "Choose a topic first.";
+    const { courses, topicId, index } = selectedNode.originalData ?? {};
     const formData = new FormData();
-
-    // Add hierarchy info
-    if (selectedNode.originalData) {
-      formData.append("courses", selectedNode.originalData.courses || "");
-      formData.append("topicId", selectedNode.originalData.topicId || "");
-      formData.append("index", String(selectedNode.originalData.index || 0));
-      formData.append("title", selectedNode.originalData.title || "");
-    }
-
-    // Add file type
-    if (selectedFileType) formData.append("selectedFileType", selectedFileType);
-
-    // Add file settings
-    const fileId = updateFileId || "temp";
-    const fSettings = documentSettings[fileId];
-    formData.append("showToStudents", fSettings ? String(fSettings.studentShow) : "true");
-    formData.append("allowDownload", fSettings ? String(fSettings.downloadAllow) : "true");
-
-    // Add files
-    Array.from(files).forEach((f) => formData.append("files", f));
-
-    // Add tab and subcategory info
-    formData.append("tabType", toBackendTab(tabType));
-    formData.append("subcategory", subcategory);
-
-    // Add folder path
-    const fp = navState.currentFolderPath.join("/");
-    if (fp) formData.append("folderPath", fp);
-
-    // Add tags and description
-    const validTags = uploadTags.filter(t => t.tagName && t.tagName.trim());
-    if (validTags.length) formData.append("tags", JSON.stringify(validTags));
-    if (uploadDescription) formData.append("fileDescription", uploadDescription);
-
-    formData.append("isUpdate", "false");
-
-    // Carry the group context (set when the picker was opened via a group
-    // row's "+ Add resource to this group" button) through to the server so
-    // Reference / generic file uploads via this inline UploadModal land
-    // inside the group instead of at activity root.
-    if (uploadGroupId)   formData.append("groupId", uploadGroupId);
-    if (uploadGroupName) formData.append("groupName", uploadGroupName);
-
+    Object.entries({
+      courses: courses || "", topicId: topicId || "", index: String(index || 0),
+      tabType: toBackendTab(activeTab),
+      subcategory: activeSubcategory,
+      folderPath: getCurrentNavState().currentFolderPath.join("/"),
+      isUpdate: "false",
+      showToStudents: "true",
+      allowDownload: "true",
+      // Opened by a group's own "Add resource": it goes into that group.
+      groupId: uploadGroupId ?? "", groupName: uploadGroupName ?? "",
+      ...fields,
+    }).forEach(([field, value]) => { if (value) formData.append(field, value); });
+    files.forEach(f => formData.append("files", f));
     try {
-      const response = await entityApi.updateEntity(selectedNode.type as any, selectedNode.id, formData);
-      if (response.data) {
-        setUploadingFiles((prev) => prev.map((f) => f.status === "uploading" ? { ...f, status: "completed", progress: 100 } : f));
-        await fetchAndRefresh(selectedNode);
-        setUploadingFiles([]);
-        resetUploadModalStates();
-        showSuccessToast("Upload completed!");
-      }
-    } catch (err: any) {
-      setUploadingFiles((prev) => prev.map((f) => f.status === "uploading" ? { ...f, status: "error" } : f));
-      setIsButtonLoading(false);
-      const _msg = getUploadErrorMessage(err);
-      showErrorToast(`Upload failed: ${_msg}`);
+      await entityApi.updateEntity(
+        selectedNode.type as any, selectedNode.id, formData,
+        // The bytes are up before the server has stored them: 100% is for "saved".
+        evt => { if (evt.total) onProgress?.(Math.min(Math.round((evt.loaded / evt.total) * 100), 98)); },
+      );
+    } catch (err) {
+      return getUploadErrorMessage(err);
     }
+    onProgress?.(100);
+    await fetchAndRefresh(selectedNode);
+    setAddWindow(null);
+    showSuccessToast(done);
+    return "";
   };
+  const addLink = ({ url, name, description }: { url: string; name: string; description: string }) =>
+    saveNewResource({ fileUrl: url, fileName: name, fileType: "url/link", fileDescription: description }, [], "URL added!");
+  const uploadReference = (files: File[], description: string, onProgress: (pct: number) => void) =>
+    saveNewResource({ selectedFileType: "reference", fileDescription: description }, files, files.length === 1 ? "Reference uploaded!" : `${files.length} references uploaded!`, onProgress);
 
   // Drain any pending "remove existing file" AND "remove existing folder"
   // actions queued by the modal's X buttons. Files first (so individual file
@@ -3222,6 +3145,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     // resolve to the right server location.
     const modalBasePath = uploadModalForcedPath ?? getCurrentNavState().currentFolderPath;
 
+    // An edit's state stays until the window closes (onSuccess, onClose). Cleared
+    // here, the window turned into an empty "Upload files" while it was saving, and
+    // trying again after a failed upload sent the files to the page's own folder.
+
     // ── EDIT MODE: file update (opened via "Update" on a file row) ─────────────
     if (updateFileId) {
       // Special case: the user removed the existing file with X and didn't
@@ -3283,7 +3210,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       formData.append("allowDownload", String(fDl));
       const fp = navState.currentFolderPath.join("/");
       if (fp) formData.append("folderPath", fp);
-      if (description) formData.append("fileDescription", description);
+      formData.append("fileDescription", description); // "": it was taken out
       try {
         await entityApi.updateEntity(
           selectedNode.type as any, selectedNode.id, formData,
@@ -3291,15 +3218,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         );
         onProgress?.(100);
         await fetchAndRefresh(selectedNode);
-        showSuccessToast(isMetaOnly ? "File updated!" : "File replaced successfully!");
       } catch (err: any) {
         const msg = axios.isAxiosError(err)
           ? (typeof err.response?.data?.message === "string" ? err.response?.data?.message : JSON.stringify(err.response?.data ?? err.message))
           : (err?.message || String(err));
         throw new Error(getUploadErrorMessage(err));
       }
-      setUpdateFileId(null);
-      clearUploadModalEditState();
       return;
     }
 
@@ -3336,15 +3260,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       // 3. If the user didn't add any new files, we're done — refresh and close.
       if (incomingFiles.length === 0) {
         await fetchAndRefresh(selectedNode);
-        setEditingFolder(null);
-        clearUploadModalEditState();
-        showSuccessToast("Folder updated!");
         return;
       }
       // 4. Otherwise fall through to the upload logic below, which will push
       //    the new files to the folder (modal already resolved their server path).
-      setEditingFolder(null);
-      clearUploadModalEditState();
     }
 
     // ── EDIT MODE: group edit OR plain "save with no new content" ─────────────
@@ -3377,11 +3296,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
             throw new Error(getUploadErrorMessage(err));
           }
         }
-        if (hadDeletions || renameGroup) {
-          await fetchAndRefresh(selectedNode);
-          showSuccessToast(renameGroup ? "Group renamed!" : "Saved!");
-        }
-        clearUploadModalEditState();
+        if (hadDeletions || renameGroup) await fetchAndRefresh(selectedNode);
         return;
       }
       // Has new files → fall through to add-to-group flow below.
@@ -3498,141 +3413,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       .filter((c): c is string => !!c);
   };
 
-  /**
-   * Build a plain top-to-bottom display breadcrumb for the resource-creation
-   * modals (NotionResourceModal / PageCreationModal / URL+Reference upload
-   * modal). Shape:
-   *
-   *   Course > Module > [SubModule] > [Topic] > [SubTopic] > Tab > Subcategory
-   *          > [Group]  > [folder] > [subfolder] > ...
-   *
-   * All segments are display-only here — clicks are wired up only in the
-   * FolderBuilder modal's own breadcrumb (which has its own builder).
-   */
-  const buildFullPathCrumbs = useCallback((): Array<{ label: string }> => {
-    const hi = buildFullHierarchyInfo();
-    if (!hi) return [];
-    const out: Array<{ label: string }> = [];
-    if (hi.courseName)    out.push({ label: hi.courseName });
-    if (hi.moduleName)    out.push({ label: hi.moduleName });
-    if (hi.subModuleName) out.push({ label: hi.subModuleName });
-    if (hi.topicName)     out.push({ label: hi.topicName });
-    if (hi.subTopicName)  out.push({ label: hi.subTopicName });
-    if (hi.tabType)       out.push({ label: hi.tabType.replace(/_/g, " ") });
-    if (hi.subcategory)   out.push({ label: hi.subcategory });
-    if (uploadGroupName)  out.push({ label: uploadGroupName });
-    const navState = getCurrentNavState();
-    (navState.currentFolderPath ?? []).forEach(seg => {
-      if (seg) out.push({ label: seg });
-    });
-    return out;
-  }, [buildFullHierarchyInfo, uploadGroupName, getCurrentNavState]);
-
-  const handleFileUpdate = async (files: FileList | null) => {
-    // If no files selected and we're in update mode, update metadata only
-    if ((!files || files.length === 0) && updateFileId) {
-      const navState = getCurrentNavState();
-      const formData = new FormData();
-
-      // Add hierarchy info
-      if (selectedNode?.originalData) {
-        formData.append("courses", selectedNode.originalData.courses || "");
-        formData.append("topicId", selectedNode.originalData.topicId || "");
-        formData.append("index", String(selectedNode.originalData.index || 0));
-        formData.append("title", selectedNode.originalData.title || "");
-      }
-
-      // Add update metadata
-      formData.append("tabType", toBackendTab(updateTabType));
-      formData.append("subcategory", updateSubcategory);
-      formData.append("isUpdate", "true");
-      formData.append("updateFileId", updateFileId);
-      formData.append("updateFileName", fileDisplayNames[updateFileId] || "");
-      formData.append("metadataOnly", "true"); // Flag to indicate metadata-only update
-
-      // Add file settings
-      const fSettings = documentSettings[updateFileId] || { studentShow: true, downloadAllow: true };
-      formData.append("showToStudents", String(fSettings.studentShow));
-      formData.append("allowDownload", String(fSettings.downloadAllow));
-
-      // Add folder path
-      const fp = navState.currentFolderPath.join("/");
-      if (fp) formData.append("folderPath", fp);
-
-      // Add tags and description
-      if (uploadTags.length) formData.append("tags", JSON.stringify(uploadTags));
-      if (uploadDescription) formData.append("fileDescription", uploadDescription); // Make sure this is sent
-
-      try {
-        const response = await entityApi.updateEntity(selectedNode.type as any, selectedNode.id, formData);
-        await fetchAndRefresh(selectedNode);
-        setUploadingFiles([]);
-        resetUploadModalStates();
-        showSuccessToast("File metadata updated successfully!");
-        setIsButtonLoading(false);
-      } catch (err: any) {
-        setIsButtonLoading(false);
-        showErrorToast(`Update failed: ${axios.isAxiosError(err) ? err.response?.data?.message : err.message}`);
-      }
-      return;
-    }
-
-
-    // If files are selected, proceed with file content update
-    if (!files || !selectedNode || !updateFileId || files.length !== 1) {
-      if (updateFileId) {
-        setIsButtonLoading(false);
-        showErrorToast("Please select a file to update");
-      }
-      return;
-    }
-
-    const file = files[0];
-    const navState = getCurrentNavState();
-    const formData = new FormData();
-
-    // Add hierarchy info
-    if (selectedNode.originalData) {
-      formData.append("courses", selectedNode.originalData.courses || "");
-      formData.append("topicId", selectedNode.originalData.topicId || "");
-      formData.append("index", String(selectedNode.originalData.index || 0));
-      formData.append("title", selectedNode.originalData.title || "");
-    }
-
-    // Add file and update info
-    formData.append("files", file);
-    formData.append("tabType", toBackendTab(updateTabType));
-    formData.append("subcategory", updateSubcategory);
-    formData.append("isUpdate", "true");
-    formData.append("updateFileId", updateFileId);
-    formData.append("updateFileName", fileDisplayNames[updateFileId] || "");
-    formData.append("metadataOnly", "false");
-
-    // Add file settings
-    const fSettings = documentSettings[updateFileId] || { studentShow: true, downloadAllow: true };
-    formData.append("showToStudents", String(fSettings.studentShow));
-    formData.append("allowDownload", String(fSettings.downloadAllow));
-
-    // Add folder path
-    const fp = navState.currentFolderPath.join("/");
-    if (fp) formData.append("folderPath", fp);
-
-    // Add tags and description
-    if (uploadTags.length) formData.append("tags", JSON.stringify(uploadTags));
-    if (uploadDescription) formData.append("fileDescription", uploadDescription);
-
-    try {
-      const response = await entityApi.updateEntity(selectedNode.type as any, selectedNode.id, formData);
-      await fetchAndRefresh(selectedNode);
-      setUploadingFiles([]);
-      resetUploadModalStates();
-      showSuccessToast("File updated successfully!");
-      setIsButtonLoading(false);
-    } catch (err: any) {
-      setIsButtonLoading(false);
-      showErrorToast(`Update failed: ${axios.isAxiosError(err) ? err.response?.data?.message : err.message}`);
-    }
-  };
+  // The same with the group and the folders the page is in: the path line of the
+  // "Add a new resource", page editor and URL / Reference windows.
+  const buildFullPathCrumbs = (): Array<{ label: string }> =>
+    [...resourcePlaceTrail(), uploadGroupName, ...(getCurrentNavState().currentFolderPath ?? [])]
+      .filter((label): label is string => !!label)
+      .map(label => ({ label }));
 
   const initiateFileUpdate = (file: UploadedFile, tabType: "I_Do" | "We_Do" | "You_Do", subcategory: string) => {
     setUpdateFileId(file.id);
@@ -3645,6 +3431,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     setUploadModalInitialDesc(file.description || "");
     setUploadModalInitialShow(file.fileSettings?.showToStudents ?? true);
     setUploadModalInitialDl(file.fileSettings?.allowDownload ?? false);
+    setUploadModalLinkUrl(isLinkFile(file) ? String((file.url as any)?.base ?? file.url ?? "") : undefined);
 
     // Seed the existing file as a single row in the modal explorer. Path is
     // empty because for single-file edit the modal's currentFolderPath already
@@ -3661,19 +3448,6 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
 
     setShowFileUploadModal(true);
   };
-  useEffect(() => {
-    if (showUploadModal && uploadDescription) {
-      // Force a small delay to ensure Editor is mounted
-      const timer = setTimeout(() => {
-        // Trigger a re-render of the Editor by toggling a key
-        setEditorKey(Date.now());
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [showUploadModal, uploadDescription]);
-
-  // Add state for editor key
-  const [editorKey, setEditorKey] = useState(Date.now());
   const handleFileClick = (file: UploadedFile, tabType: "I_Do" | "We_Do" | "You_Do" | null, subcategory: string) => {
     const fileUrl = typeof file.url === "string" ? file.url : (file.url as any)?.base || "";
     if (!fileUrl) { alert("File URL is missing"); return; }
@@ -3809,11 +3583,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
 
     return images;
   };
-  const extractFileNameFromUrl = (url: string) => { try { return decodeURIComponent(url).split("/").pop()?.split("?")[0] || "link"; } catch { return "link"; } };
   const addTag = async (name: string, color: string = "#FB923C") => { if (!name || folderTags.some((t) => t.tagName === name)) return; setLoading(true); setSuccess(false); await new Promise((r) => setTimeout(r, 500)); setFolderTags((prev) => [...prev, { tagName: name, tagColor: color }]); setCurrentTag(""); setLoading(false); setSuccess(true); };
   const removeTag = (i: number) => setFolderTags((prev) => prev.filter((_, idx) => idx !== i));
-  const addUploadTag = async (name: string, color: string) => { if (!name || uploadTags.some((t) => t.tagName === name)) return; setUploadTags((prev) => [...prev, { tagName: name, tagColor: color }]); setUploadCurrentTag(""); };
-  const removeUploadTag = (i: number) => setUploadTags((prev) => prev.filter((_, idx) => idx !== i));
   const doDeletePage = async (pageId: string, name: string) => {
     if (!selectedNode) return;
     setIsDeleting(true);
@@ -4133,17 +3904,6 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     mq.addEventListener?.("change", apply);
     return () => mq.removeEventListener?.("change", apply);
   }, []);
-
-  const handleUpdateFileSettings = async (fileId: string, settings: { studentShow: boolean; downloadAllow: boolean }) => {
-    if (!selectedNode) return;
-    try {
-      const navState = getCurrentNavState();
-      await updateFileSettingsInComponent(selectedNode.type as any, selectedNode.id, { tabType: toBackendTab(activeTab), subcategory: activeSubcategory, fileId, studentShow: settings.studentShow, downloadAllow: settings.downloadAllow, folderPath: navState.currentFolderPath.join("/"), originalData: selectedNode.originalData });
-      setDocumentSettings((prev) => ({ ...prev, [fileId]: settings })); showSuccessToast("File settings updated!");
-    } catch { showErrorToast("Failed to update file settings"); }
-  };
-
-
 
   const { data: userData, isLoading: userLoading } = useQuery({
     queryKey: ['currentUser'],
@@ -4670,12 +4430,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                       // edited. Paths are RELATIVE to this folder (so a file
                       // sitting directly in the folder has path=[]). We also
                       // build name+path → fileId map for X-click delete routing.
-                      const seedFiles: Array<{ name: string; size?: string | number; path?: string[] }> = [];
+                      const seedFiles: Array<{ name: string; size?: string | number; path?: string[]; link?: boolean }> = [];
                       const seedFolders: Array<{ name: string; path: string[] }> = [];
                       const idMap: Record<string, string> = {};
                       const walk = (f: FolderItem, basePath: string[]) => {
                         (f.files || []).forEach(file => {
-                          seedFiles.push({ name: file.name, size: file.size, path: basePath });
+                          seedFiles.push({ name: file.name, size: file.size, path: basePath, link: isLinkFile(file) });
                           idMap[`${file.name}::${basePath.join("/")}`] = file.id;
                         });
                         (f.subfolders || []).forEach(sf => {
@@ -4692,10 +4452,9 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
 
                       // Force the modal's currentFolderPath to point at this
                       // folder so newly-added files land INSIDE it on the server.
-                      const parentSegs = folder.folderPath
-                        ? folder.folderPath.split("/").filter(Boolean)
-                        : [];
-                      setUploadModalForcedPath([...parentSegs, folder.name]);
+                      // (folderPath ends with the folder's own name: adding it
+                      // again sent them to "Lab/Lab", which isn't there.)
+                      setUploadModalForcedPath((folder.folderPath || folder.name).split("/").filter(Boolean));
 
                       setShowFileUploadModal(true);
                     }}
@@ -4712,14 +4471,14 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
 
                       // Seed every top-level file + every folder (and its
                       // contents, recursively) that belong to the group.
-                      const seedFiles: Array<{ name: string; size?: string | number; path?: string[] }> = [];
+                      const seedFiles: Array<{ name: string; size?: string | number; path?: string[]; link?: boolean }> = [];
                       const seedFolders: Array<{ name: string; path: string[] }> = [];
                       const idMap: Record<string, string> = {};
 
                       // Files directly attached to the group (at activity root,
                       // grouped by groupId).
                       (group.files || []).forEach(file => {
-                        seedFiles.push({ name: file.name, size: file.size, path: [] });
+                        seedFiles.push({ name: file.name, size: file.size, path: [], link: isLinkFile(file) });
                         idMap[`${file.name}::`] = file.id;
                       });
 
@@ -4729,7 +4488,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                         seedFolders.push({ name: f.name, path: basePath });
                         const newBase = [...basePath, f.name];
                         (f.files || []).forEach(file => {
-                          seedFiles.push({ name: file.name, size: file.size, path: newBase });
+                          seedFiles.push({ name: file.name, size: file.size, path: newBase, link: isLinkFile(file) });
                           idMap[`${file.name}::${newBase.join("/")}`] = file.id;
                         });
                         (f.subfolders || []).forEach(sf => walk(sf, newBase));
@@ -4761,7 +4520,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                         const newBase = [...basePath, sg.groupName];
                         subGroupCascade.set(newBase.join("/"), collectSubGroupFileIds(sg));
                         (sg.files || []).forEach((file: any) => {
-                          seedFiles.push({ name: file.name, size: file.size, path: newBase });
+                          seedFiles.push({ name: file.name, size: file.size, path: newBase, link: isLinkFile(file) });
                           idMap[`${file.name}::${newBase.join("/")}`] = file.id;
                         });
                         (sg.folders || []).forEach((f: any) => walk(f, newBase));
@@ -4851,12 +4610,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         isOpen={showNotionModal}
         onClose={() => setShowNotionModal(false)}
         fileTypes={fileTypes}  // This already contains only Video (plus static folder, zip, reference)
-        selectedNode={selectedNode}
-        activeTab={activeTab}
-        activeSubcategory={activeSubcategory}
-        currentFolderPath={getCurrentNavState().currentFolderPath}
         pathCrumbs={buildFullPathCrumbs()}
-        onSelectType={(key) => { setSelectedFileType(key); setShowUploadModal(true); }}
+        onSelectType={(key) => { if (key === "url" || key === "reference") setAddWindow(key); }}
         onCreateFolder={() => {
           setShowNotionModal(false);
           // If the picker was opened via a group row's "+ Add resource" button,
@@ -4919,7 +4674,9 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     setUpdateFileId(null);
     setEditingFolder(null);
     clearUploadModalEditState();
-    showSuccessToast("Upload completed successfully!");
+    showSuccessToast(!uploadModalEditMode ? "Upload completed successfully!"
+      : updateFileId ? (uploadModalLinkUrl !== undefined ? "URL updated!" : "File updated!")
+        : editingFolder ? "Folder updated!" : "Group updated!");
 
     if (selectedNode) {
       setCachedContentData(prev => {
@@ -4939,9 +4696,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         currentFolderPath={uploadModalForcedPath ?? getCurrentNavState().currentFolderPath}
         parentGroupId={uploadGroupId}
         parentGroupName={uploadGroupName}
-        // "Saving in" line: course › … › element; the window adds the group and folders.
+        // The line under the title: course › … › element; the window adds the group and folders.
         placeTrail={showFileUploadModal ? resourcePlaceTrail() : undefined}
-        editKind={uploadModalEditMode ? (updateFileId ? "file" : editingFolder ? "folder" : "group") : undefined}
+        editKind={!uploadModalEditMode ? undefined : updateFileId ? (uploadModalLinkUrl !== undefined ? "link" : "file") : editingFolder ? "folder" : "group"}
+        linkUrl={uploadModalLinkUrl}
         editMode={uploadModalEditMode}
         initialFileName={uploadModalInitialName}
         initialDescription={uploadModalInitialDesc}
@@ -4988,588 +4746,15 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         }}
       />
 
-      {/* ── Upload Modal ──────────────────────────────────────────────────────── */}
-      {showUploadModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center"
-          style={{ background: 'rgba(0,0,0,0.42)', backdropFilter: 'blur(3px)', animation: 'umFadeIn 0.18s ease-out both' }}
-          onClick={resetUploadModalStates}>
-          <div
-            className={`relative flex flex-col overflow-hidden mx-4 ${isButtonLoading ? 'pointer-events-none' : ''}`}
-            style={{
-              width: 880, maxWidth: 'calc(100vw - 32px)',
-              height: '86dvh', maxHeight: '86dvh',
-              background: T.bg, borderRadius: '22px',
-              border: `1.5px solid ${T.border}`,
-              boxShadow: '0 24px 60px rgba(0,0,0,0.18)',
-              fontFamily: "'Plus Jakarta Sans',-apple-system,sans-serif",
-              animation: 'umSlideUp 0.22s cubic-bezier(0.16,1,0.3,1) both',
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            {isButtonLoading && (
-              <div className="absolute inset-0 flex items-center justify-center z-10 rounded-[22px]"
-                style={{ background: 'rgba(255,255,255,0.88)', backdropFilter: 'blur(4px)' }}>
-                <div className="flex flex-col items-center gap-3">
-                  <div className="w-9 h-9 rounded-full animate-spin" style={{ border: `3px solid rgba(232,100,12,0.15)`, borderTopColor: T.orange }} />
-                  <span className="text-[12px] font-semibold" style={{ color: T.textSub }}>{selectedFileType === "url" ? "Adding URL…" : "Uploading…"}</span>
-                </div>
-              </div>
-            )}
-
-            {/* Header — matches FileUploadModal */}
-            <div className="relative overflow-hidden flex-shrink-0"
-              style={{ background: 'linear-gradient(140deg,#F08243 0%,#E8640C 48%,#C95308 100%)', padding: '10px 14px 12px', borderRadius: '20px 20px 0 0' }}>
-              <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 0 }} viewBox="0 0 600 70" fill="none">
-                <circle cx="570" cy="-8" r="70" stroke="rgba(255,255,255,0.15)" strokeWidth="1" />
-                <circle cx="30" cy="80" r="55" stroke="rgba(255,255,255,0.10)" strokeWidth="1" />
-              </svg>
-              <div style={{ position: 'relative', zIndex: 1 }} className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.30)' }}>
-                    {React.cloneElement(fileTypes.find((t) => t.key === selectedFileType)?.icon as React.ReactElement || <FileLucide />, { size: 14, color: '#fff' })}
-                  </div>
-                  <div>
-                    <h3 className="text-[15px] font-bold text-white leading-tight">
-                      {selectedFileType === "url" ? (updateFileId ? "Update URL" : "Add URL") : (updateFileId ? "Update File" : "Upload Reference")}
-                    </h3>
-                    <p className="text-[10.5px]" style={{ color: 'rgba(255,255,255,0.72)' }}>
-                      {getCurrentNavState().currentFolderPath.length > 0 ? `To "${getCurrentNavState().currentFolderPath.slice(-1)[0]}"` : "Add files with metadata"}
-                    </p>
-                  </div>
-                </div>
-                <button onClick={() => { resetUploadModalStates(); setShowNotionModal(true); }}
-                  className="flex-shrink-0 p-2 sm:p-1 rounded-lg transition-all"
-                  style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.25)', color: 'rgba(255,255,255,0.85)' }}
-                  onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.30)'}
-                  onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.18)'}
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-            {/* ── Plain location breadcrumb (display-only) ──────────────
-               Course > Module > … > Group > Folder > Subfolder. Shows the
-               user where this URL / Reference will be saved before they
-               click Save. Non-clickable by design. */}
-            <PlainBreadcrumb crumbs={buildFullPathCrumbs()} prefix="Saving to:" />
-
-            {/* Body */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-              {/* File Details */}
-              <div>
-                <div className="space-y-4">
-                  {selectedFileType === "url" ? (
-                    // URL section remains the same
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block text-[11px] font-bold mb-2" style={{ color: T.textSub }}>{updateFileId ? "Update URL" : "Enter URL"}</label>
-                        <input type="url" value={folderUrl} onChange={(e) => setFolderUrl(e.target.value)} placeholder="https://example.com" className="w-full px-3 py-2.5 text-[13px] outline-none transition-all" style={{ background: T.pageBg, border: `1.5px solid ${T.border}`, borderRadius: '10px', color: T.textMain }}
-                          onFocus={e => { e.currentTarget.style.borderColor = T.orange; e.currentTarget.style.boxShadow = `0 0 0 3px ${T.orangeLight}`; }}
-                          onBlur={e => { e.currentTarget.style.borderColor = T.border; e.currentTarget.style.boxShadow = 'none'; }}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold mb-2" style={{ color: T.textSub }}>Link Name <span style={{ color: T.textMuted, fontWeight: 400 }}>(display name)</span></label>
-                        <input
-                          type="text"
-                          value={urlFileName}
-                          onChange={(e) => setUrlFileName(e.target.value)}
-                          placeholder={folderUrl ? extractFileNameFromUrl(folderUrl) : "e.g. React Docs"}
-                          className="w-full px-3 py-2.5 text-[13px] outline-none transition-all"
-                          style={{ background: T.pageBg, border: `1.5px solid ${T.border}`, borderRadius: '10px', color: T.textMain }}
-                          onFocus={e => { e.currentTarget.style.borderColor = T.orange; e.currentTarget.style.boxShadow = `0 0 0 3px ${T.orangeLight}`; }}
-                          onBlur={e => { e.currentTarget.style.borderColor = T.border; e.currentTarget.style.boxShadow = 'none'; }}
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      {/* File Name Input */}
-                      {/* File Name Input */}
-                      <div>
-                        <label className="block text-[11px] font-bold mb-2" style={{ color: T.textSub }}>
-                          {updateFileId ? "File Name" : "File Name(s)"} <span style={{ color: '#DC2626' }}>*</span>
-                        </label>
-
-                        {/* UPDATE MODE: single name input */}
-                        {updateFileId && updateFileType !== "url" && (
-                          <div className="mb-3">
-                            <input
-                              type="text"
-                              value={fileDisplayNames[updateFileId] || ""}
-                              onChange={(e) => {
-                                setFileDisplayNames((prev) => ({
-                                  ...prev,
-                                  [updateFileId]: e.target.value
-                                }));
-                                if (uploadingFiles.length > 0) {
-                                  setUploadingFiles((prev) =>
-                                    prev.map(f => ({ ...f, name: e.target.value }))
-                                  );
-                                }
-                              }}
-                              className="w-full px-3 py-2 text-[12px] outline-none"
-                              style={{
-                                background: T.pageBg,
-                                border: `1.5px solid ${T.border}`,
-                                borderRadius: "10px",
-                                color: T.textMain,
-                                fontFamily: "inherit",
-                              }}
-                              onFocus={e => { e.currentTarget.style.borderColor = T.orange; }}
-                              onBlur={e => { e.currentTarget.style.borderColor = T.border; }}
-                              placeholder="File name"
-                            />
-                            {uploadingFiles.length > 0 && (
-                              <p className="text-[9px] text-amber-600 mt-1">
-                                ⚠️ The file will be replaced with the new file you selected
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        {/* NEW FILE MODE */}
-                        {!updateFileId && (
-                          <div>
-                            {/* REFERENCE TYPE: always show name input, even before file is picked */}
-                            {selectedFileType === "reference" ? (
-                              <div className="mb-2">
-                                <input
-                                  type="text"
-                                  value={
-                                    selectedFiles.length > 0
-                                      ? (() => {
-                                        const dn = fileDisplayNames[selectedFiles[0].name] || "";
-                                        const di = dn.lastIndexOf(".");
-                                        return di > 0 ? dn.slice(0, di) : dn;
-                                      })()
-                                      : referenceDisplayName
-                                  }
-                                  onChange={(e) => {
-                                    if (selectedFiles.length > 0) {
-                                      // File already picked — update its display name in place
-                                      const origExt = selectedFiles[0].name.includes(".")
-                                        ? "." + selectedFiles[0].name.split(".").pop()
-                                        : "";
-                                      setFileDisplayNames((prev) => ({
-                                        ...prev,
-                                        [selectedFiles[0].name]: e.target.value + origExt,
-                                      }));
-                                      // Keep uploading file label in sync
-                                      setUploadingFiles((prev) =>
-                                        prev.map(f => ({ ...f, name: e.target.value + origExt }))
-                                      );
-                                    } else {
-                                      // No file yet — store as pre-selection name
-                                      setReferenceDisplayName(e.target.value);
-                                    }
-                                  }}
-                                  placeholder="Reference material name…"
-                                  className="w-full px-3 py-2 text-[12px] outline-none"
-                                  style={{
-                                    background: T.pageBg,
-                                    border: `1.5px solid ${T.border}`,
-                                    borderRadius: "10px",
-                                    color: T.textMain,
-                                    fontFamily: "inherit",
-                                  }}
-                                  onFocus={e => { e.currentTarget.style.borderColor = T.orange; }}
-                                  onBlur={e => { e.currentTarget.style.borderColor = T.border; }}
-                                />
-                                {selectedFiles.length > 0 && (
-                                  <p className="text-[9px] mt-1" style={{ color: T.textMuted }}>
-                                    Extension <strong>.{selectedFiles[0].name.split(".").pop()}</strong> will be appended automatically
-                                  </p>
-                                )}
-                              </div>
-                            ) : (
-                              /* ALL OTHER TYPES: show per-file name inputs only after files are picked */
-                              selectedFiles.length > 0
-                                ? selectedFiles.map((file) => (
-                                  <div key={file.name} className="flex items-center gap-2 mb-2">
-                                    <input
-                                      type="text"
-                                      value={(() => {
-                                        const dn = fileDisplayNames[file.name] || file.name;
-                                        const di = dn.lastIndexOf(".");
-                                        return di > 0 ? dn.slice(0, di) : dn;
-                                      })()}
-                                      onChange={(e) => {
-                                        const origExt = file.name.includes(".")
-                                          ? "." + file.name.split(".").pop()
-                                          : "";
-                                        setFileDisplayNames((prev) => ({
-                                          ...prev,
-                                          [file.name]: e.target.value + origExt,
-                                        }));
-                                      }}
-                                      className="flex-1 px-3 py-2 text-[12px] outline-none"
-                                      style={{
-                                        background: T.pageBg,
-                                        border: `1.5px solid ${T.border}`,
-                                        borderRadius: "10px",
-                                        color: T.textMain,
-                                      }}
-                                      onFocus={e => { e.currentTarget.style.borderColor = T.orange; }}
-                                      onBlur={e => { e.currentTarget.style.borderColor = T.border; }}
-                                    />
-                                    <span className="text-[11px]" style={{ color: T.textMuted }}>
-                                      .{file.name.split(".").pop()}
-                                    </span>
-                                  </div>
-                                ))
-                                : null
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* File Upload Area */}
-                      <div>
-                        <label className="block text-[11px] font-bold mb-2" style={{ color: T.textSub }}>
-                          {updateFileId ? "Select New File (Optional)" : "File Upload"}{!updateFileId && <span style={{ color: '#DC2626' }}> *</span>}
-                        </label>
-                        <div
-                          className="p-5 text-center cursor-pointer transition-all rounded-2xl"
-                          style={{ border: `1.5px dashed ${T.border}`, background: T.pageBg }}
-                          onClick={() => fileInputRef.current?.click()}
-                          onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = T.orange; (e.currentTarget as HTMLElement).style.background = T.orangeLight; }}
-                          onMouseLeave={e => { if (!(e.currentTarget as HTMLElement).dataset.dragover) { (e.currentTarget as HTMLElement).style.borderColor = T.border; (e.currentTarget as HTMLElement).style.background = T.pageBg; } }}
-                          onDragOver={e => { e.preventDefault(); e.stopPropagation(); (e.currentTarget as HTMLElement).dataset.dragover = 'true'; (e.currentTarget as HTMLElement).style.borderColor = T.orange; (e.currentTarget as HTMLElement).style.background = T.orangeLight; }}
-                          onDragLeave={e => { e.preventDefault(); delete (e.currentTarget as HTMLElement).dataset.dragover; (e.currentTarget as HTMLElement).style.borderColor = T.border; (e.currentTarget as HTMLElement).style.background = T.pageBg; }}
-                          onDrop={e => { e.preventDefault(); e.stopPropagation(); delete (e.currentTarget as HTMLElement).dataset.dragover; (e.currentTarget as HTMLElement).style.borderColor = T.border; (e.currentTarget as HTMLElement).style.background = T.pageBg; handleFileSelection(e.dataTransfer.files); }}
-                        >
-                          <div className="mb-2" style={{ color: fileTypes.find((t) => t.key === selectedFileType)?.color || T.orange }}>
-                            {React.cloneElement(fileTypes.find((t) => t.key === selectedFileType)?.icon as React.ReactElement || <Upload />, { size: 28 })}
-                          </div>
-                          <p className="text-[12px] font-bold mb-1" style={{ color: T.textMain }}>
-                            {updateFileId ? "Click to choose a new file (optional)" : "Drop files here or click to browse"}
-                          </p>
-                          <p className="text-[10px]" style={{ color: T.textMuted }}>
-                            {updateFileId
-                              ? "Leave empty to keep current file"
-                              : `Accepted: ${fileTypes.find((t) => t.key === selectedFileType)?.accept}${
-                                  // Course Setup's ceiling for this type, so the
-                                  // rule is visible before the file is picked
-                                  // rather than only in the rejection message.
-                                  uploadMaxSizeByType[selectedFileType]
-                                    ? ` · max ${fmtLimit(uploadMaxSizeByType[selectedFileType]!)}`
-                                    : ""
-                                }`}
-                          </p>
-                          <input
-                            ref={fileInputRef}
-                            type="file"
-                            multiple={!updateFileId}
-                            accept={fileTypes.find((t) => t.key === selectedFileType)?.accept}
-                            className="hidden"
-                            onChange={(e) => handleFileSelection(e.target.files)}
-                          />
-                        </div>
-
-                        {/* Show current file info ONLY when no new file is selected */}
-                        {updateFileId && updateFileType !== "url" && uploadingFiles.length === 0 && (
-                          <div className="mt-2 p-2 rounded-lg" style={{ background: T.orangeLight, border: `1px solid ${T.orange}30` }}>
-                            <p className="text-[10px] font-medium" style={{ color: T.orange }}>
-                              📄 Current file: {fileDisplayNames[updateFileId] || "Unknown"} (will be kept)
-                            </p>
-                          </div>
-                        )}
-
-                        {/* Show selected new file progress bar with replacement info */}
-                        {uploadingFiles.map((f) => (
-                          <div key={f.id} className="p-3 rounded-xl mt-2" style={{ background: T.pageBg, border: `1.5px solid ${T.border}` }}>
-                            <div className="flex items-center mb-1.5">
-                              <Upload size={11} className="mr-1.5" style={{ color: T.textMuted }} />
-                              <span className="text-[11px] flex-1" style={{ color: T.textMain }}>
-                                {f.name}
-                              </span>
-                              <span className="text-[10px]" style={{ color: T.textMuted }}>{f.progress}%</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: T.border }}>
-                              <div className="h-full rounded-full transition-all duration-200" style={{
-                                width: `${f.progress}%`,
-                                background: f.status === "error" ? '#ef4444' :
-                                  f.status === "completed" ? '#10b981' :
-                                    T.orange
-                              }} />
-                            </div>
-                            {f.status === "ready" && (
-                              <div className="text-[10px] font-semibold mt-1" style={{ color: T.orange }}>
-                                🔄 Ready to replace existing file
-                              </div>
-                            )}
-                            {f.status === "uploading" && (
-                              <div className="text-[10px] font-semibold mt-1" style={{ color: T.orange }}>
-                                ⬆️ Uploading new file...
-                              </div>
-                            )}
-                            {updateFileId && uploadingFiles.length > 0 && (
-                              <div className="mt-2">
-                                <button
-                                  onClick={() => {
-                                    // Clear all file selection states
-                                    setSelectedFiles([]);
-                                    setUploadingFiles([]);
-                                    setFileDisplayNames({});
-                                    // Reset the file input
-                                    if (fileInputRef.current) {
-                                      fileInputRef.current.value = '';
-                                    }
-                                  }}
-                                  className="text-[10px] text-red-500 hover:text-red-600 flex items-center gap-1"
-                                >
-                                  <X size={12} />
-                                  Clear selection
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Description field */}
-                      <div>
-                        <label className="block text-[11px] font-bold mb-2" style={{ color: T.textSub }}>
-                          File Description
-                        </label>
-                        <div className="rounded-xl overflow-hidden" style={{ border: `1.5px solid ${T.border}` }}>
-                          <TipTapEditor
-                            value={uploadDescription}
-                            onChange={(value) => {
-                              console.log("Editor changed:", value);
-                              setUploadDescription(value);
-                            }}
-                            placeholder="Enter file description here..."
-                            minHeight="160px"
-                            maxHeight="200px"
-                            showToolbar={true}
-                            editable={true}
-                          />
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Tags */}
-              {/* <div>
-                <div className="space-y-3">
-                  <div className="flex items-end gap-2">
-                    <div className="flex-1"><label className="block text-[11px] font-bold mb-1.5" style={{ color: T.textSub }}>Tag Name</label><input type="text" value={uploadCurrentTag} onChange={(e) => setUploadCurrentTag(e.target.value)} placeholder="Tag name…" className="w-full px-3 py-2 text-[12px] outline-none" style={{ background: T.pageBg, border: `1.5px solid ${T.border}`, borderRadius: '10px', color: T.textMain }} onFocus={e => e.currentTarget.style.borderColor = T.orange} onBlur={e => e.currentTarget.style.borderColor = T.border} /></div>
-                    <div><label className="text-[11px] font-bold mb-1.5 block" style={{ color: T.textSub }}>Color</label><input type="color" value={uploadTagColor} onChange={(e) => setUploadTagColor(e.target.value)} className="w-8 h-8 rounded-lg cursor-pointer" style={{ border: `1.5px solid ${T.border}` }} /></div>
-                    <button onClick={() => addUploadTag(uploadCurrentTag.trim(), uploadTagColor)} disabled={!uploadCurrentTag.trim()} className="px-3 py-2 text-white text-[12px] font-bold rounded-xl transition-all" style={{ background: uploadCurrentTag.trim() ? T.orange : T.border }} onMouseEnter={e => { if (uploadCurrentTag.trim()) (e.currentTarget as HTMLElement).style.background = T.orangeDark; }} onMouseLeave={e => { if (uploadCurrentTag.trim()) (e.currentTarget as HTMLElement).style.background = T.orange; }}>Add</button>
-                  </div>
-                  {uploadTags.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {uploadTags.map((tag, i) => (
-                        <div key={i} className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold" style={{ background: `${tag.tagColor}15`, color: tag.tagColor, border: `1.5px solid ${tag.tagColor}35` }}>
-                          {tag.tagName}<button onClick={() => removeUploadTag(i)} className="ml-1"><X size={10} /></button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div> */}
-
-              {/* Settings */}
-              {/* <div>
-                <div className="space-y-2.5">
-                  {[
-                    { key: "studentShow" as const, icon: <Eye size={15} />, label: "Show to students", desc: "Make visible to students" },
-                    { key: "downloadAllow" as const, icon: <Download size={15} />, label: "Allow download", desc: "Students can download" },
-                  ].map(({ key, icon, label, desc }) => (
-                    <div key={key} className="flex items-center justify-between p-3 rounded-xl" style={{ background: T.pageBg }}>
-                      <div className="flex items-center gap-3">
-                        <div className="p-1.5 rounded-lg" style={{ background: T.bg, border: `1px solid ${T.border}`, color: T.textSub }}>{icon}</div>
-                        <div><p className="text-[12px] font-bold" style={{ color: T.textMain }}>{label}</p><p className="text-[10px] mt-0.5" style={{ color: T.textMuted }}>{desc}</p></div>
-                      </div>
-                      <OrangeToggle
-                        checked={documentSettings[updateFileId || "temp"]?.[key] ?? true}
-                        onChange={(checked) => { const id = updateFileId || "temp"; const cur = documentSettings[id] || { studentShow: true, downloadAllow: true }; const next = { ...cur, [key]: checked }; setDocumentSettings((prev) => ({ ...prev, [id]: next })); if (updateFileId && updateFileId !== "temp") handleUpdateFileSettings(updateFileId, next); }}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div> */}
-            </div>
-
-            {/* Footer */}
-            <div className="flex justify-end gap-3 p-4 flex-shrink-0" style={{ borderTop: `1px solid ${T.border}`, background: T.pageBg }}>
-              <button
-                onClick={() => { resetUploadModalStates(); setShowNotionModal(true); }}
-                className="px-4 py-2 rounded-xl text-[12px] font-bold transition-all"
-                style={{ background: T.bg, color: T.textSub, border: `1.5px solid ${T.border}` }}
-                onMouseEnter={e => (e.currentTarget as HTMLElement).style.borderColor = T.orange}
-                onMouseLeave={e => (e.currentTarget as HTMLElement).style.borderColor = T.border}
-              >
-                Cancel
-              </button>
-
-              <button
-                onClick={async () => {
-                  setIsButtonLoading(true);
-
-                  // Handle URL type
-                  if (selectedFileType === "url") {
-                    if (!folderUrl.trim()) {
-                      alert("Enter a valid URL");
-                      setIsButtonLoading(false);
-                      return;
-                    }
-                    if (!selectedNode) {
-                      setIsButtonLoading(false);
-                      return;
-                    }
-
-                    const navState = getCurrentNavState();
-                    const formData = new FormData();
-                    const fields: Record<string, string> = {
-                      fileUrl: folderUrl,
-                      fileName: urlFileName || extractFileNameFromUrl(folderUrl),
-                      fileType: urlFileType,
-                      fileDescription: uploadDescription || "",
-                      tabType: toBackendTab(activeTab),
-                      subcategory: activeSubcategory,
-                      folderPath: navState.currentFolderPath.join("/"),
-                      courses: selectedNode.originalData?.courses || "",
-                      topicId: selectedNode.originalData?.topicId || "",
-                      index: String(selectedNode.originalData?.index || 0),
-                      isUpdate: updateFileId ? "true" : "false",
-                      showToStudents: String(documentSettings[updateFileId || "temp"]?.studentShow ?? true),
-                      allowDownload: String(documentSettings[updateFileId || "temp"]?.downloadAllow ?? true)
-                    };
-
-                    if (updateFileId) fields.updateFileId = updateFileId;
-                    if (updateFileId) fields.updateFileName = urlFileName || extractFileNameFromUrl(folderUrl);
-
-                    Object.entries(fields).forEach(([k, v]) => formData.append(k, v));
-                    if (uploadTags.length) formData.append("tags", JSON.stringify(uploadTags));
-
-                    // Carry the group context (set when the picker was opened via
-                    // a group row's "+ Add resource to this group" button) through
-                    // to the server so the URL is attached to that group. Without
-                    // this, the URL would land at activity root and would not show
-                    // up inside the group row.
-                    if (uploadGroupId)   formData.append("groupId", uploadGroupId);
-                    if (uploadGroupName) formData.append("groupName", uploadGroupName);
-
-                    try {
-                      await entityApi.updateEntity(selectedNode.type as any, selectedNode.id, formData);
-                      await fetchAndRefresh(selectedNode);
-                      resetUploadModalStates();
-                      showSuccessToast(updateFileId ? "URL updated!" : "URL added!");
-                    } catch {
-                      showErrorToast(updateFileId ? "Failed to update URL" : "Failed to add URL");
-                    } finally {
-                      setIsButtonLoading(false);
-                    }
-                    return;
-                  }
-
-                  // Handle file updates (regular files)
-                  if (updateFileId) {
-                    // Case 1: Update metadata only (no new file selected)
-                    if (uploadingFiles.length === 0) {
-                      await handleFileUpdate(null);
-                    }
-                    // Case 2: Update file content (new file selected)
-                    else {
-                      const allReady = uploadingFiles.every((f) => f.status === "ready");
-                      if (!allReady) {
-                        alert("Please wait for files to finish preparing");
-                        setIsButtonLoading(false);
-                        return;
-                      }
-
-                      setUploadingFiles((prev) => prev.map((f) => ({ ...f, status: "submitting" as const })));
-
-                      // Create renamed files with custom display names
-                      const renamed = selectedFiles.map((file) => {
-                        const display = fileDisplayNames[updateFileId] || fileDisplayNames[file.name] || file.name;
-                        const final = selectedFileType === "reference" ? "Reference Material" : display;
-                        const ext = file.name.split(".").pop();
-                        const withExt = final.includes(".") ? final : `${final}.${ext}`;
-                        return withExt !== file.name ? new window.File([file], withExt, { type: file.type }) : file;
-                      });
-
-                      const dt = new DataTransfer();
-                      renamed.forEach((f) => dt.items.add(f));
-                      await handleFileUpdate(dt.files);
-                    }
-                  }
-                  // Handle new file upload
-                  else {
-                    const allReady = uploadingFiles.every((f) => f.status === "ready");
-                    if (!allReady) {
-                      alert("Please wait for files to finish preparing");
-                      setIsButtonLoading(false);
-                      return;
-                    }
-
-                    setUploadingFiles((prev) => prev.map((f) => ({ ...f, status: "submitting" as const })));
-
-                    // Create renamed files with custom display names
-                    const renamed = selectedFiles.map((file) => {
-                      const display = fileDisplayNames[file.name] || file.name;
-                      const final = selectedFileType === "reference" ? "Reference Material" : display;
-                      const ext = file.name.split(".").pop();
-                      const withExt = final.includes(".") ? final : `${final}.${ext}`;
-                      return withExt !== file.name ? new window.File([file], withExt, { type: file.type }) : file;
-                    });
-
-                    const dt = new DataTransfer();
-                    renamed.forEach((f) => dt.items.add(f));
-                    await handleFileUpload(dt.files, activeTab, activeSubcategory);
-                  }
-
-                  setIsButtonLoading(false);
-                }}
-                disabled={
-                  selectedFileType === "url"
-                    ? !folderUrl.trim()
-                    : updateFileId
-                      ? false  // Always enabled for updates (can update metadata only)
-                      : uploadingFiles.length === 0 || !uploadingFiles.every((f) => f.status === "ready")
-                }
-                className="flex items-center gap-2 px-4 py-2 rounded-xl text-[12px] font-bold text-white transition-all"
-                style={{ background: T.orange, boxShadow: `0 4px 12px ${T.orangeGlow}` }}
-                onMouseEnter={e => {
-                  (e.currentTarget as HTMLElement).style.background = T.orangeDark;
-                  (e.currentTarget as HTMLElement).style.transform = 'translateY(-1px)';
-                }}
-                onMouseLeave={e => {
-                  (e.currentTarget as HTMLElement).style.background = T.orange;
-                  (e.currentTarget as HTMLElement).style.transform = 'none';
-                }}
-              >
-                {selectedFileType === "url" ? (
-                  <><Link2 size={14} />{updateFileId ? "Update URL" : "Add URL"}</>
-                ) : updateFileId ? (
-                  uploadingFiles.length > 0 ? (
-                    <><RefreshCw size={14} />Update File & Metadata</>
-                  ) : (
-                    <><RefreshCw size={14} />Update Metadata Only</>
-                  )
-                ) : (
-                  <><Upload size={14} />Upload Files</>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── Add URL · Upload reference ────────────────────────────────────────── */}
+      {addWindow === "url" && <AddUrlDialog place={buildFullPathCrumbs().map(c => c.label)} onAdd={addLink} onClose={backToPicker} />}
+      {addWindow === "reference" && <UploadReferenceDialog place={buildFullPathCrumbs().map(c => c.label)} onUpload={uploadReference} onClose={backToPicker} />}
 
       {/* ── Folder Builder ("Create folders" — components/FolderBuilderDialog) ───
           The page keeps all the state and does the saving; the dialog draws it
           as a small file manager and asks "Discard what you added?" itself. */}
       {showFolderBuilderModal && (() => {
         const { folders: lvFolders, files: lvFiles } = fbGetCurrentLevel();
-        // Existing content at this nav level (server-side state), listed under
-        // what was added, so the user sees what is already there and can open it.
-        const { folders: exFolders, files: exFiles, pages: exPages, groups: exGroups } = fbGetExistingAtCurrentLevel();
         const totals = fbCountAll();
         // "20 Dec 2026, 12:06 am". Tolerates raw strings, epoch numbers, and
         // Mongo extended-JSON ({ $date }).
@@ -5587,48 +4772,52 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           return Number.isFinite(n) ? n : 0;
         };
         const extOf = (name: string) => name.includes('.') ? name.split('.').pop()?.toLowerCase() ?? '' : '';
+        // A saved file's own extension. Its name may have been saved without it
+        // ("1.ModifiedBinarySearch" is not a .modifiedbinarysearch); a link has none.
+        const savedExt = (f: any, name: string) => {
+          if (isLinkFile(f)) return '';
+          const url = typeof f.fileUrl === 'string' ? f.fileUrl : f.fileUrl?.base ?? Object.values(f.fileUrl ?? {})[0] ?? '';
+          return extOf(String(url).split(/[?#]/)[0].split('/').pop() ?? '') || extOf(name);
+        };
         const currentPageFolderPath = getCurrentNavState().currentFolderPath;
         const place = [...resourcePlaceTrail(), ...currentPageFolderPath].filter((c): c is string => !!c);
-        const lastNav = fbNavPath[fbNavPath.length - 1];
-        const existingParent = lastNav && lastNav.kind === "existing" ? (lastNav.existingPath ?? []) : [];
+        // The folders directly in a place, each with the nav path that opens it:
+        // what the server has (groups, folders) and what was added in here.
+        const foldersIn = (nav: FbNavEntry[]): { to: FbNavEntry[]; kind: FbTreeNode["kind"] }[] => {
+          const ex = fbExistingFor(nav);
+          return [
+            ...ex.groups.map(g => ({ to: [...nav, fbGroupEntry(g)], kind: "group" as const })),
+            ...ex.folders.map((f: any) => ({ to: [...nav, fbFolderEntry(fbFolderPathOf(nav), f.name)], kind: "folder" as const })),
+            ...fbLevelFor(nav).folders.map(vf => ({ to: [...nav, { id: vf.id, name: vf.name }], kind: "new" as const })),
+          ];
+        };
         // What a folder holds: what the server has in it and what was added to it here.
         const countIn = (nav: FbNavEntry[]): number => {
           const ex = fbExistingFor(nav);
           const lv = fbLevelFor(nav);
           return ex.groups.length + ex.folders.length + ex.files.length + ex.pages.length + lv.folders.length + lv.files.length;
         };
-        const existing: FbExistingItem[] = [
-          ...exGroups.map(g => ({ key: `exg-${g.groupId}`, kind: 'group' as const, name: g.groupName, items: countIn([...fbNavPath, { id: g.groupId, name: g.groupName, kind: 'group', groupId: g.groupId }]), onOpen: () => fbNavigateIntoGroup(g.groupId, g.groupName) })),
-          ...exFolders.map((ef: any) => ({ key: `exf-${ef._id ?? ef.name}`, kind: 'folder' as const, name: ef.name, date: fmtDate(ef.updatedAt ?? ef.createdAt ?? ef.uploadedAt), items: countIn([...fbNavPath, { id: ef.name, name: ef.name, kind: 'existing', existingPath: [...existingParent, ef.name] }]), onOpen: () => fbNavigateIntoExisting(ef.name, [...existingParent, ef.name]) })),
-          ...exFiles.map((ef: any) => {
-            const name = ef.name || ef.fileName || 'Untitled';
-            return { key: `exfile-${ef._id ?? name}`, kind: 'file' as const, name, ext: extOf(name), size: rawSize(ef), date: fmtDate(ef.uploadedAt ?? ef.updatedAt ?? ef.createdAt) };
-          }),
-          ...exPages.map((ep: any) => ({ key: `expage-${ep._id?.$oid ?? ep._id ?? ep.title}`, kind: 'page' as const, name: ep.title || 'Untitled page', date: fmtDate(ep.updatedAt ?? ep.createdAt) })),
-        ];
-        // Every folder for the window's left side, from its top level down: what
-        // the server has (groups, folders) and what was added in here (New). Each
-        // node carries the nav path that opens it, built the way the fbNavigate*
-        // helpers build it, so the same additions show and save the same way.
+        // The same, with all that its folders hold: what goes when it is deleted.
+        const deepIn = (nav: FbNavEntry[], depth = 0): number =>
+          depth > 24 ? 0 : countIn(nav) + foldersIn(nav).reduce((n, f) => n + deepIn(f.to, depth + 1), 0);
+        // What is already in the open folder, listed with what was added.
+        const existing: FbExistingItem[] = fbSavedHere().map(({ key, kind, name, raw, entry }) => {
+          if (kind === 'page') return { key, kind, name, date: fmtDate(raw.updatedAt ?? raw.createdAt) };
+          if (!entry) return { key, kind, name, ext: savedExt(raw, name), link: isLinkFile(raw), size: rawSize(raw), date: fmtDate(raw.uploadedAt ?? raw.updatedAt ?? raw.createdAt) };
+          const groups = kind === 'group' ? fbGroupsIn(raw.groupId).map(fbGroupEntry) : [entry];
+          return {
+            key, kind, name,
+            date: fmtDate(raw.updatedAt ?? raw.createdAt ?? raw.uploadedAt),
+            items: countIn([...fbNavPath, entry]),
+            deep: groups.reduce((n, e) => n + deepIn([...fbNavPath, e]), 0),
+            onOpen: () => setFbNavPath([...fbNavPath, entry]),
+          };
+        });
+        // Every folder for the window's left side, from its top level down.
         const locId = (nav: FbNavEntry[]) => nav.map(e =>
           e.kind === "group" ? `g:${e.groupId}` : e.kind === "existing" ? `e:${(e.existingPath ?? []).join("/")}` : `v:${e.id}`).join(">") || "root";
-        const treeKids = (nav: FbNavEntry[], depth: number): FbTreeNode[] => {
-          if (depth > 24) return [];
-          const ex = fbExistingFor(nav);
-          const lv = fbLevelFor(nav);
-          const tail = nav[nav.length - 1];
-          const exBase = tail && tail.kind === "existing" ? (tail.existingPath ?? []) : [];
-          const node = (to: FbNavEntry[], name: string, kind: FbTreeNode["kind"]): FbTreeNode =>
-            ({ id: locId(to), name, kind, open: () => setFbNavPath(to), children: treeKids(to, depth + 1) });
-          return [
-            ...ex.groups.map(g => node([...nav, { id: `grp-${g.groupId}`, name: g.groupName, kind: "group", groupId: g.groupId }], g.groupName, "group")),
-            ...ex.folders.map((f: any) => {
-              const full = [...exBase, f.name];
-              return node([...nav, { id: `ex-${full.join("/")}`, name: f.name, kind: "existing", existingPath: full }], f.name, "folder");
-            }),
-            ...lv.folders.map(vf => node([...nav, { id: vf.id, name: vf.name }], vf.name, "new")),
-          ];
-        };
+        const treeKids = (nav: FbNavEntry[], depth: number): FbTreeNode[] => depth > 24 ? [] : foldersIn(nav).map(({ to, kind }) =>
+          ({ id: locId(to), name: to[to.length - 1].name, kind, open: () => setFbNavPath(to), children: treeKids(to, depth + 1) }));
         const tree: FbTreeNode = { id: "root", name: place[place.length - 1] || "Top level", kind: "root", open: () => setFbNavPath([]), children: treeKids([], 0) };
 
         // While saving: one bar for each step uploadVirtualFolders reports (same keys).
@@ -5662,7 +4851,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
             types={uploadFileRules.chips.map(c => ({ label: c.label, limit: c.limit }))}
             onAddFolder={addVirtualFolder}
             onAddFiles={fbAddFilesHere}
-            folders={lvFolders.map(vf => ({ id: vf.id, name: vf.name, date: fmtDate(vf.addedAt), items: countIn([...fbNavPath, { id: vf.id, name: vf.name }]) }))}
+            folders={lvFolders.map(vf => {
+              const nav = [...fbNavPath, { id: vf.id, name: vf.name }];
+              return { id: vf.id, name: vf.name, date: fmtDate(vf.addedAt), items: countIn(nav), deep: deepIn(nav) };
+            })}
             files={lvFiles.map(vff => ({
               id: vff.id,
               name: vff.displayName || vff.file.name.replace(/\.[^.]+$/, ''),
@@ -5673,6 +4865,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
             onRenameFile={fbRenameFile}
             onRemove={fbRemoveItems}
             existing={existing}
+            onRenameSaved={fbRenameSaved}
+            onDeleteSaved={fbDeleteSaved}
             totals={totals}
             saving={folderBuilderUploading}
             progress={progress}
