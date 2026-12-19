@@ -780,6 +780,8 @@ interface VirtualFolderFile {
   displayName: string;
   isEditingName: boolean;
   editNameValue: string;
+  /** When it was added in the Create folders window. */
+  addedAt?: number;
 }
 interface VirtualFolderItem {
   id: string;
@@ -790,6 +792,7 @@ interface VirtualFolderItem {
   children: VirtualFolderItem[]; // sub-folders
   isDragOver: boolean;
   isExpanded: boolean;
+  addedAt?: number;
 }
 
 // ─── Main Component ────────────────────────────────────────────────────────────
@@ -1064,7 +1067,6 @@ export default function DynamicLMSCoordinator() {
   // ── Folder Builder state ────────────────────────────────────────────────────
   const [showFolderBuilderModal, setShowFolderBuilderModal] = useState(false);
   const [showFolderUnsavedWarning, setShowFolderUnsavedWarning] = useState(false);
-  const [folderBuilderNewName, setFolderBuilderNewName] = useState("");
   const [virtualFolders, setVirtualFolders] = useState<VirtualFolderItem[]>([]);
   const [folderBuilderUploading, setFolderBuilderUploading] = useState(false);
   const [folderBuilderProgress, setFolderBuilderProgress] = useState<Record<string, number>>({});
@@ -1092,10 +1094,13 @@ export default function DynamicLMSCoordinator() {
   // back out. Key shape:
   //   ""               → activity root (mirror of virtualFolders + fbRootFiles)
   //   "sem I"          → inside existing folder "sem I"
-  //   "muthu#sem I"    → inside existing folder "sem I" that lives in group "muthu"
-  // The "muthu#" prefix disambiguates group-scoped folders from raw activity-root
+  //   "muthu⏎sem I"    → inside existing folder "sem I" that lives in group "muthu"
+  // The "muthu⏎" prefix disambiguates group-scoped folders from raw activity-root
   // folders with the same name (rare but possible). For non-group paths the key
-  // is just the segments joined by "/".
+  // is just the segments joined by "/". The mark is a line break because a name
+  // can't have one: with "#", what was added inside "C# Basics" was read as
+  // group "C", folder " Basics", and could not be saved.
+  const FB_GROUP_MARK = "\n";
   type FbAdditions = { folders: VirtualFolderItem[]; files: VirtualFolderFile[] };
   const [fbVirtualByPath, setFbVirtualByPath] = useState<Record<string, FbAdditions>>({});
   const [accessLevel, setAccessLevel] = useState("private");
@@ -2120,7 +2125,7 @@ const navigateToFolder = useCallback((folderId: string, folderName: string) => {
 
   const fbMakeVFF = (f: File): VirtualFolderFile => {
     const base = f.name.includes('.') ? f.name.slice(0, f.name.lastIndexOf('.')) : f.name;
-    return { id: `vff-${Date.now()}-${Math.random()}`, file: f, displayName: base, isEditingName: false, editNameValue: base };
+    return { id: `vff-${Date.now()}-${Math.random()}`, file: f, displayName: base, isEditingName: false, editNameValue: base, addedAt: Date.now() };
   };
 
   /** Current nav id-path (array of ids) */
@@ -2197,13 +2202,13 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
    *    • Inside a virtual folder added this session at root → traverse the
    *      virtualFolders tree by id (original behavior).
    */
-  const addVirtualFolder = () => {
-    const name = folderBuilderNewName.trim();
+  const addVirtualFolder = (value: string) => {
+    const name = value.trim();
     if (!name) return;
     const newFolder: VirtualFolderItem = {
       id: `vf-${Date.now()}-${Math.random()}`,
       name, isEditingName: false, editNameValue: name,
-      files: [], children: [], isDragOver: false, isExpanded: true,
+      files: [], children: [], isDragOver: false, isExpanded: true, addedAt: Date.now(),
     };
 
     if (fbNavPath.length === 0) {
@@ -2226,16 +2231,6 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         ...node, children: [...node.children, newFolder],
       })));
     }
-
-    setFolderBuilderNewName("");
-  };
-
-  /** Remove a virtual folder at the current nav level by its id. */
-  const removeVirtualFolder = (folderId: string) => {
-    fbApplyAtCurrent((folders, files) => ({
-      folders: folders.filter(f => f.id !== folderId),
-      files,
-    }));
   };
 
   /** Navigate into a folder (double-click) */
@@ -2277,7 +2272,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   const fbAtPathKeyedLevel = (): boolean => fbIsKeyed(fbNavPath);
 
   /** Build the key into `fbVirtualByPath` for the user's current location.
-   *  Virtual segments contribute their name too, so e.g. "muthu#sem I/Notes"
+   *  Virtual segments contribute their name too, so e.g. "muthu⏎sem I/Notes"
    *  is the key for "inside a virtual folder Notes added inside existing
    *  folder sem I under the muthu group". */
   const fbKeyFor = (nav: FbNavEntry[]): string => {
@@ -2292,7 +2287,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         segments.push(entry.name);
       }
     }
-    return groupPrefix ? `${groupPrefix}#${segments.join("/")}` : segments.join("/");
+    return groupPrefix ? `${groupPrefix}${FB_GROUP_MARK}${segments.join("/")}` : segments.join("/");
   };
   const fbCurrentPathKey = (): string => fbKeyFor(fbNavPath);
 
@@ -2510,79 +2505,50 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     }));
   };
 
-  /** Remove a file at current nav level */
-  const fbRemoveFile = (fileId: string) => {
+  /** Inside an existing folder or a group, what was put into a folder added
+   *  here is stored under that folder's own path (fbVirtualByPath), not in the
+   *  folder: it follows a rename (`to`) and goes with a removal (no `to`). */
+  const fbFollowFolder = (folder: VirtualFolderItem, to?: string) => {
+    if (!fbAtPathKeyedLevel()) return;
+    const keyOf = (name: string) => fbKeyFor([...fbNavPath, { id: folder.id, name }]);
+    const from = keyOf(folder.name);
+    setFbVirtualByPath(prev => Object.fromEntries(Object.entries(prev).flatMap(([key, added]): [string, FbAdditions][] => {
+      if (key !== from && !key.startsWith(`${from}/`)) return [[key, added]];
+      return to ? [[keyOf(to) + key.slice(from.length), added]] : [];
+    })));
+  };
+
+  /** Take out folders and files added at the current nav level. */
+  const fbRemoveItems = (folderIds: string[], fileIds: string[]) => {
+    const gone = fbGetCurrentLevel().folders.filter(f => folderIds.includes(f.id));
+    fbApplyAtCurrent((folders, files) => ({
+      folders: folders.filter(f => !folderIds.includes(f.id)),
+      files: files.filter(f => !fileIds.includes(f.id)),
+    }));
+    gone.forEach(f => fbFollowFolder(f));
+  };
+
+  /** Rename a file added at the current nav level (its extension stays). */
+  const fbRenameFile = (fileId: string, value: string) => {
+    const name = value.trim();
+    if (!name) return;
     fbApplyAtCurrent((folders, files) => ({
       folders,
-      files: files.filter(f => f.id !== fileId),
+      files: files.map(f => f.id === fileId ? { ...f, displayName: name } : f),
     }));
   };
 
-  /** Rename a file at current nav level */
-  const fbStartRenameFile = (fileId: string) => {
+  /** Rename a folder added at the current nav level. */
+  const fbRenameFolder = (folderId: string, value: string) => {
+    const name = value.trim();
+    const folder = fbGetCurrentLevel().folders.find(f => f.id === folderId);
+    if (!name || !folder || name === folder.name) return;
     fbApplyAtCurrent((folders, files) => ({
-      folders,
-      files: files.map(f => f.id === fileId
-        ? { ...f, isEditingName: true, editNameValue: f.displayName }
-        : f),
-    }));
-  };
-  const fbUpdateFileName = (fileId: string, val: string) => {
-    fbApplyAtCurrent((folders, files) => ({
-      folders,
-      files: files.map(f => f.id === fileId ? { ...f, editNameValue: val } : f),
-    }));
-  };
-  const fbCommitFileName = (fileId: string) => {
-    fbApplyAtCurrent((folders, files) => ({
-      folders,
-      files: files.map(f => f.id === fileId
-        ? { ...f, isEditingName: false, displayName: f.editNameValue.trim() || f.displayName }
-        : f),
-    }));
-  };
-  const fbCancelFileName = (fileId: string) => {
-    fbApplyAtCurrent((folders, files) => ({
-      folders,
-      files: files.map(f => f.id === fileId ? { ...f, isEditingName: false } : f),
-    }));
-  };
-
-  /** Rename a folder at current nav level */
-  const fbStartRenameFolder = (folderId: string) => {
-    fbApplyAtCurrent((folders, files) => ({
-      folders: folders.map(f => f.id === folderId
-        ? { ...f, isEditingName: true, editNameValue: f.name }
-        : f),
+      folders: folders.map(f => f.id === folderId ? { ...f, name } : f),
       files,
     }));
+    fbFollowFolder(folder, name);
   };
-  const fbUpdateFolderName = (folderId: string, val: string) => {
-    fbApplyAtCurrent((folders, files) => ({
-      folders: folders.map(f => f.id === folderId ? { ...f, editNameValue: val } : f),
-      files,
-    }));
-    // Also keep nav name in sync if this folder is currently navigated-into
-    setFbNavPath(prev => prev.map(p => p.id === folderId ? { ...p, name: val } : p));
-  };
-  const fbCommitFolderName = (folderId: string) => {
-    fbApplyAtCurrent((folders, files) => ({
-      folders: folders.map(f => f.id === folderId
-        ? { ...f, isEditingName: false, name: f.editNameValue.trim() || f.name }
-        : f),
-      files,
-    }));
-    setFbNavPath(prev => prev.map(p => {
-      if (p.id !== folderId) return p;
-      const trimmed = (p.name || "").trim();
-      return trimmed ? { ...p, name: trimmed } : p;
-    }));
-  };
-  const fbCancelFolderName = (folderId: string) =>
-    fbApplyAtCurrent((folders, files) => ({
-      folders: folders.map(f => f.id === folderId ? { ...f, isEditingName: false } : f),
-      files,
-    }));
 
   /** Count all folders + file-upload entries (for progress tracking) */
   const fbFlattenTree = (
@@ -2671,7 +2637,6 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     setFbRootFiles([]);
     setFbNavPath([]);
     setFbVirtualByPath({}); // Phase 1: also reset per-path virtual additions
-    setFolderBuilderNewName("");
     setFolderBuilderProgress({});
     setShowFolderUnsavedWarning(false);
   };
@@ -2775,9 +2740,9 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       //     fbVirtualByPath holds the work the user did while standing
       //     inside an existing folder, a group anchor, or any descendant
       //     of those. The key encodes the path:
-      //         "<groupName>#<seg1>/<seg2>/..."   (group-scoped)
+      //         "<groupName>⏎<seg1>/<seg2>/..."   (group-scoped, FB_GROUP_MARK)
       //         "<seg1>/<seg2>/..."                (no group)
-      //         "<groupName>#"                     (group root, no segments)
+      //         "<groupName>⏎"                     (group root, no segments)
       //
       //     We resolve the groupName back to a groupId by scanning the
       //     activity-root pedagogy state, then upload each addition at
@@ -2789,9 +2754,9 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         v && (v.folders.length > 0 || v.files.length > 0)
       );
       for (const [pathKey, additions] of byPathEntries) {
-        const hashIdx = pathKey.indexOf("#");
-        const groupPrefix = hashIdx >= 0 ? pathKey.slice(0, hashIdx) : "";
-        const segmentsStr = hashIdx >= 0 ? pathKey.slice(hashIdx + 1) : pathKey;
+        const markIdx = pathKey.indexOf(FB_GROUP_MARK);
+        const groupPrefix = markIdx >= 0 ? pathKey.slice(0, markIdx) : "";
+        const segmentsStr = markIdx >= 0 ? pathKey.slice(markIdx + 1) : pathKey;
         const basePath = segmentsStr ? segmentsStr.split("/").filter(Boolean) : [];
         const groupId = groupPrefix ? groupIdByName.get(groupPrefix) : undefined;
         // Combine the activity's current nav prefix (if any) with this key's
@@ -5598,22 +5563,22 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       )}
 
       {/* ── Folder Builder ("Create folders" — components/FolderBuilderDialog) ───
-          The page keeps all the state and does the saving; the dialog draws it,
-          Kalvi-style, and asks "Discard what you added?" itself. */}
+          The page keeps all the state and does the saving; the dialog draws it
+          as a small file manager and asks "Discard what you added?" itself. */}
       {showFolderBuilderModal && (() => {
         const { folders: lvFolders, files: lvFiles } = fbGetCurrentLevel();
         // Existing content at this nav level (server-side state), listed under
         // what was added, so the user sees what is already there and can open it.
         const { folders: exFolders, files: exFiles, pages: exPages, groups: exGroups } = fbGetExistingAtCurrentLevel();
         const totals = fbCountAll();
-        // Windows-Explorer-style date, e.g. "7/25/2025 10:50 AM". Tolerates raw
-        // strings, epoch numbers, and Mongo extended-JSON ({ $date }).
+        // "20 Dec 2026, 12:06 am". Tolerates raw strings, epoch numbers, and
+        // Mongo extended-JSON ({ $date }).
         const fmtDate = (d: any): string | undefined => {
           if (!d) return undefined;
           const raw = (typeof d === 'object' && d !== null) ? (d.$date ?? d.date ?? d) : d;
           const dt = new Date(raw);
           if (isNaN(dt.getTime())) return undefined;
-          return dt.toLocaleString('en-US', { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(',', '');
+          return dt.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
         };
         // Best-effort byte size off a raw server file object (size may be string).
         const rawSize = (f: any): number => {
@@ -5626,9 +5591,15 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         const place = [...resourcePlaceTrail(), ...currentPageFolderPath].filter((c): c is string => !!c);
         const lastNav = fbNavPath[fbNavPath.length - 1];
         const existingParent = lastNav && lastNav.kind === "existing" ? (lastNav.existingPath ?? []) : [];
+        // What a folder holds: what the server has in it and what was added to it here.
+        const countIn = (nav: FbNavEntry[]): number => {
+          const ex = fbExistingFor(nav);
+          const lv = fbLevelFor(nav);
+          return ex.groups.length + ex.folders.length + ex.files.length + ex.pages.length + lv.folders.length + lv.files.length;
+        };
         const existing: FbExistingItem[] = [
-          ...exGroups.map(g => ({ key: `exg-${g.groupId}`, kind: 'group' as const, name: g.groupName, onOpen: () => fbNavigateIntoGroup(g.groupId, g.groupName) })),
-          ...exFolders.map((ef: any) => ({ key: `exf-${ef._id ?? ef.name}`, kind: 'folder' as const, name: ef.name, date: fmtDate(ef.updatedAt ?? ef.createdAt ?? ef.uploadedAt), onOpen: () => fbNavigateIntoExisting(ef.name, [...existingParent, ef.name]) })),
+          ...exGroups.map(g => ({ key: `exg-${g.groupId}`, kind: 'group' as const, name: g.groupName, items: countIn([...fbNavPath, { id: g.groupId, name: g.groupName, kind: 'group', groupId: g.groupId }]), onOpen: () => fbNavigateIntoGroup(g.groupId, g.groupName) })),
+          ...exFolders.map((ef: any) => ({ key: `exf-${ef._id ?? ef.name}`, kind: 'folder' as const, name: ef.name, date: fmtDate(ef.updatedAt ?? ef.createdAt ?? ef.uploadedAt), items: countIn([...fbNavPath, { id: ef.name, name: ef.name, kind: 'existing', existingPath: [...existingParent, ef.name] }]), onOpen: () => fbNavigateIntoExisting(ef.name, [...existingParent, ef.name]) })),
           ...exFiles.map((ef: any) => {
             const name = ef.name || ef.fileName || 'Untitled';
             return { key: `exfile-${ef._id ?? name}`, kind: 'file' as const, name, ext: extOf(name), size: rawSize(ef), date: fmtDate(ef.uploadedAt ?? ef.updatedAt ?? ef.createdAt) };
@@ -5671,10 +5642,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
             progress.push({ key: `flat-${i}`, label: entry.serverPath.join(' / '), pct: pct(`flat-${i}`) }));
           Object.entries(fbVirtualByPath).forEach(([pathKey, add]) => {
             if (!add) return;
-            const hashIdx = pathKey.indexOf('#');
-            const segs = (hashIdx >= 0 ? pathKey.slice(hashIdx + 1) : pathKey).split('/').filter(Boolean);
+            const markIdx = pathKey.indexOf(FB_GROUP_MARK);
+            const segs = (markIdx >= 0 ? pathKey.slice(markIdx + 1) : pathKey).split('/').filter(Boolean);
             const base = [...currentPageFolderPath, ...segs];
-            if (add.files.length) progress.push({ key: `byPath-${pathKey}-files`, label: filesIn(add.files.length, base[base.length - 1] || (hashIdx >= 0 ? pathKey.slice(0, hashIdx) : top)), pct: pct(`byPath-${pathKey}-files`) });
+            if (add.files.length) progress.push({ key: `byPath-${pathKey}-files`, label: filesIn(add.files.length, base[base.length - 1] || (markIdx >= 0 ? pathKey.slice(0, markIdx) : top)), pct: pct(`byPath-${pathKey}-files`) });
             fbFlattenTree(add.folders, base).forEach((entry, i) =>
               progress.push({ key: `byPath-${pathKey}-flat-${i}`, label: entry.serverPath.join(' / '), pct: pct(`byPath-${pathKey}-flat-${i}`) }));
           });
@@ -5687,34 +5658,20 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
             onGoTo={fbNavigateTo}
             tree={tree}
             currentId={locId(fbNavPath)}
-            newName={folderBuilderNewName}
-            onNewNameChange={setFolderBuilderNewName}
-            onAddFolder={addVirtualFolder}
             accept={uploadFileRules.accept}
             types={uploadFileRules.chips.map(c => ({ label: c.label, limit: c.limit }))}
+            onAddFolder={addVirtualFolder}
             onAddFiles={fbAddFilesHere}
-            folders={lvFolders.map(vf => {
-              const inner = fbLevelFor([...fbNavPath, { id: vf.id, name: vf.name }]);
-              return {
-                id: vf.id, name: vf.name, editing: vf.isEditingName, editValue: vf.editNameValue,
-                files: inner.files.length, subFolders: inner.folders.length,
-              };
-            })}
+            folders={lvFolders.map(vf => ({ id: vf.id, name: vf.name, date: fmtDate(vf.addedAt), items: countIn([...fbNavPath, { id: vf.id, name: vf.name }]) }))}
             files={lvFiles.map(vff => ({
               id: vff.id,
               name: vff.displayName || vff.file.name.replace(/\.[^.]+$/, ''),
-              ext: extOf(vff.file.name), size: vff.file.size,
-              editing: vff.isEditingName, editValue: vff.editNameValue,
+              ext: extOf(vff.file.name), size: vff.file.size, date: fmtDate(vff.addedAt),
             }))}
-            folderActions={{
-              open: id => { const vf = lvFolders.find(f => f.id === id); if (vf) fbNavigateInto(vf); },
-              startRename: fbStartRenameFolder, changeName: fbUpdateFolderName,
-              commitName: fbCommitFolderName, cancelName: fbCancelFolderName, remove: removeVirtualFolder,
-            }}
-            fileActions={{
-              startRename: fbStartRenameFile, changeName: fbUpdateFileName,
-              commitName: fbCommitFileName, cancelName: fbCancelFileName, remove: fbRemoveFile,
-            }}
+            onOpenFolder={id => { const vf = lvFolders.find(f => f.id === id); if (vf) fbNavigateInto(vf); }}
+            onRenameFolder={fbRenameFolder}
+            onRenameFile={fbRenameFile}
+            onRemove={fbRemoveItems}
             existing={existing}
             totals={totals}
             saving={folderBuilderUploading}
