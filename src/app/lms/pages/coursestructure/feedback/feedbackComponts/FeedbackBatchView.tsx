@@ -32,7 +32,7 @@ import { StatusPill } from '@/app/lms/shared/ui';
 import { MappingMultiFilter } from '@/app/lms/pages/servicemapping/components/MappingReportFilters';
 import type { Feedback } from '../types/feedback';
 import {
-  FORM_STATUS_META, avgOf, filtersLine, formStatus, rateOf, responsesOf, trainerNamesOf, windowOf,
+  FORM_STATUS_META, avgOf, filtersLine, formStatus, rateOf, responsesOf, statusOf, trainerNamesOf, windowOf,
   type BatchRow, type FormStatusKey,
 } from './feedbackListModel';
 
@@ -254,8 +254,12 @@ export default function FeedbackBatchView({
       key: 'status', label: 'Status', sortKey: 'status',
       className: 'w-[9%] px-3 text-left align-middle',
       render: (f) => {
-        const s = FORM_STATUS_META[formStatus(f)];
-        return <StatusPill tone={s.tone} dot>{s.label}</StatusPill>;
+        const s = statusOf(f);
+        return (
+          <span title={f.isDraft ? 'Saved, not finished. Students get it only after you open Edit and click Create Feedback.' : undefined}>
+            <StatusPill tone={s.tone} dot>{s.label}</StatusPill>
+          </span>
+        );
       },
     },
     {

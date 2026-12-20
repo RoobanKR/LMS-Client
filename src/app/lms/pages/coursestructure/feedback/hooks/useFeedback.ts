@@ -110,8 +110,8 @@ export const useGetCourseFeedbackStatistics = (courseId: string) => {
   });
 };
 
-// Create feedback mutation
-export const useCreateFeedback = () => {
+// Create feedback mutation. `silent`: the caller shows its own success toast.
+export const useCreateFeedback = ({ silent = false } = {}) => {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -124,7 +124,7 @@ export const useCreateFeedback = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: feedbackKeys.lists() });
-      toast.success('Feedback created successfully!');
+      if (!silent) toast.success('Feedback created successfully!');
     },
     onError: (error: any) => {
       const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to create feedback';
@@ -133,8 +133,8 @@ export const useCreateFeedback = () => {
   });
 };
 
-// Update feedback mutation
-export const useUpdateFeedback = () => {
+// Update feedback mutation. `silent`: the caller shows its own success toast.
+export const useUpdateFeedback = ({ silent = false } = {}) => {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -149,7 +149,7 @@ export const useUpdateFeedback = () => {
       queryClient.invalidateQueries({ queryKey: feedbackKeys.lists() });
       queryClient.invalidateQueries({ queryKey: feedbackKeys.detail(variables.id) });
       queryClient.invalidateQueries({ queryKey: feedbackKeys.statistics(variables.id) });
-      toast.success('Feedback updated successfully!');
+      if (!silent) toast.success('Feedback updated successfully!');
     },
     onError: (error: any) => {
       const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to update feedback';

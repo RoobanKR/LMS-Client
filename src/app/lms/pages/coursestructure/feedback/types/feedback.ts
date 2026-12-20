@@ -69,6 +69,9 @@ export interface Feedback {
   };
   isActive: boolean;
   isPublished: boolean;
+  // Saved with "Save & Next" but not finished: students don't get it until
+  // "Create Feedback".
+  isDraft?: boolean;
   startDate: string;
   endDate: string | null;
   // Extra submission window after endDate — students can still respond
@@ -97,6 +100,7 @@ export interface CreateFeedbackPayload {
   questions: FeedbackQuestion[];
   ratingScale?: RatingConfig;
   isPublished?: boolean;
+  isDraft?: boolean;
   startDate?: string;
   endDate?: string;
   gracePeriodEndDate?: string;
@@ -119,6 +123,7 @@ export interface UpdateFeedbackPayload {
   ratingScale?: RatingConfig;
   isPublished?: boolean;
   isActive?: boolean;
+  isDraft?: boolean;
   startDate?: string;
   endDate?: string;
   gracePeriodEndDate?: string;

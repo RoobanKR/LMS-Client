@@ -6,8 +6,9 @@
 // "General" first, plus one tab per category ("Add Category" asks a name and
 // opens a new tab). A card is just the question text + required; a
 // per-question rating type appears only when Step 1's feedback type is
-// Custom. One save at the end persists the form AND its questions together;
-// edit reopens the same two steps pre-filled.
+// Custom. "Save & Next" stores what is filled on every step and every category
+// tab; a new form stays a draft, unseen by students, until "Create Feedback".
+// Edit reopens the same two steps pre-filled.
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
@@ -48,6 +49,9 @@ export const labelCls =
 export const sectionHeaderCls =
   'text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3';
 
+const primaryBtnCls =
+  'inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed';
+
 // Thin scrollbar for the step-content pane (sidebar stays fixed).
 const scrollCls =
   '[scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent] ' +
@@ -55,6 +59,10 @@ const scrollCls =
   '[&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full ' +
   'hover:[&::-webkit-scrollbar-thumb]:bg-gray-400 ' +
   'dark:[&::-webkit-scrollbar-thumb]:bg-gray-600 dark:hover:[&::-webkit-scrollbar-thumb]:bg-gray-500';
+
+/** The date part of `d` on this computer's clock, as a date input wants it. */
+const localDate = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // Ready-made feedback titles; "custom" in the select frees a text input.
 const TITLE_PRESETS = ['Beginning of Course', 'Mid of Course', 'End of Course'];
@@ -529,11 +537,19 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     .filter((t): t is (typeof trainerOptions)[number] => Boolean(t))
     .map(({ trainerId, trainerName, trainerEmail }) => ({ trainerId, trainerName, trainerEmail }));
 
-  const createMutation = useCreateFeedback();
-  const updateMutation = useUpdateFeedback();
+  const createMutation = useCreateFeedback({ silent: true });
+  const updateMutation = useUpdateFeedback({ silent: true });
 
   const isEditing = !!feedback;
-  const isSubmitting = createMutation.isPending || updateMutation.isPending;
+  // The stored form: the one being edited, or the draft "Save & Next" created.
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const formId = feedback?._id || draftId;
+  // Students don't have it yet: a new form, or one saved half way.
+  const unfinished = !feedback || !!feedback.isDraft;
+  // Which button is saving, and whether this visit has saved anything.
+  const [saving, setSaving] = useState<'next' | 'finish' | null>(null);
+  const [savedOnce, setSavedOnce] = useState(false);
+  const savingRef = useRef(false);
 
   // Feedback forms already created for this course — used to show this
   // form's sequence number (e.g. "Feedback #4" when 3 already exist).
@@ -580,9 +596,9 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
         feedbackDescription: feedback.feedbackDescription || '',
         isPublished: feedback.isPublished,
         isAnonymousAllowed: feedback.isAnonymousAllowed,
-        startDate: startDateTime ? startDateTime.toISOString().split('T')[0] : '',
+        startDate: startDateTime ? localDate(startDateTime) : '',
         startTime: startDateTime ? startDateTime.toTimeString().slice(0, 5) : '',
-        endDate: endDateTime ? endDateTime.toISOString().split('T')[0] : '',
+        endDate: endDateTime ? localDate(endDateTime) : '',
         endTime: endDateTime ? endDateTime.toTimeString().slice(0, 5) : '',
         gracePeriodEndDate: (feedback as any).gracePeriodEndDate
           ? new Date((feedback as any).gracePeriodEndDate).toISOString().split('T')[0]
@@ -727,48 +743,32 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     };
   };
 
-  // Step 1 → Step 2 only when the configuration is complete.
-  const handleNext = () => {
-    if (validateConfig()) setStep(2);
+  const filledDrafts = drafts.filter((d) => d.questionText.trim());
+  // Custom mode: every rating question must say which type it uses.
+  const untypedDraft =
+    ratingMode === 'custom'
+      ? filledDrafts.find((d) => d.questionType === 'rating' && !d.ratingStyle)
+      : undefined;
+
+  // ── Step 2 validation — the question cards ─────────────────────────────────
+  // Only finishing needs a question: a tab left empty must not block the next.
+  const validateQuestions = (finish: boolean): boolean => {
+    if (finish && filledDrafts.length === 0) {
+      toast.error('Add at least one question');
+      return false;
+    }
+    if (untypedDraft) {
+      // Jump to the tab holding the incomplete question.
+      setActiveCategory(untypedDraft.category.trim() ? untypedDraft.category : '');
+      toast.error(`Select a rating type for "${untypedDraft.questionText.trim()}"`);
+      return false;
+    }
+    return true;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    // Enter on Step 1 advances instead of submitting.
-    if (step === 1) {
-      handleNext();
-      return;
-    }
-
-    // Config may have been edited via Back — re-check before saving.
-    if (!validateConfig()) {
-      setStep(1);
-      return;
-    }
-
-    // ── Step 2 validation — the question cards ───────────────────────────────
-    const filledDrafts = drafts.filter((d) => d.questionText.trim());
-    if (filledDrafts.length === 0) {
-      toast.error('Add at least one question');
-      return;
-    }
-    if (ratingMode === 'custom') {
-      // Custom mode: every rating question must say which type it uses.
-      const missing = drafts.find(
-        (d) => d.questionText.trim() && d.questionType === 'rating' && !d.ratingStyle
-      );
-      if (missing) {
-        // Jump to the tab holding the incomplete question.
-        setActiveCategory(missing.category.trim() ? missing.category : '');
-        toast.error(`Select a rating type for "${missing.questionText.trim()}"`);
-        return;
-      }
-    }
-
+  const composeQuestions = (): FeedbackQuestion[] => {
     const ratingScale = composeRatingScale();
-
-    const builtQuestions: FeedbackQuestion[] = filledDrafts.map((d, i) => {
+    return filledDrafts.map((d, i) => {
       const rawCat = d.category.trim();
       const q: FeedbackQuestion = {
         questionText: d.questionText.trim(),
@@ -787,9 +787,14 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       }
       return q;
     });
+  };
 
+  /** Stores the form as it is now. `finish` is the last step: only that gives
+   *  a new form to students. Resolves false when the server refused it. */
+  const save = async (finish: boolean): Promise<boolean> => {
+    if (savingRef.current) return false;
+    const ratingScale = composeRatingScale();
     const payload: any = {
-      questions: builtQuestions,
       courseId,
       feedbackTitle: formData.feedbackTitle,
       feedbackDescription: formData.feedbackDescription,
@@ -823,16 +828,76 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       payload.gracePeriodDays = gracePeriodDays ?? undefined;
     }
 
+    // From Step 1 the questions go along too, so they follow a changed rating
+    // scale; left out (the stored ones stay) while there is none to send.
+    if (filledDrafts.length > 0 && !untypedDraft) payload.questions = composeQuestions();
+
+    savingRef.current = true;
+    setSaving(finish ? 'finish' : 'next');
     try {
-      if (isEditing && feedback) {
-        await updateMutation.mutateAsync({ id: feedback._id, data: payload });
+      if (formId) {
+        if (finish && unfinished) payload.isDraft = false;
+        await updateMutation.mutateAsync({ id: formId, data: payload });
       } else {
-        await createMutation.mutateAsync(payload);
+        const created = await createMutation.mutateAsync({
+          ...payload,
+          questions: payload.questions || [],
+          isDraft: !finish,
+        });
+        setDraftId(created._id);
       }
-      onSuccess?.();
+      setSavedOnce(true);
+      toast.success(
+        !finish
+          ? 'Saved'
+          : unfinished
+            ? 'Feedback created successfully!'
+            : 'Feedback updated successfully!'
+      );
+      return true;
     } catch {
-      // handled by mutation
+      return false; // the mutation showed the error
+    } finally {
+      savingRef.current = false;
+      setSaving(null);
     }
+  };
+
+  // The category tab after the open one; undefined on the last tab.
+  const questionTabs = ['', ...existingCategories];
+  const openTab = questionTabs.indexOf(activeCategory);
+  const nextTab = openTab >= 0 ? questionTabs[openTab + 1] : undefined;
+
+  // Step 1 → Step 2: only when the configuration is complete and stored.
+  const handleNext = async () => {
+    if (validateConfig() && (await save(false))) setStep(2);
+  };
+
+  // Config may have been edited via Back — re-check before saving.
+  const step2Ready = (finish: boolean): boolean => {
+    if (!validateConfig()) {
+      setStep(1);
+      return false;
+    }
+    return validateQuestions(finish);
+  };
+
+  // Step 2, one category tab → the next.
+  const handleSaveTab = async () => {
+    if (nextTab === undefined || !step2Ready(false)) return;
+    if (await save(false)) setActiveCategory(nextTab);
+  };
+
+  const handleFinish = async () => {
+    if (step2Ready(true) && (await save(true))) onSuccess?.();
+  };
+
+  // Enter in a field does what the main button does.
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (step === 1) handleNext();
+    else if (nextTab !== undefined) handleSaveTab();
+    else handleFinish();
   };
 
   const currentDateTime = (() => {
@@ -1715,6 +1780,11 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
           <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
             Step <span className="text-indigo-600 dark:text-indigo-400">{step}</span> / 2
           </span>
+          {savedOnce && unfinished && (
+            <span role="status" className="text-[11px] text-amber-700 dark:text-amber-400">
+              Saved, not finished. Students get it after Create Feedback.
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1723,7 +1793,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             onClick={onCancel}
             className="h-7 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md transition-colors"
           >
-            Cancel
+            {savedOnce ? 'Close' : 'Cancel'}
           </button>
           {step === 2 && (
             <button
@@ -1747,29 +1817,41 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
                 e.preventDefault();
                 handleNext();
               }}
-              className="inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors"
+              disabled={!!saving}
+              className={primaryBtnCls}
             >
-              Next
+              {saving === 'next' ? 'Saving…' : 'Save & Next'}
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           ) : (
-            <button
-              key="wizard-submit"
-              type="submit"
-              disabled={isSubmitting}
-              className="inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {isSubmitting && (
-                <span className="h-3 w-3 rounded-full border-2 border-white border-t-transparent animate-spin" />
+            <>
+              {/* Main button: the next category tab, or — on the last tab —
+                  finish. Finishing early stays possible from any tab. */}
+              <button
+                key="wizard-finish"
+                type={nextTab === undefined ? 'submit' : 'button'}
+                onClick={nextTab === undefined ? undefined : handleFinish}
+                disabled={!!saving}
+                className={
+                  nextTab === undefined
+                    ? primaryBtnCls
+                    : 'inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed'
+                }
+              >
+                {saving === 'finish' && (
+                  <span className="h-3 w-3 rounded-full border-2 border-current border-t-transparent animate-spin" />
+                )}
+                {unfinished
+                  ? saving === 'finish' ? 'Creating…' : 'Create Feedback'
+                  : saving === 'finish' ? 'Updating…' : 'Update Feedback'}
+              </button>
+              {nextTab !== undefined && (
+                <button key="wizard-save-tab" type="submit" disabled={!!saving} className={primaryBtnCls}>
+                  {saving === 'next' ? 'Saving…' : 'Save & Next'}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
               )}
-              {isEditing
-                ? isSubmitting
-                  ? 'Updating…'
-                  : 'Update Feedback'
-                : isSubmitting
-                ? 'Creating…'
-                : 'Create Feedback'}
-            </button>
+            </>
           )}
         </div>
       </div>
