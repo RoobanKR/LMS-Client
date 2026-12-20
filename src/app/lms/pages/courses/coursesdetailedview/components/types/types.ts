@@ -43,6 +43,8 @@ export interface ResourceTypeConfig {
   aiChat?: boolean;
   aiSummary?: boolean;
   notes?: boolean;
+  // PPT / PDF / Word / Video — students can't go past the class (strictMode.tsx)
+  strictMode?: boolean;
 }
 
 // One node's completion rollup — produced by server/utils/topicCompletion.js

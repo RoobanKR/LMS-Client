@@ -26,6 +26,7 @@ import MultiFileCodeEditor from "../components/multi-file-code-editor"
 import ZipViewer from "../components/zipViewer"
 import ImageViewer from "../components/ImageViewer"
 import WordViewer from "../components/word-viewer"
+import { strictOn } from "../components/strictMode"
 import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
 import ModuleAssessmentsStudent, { readAssessmentReturn } from "../components/ModuleAssessmentsStudent"
@@ -504,7 +505,7 @@ useEffect(() => {
   // there; off unless turned on).
   const slideToolsFor = (type: "ppt" | "pdf" | "video" | "word") => {
     const cfg = courseData?.resourcesType?.iDo?.[type] as { mcq?: boolean; exercise?: boolean } | undefined;
-    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true };
+    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true, strictMode: strictOn(courseData?.resourcesType, type) };
   };
 
   // The open file's Download button (inside every viewer): only when its Allow

@@ -25,6 +25,7 @@ import dynamic from "next/dynamic"
 import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
+import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
@@ -475,6 +476,9 @@ interface PDFViewerProps {
   // Trainer: the node's languages (Course Structure skills) — which question
   // forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
+  // Course Setup › Resource Type › PDF › Strict mode: in class students can't
+  // go past the trainer's page; the trainer gets the switch (strictMode.tsx)
+  strictMode?: boolean
 }
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
 function PanelHeader({
@@ -519,6 +523,7 @@ export default function PDFViewer({
   teacherMode = false, mcqEnabled = true, exerciseEnabled = false,
   institution = "", courses = "",
   configuredLanguages = null,
+  strictMode = false,
 }: PDFViewerProps) {
   // ── Viewer state
   const [isFullscreen, setIsFullscreen] = useState(false)
@@ -528,6 +533,12 @@ export default function PDFViewer({
   const [scale, setScale] = useState(1.4)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+
+  // ── Strict mode: a student's pages end at the class's (null = no limit)
+  const strictFile = { courseId, fileId, kind: "pdf" as const }
+  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalPages ? currentPage : null)
+  const limit = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })?.limit ?? null
+  const lastPage = Math.min(totalPages, limit ?? totalPages)
 
   // ── Panel visibility
   const [aiOpen, setAiOpen] = useState(false)
@@ -747,7 +758,7 @@ export default function PDFViewer({
     )
     pageRefs.current.forEach(el => { if (el) observer.observe(el) })
     return () => observer.disconnect()
-  }, [pdfDoc, totalPages, scale])
+  }, [pdfDoc, totalPages, scale, lastPage])
 
   // ── Student: a page's quiz, then its exercise, come AFTER the page, not
   // when it appears. Next (the button or the keys) on a page whose quiz /
@@ -793,7 +804,7 @@ export default function PDFViewer({
     // Done with the page Next was pressed on: now go on to the next one
     if (advanceAfter.current === p) {
       advanceAfter.current = null
-      if (currentPage === p && p < totalPages) scrollToPage(p + 1)
+      if (currentPage === p && p < lastPage) scrollToPage(p + 1)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacherMode, duePages, activeMcqGroup, openExercise, exerciseEnabled, exercisesBy])
@@ -858,7 +869,7 @@ export default function PDFViewer({
   }, [currentPage, totalPages])
 
   const scrollToPage = (p:number) => {
-    const next = Math.max(1, Math.min(totalPages||1, p))
+    const next = Math.max(1, Math.min(lastPage||1, p))
     if (next<currentPage) {
       triggeredPages.current.forEach(pg => { if (pg>=next) triggeredPages.current.delete(pg) })
     }
@@ -866,6 +877,7 @@ export default function PDFViewer({
     if (el) el.scrollIntoView({ behavior:"smooth", block:"center" })
     else setCurrentPage(next)
   }
+  useStayWithin(limit, currentPage, p => pageRefs.current[p-1]?.scrollIntoView({ block:"center" }))
 
   // ── Resize logic
   const startDrag = useCallback((side: "left"|"right", e: React.MouseEvent) => {
@@ -930,7 +942,7 @@ export default function PDFViewer({
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage, totalPages, isFullscreen, activeMcqGroup, teacherBusy, pageWaiting])
+  }, [currentPage, lastPage, isFullscreen, activeMcqGroup, teacherBusy, pageWaiting])
 
   useEffect(() => {
     const fn = () => setIsFullscreen(!!document.fullscreenElement)
@@ -999,7 +1011,8 @@ export default function PDFViewer({
     // A waiting quiz / exercise first, then the next page
     onNext: nextPage,
     atStart: currentPage <= 1,
-    atEnd: currentPage >= totalPages && !pageWaiting,
+    atEnd: currentPage >= lastPage && !pageWaiting,
+    nextTitle: limit !== null && currentPage >= limit && limit < totalPages ? strictNextTitle("pdf", limit) : undefined,
     disabled: !totalPages || !!activeMcqGroup,
     zoom: {
       value: scale, min: 0.5, max: 3,
@@ -1018,6 +1031,7 @@ export default function PDFViewer({
             <span style={{ fontSize:11, fontWeight:600, color:"#6b6f76" }}>{Math.round(completionPct)}%</span>
           </span>
         )}
+        {limit !== null && <StrictChip limit={limit} kind="pdf" />}
       </>
     ),
   }
@@ -1048,8 +1062,9 @@ export default function PDFViewer({
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
+              <StrictSwitch strict={strictClass} kind="pdf" />
               {/* Download — only for a file whose Allow Download is on */}
-              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
               {showNotesButton && (
                 <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
@@ -1198,8 +1213,8 @@ export default function PDFViewer({
                 </div>
               )}
 
-              {/* Pages - Centered properly */}
-              {pdfDoc && Array.from({length:totalPages},(_,i)=>i+1).map(pg => (
+              {/* Pages - Centered properly (a student in class: up to the trainer's page) */}
+              {pdfDoc && Array.from({length:lastPage},(_,i)=>i+1).map(pg => (
                 <div
                   key={pg} data-page={pg}
                   ref={el => { pageRefs.current[pg-1] = el }}
@@ -1283,6 +1298,9 @@ export default function PDFViewer({
                   )}
                 </div>
               ))}
+              {limit !== null && limit < totalPages && (
+                <p style={{ flexShrink:0, margin:"2px 0 14px", fontSize:12.5, color:"#6b6f76" }}>{strictNextTitle("pdf", limit)}</p>
+              )}
             </div>
 
             {/* MCQ overlay inside PDF panel */}

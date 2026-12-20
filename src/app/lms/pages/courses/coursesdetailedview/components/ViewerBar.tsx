@@ -109,6 +109,8 @@ const CSS = `
     .vb-bar { grid-template-columns: minmax(0,1fr); }
     .vb-title, .vb-mid, .vb-actions { grid-column: 1; }
     .vb-mid { justify-self: center; }
+    /* "Up to slide 10" (strict mode) has no room beside the pager: under it */
+    .vb-pager:has([role=status]) { display: flex; flex-wrap: wrap; justify-content: center; }
   }
 `
 
@@ -124,6 +126,8 @@ export interface ViewerPager {
   onNext: () => void
   atStart: boolean
   atEnd: boolean
+  /** Why Next stops here, when it isn't the file's end: its tooltip while it is off. */
+  nextTitle?: string
   /** Everything off, e.g. while a quiz is open or the file is still loading. */
   disabled?: boolean
   zoom?: { value: number; min: number; max: number; onIn: () => void; onOut: () => void }
@@ -249,7 +253,7 @@ function Trail({ items, keep }: { items: Array<string | null | undefined | false
   )
 }
 
-function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, disabled, zoom, chips, full }: ViewerPager & { full?: FullView }) {
+function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, nextTitle, disabled, zoom, chips, full }: ViewerPager & { full?: FullView }) {
   // What's being typed into the box, until Enter or leaving it.
   const [typed, setTyped] = useState<string | null>(null)
   const lower = word.toLowerCase()
@@ -282,7 +286,7 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, disa
           <span>of {total || "…"}</span>
           <span className="vb-sr" aria-live="polite">{total ? `${word} ${page} of ${total}` : ""}</span>
         </span>
-        <button type="button" className="vb-btn" aria-label={`Next ${lower}`} title={`Next ${lower}`} disabled={disabled || atEnd} onClick={onNext}>
+        <button type="button" className="vb-btn" aria-label={`Next ${lower}`} title={(atEnd && nextTitle) || `Next ${lower}`} disabled={disabled || atEnd} onClick={onNext}>
           Next <ChevronRight size={12} />
         </button>
       </span>

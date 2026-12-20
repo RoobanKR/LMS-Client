@@ -15,6 +15,7 @@ import { getToken } from "@/lib/session"
 import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
+import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
@@ -228,6 +229,9 @@ interface WordViewerProps {
   // Shown as a Download button only when passed — the page passes it just
   // for a file whose Allow Download is on.
   onDownload?: () => void
+  // Course Setup › Resource Type › Word › Strict mode: in class students can't
+  // go past the trainer's page; the trainer gets the switch (strictMode.tsx)
+  strictMode?: boolean
 }
 
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
@@ -269,7 +273,7 @@ export default function WordViewer({
   fileId, entityType, entityId, tabType, subcategory, folderPath,
   apiBaseUrl = API_ORIGIN, courseId,
   initialMcqs, teacherMode = false, mcqEnabled = true, exerciseEnabled = false,
-  configuredLanguages = null,
+  configuredLanguages = null, strictMode = false,
 }: WordViewerProps) {
 
   // ── The document: its PDF (made once on the server), a page at a time on a canvas
@@ -289,6 +293,12 @@ export default function WordViewer({
   const drawnPageRef = useRef(0)
   const pdfReady = !!pdfDoc
   const totalPages: number = pdfDoc?.numPages || 0
+
+  // ── Strict mode: a student's pages end at the class's (null = no limit)
+  const strictFile = { courseId, fileId, kind: "word" as const }
+  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, pdfReady ? currentPage : null)
+  const limit = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })?.limit ?? null
+  const lastPage = Math.min(totalPages, limit ?? totalPages)
 
   const [isFullscreen, setIsFullscreen] = useState(false)
 
@@ -409,8 +419,9 @@ export default function WordViewer({
 
   // ── Page navigation
   const goToPage = useCallback((n: number) => {
-    setCurrentPage(Math.max(1, Math.min(totalPages || 1, n)))
-  }, [totalPages])
+    setCurrentPage(Math.max(1, Math.min(lastPage || 1, n)))
+  }, [lastPage])
+  useStayWithin(limit, currentPage, goToPage)
 
   const retryOpen = () => { docPdfCache.delete(fileUrl); setRetryCount(c => c + 1) }
 
@@ -556,7 +567,7 @@ export default function WordViewer({
     // Done with the page Next was pressed on: now go on to the next one
     if (advanceAfter.current === p) {
       advanceAfter.current = null
-      if (currentPage === p && p < totalPages) goToPage(p + 1)
+      if (currentPage === p && p < lastPage) goToPage(p + 1)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacherMode, progressLoaded, duePages, mcqPages, exercisesBy, exerciseEnabled, activeMcqGroup, openExercise])
@@ -689,13 +700,15 @@ export default function WordViewer({
     // A waiting quiz / exercise first, then the next page
     onNext: nextPage,
     atStart: currentPage <= 1,
-    atEnd: currentPage >= totalPages && !pageWaiting,
+    atEnd: currentPage >= lastPage && !pageWaiting,
+    nextTitle: limit !== null && currentPage >= limit && limit < totalPages ? strictNextTitle("word", limit) : undefined,
     disabled: !pdfReady,
     zoom: pdfReady ? {
       value: pageScale, min: 0.5, max: 3,
       onIn: () => setPageScale(s => Math.min(3, s + 0.25)),
       onOut: () => setPageScale(s => Math.max(0.5, s - 0.25)),
     } : undefined,
+    chips: limit !== null ? <StrictChip limit={limit} kind="word" /> : undefined,
   } : null
 
   // Still getting the document ready, or its first page isn't drawn yet.
@@ -727,8 +740,9 @@ export default function WordViewer({
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
+              <StrictSwitch strict={strictClass} kind="word" />
               {/* Download — only for a file whose Allow Download is on */}
-              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
               {notesEnabled && (
                 <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}

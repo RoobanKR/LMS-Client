@@ -3,6 +3,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { fetchFileMcqs } from "./fileMcqList";
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm";
 import { TEACHER_TOOLS_CSS, CornerBadges } from "../coursesdetailedview/components/TeacherSlideTools";
+import { StrictSwitch, useStrictClass } from "../coursesdetailedview/components/strictMode"
 import { useSlideExercises, clock, type ConfiguredLanguages } from "../coursesdetailedview/components/slide-exercise/slideExercises";
 import ManageSlideExercise from "../coursesdetailedview/components/slide-exercise/ManageSlideExercise";
 import {
@@ -1153,6 +1154,9 @@ export default function VideoViewer({
   exerciseEnabled = false,
   // The node's languages — which question forms an exercise may use
   configuredLanguages = null as ConfiguredLanguages | null,
+  // Course Setup → Resource Type → Video → Strict mode: in class students can't
+  // watch past the trainer's place; the switch is in the top bar (strictMode.tsx)
+  strictMode = false,
 }) {
   const videoRef        = useRef(null);
   const playerRef       = useRef(null);
@@ -1170,6 +1174,9 @@ export default function VideoViewer({
   const [showControls, setShowControls] = useState(true);
   const [buffering,    setBuffering]    = useState(false);
   const [videoError,   setVideoError]   = useState("");
+
+  const strict = useStrictClass({ enabled: strictMode, courseId, fileId, kind: "video" },
+    duration > 0 ? Math.floor(currentTime) : null, isPlaying);
 
   // Quality selector state
   const [selectedQuality, setSelectedQuality] = useState("auto");
@@ -1457,6 +1464,8 @@ const openMcqForm = () => {
               onTimeUpdate={()=>{ if(videoRef.current) setCurrentTime(videoRef.current.currentTime); }}
               onLoadedMetadata={()=>{ if(videoRef.current){ setDuration(videoRef.current.duration); setVideoError(""); } }}
               onWaiting={()=>setBuffering(true)} onCanPlay={()=>setBuffering(false)}
+              // Also when a media key or a headset plays or pauses it
+              onPlaying={()=>setIsPlaying(true)} onPause={()=>setIsPlaying(false)}
               onEnded={()=>setIsPlaying(false)}
               onError={()=>setVideoError("Failed to load video.")}
               preload="metadata"/>
@@ -1552,6 +1561,8 @@ const openMcqForm = () => {
                     <Code2 className="w-4 h-4 text-blue-400"/>{atExercise ? "Manage Exercise" : "+ Add Exercise"}
                   </button>
                 )}
+                <StrictSwitch strict={strict} kind="video"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm text-white hover:bg-white/20 transition-colors cursor-pointer"/>
                 {notesEnabled && (
                   <button onClick={()=>{ setNotesOpen(!notesOpen); setAiOpen(false); }}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors ${notesOpen?"bg-blue-600 text-white":"text-white hover:bg-white/20"}`}>

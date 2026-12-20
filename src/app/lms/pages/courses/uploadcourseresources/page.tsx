@@ -59,6 +59,7 @@ import ZipViewer from "../components/zipViewer";
 // The trainer sees the student's viewer in teacher mode (Teacher Mode badge,
 // right-click a slide for MCQ / Exercise) — the same Prev / Next and stage.
 import PPTViewer from "../coursesdetailedview/components/ppt-viewer";
+import { strictOn } from "../coursesdetailedview/components/strictMode";
 import { updateURL } from "@/apiServices/urlParams";
 import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout";
 import { usesTrainerShellRole } from "@/lib/dashboardRoutes";
@@ -5066,6 +5067,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     // Course Setup › Resource Type › PDF › MCQ (on unless turned off) / Exercise
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.exercise === true}
+    strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "pdf")}
     configuredLanguages={configuredLanguages}
     onDownload={() => {
       const a = document.createElement("a");
@@ -5105,6 +5107,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     // Course Setup › Resource Type › PPT › MCQ (on unless turned off) / Exercise
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.exercise === true}
+    strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "ppt")}
     configuredLanguages={configuredLanguages}
     onDownload={() => {
       const a = document.createElement("a");
@@ -5130,6 +5133,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     // Course Setup › Resource Type › Word › MCQ (on unless turned off) / Exercise
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.exercise === true}
+    strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "word")}
     configuredLanguages={configuredLanguages}
     onClose={() => {
       setShowWordViewer(false);
@@ -5238,6 +5242,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           // Course Setup › Resource Type › Video › MCQ (on unless turned off) / Exercise
           mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.mcq !== false}
           exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.exercise === true}
+          strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "video")}
           configuredLanguages={configuredLanguages}
         />
       )}

@@ -31,6 +31,7 @@ import { TEACHER_TOOLS_CSS, CornerBadges } from "./TeacherSlideTools"
 import { useSlideExercises, clock, type SlideExercise } from "./slide-exercise/slideExercises"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { CloseConfirm } from "./ViewerBar"
+import { StrictChip, strictDownload, useStrictLimit } from "./strictMode"
 
 interface VideoPlayerProps {
   isOpen: boolean
@@ -87,6 +88,9 @@ interface VideoPlayerProps {
   // Exercise (coding questions at a moment of the video; off unless turned on)
   mcqEnabled?: boolean
   exerciseEnabled?: boolean
+  // Course Setup › Resource Type › Video › Strict mode: in class students can't
+  // watch past the trainer's place in the video (strictMode.tsx)
+  strictMode?: boolean
 }
 
 // Helper function to detect if URL is a streaming service
@@ -169,7 +173,7 @@ export default function VideoPlayer({
   fileId,
   entityType, entityId, tabType, subcategory, folderPath,
   apiBaseUrl = API_ORIGIN, courseId,
-  mcqEnabled = true, exerciseEnabled = false,
+  mcqEnabled = true, exerciseEnabled = false, strictMode = false,
 }: VideoPlayerProps) {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -323,6 +327,39 @@ export default function VideoPlayer({
   const containerRef = useRef<HTMLDivElement>(null)
   const controlsTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
 
+  // ─── Strict mode: as far as the class has watched ──────────────────────────
+  // While the trainer's video plays, the open part grows with it between two
+  // reports. Not for YouTube and the like: their player can't be held.
+  const hold = useStrictLimit({ enabled: strictMode && !isStreamingUrl(videoUrl), courseId, fileId, kind: "video" })
+  const holdRef = useRef(hold)
+  holdRef.current = hold
+  const openUntil = () => {
+    const h = holdRef.current
+    if (!h) return Infinity
+    return h.limit + 1 + (h.playing ? Math.min(10, (performance.now() - h.heardAt) / 1000) : 0)
+  }
+  // Stopped at the class's place: plays on when the class does
+  const waitingForClass = useRef(false)
+  const broughtBack = useRef<{ from: number; to: number } | null>(null)
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    if (hold && v.currentTime > openUntil() + 1) {
+      broughtBack.current = { from: broughtBack.current?.from ?? v.currentTime, to: hold.limit }
+      handleSeek(hold.limit)
+    } else if (!hold && broughtBack.current) {
+      // The class let go of the video: back to where the student was
+      const { from, to } = broughtBack.current
+      broughtBack.current = null
+      if (Math.abs(v.currentTime - to) < 2) handleSeek(from)
+    }
+    if (waitingForClass.current && v.currentTime < openUntil() - 0.5 && !activeMcqGroup && !openExercise) {
+      waitingForClass.current = false
+      v.play().then(() => setIsPlaying(true)).catch(() => {})
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hold])
+
   // ─── Resolution Change Handler ─────────────────────────────────────────────
   const handleResolutionChange = (resolution: string) => {
     console.log(`Changing resolution to: ${resolution}`);
@@ -397,6 +434,11 @@ export default function VideoPlayer({
     const from = lastTimeRef.current;
     lastTimeRef.current = time;
     setCurrentTime(time);
+    if (time > openUntil() && !videoRef.current.paused) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+      waitingForClass.current = true;
+    }
 
     if (activeMcqGroup || openExercise) return;
     // Only playing forward counts as watching, not a jump
@@ -571,6 +613,7 @@ export default function VideoPlayer({
 
   const handlePlayPause = () => {
     if (isStreaming) return;
+    waitingForClass.current = false
     if (videoRef.current) {
       if (isPlaying) {
         videoRef.current.pause()
@@ -584,8 +627,9 @@ export default function VideoPlayer({
   const handleSeek = (time: number) => {
     if (isStreaming) return;
     if (videoRef.current) {
-      videoRef.current.currentTime = time
-      setCurrentTime(time)
+      const to = Math.min(time, openUntil() - 1)
+      videoRef.current.currentTime = to
+      setCurrentTime(to)
     }
   }
 
@@ -814,10 +858,11 @@ export default function VideoPlayer({
 
         {/* Right section */}
         <div className="flex items-center gap-2">
+          {hold && <StrictChip limit={hold.limit} kind="video" />}
           {/* Download — only for a file whose Allow Download is on */}
           {onDownload && (
-            <button onClick={onDownload} title="Download"
-              className="flex items-center justify-center w-9 h-9 rounded-lg bg-white border border-gray-300 shadow-sm text-gray-700 hover:bg-orange-50 hover:text-orange-800 transition-all cursor-pointer flex-shrink-0">
+            <button onClick={onDownload} title="Download" {...strictDownload(hold ? hold.limit : null)}
+              className="flex items-center justify-center w-9 h-9 rounded-lg bg-white border border-gray-300 shadow-sm text-gray-700 hover:bg-orange-50 hover:text-orange-800 disabled:opacity-45 disabled:cursor-not-allowed transition-all cursor-pointer flex-shrink-0">
               <Download className="w-4 h-4" />
             </button>
           )}

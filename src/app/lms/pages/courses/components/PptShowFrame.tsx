@@ -20,17 +20,36 @@ export const pptShowMode = (mode?: string | null): "libreoffice" | "office" | nu
 // slideshow can't be built falls back to Office Online (PptShowFrame calls
 // onUnavailable) instead of an error page. A deck's size doesn't decide, so all
 // decks of a course open in the same viewer.
+// With strict mode (Course Setup) students must stop at the trainer's slide,
+// and Office Online neither tells its slide nor can be stopped: there the deck
+// shows as slide images, and in Office Online only when it can't be made into
+// images either. null = slide images; the function goes on to the next way and
+// says whether there is one.
 // Render PptShowFrame with key={mode} so the fallback starts a fresh frame.
-export function usePptShowMode(viewerMode: string | null | undefined, pptUrl: string) {
+export function usePptShowMode(viewerMode: string | null | undefined, pptUrl: string, strict = false) {
   const configured = pptShowMode(viewerMode)
-  const [officeFor, setOfficeFor] = useState<string | null>(null)
-  const mode: "libreoffice" | "office" | null =
-    configured === "libreoffice" && officeFor === pptUrl ? "office" : configured
-  const fallBackToOffice = useCallback(() => setOfficeFor(pptUrl), [pptUrl])
-  return [mode, fallBackToOffice] as const
+  const ways: Array<"libreoffice" | "office" | null> =
+    configured === "libreoffice" ? (strict ? ["libreoffice", null, "office"] : ["libreoffice", "office"])
+    : configured === "office" && strict ? [null, "office"]
+    : [configured]
+  const [tried, setTried] = useState({ url: pptUrl, ways: 0 })
+  const at = Math.min(tried.url === pptUrl ? tried.ways : 0, ways.length - 1)
+  const next = useCallback(() => {
+    if (at >= ways.length - 1) return false
+    setTried({ url: pptUrl, ways: at + 1 })
+    return true
+  }, [at, ways.length, pptUrl])
+  return [ways[at], next] as const
 }
 
-export interface PptShowState { slide: number; total: number; canNext: boolean; canPrev: boolean }
+export interface PptShowState {
+  slide: number
+  total: number
+  canNext: boolean
+  canPrev: boolean
+  /** Next still has an animation of this slide to play. */
+  more: boolean
+}
 export interface PptShowHandle { next: () => void; prev: () => void; goTo: (slide: number) => void }
 
 const showUrlCache: Record<string, string> = {}
@@ -62,7 +81,9 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   // never reach this page, so the layer catches them, and moves the show on a
   // click or the mouse wheel as the frame itself would.
   overlay?: React.ReactNode
-}>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable, canUpload, overlay }, ref) {
+  // Strict mode, LibreOffice show: a student's show goes no further than this slide
+  limit?: number | null
+}>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable, canUpload, overlay, limit = null }, ref) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const onStateRef = useRef(onState)
   onStateRef.current = onState
@@ -70,6 +91,8 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   onUnavailableRef.current = onUnavailable
   const canUploadRef = useRef(canUpload)
   canUploadRef.current = canUpload
+  const limitRef = useRef(limit)
+  limitRef.current = limit
   const [showUrl, setShowUrl] = useState(mode === "libreoffice" ? showUrlCache[pptUrl] || "" : "")
   // final = the server remembered this deck as one it can't show — nothing to retry
   const [error, setError] = useState<{ message: string; final: boolean; title?: string } | null>(null)
@@ -164,10 +187,11 @@ const PptShowFrame = forwardRef<PptShowHandle, {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frameRef.current?.contentWindow || e.data?.type !== "lms-ppt-state") return
       clearTimeout(startTimer.current)
+      if (!reported.current && limitRef.current !== null) send("limit", limitRef.current)
       reported.current = true
       if (e.data.drawn !== false) setStarted(true)
-      const { slide, total, canNext, canPrev } = e.data
-      onStateRef.current?.({ slide, total, canNext: !!canNext, canPrev: !!canPrev })
+      const { slide, total, canNext, canPrev, more } = e.data
+      onStateRef.current?.({ slide, total, canNext: !!canNext, canPrev: !!canPrev, more: !!more })
     }
     window.addEventListener("message", onMessage)
     return () => { window.removeEventListener("message", onMessage); clearTimeout(startTimer.current) }
@@ -186,6 +210,7 @@ const PptShowFrame = forwardRef<PptShowHandle, {
 
   const send = (cmd: string, slide?: number) =>
     frameRef.current?.contentWindow?.postMessage({ type: "lms-ppt", cmd, slide }, "*")
+  useEffect(() => { if (reported.current) send("limit", limit ?? 0) }, [limit]) // 0 = no limit
   useImperativeHandle(ref, () => ({
     next: () => send("next"),
     prev: () => send("prev"),
