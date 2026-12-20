@@ -31,6 +31,7 @@ import {
 import { bulkUploadApi } from "../../../../../apiServices/bulkUploadApi";
 import { extractDocumentText } from "@/app/lms/pages/courses/components/questionforms/docTextExtract";
 import { parseQuestionsTxt } from "@/app/lms/pages/courses/components/questionforms/parseQuestionsTxt";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens (match ProblemSolving / MCQQuestionForm) ───────────────────
 const JKT: React.CSSProperties = {
@@ -1350,7 +1351,7 @@ const selectAllValid = () => {
           background: "rgba(26,26,46,0.45)",
           backdropFilter: "blur(4px)",
         }}
-        onClick={stage !== "inserting" ? onClose : undefined}
+        onClick={blinkOutside}
       />
 
       {/* Modal */}

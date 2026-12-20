@@ -14,6 +14,7 @@
 import AttendanceReportModalCanvas from "@/app/lms/pages/attendancemanagement/features/AttendanceReportModalCanvas";
 import AttendanceReportModalDrawer from "@/app/lms/pages/attendancemanagement/features/AttendanceReportModalDrawer";
 import { useAttendanceReportModal } from "@/app/lms/pages/attendancemanagement/features/useAttendanceReportModal";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 export default function AttendanceReportModal({
     open, onClose, courseId, initialDayKey,
@@ -35,7 +36,7 @@ export default function AttendanceReportModal({
             role="dialog"
             aria-modal="true"
             aria-label="Detailed attendance report"
-            onClick={onClose}
+            onClick={blinkOutside}
         >
             <div
                 className="relative flex h-[94vh] w-[97vw] max-w-[1440px] overflow-hidden rounded-tile border border-hairline bg-surface shadow-2xl"

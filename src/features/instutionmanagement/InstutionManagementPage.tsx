@@ -31,6 +31,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { institutionApi, Institution } from '@/apiServices/institutionService';
 import AddInstitutionForm from '@/app/lms/component/AddInstitutionForm';
 import DashboardLayout from '@/app/lms/component/layout';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 // Custom Dropdown Component
 interface CustomDropdownProps {
@@ -223,7 +224,7 @@ const FullDetailsOverlay: React.FC<FullDetailsOverlayProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
+          onClick={blinkOutside}
         >
           <motion.div
             className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] max-h-[90dvh] overflow-hidden flex flex-col"

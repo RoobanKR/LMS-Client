@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Tag, List, Search, X } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 interface CommonFieldsProps {
   data: {
@@ -98,7 +99,7 @@ const CommonFields: React.FC<CommonFieldsProps> = ({
           {/* Transparent Backdrop */}
           <div 
             className="absolute inset-0 bg-black/20 backdrop-blur-[2px]"
-            onClick={closeCategoryModal}
+            onClick={blinkOutside}
           />
           
           {/* Modal Content */}

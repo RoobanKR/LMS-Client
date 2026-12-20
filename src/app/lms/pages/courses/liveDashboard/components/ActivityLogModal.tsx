@@ -10,6 +10,7 @@ import {
 } from "../utils/activityLog";
 import type { StudentProgress } from "../types/liveDashboard.types";
 import SystemTag from "./SystemTag";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Activity log ───────────────────────────────────────────────────────────
 // Everything the students did in this test, newest first: Start clicked,
@@ -202,7 +203,7 @@ export default function ActivityLogModal({
     <div
       className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-6"
       style={{ background: "rgba(15,23,42,0.45)" }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div
         role="dialog"

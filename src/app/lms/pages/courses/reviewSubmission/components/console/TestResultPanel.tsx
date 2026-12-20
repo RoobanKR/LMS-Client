@@ -6,6 +6,7 @@ import type {
   TestResultCase,
   TestResultState,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/multi-file/BottomPanel";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Review console ▸ Test Result panel (docked beside the Student Answer code)
 // — the submission's test results laid out the way the multi-file editor's
@@ -176,7 +177,7 @@ function CaseDetailDialog({
 
   return (
     <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={`${caseLabel(c)} details`}>
-      <div className="absolute inset-0 bg-[rgba(16,24,40,0.35)]" onClick={onClose} />
+      <div className="absolute inset-0 bg-[rgba(16,24,40,0.35)]" onClick={blinkOutside} />
       <div className="relative flex max-h-[85vh] w-full max-w-[640px] flex-col overflow-hidden rounded-[10px] bg-white shadow-xl">
         <div className="flex items-center gap-2 border-b border-[#E7EEF8] px-4 py-3">
           <span className={caseColor(c)}>

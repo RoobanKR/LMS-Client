@@ -38,6 +38,7 @@ import { questionApi } from '@/apiServices/question';
 // and "Loading questions…" states — those read off-theme and off-brand.
 import { Loading } from '@/components/loading-ui/loading';
 import TableFooter from '@/app/lms/shared/listing/TableFooter';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 // See Assessment.tsx for the same rationale — keys stay `blue*`, values
@@ -240,7 +241,7 @@ const SectionPickerModal: React.FC<{
     <div
       className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
       style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         className="bg-white rounded-2xl w-full max-w-lg overflow-hidden"
@@ -363,7 +364,7 @@ const TypePickerModal: React.FC<{
     <div
       className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
       style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         className="bg-white rounded-2xl w-full max-w-md overflow-hidden"
@@ -2893,7 +2894,7 @@ const QuestionsTest: React.FC<QuestionsTestProps> = ({
         const diff = getDifficulty(q);
         return (
           <>
-            <div className="fixed inset-0" style={{ zIndex: 100, background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(2px)' }} onClick={() => setPreviewQuestion(null)} />
+            <div className="fixed inset-0" style={{ zIndex: 100, background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(2px)' }} onClick={blinkOutside} />
             <div className="fixed inset-0 z-[101] flex items-center justify-center p-4" style={{ pointerEvents: 'none' }}>
               <div className="bg-white rounded-2xl shadow-2xl w-full flex flex-col overflow-hidden"
                 style={{ maxWidth: 640, maxHeight: '85dvh', pointerEvents: 'auto', fontFamily: "'Poppins', sans-serif", border: `1px solid ${T.border}` }}>

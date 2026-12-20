@@ -24,6 +24,7 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import DOMPurify from 'dompurify';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 // Previously defined in questionbank/ProgrammingFields.tsx, which was the old
@@ -1355,7 +1356,7 @@ const ProgrammingWorkspace: React.FC<ProgrammingWorkspaceProps> = ({
       {confirmClose && (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4"
-          onClick={() => setConfirmClose(false)}
+          onClick={blinkOutside}
         >
           <div
             className="w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-700 dark:bg-gray-900"

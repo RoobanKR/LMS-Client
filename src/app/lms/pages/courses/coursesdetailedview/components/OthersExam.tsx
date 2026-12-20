@@ -15,6 +15,7 @@ import ConnectionStatusBanner from "./YouDo/ConnectionStatusBanner";
 import { isConnectionLost } from "./YouDo/connectionPause";
 import UploadedPdfPreview from "./UploadedPdfPreview";
 import { API_ORIGIN } from '@/lib/apiBase'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -413,7 +414,7 @@ const FilePreviewModal: React.FC<{
       position: 'fixed', inset: 0, zIndex: 9999,
       background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-    }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    }} onClick={blinkOutside}>
       <div style={{
         background: '#fff', borderRadius: 14, width: '100%', maxWidth: 920,
         maxHeight: '92vh', display: 'flex', flexDirection: 'column',

@@ -33,6 +33,7 @@ import ReasonsModal from "@/app/lms/pages/attendancemanagement/features/Attendan
 import AttendanceTabGrid from "@/app/lms/pages/attendancemanagement/features/AttendanceTabGrid";
 import { useAttendanceTab } from "@/app/lms/pages/attendancemanagement/features/useAttendanceTab";
 import { createAttendanceTabExports } from "@/app/lms/pages/attendancemanagement/features/attendanceTabExports";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ── Component ──────────────────────────────────────────────────────────────
 interface AttendanceTabProps {
@@ -297,12 +298,12 @@ export default function AttendanceTab({ courseId }: AttendanceTabProps) {
 
       {/* Report format picker */}
       {/* Discard-confirm — switching batches with unsaved marks. Same modal
-          idiom as the pickers below; outside click and Stay both keep the
-          user on the current batch with their marks intact. */}
+          idiom as the pickers below; Stay keeps the user on the current
+          batch with their marks intact. */}
       {pendingBatchId && (
         <div
           className="fixed inset-0 z-modal flex items-center justify-center bg-ink-900/40 backdrop-blur-[1px] p-4"
-          onClick={() => setPendingBatchId(null)}
+          onClick={blinkOutside}
         >
           <div
             className="w-full max-w-sm rounded-tile border border-hairline bg-surface p-5 shadow-xl"
@@ -348,7 +349,7 @@ export default function AttendanceTab({ courseId }: AttendanceTabProps) {
       {reportPicker && (
         <div
           className="fixed inset-0 z-modal flex items-center justify-center bg-ink-900/40 backdrop-blur-[1px] p-4"
-          onClick={() => setReportPicker(null)}
+          onClick={blinkOutside}
         >
           <div
             className="w-full max-w-sm rounded-tile border border-hairline bg-surface p-5 shadow-xl"

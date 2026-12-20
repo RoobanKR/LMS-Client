@@ -48,6 +48,7 @@ import {
     toRowVM,
     toClientRowVM,
 } from './mappingPresentation'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink'
 
 // Stage 1 of Course Setup: the clients whose services have been mapped. Each row
 // is one mapping, and its Manage Course action drills into that mapping's
@@ -1146,7 +1147,7 @@ export default function MappingList({
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.14 }}
                         className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 backdrop-blur-[2px] p-4"
-                        onClick={(e) => { if (e.target === e.currentTarget) closePicker() }}
+                        onClick={blinkOutside}
                     >
                         <motion.div
                             initial={{ opacity: 0, scale: 0.97, y: 12 }}

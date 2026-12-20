@@ -17,6 +17,7 @@ import { useAttemptSession } from '@/app/lms/pages/courses/coursesdetailedview/c
 import ConnectionStatusBanner from "../../components/YouDo/ConnectionStatusBanner";
 import { isConnectionLost } from "../../components/YouDo/connectionPause";
 import { API_ORIGIN } from '@/lib/apiBase'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ── Embedded wrappers (CSS transform traps position:fixed children) ──────────
 function EmbeddedMCQ(props: React.ComponentProps<typeof MCQ>) {
@@ -319,7 +320,7 @@ const CombinedExercise = () => {
   const submitConfirmDialog = showSubmitConfirm ? (
     <div
       style={{ position: 'fixed', inset: 0, zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(2px)' }}
-      onClick={(e: any) => { if (e.target === e.currentTarget) setShowSubmitConfirm(false); }}
+      onClick={blinkOutside}
     >
       <div style={{ background: '#fff', borderRadius: 16, width: '100%', maxWidth: 420, overflow: 'hidden', boxShadow: '0 20px 56px rgba(0,0,0,0.18)', fontFamily: "'Poppins', sans-serif" }}>
         <div style={{ padding: '18px 22px', borderBottom: '1px solid #eaeaef', display: 'flex', alignItems: 'center', gap: 12 }}>

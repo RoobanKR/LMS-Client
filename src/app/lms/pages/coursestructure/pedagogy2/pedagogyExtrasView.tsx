@@ -8,6 +8,7 @@ import React from "react"
 import { AlertTriangle, ChevronDown, ChevronUp, LayoutGrid, Loader2, Pencil, Trash2, X } from "lucide-react"
 import type { TemplateLevel, TemplateSlotItem } from "./pedagogyTemplate"
 import type { MoveLevel } from "./moveHelpers"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 /** ▲ ▼ on the cell that Move armed. Drag-and-drop keeps working alongside. */
 export function MoveArrows({ level, id, extras }: { level: MoveLevel; id: string; extras: any }) {
@@ -75,7 +76,7 @@ export function BulkClearDialog({ extras }: { extras: any }) {
     const keys: string[] | null = extras?.pendingBulkClear
     if (!keys) return null
     return (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" onClick={extras.cancelBulkClear}>
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" onClick={blinkOutside}>
             <div role="alertdialog" aria-modal="true" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-start gap-3">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600"><Trash2 className="h-4 w-4" /></span>

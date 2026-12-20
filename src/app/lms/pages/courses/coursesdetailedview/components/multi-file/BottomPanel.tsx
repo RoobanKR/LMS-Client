@@ -20,6 +20,7 @@ import {
 } from "lucide-react"
 import RunTerminal, { type TermLine } from "./RunTerminal"
 import { AiCodeReviewView, type AiReviewState } from "./AiCodeReview"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 export type SubmitStatus =
   | 'evaluating'
@@ -730,7 +731,7 @@ export function TestResultsDrawer({
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 1150, fontFamily: FONT }} role="dialog" aria-modal="true" aria-label={showAi ? 'AI code review' : 'Test results'}>
-      <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(16,24,40,0.28)' }} />
+      <div onClick={blinkOutside} style={{ position: 'absolute', inset: 0, background: 'rgba(16,24,40,0.28)' }} />
       <aside
         className="animate-in slide-in-from-right duration-200"
         style={{

@@ -506,6 +506,7 @@ import { DOC_ACCEPT, DOC_ACCEPT_LABEL } from '@/app/lms/pages/courses/components
 import { exerciseApi } from '@/app/lms/pages/courses/api/exercise';
 import { questionApi } from '@/apiServices/question';
 import { API_ORIGIN } from '@/lib/apiBase'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 
 // ─── CONTENT BLOCK TYPES ─────────────────────────────────────────────────────
@@ -1426,7 +1427,7 @@ const ImageUploadModal: React.FC<{
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.45)' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      onClick={blinkOutside}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4 overflow-hidden"
         style={{ border: '1px solid var(--lms-border)' }}>
 
@@ -2200,7 +2201,7 @@ const PreviewModal: React.FC<{
         {/* Exercise Details Modal */}
         {sidebarTab === 'details' && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-            onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+            onClick={blinkOutside}>
             <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: '80dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-bg-surface)', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -2267,7 +2268,7 @@ const PreviewModal: React.FC<{
         {/* Exercise Overview Modal */}
         {sidebarTab === 'overview' && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-            onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+            onClick={blinkOutside}>
             <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-info-bg)', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -2351,7 +2352,7 @@ const PreviewModal: React.FC<{
 
         <div className="fixed inset-0 z-[150] flex items-center justify-center p-3"
           style={{ background: 'rgba(26,26,46,0.5)', backdropFilter: 'blur(3px)' }}
-          onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+          onClick={blinkOutside}>
           <div className="flex flex-col overflow-hidden"
             style={{
               width: '96vw', maxWidth: 1500, height: '96dvh', maxHeight: '96dvh',
@@ -6845,7 +6846,7 @@ if (block.type === 'short-answer') {
       {/* ── Exercise Details overlay modal ── */}
       {sidebarTab === 'details' && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-          onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+          onClick={blinkOutside}>
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: '80dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-bg-surface)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -6917,7 +6918,7 @@ if (block.type === 'short-answer') {
         const _isGraded = exerciseData?.fullExerciseData?.isGraded !== false;
         return (
           <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-            onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+            onClick={blinkOutside}>
             <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-info-bg)', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -7003,7 +7004,7 @@ if (block.type === 'short-answer') {
       {/* ── Section Details overlay modal ── */}
       {sidebarTab === 'section' && sectionData && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-          onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+          onClick={blinkOutside}>
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 420, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-violet-bg)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>

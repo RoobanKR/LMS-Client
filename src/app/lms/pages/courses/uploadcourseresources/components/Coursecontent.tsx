@@ -26,6 +26,7 @@ import Assessment from "./youdo/Assessment";
 // import SelfWork from "./youdo/SelfWork";
 import { PageCreationModal, type PageBlock, type PagesPayload, type HierarchyInfo } from "./Pagecreationmodal";
 import { entityApi } from "@/app/lms/pages/courses/api/coursesData";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens ─────────────────────────────────────────────────────────────
 const T = {
@@ -996,7 +997,7 @@ const GroupEditModal: React.FC<{
     <div
       className="fixed inset-0 z-[500] flex items-center justify-center"
       style={{ background: "rgba(0,0,0,0.40)", backdropFilter: "blur(3px)" }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         className="rounded-2xl shadow-2xl flex flex-col"
@@ -2920,7 +2921,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
         )}
 
         {groupDeleteConfirm && (
-          <div className="fixed inset-0 z-[500] flex items-center justify-center" style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(3px)" }} onClick={() => setGroupDeleteConfirm(null)}>
+          <div className="fixed inset-0 z-[500] flex items-center justify-center" style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(3px)" }} onClick={blinkOutside}>
             <div className="rounded-2xl p-6 w-[340px] max-w-[calc(100vw-2rem)] shadow-2xl" style={{ background: T.bg, border: `1px solid ${T.border}` }} onClick={e => e.stopPropagation()}>
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.20)" }}>
@@ -3011,7 +3012,7 @@ const renderFileRow = (file: UploadedFile, isPage: boolean = false, extraRowStyl
         )}
 
         {confirmBulkDelete && (
-          <div className="fixed inset-0 z-[500] flex items-center justify-center" style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(3px)" }} onClick={() => setConfirmBulkDelete(false)}>
+          <div className="fixed inset-0 z-[500] flex items-center justify-center" style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(3px)" }} onClick={blinkOutside}>
             <div className="rounded-2xl p-6 w-[320px] max-w-[calc(100vw-2rem)] shadow-2xl" style={{ background: T.bg, border: `1px solid ${T.border}` }} onClick={e => e.stopPropagation()}>
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.20)" }}>

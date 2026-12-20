@@ -14,6 +14,7 @@ import ExerciseInfoModals, { ExerciseInfoButtons } from '@/app/lms/pages/courses
 import { Loading } from '@/components/loading-ui/loading';
 import { API_ORIGIN } from '@/lib/apiBase'
 import { engineForExercise, fileExtensionOf, fileLanguageOf } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 const MCQQuestion = dynamic(() => import('./mcq'), {
   ssr: false,
@@ -564,7 +565,7 @@ const CombinedExerciseMixed = () => {
   const submitConfirmDialog = showSubmitConfirm ? (
     <div
       style={{ position: 'fixed', inset: 0, zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'rgba(26,26,46,0.45)', backdropFilter: 'blur(3px)' }}
-      onClick={(e) => { if (e.target === e.currentTarget) setShowSubmitConfirm(false); }}
+      onClick={blinkOutside}
     >
       <div style={{ background: T.bg, borderRadius: 16, width: '100%', maxWidth: 400, overflow: 'hidden', boxShadow: '0 20px 56px rgba(0,0,0,0.18)', fontFamily: "'Poppins', sans-serif" }}>
         <div style={{ padding: '18px 22px', borderBottom: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', gap: 12 }}>

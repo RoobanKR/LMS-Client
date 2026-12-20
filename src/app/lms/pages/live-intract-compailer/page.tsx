@@ -26,6 +26,7 @@ import { runInteractivePython, type InteractiveHandle } from '@/app/lms/pages/co
 import { buildTracedProgram, INPUT_LINE } from './visualizer/runtimes'
 import { TraceStream } from './visualizer/traceStream'
 import { startCompilerSession, CompilerStartError, type CompilerSession, type ServerLanguage } from './compilerSession'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink'
 
 const Editor = dynamic(() => import('@monaco-editor/react'), { ssr: false, loading: () => <div className="flex h-full items-center justify-center text-sm text-slate-400">Loading editor…</div> })
 
@@ -687,7 +688,7 @@ export default function LiveInteractiveCompilerPage() {
             {/* Step-through visualizer (same as the course code editor) */}
             {showViz && (
                 <div
-                    onClick={(e) => { if (e.target === e.currentTarget) closeViz() }}
+                    onClick={blinkOutside}
                     className="fixed inset-0 z-[500] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[3px] max-sm:p-2"
                 >
                     <div className="flex h-[min(860px,94vh)] w-[min(1280px,97vw)] flex-col overflow-hidden rounded-xl bg-white shadow-[0_24px_60px_rgba(0,0,0,0.3)] max-lg:h-[min(860px,94dvh)] max-lg:max-w-full">

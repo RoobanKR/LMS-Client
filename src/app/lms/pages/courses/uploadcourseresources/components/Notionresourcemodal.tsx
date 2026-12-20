@@ -8,6 +8,7 @@ import {
 import type { FileTypeConfig, CourseNode } from "./Types";
 import { PageCreationModal, type PageBlock, type HierarchyInfo, type PagesPayload } from "./Pagecreationmodal";
 import { PlainBreadcrumb, type PlainCrumb } from "./PlainBreadcrumb";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens ─────────────────────────────────────────────────────────────
 const T = {
@@ -401,7 +402,7 @@ export const NotionResourceModal: React.FC<NotionResourceModalProps> = ({
         style={{ animation: "nrmFadeIn 0.18s ease-out both" }}
       >
         {/* Overlay */}
-        <div className="absolute inset-0 bg-black/40 backdrop-blur-[3px]" onClick={onClose} />
+        <div className="absolute inset-0 bg-black/40 backdrop-blur-[3px]" onClick={blinkOutside} />
 
         {/* Modal shell */}
         <div

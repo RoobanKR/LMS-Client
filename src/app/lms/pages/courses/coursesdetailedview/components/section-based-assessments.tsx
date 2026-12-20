@@ -15,6 +15,7 @@ import SectionBasedTestPage from "./YouDo/SectionBasedTestPage"
 // zero on hour). Section-based cards previously showed date-only,
 // dropping the time the student needed to plan a window submission.
 import { formatDateTime12 } from "@/app/lms/shared/time12"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 // ─── Re-use the same interfaces as exercises.tsx ──────────────────────────────
 
@@ -374,7 +375,7 @@ export function SectionStartPopup({
   return (
     <div
       style={{ position: "fixed", inset: 0, zIndex: 99999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, background: "rgba(15,23,42,0.5)", backdropFilter: "blur(4px)" }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         style={{ width: "100%", maxWidth: 620, borderRadius: 14, background: "#ffffff", boxShadow: "0 20px 50px rgba(0,0,0,0.16), 0 0 0 1px rgba(0,0,0,0.06)", animation: "popIn .22s cubic-bezier(.34,1.56,.64,1)", height: "90vh", maxHeight: 600, display: "flex", flexDirection: "column" }}

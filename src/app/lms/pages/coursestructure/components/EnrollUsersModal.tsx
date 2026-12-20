@@ -7,6 +7,7 @@ import { X, Search, Loader2, Users, Check } from 'lucide-react'
 import { serviceMappingApi, type ServiceMapping } from '@/app/lms/pages/servicemapping/api/serviceMappingService'
 import { fetchUsers, addParticipantsToCourse } from '@/app/lms/pages/usermanagement/api/userService'
 import { toast } from 'sonner'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Enroll students into a course by picking one of the client's SERVICES first —
 // a client (e.g. Karpagam) can have several degree programs, each its own service
@@ -175,7 +176,7 @@ export default function EnrollUsersModal({
     const selectCls = 'h-9 w-full rounded-lg border border-hairline-strong px-2.5 text-[13px] text-ink-800 bg-white focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 focus:outline-none disabled:bg-ink-50 disabled:text-faint'
 
     return createPortal(
-        <div className="fixed inset-0 z-modal flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+        <div className="fixed inset-0 z-modal flex items-center justify-center bg-black/40 p-4" onClick={blinkOutside}>
             <div
                 className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-white shadow-xl overflow-hidden"
                 onClick={(e) => e.stopPropagation()}

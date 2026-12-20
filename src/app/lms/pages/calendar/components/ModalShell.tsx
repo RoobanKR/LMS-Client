@@ -2,6 +2,7 @@
 
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink'
 
 // One modal chrome for both holiday modals: backdrop, panel motion, icon
 // header, body and footer slots. AddHolidayModal and BulkHolidayModal used to
@@ -10,8 +11,7 @@ import { X } from 'lucide-react'
 // Deliberately NOT the kit Modal: children are conditionally rendered inside
 // AnimatePresence, so the exit animation replays the LAST render's content
 // (the kit's forceMount pattern would blank the header the moment `date`
-// clears). Overlay click closes; inner clicks stop propagation — identical to
-// the behaviour both modals always had.
+// clears). Like the kit Modal, an overlay click blinks the box, never closes it.
 export default function ModalShell({
     open,
     onClose,
@@ -37,7 +37,7 @@ export default function ModalShell({
                 <motion.div
                     initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                     transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-                    onClick={onClose}
+                    onClick={blinkOutside}
                     className="fixed inset-0 z-modal bg-ink-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
                 >
                     <motion.div

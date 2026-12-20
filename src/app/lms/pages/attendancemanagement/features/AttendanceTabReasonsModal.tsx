@@ -2,6 +2,7 @@
 
 import React, { useEffect } from "react";
 import { fmt, parseKey, type ReasonItem } from "@/app/lms/pages/attendancemanagement/features/attendanceTabShared";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ── Reasons modal ───────────────────────────────────────────────────────────
 // Opens on "Save changes" when dirty A / H marks exist. Left side: student,
@@ -35,7 +36,7 @@ const ReasonsModal: React.FC<{
   return (
     <div
       className="fixed inset-0 z-modal flex items-center justify-center bg-ink-900/40 backdrop-blur-[1px] p-4"
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         className="w-full max-w-2xl rounded-tile border border-hairline bg-surface p-4 sm:p-5 shadow-xl flex flex-col max-h-[90dvh] sm:max-h-[85vh]"

@@ -37,6 +37,7 @@ import {
 import { useTickAtNextStart } from "./useTickAtNextStart"
 import { openStudentReview } from "./studentReview/reviewData"
 import { STUDENT_VIEW_ALL, studentReviewAccess, type StudentView } from "./lib/studentView"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 // Shared Poppins-first font stack for this roster-style list.
 const LIST_FONT = "'Poppins','Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
@@ -853,7 +854,7 @@ function StartExercisePopup({
         background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(3px)', WebkitBackdropFilter: 'blur(3px)',
         fontFamily: LIST_FONT,
       }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         className="sap-shell"
@@ -1152,7 +1153,7 @@ function ResumeModal({ exercise, onResume, onStartFresh, onClose }: ResumeModalP
         background: 'rgba(15,23,42,0.65)', backdropFilter: 'blur(8px)',
         WebkitBackdropFilter: 'blur(8px)',
       }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         style={{

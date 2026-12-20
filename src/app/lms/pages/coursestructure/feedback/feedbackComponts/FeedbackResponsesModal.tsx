@@ -20,6 +20,7 @@ import {
 import { Poppins } from 'next/font/google';
 import { Feedback, QuestionType } from '../types/feedback';
 import { format } from 'date-fns';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -201,7 +202,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
   return (
     <div
       className={`${poppins.className} fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/50 backdrop-blur-sm`}
-      onClick={closeAndReset}
+      onClick={blinkOutside}
     >
       <div
         className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-800 w-full max-w-5xl h-[92dvh] max-h-[92dvh] flex flex-col overflow-hidden"

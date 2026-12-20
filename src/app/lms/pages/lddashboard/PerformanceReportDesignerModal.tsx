@@ -90,6 +90,7 @@ import { DesignerRail } from "./performance-designer/DesignerRail";
 import { ControlsDrawer } from "./performance-designer/ControlsDrawer";
 import { ReportCanvas } from "./performance-designer/canvas/ReportCanvas";
 import { sectionDomId, type DrawerSectionId } from "./performance-designer/controls/sections";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Re-export the parent-facing types so `page.tsx` and every other importer
 // keeps compiling without an import path change.
@@ -111,7 +112,7 @@ type Props = {
     /**
      * Presentation shell:
      *   - "modal"  (default) — old overlay dialog behaviour: fixed inset,
-     *                          backdrop, click-outside closes.
+     *                          backdrop, closes only from its own buttons.
      *   - "inline"           — no overlay chrome. The designer renders
      *                          straight into the parent container so a
      *                          full-page host (the new Reports page) can
@@ -1678,7 +1679,7 @@ export default function PerformanceReportDesignerModal({
     if (!open) return null;
 
     // ── Chrome selection ─────────────────────────────────────────────
-    // Inline mode: no fixed overlay, no backdrop, no click-outside close;
+    // Inline mode: no fixed overlay, no backdrop;
     // the designer body renders straight into whatever the host page
     // provides. Modal mode keeps the historical overlay behaviour so
     // existing entry points (Detailed report button in the L&D console)
@@ -1693,7 +1694,7 @@ export default function PerformanceReportDesignerModal({
                 role="dialog"
                 aria-modal="true"
                 aria-label="Performance report designer"
-                onClick={onClose}
+                onClick={blinkOutside}
             >
                 <div
                     className="relative flex h-[96dvh] w-[97vw] max-w-[1760px] flex-col overflow-hidden rounded-[18px] border border-hairline bg-surface shadow-sm"

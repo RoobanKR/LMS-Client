@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { X, Copy, Check, Search, Send } from "lucide-react";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ── Share Report dialog ─────────────────────────────────────────────────────
 //
@@ -133,7 +134,7 @@ export default function ShareReportDialog({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
       role="presentation"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div
         ref={containerRef}

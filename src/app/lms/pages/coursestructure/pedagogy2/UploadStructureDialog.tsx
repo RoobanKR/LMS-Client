@@ -17,6 +17,7 @@ import {
     type ImportResult,
     type ParsedWorkbook,
 } from "./importStructure"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
 const key = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase()
@@ -126,7 +127,7 @@ export default function UploadStructureDialog({
     const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0
 
     return (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={close}>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={blinkOutside}>
             <div
                 role="dialog"
                 aria-modal="true"

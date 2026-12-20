@@ -11,6 +11,7 @@ import { DS } from '../constants';
 import { fmtMark, getTitleText } from '../utils/blocksHelpers';
 import { QuestionFormBreadcrumb } from '../components/Breadcrumb';
 import { DeleteConfirmDialog } from './Dialogs';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── PREVIEW MODAL ─────────────────────────────────────────────────────────────
 
@@ -83,7 +84,7 @@ export const PreviewModal: React.FC<{
         {sidebarTab === 'details' && (
           <div
             style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-            onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null as any); }}>
+            onClick={blinkOutside}>
             <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: '80dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-bg-surface)', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -153,7 +154,7 @@ export const PreviewModal: React.FC<{
           return (
             <div
               style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-              onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null as any); }}>
+              onClick={blinkOutside}>
               <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-info-bg)', flexShrink: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>

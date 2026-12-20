@@ -39,6 +39,7 @@ import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from '../dbCompi
 import { DbResultsView, DbSchemaPanel } from '../DbResultsView'
 import DbTopBar, { DbScoreLine, maxMarksOf, useDbSubmissions, useDbTrail } from '../DbTopBar'
 import { gradesShownAfterSubmit } from '../lib/studentView'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Types
 interface QueryHistoryItem {
@@ -625,7 +626,7 @@ const QuestionPanel = ({
         return (
             <div 
                 className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-200"
-                onClick={onClose}
+                onClick={blinkOutside}
             >
                 <div className="relative max-w-[90vw] max-h-[90vh]">
                     <img 

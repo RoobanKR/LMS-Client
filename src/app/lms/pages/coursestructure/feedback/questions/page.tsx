@@ -52,6 +52,7 @@ import {
   RatingScalePreview,
   DEFAULT_RATING_LABELS,
 } from '../feedbackComponts/feedbackForm';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -167,7 +168,7 @@ const QuestionModal: React.FC<QuestionModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         className="bg-white dark:bg-gray-900 rounded-lg shadow-2xl border border-gray-200 dark:border-gray-800 w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden"

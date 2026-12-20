@@ -44,6 +44,7 @@ import styles from './ProgramCalendar.module.css'
 import ProgramCalendarToolbar from './ProgramCalendarToolbar'
 import ProgramCalendarBatchRow from './ProgramCalendarBatchRow'
 import ProgramCalendarReportTab, { type ProgramCalendarReportRow, type ProgramCalendarComparisonRow } from './ProgramCalendarReportTab'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -3321,7 +3322,7 @@ function ProgramCalendarScreen(
                 const hierParts = [item.module, item.subModule, item.topic, item.subTopic].filter(v => v && v!=='-')
                 return (
                     <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                        onClick={()=>setDetailItem(null)}
+                        onClick={blinkOutside}
                         className="fixed inset-0 z-overlay bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                         <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}}
                             onClick={e=>e.stopPropagation()}
@@ -3394,7 +3395,7 @@ function ProgramCalendarScreen(
                 if (!slot) return null
                 return (
                     <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                        onClick={()=>setDeleteSlotId(null)}
+                        onClick={blinkOutside}
                         className="fixed inset-0 z-popover bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                         <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}} transition={{type:'spring',stiffness:400,damping:30}}
                             onClick={e=>e.stopPropagation()}
@@ -3429,7 +3430,7 @@ function ProgramCalendarScreen(
             <AnimatePresence>
             {clearSessionsConfirm && (
                 <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                    onClick={()=>setClearSessionsConfirm(false)}
+                    onClick={blinkOutside}
                     className="fixed inset-0 z-popover bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                     <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}} transition={{type:'spring',stiffness:400,damping:30}}
                         onClick={e=>e.stopPropagation()}
@@ -3477,7 +3478,7 @@ function ProgramCalendarScreen(
                 const typeLabel = (t: string) => t === 'youDo' ? 'Assessment' : t === 'iDo' ? 'I Do' : t === 'youDoTopic' ? 'You Do' : 'We Do'
                 return (
                     <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                        onClick={()=>setCalDayModal(null)}
+                        onClick={blinkOutside}
                         className="fixed inset-0 z-modal bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                         <motion.div initial={{opacity:0,scale:0.96,y:12}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.96,y:12}} transition={{type:'spring',stiffness:400,damping:30}}
                             onClick={e=>e.stopPropagation()}
@@ -3590,7 +3591,7 @@ function ProgramCalendarScreen(
                 const close = () => setHolidayPrompt(null)
                 return (
                     <motion.div key="holiday-prompt" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                        onClick={close}
+                        onClick={blinkOutside}
                         className="fixed inset-0 z-overlay bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                         <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}}
                             onClick={e=>e.stopPropagation()}
@@ -3679,7 +3680,7 @@ function ProgramCalendarScreen(
                 const sessIdx = daySlots.filter(s=>s.kind==='session').findIndex(s=>s.id===slot.id)
                 return (
                     <motion.div key="timetable-popup" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                        onClick={()=>setTimetablePopup(null)}
+                        onClick={blinkOutside}
                         className="fixed inset-0 z-modal bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                         <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}}
                             onClick={e=>e.stopPropagation()}
@@ -3720,7 +3721,7 @@ function ProgramCalendarScreen(
             {/* ── Timetable Preview Modal ── */}
             {showTimetableModal && (
                 <motion.div key="timetable-modal" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                    onClick={()=>setShowTimetableModal(false)}
+                    onClick={blinkOutside}
                     className="fixed inset-0 z-modal bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                     <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}}
                         onClick={e=>e.stopPropagation()}
@@ -3805,7 +3806,7 @@ function ProgramCalendarScreen(
             {/* ── Add Holiday Name Modal ── */}
             {showAddNameModal && holidayDate && (
                 <motion.div key="add-holiday-name" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                    onClick={()=>setShowAddNameModal(false)}
+                    onClick={blinkOutside}
                     className="fixed inset-0 z-modal bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                     <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}}
                         onClick={e=>e.stopPropagation()}
@@ -3855,7 +3856,7 @@ function ProgramCalendarScreen(
             {/* ── Working Days Modal ── */}
             {showWorkingDaysModal && (
                 <motion.div key="working-days-modal" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                    onClick={()=>setShowWorkingDaysModal(false)}
+                    onClick={blinkOutside}
                     className="fixed inset-0 z-modal bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                     <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}}
                         onClick={e=>e.stopPropagation()}
@@ -3891,7 +3892,7 @@ function ProgramCalendarScreen(
             {/* ── Holidays Modal ── */}
             {showHolidaysModal && (
                 <motion.div key="holidays-modal" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                    onClick={()=>setShowHolidaysModal(false)}
+                    onClick={blinkOutside}
                     className="fixed inset-0 z-modal bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                     <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}}
                         onClick={e=>e.stopPropagation()}
@@ -3944,7 +3945,7 @@ function ProgramCalendarScreen(
                 const existing = deviations.find(d => d.date === iso)
                 return (
                     <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                        onClick={()=>setDeviationModal(null)}
+                        onClick={blinkOutside}
                         className="fixed inset-0 z-popover bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                         <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}} transition={{type:'spring',stiffness:400,damping:30}}
                             onClick={e=>e.stopPropagation()}
@@ -4119,7 +4120,7 @@ function ProgramCalendarScreen(
                 ]
                 return (
                     <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
-                        onClick={()=>setPostponeModal(null)}
+                        onClick={blinkOutside}
                         className="fixed inset-0 z-popover bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
                         <motion.div initial={{opacity:0,scale:0.95,y:8}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95,y:8}} transition={{type:'spring',stiffness:400,damping:30}}
                             onClick={e=>e.stopPropagation()}
@@ -4320,7 +4321,7 @@ function ProgramCalendarScreen(
             {resetConfirm && (
                 <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
                     className="fixed inset-0 z-popover bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
-                    onClick={()=>{ if (!isDeleting) setResetConfirm(false) }}>
+                    onClick={blinkOutside}>
                     <motion.div initial={{opacity:0,scale:0.92,y:16}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.92,y:16}}
                         transition={{type:'spring',stiffness:420,damping:28}}
                         onClick={e=>e.stopPropagation()}

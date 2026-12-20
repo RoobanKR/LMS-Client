@@ -40,6 +40,7 @@ import { buildProgramCalendarWorkbook, exportProgramCalendarWorkbook, isoKeyFor,
 import { workbookGrids } from '@/app/lms/pages/businessreports/excelGrid'
 import type { ReportTable } from '@/app/lms/pages/servicemapping/components/serviceReport'
 import { FilterLabel, NextStepGlow, REPORT_PRIMARY_BTN, ReportHeading } from '@/app/lms/shared/report/reportKit'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink'
 
 export type ProgramCalendarReportRow = {
     /** 'topic' is a regular pedagogy row; 'assessment' is a You-Do
@@ -762,7 +763,7 @@ export default function ProgramCalendarReportTab({
                     }
                 }
                 return (
-                    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink-900/40 p-4" onClick={() => { if (!excelBusy) setExcelChooser(null) }}>
+                    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink-900/40 p-4" onClick={blinkOutside}>
                         <div role="dialog" aria-modal="true" aria-labelledby="excel-chooser-title" className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-xl border border-hairline bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-start gap-3 border-b border-hairline px-5 py-4">
                                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success-50 text-success-700"><FileSpreadsheet size={18} /></span>

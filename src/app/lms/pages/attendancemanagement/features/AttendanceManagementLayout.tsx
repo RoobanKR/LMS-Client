@@ -29,6 +29,7 @@ import LDLayout from "@/app/lms/component/ldshell/LDLayout";
 import type { CourseStructure } from "@/app/lms/pages/coursestructure/coursestructurecomponents/types";
 import { usePermissions } from "@/hooks/usePermissions";
 import { PERMISSION_IDS } from "@/app/lms/pages/usermanagement/components/permissions/index";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Anyone whose signed-in role is L&D (Head / Subhead) keeps the L&D Console
 // shell here — bookmark, direct URL, or `?from=ldc` all land on the same
@@ -362,7 +363,7 @@ export default function AttendanceManagementLayout({ children }: { children: Rea
             {resetOpen && (
                 <div
                     className="fixed inset-0 z-modal flex items-center justify-center bg-ink-900/40 backdrop-blur-[1px] p-4"
-                    onClick={() => !resetting && setResetOpen(false)}
+                    onClick={blinkOutside}
                 >
                     <div
                         className="w-full max-w-sm rounded-tile border border-hairline bg-surface p-5 shadow-xl"

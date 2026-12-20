@@ -4,6 +4,7 @@ import {
   HelpCircle, Award, RotateCcw, Play, X
 } from "lucide-react";
 import { mcqText } from "./mcqText";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function formatTime(seconds) {
@@ -330,7 +331,7 @@ export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDi
       {/* Backdrop */}
       <div
         className={`absolute inset-0 bg-black/70 backdrop-blur-sm pointer-events-auto transition-opacity duration-200 ${visible ? "opacity-100" : "opacity-0"}`}
-        onClick={handleDismiss}
+        onClick={blinkOutside}
       />
 
       {/* Panel */}

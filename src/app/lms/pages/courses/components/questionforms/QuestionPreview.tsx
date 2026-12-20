@@ -6,6 +6,7 @@ import {
   ArrowUpDown, Type, FileText, Check, AlertCircle, Clock,
   Star, Layers, BookOpen, Zap, Circle
 } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -1059,7 +1060,7 @@ const QuestionPreview: React.FC<QuestionPreviewProps> = ({
   const showAnswerKey = isMcq && !['short_answer', 'essay'].includes(question.mcqQuestionType || '');
 
   return (
-    <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4" onClick={blinkOutside}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl max-h-[95dvh] flex flex-col overflow-hidden border border-slate-200">
 
         {/* ── Header ── */}

@@ -29,6 +29,7 @@ import ReportExportPreview from "./ReportExportPreview";
 import { runPrintExport } from "./reportExport.print";
 import { runPdfExport } from "./reportExport.pdf";
 import { runExcelExport } from "./reportExport.excel";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 export default function ReportExportModal(props: ReportExportModalProps) {
   const { open, onClose, assessmentName } = props;
@@ -65,7 +66,7 @@ export default function ReportExportModal(props: ReportExportModalProps) {
       aria-modal="true"
       aria-label="Report Export Preview"
       className="fixed inset-0 z-[2000] bg-black/40 flex items-center justify-center"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onClick={blinkOutside}
     >
       <div
         className="bg-white rounded-xl shadow-xl overflow-hidden flex flex-col w-[calc(100vw-1rem)] h-[calc(100dvh-1rem)] sm:w-[90vw] sm:h-[90dvh]"

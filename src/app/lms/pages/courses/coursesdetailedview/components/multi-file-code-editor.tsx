@@ -83,6 +83,7 @@ import { AiReviewPrompt, requestAiCodeReview, type AiReviewState } from "./multi
 import TraceVisualizer from "./multi-file/TraceVisualizer"
 import { useAssignmentPresence } from "./useAssignmentPresence"
 import { previewEvaluation } from "./multi-file/previewEvaluation"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 // Backend base URL.
 //   • In local dev → https://lmsserver-yeve.onrender.com (matches server/server.js PORT 5533).
@@ -2968,7 +2969,7 @@ export default function MultiFileCodeEditor({
           role="dialog"
           aria-modal="true"
           aria-label="Question image"
-          onClick={() => setZoomImg(null)}
+          onClick={blinkOutside}
           style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "rgba(15,23,42,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, cursor: "zoom-out" }}
         >
           <img src={zoomImg} alt="Question image" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", background: "#fff", borderRadius: 8, boxShadow: "0 10px 40px rgba(0,0,0,0.4)" }} />
@@ -3529,7 +3530,7 @@ export default function MultiFileCodeEditor({
         }
         return (
           <div
-            onClick={(e) => { if (!isSubmitting && e.target === e.currentTarget) setShowSubmitConfirm(false) }}
+            onClick={blinkOutside}
             style={{
               position: "fixed", inset: 0, zIndex: 99999,
               background: "rgba(15,23,42,0.55)", backdropFilter: "blur(3px)",
@@ -3730,7 +3731,7 @@ export default function MultiFileCodeEditor({
           the browser, the other languages on the compiler service. */}
       {showVisualizer && (
         <div
-          onClick={(e) => { if (e.target === e.currentTarget) closeVisualizer() }}
+          onClick={blinkOutside}
           style={{ position: "fixed", inset: 0, zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, background: "rgba(15,23,42,0.55)", backdropFilter: "blur(3px)" }}
         >
           <div style={{ width: "min(1280px, 97vw)", height: "min(860px, 94dvh)", background: "#fff", borderRadius: 12, overflow: "hidden", boxShadow: "0 24px 60px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column" }}>

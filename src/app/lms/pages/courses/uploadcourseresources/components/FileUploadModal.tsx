@@ -32,6 +32,7 @@ import {
   buildAllowedRules, getFileExt, partitionFiles, fmtLimit,
   LEGACY_ALLOWED_TYPES, type MaxSizeByType,
 } from "./resourceFileFormats";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 /* ─── Types ───────────────────────────────────────────────────────────────── */
 // `isExisting` flags folders that were seeded from the server (edit mode).
@@ -1233,7 +1234,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       <style>{CSS}</style>
 
       <div className="fum-root" role="dialog" aria-modal="true" aria-labelledby="fum-title">
-        <div className="fum-back" onClick={isSubmitting ? undefined : handleClose} />
+        <div className="fum-back" onClick={blinkOutside} />
         <div
           className="fum-panel"
           onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
@@ -1634,7 +1635,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       {/* Remove — saved items, and new folders with something in them. */}
       {confirmRemove && (
         <div className="fum-root fum-top" role="alertdialog" aria-modal="true" aria-labelledby="fum-rm-title" aria-describedby="fum-rm-text">
-          <div className="fum-back" onClick={() => setConfirmRemove(null)} />
+          <div className="fum-back" onClick={blinkOutside} />
           <div className="fum-panel fum-small">
             <div className="fum-head">
               <div>
@@ -1655,7 +1656,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       {/* Close with unsaved work */}
       {showCloseWarning && (
         <div className="fum-root fum-top" role="alertdialog" aria-modal="true" aria-labelledby="fum-cw-title" aria-describedby="fum-cw-text">
-          <div className="fum-back" onClick={() => setShowCloseWarning(false)} />
+          <div className="fum-back" onClick={blinkOutside} />
           <div className="fum-panel fum-small">
             <div className="fum-head">
               <div>

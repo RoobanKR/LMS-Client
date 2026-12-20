@@ -105,6 +105,7 @@ import ImageViewer from "../components/ImageViewer";
 import WordViewer from "../components/wordView";
 import TxtViewer from "../../../component/textdoc";
 import TxtViewerTeacher from "../../../component/textdoc";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 const Editor = dynamic(() => import("primereact/editor").then((m) => m.Editor), { ssr: false });
 
@@ -5021,7 +5022,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       {showUploadModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center"
           style={{ background: 'rgba(0,0,0,0.42)', backdropFilter: 'blur(3px)', animation: 'umFadeIn 0.18s ease-out both' }}
-          onClick={resetUploadModalStates}>
+          onClick={blinkOutside}>
           <div
             className={`relative flex flex-col overflow-hidden mx-4 ${isButtonLoading ? 'pointer-events-none' : ''}`}
             style={{

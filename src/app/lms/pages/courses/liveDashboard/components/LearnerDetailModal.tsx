@@ -14,6 +14,7 @@ import {
   getQuestionMaxScore,
   resolveSubmissionLanguage,
 } from "../utils/computeStudentMarks";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ── Programming-assessment learner detail modal ─────────────────────────────
 //
@@ -505,7 +506,7 @@ export default function LearnerDetailModal({
     <div
       className="fixed inset-0 z-[1200] flex items-center justify-center p-2 sm:p-4"
       style={{ background: "rgba(15,23,42,0.55)" }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onMouseDown={blinkOutside}
       role="dialog"
       aria-modal="true"
       aria-label={`${student.studentName} — assessment detail`}

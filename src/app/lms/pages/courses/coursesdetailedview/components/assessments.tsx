@@ -31,6 +31,7 @@ import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
 import { resumeDeadlineMs, studentCloseMs, timeLeftLabel, useOpenAttempts, whenLabel, type OpenAttempt } from "./YouDo/resumeWindow"
 import { logTestActivity } from "./YouDo/testActivityLog"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Interfaces ────────────────────────────────────────────────────────────────
 
@@ -861,7 +862,7 @@ function StartExercisePopup({
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
         background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)',
       }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         style={{
@@ -1040,7 +1041,7 @@ function ResumeModal({ exercise, onResume, onStartFresh, onClose }: ResumeModalP
         background: 'rgba(15,23,42,0.65)', backdropFilter: 'blur(8px)',
         WebkitBackdropFilter: 'blur(8px)',
       }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         style={{
@@ -1896,7 +1897,7 @@ export default function Assessments({
             display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
             background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)',
           }}
-          onClick={() => { if (!restartingMock) setMockRetestExercise(null) }}
+          onClick={blinkOutside}
         >
           <div
             style={{

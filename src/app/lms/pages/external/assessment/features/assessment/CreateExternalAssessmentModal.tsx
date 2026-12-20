@@ -46,6 +46,7 @@ import {
   codeAllocatedMarks,
 } from './wizard/ui';
 import QuestionSourceStep from './wizard/QuestionSourceStep';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // Step titles double as the `stepsSaved[]` values persisted on the record —
 // same contract the You_Do wizard uses, so reopening an assessment restores
@@ -697,7 +698,7 @@ export default function CreateExternalAssessmentModal({
         transition={{ duration: 0.15 }}
         className="fixed inset-0 z-[1000] flex items-center justify-center p-0 sm:p-4"
         style={{ background: 'rgba(30,41,59,0.55)', backdropFilter: 'blur(6px)' }}
-        onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}
+        onMouseDown={blinkOutside}
       >
         {/* Full-screen sheet on phones; the 94vh rounded card from sm up. */}
         <motion.div

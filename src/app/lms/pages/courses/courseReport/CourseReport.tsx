@@ -44,6 +44,7 @@ import { assessmentExercises, buildAssessmentReport, type ScoreMode } from "./as
 import { buildModuleReport, courseModules, loadModuleModel } from "./moduleReport";
 import { AssessmentReportView, ModuleReportView } from "./ConsolidatedReports";
 import { exportAssessmentWorkbook, exportModuleWorkbook } from "./consolidatedReportExcel";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Course Report ──────────────────────────────────────────────────────────
 //
@@ -1865,7 +1866,7 @@ function StudentDrawer({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
-          onMouseDown={onClose}
+          onMouseDown={blinkOutside}
         >
           <motion.aside
             role="dialog"

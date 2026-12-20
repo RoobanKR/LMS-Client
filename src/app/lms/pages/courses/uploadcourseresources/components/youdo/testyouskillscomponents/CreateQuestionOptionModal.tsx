@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Plus, Database, Sparkles, X, ChevronRight, FileText, Pencil } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CreateQuestionOptionModal
@@ -199,7 +200,7 @@ export const CreateQuestionOptionModal: React.FC<CreateQuestionOptionModalProps>
   return (
     <div
       className="cqm-scrim"
-      onClick={onClose}
+      onClick={blinkOutside}
       role="presentation"
     >
       <style>{`

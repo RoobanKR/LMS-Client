@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { X, Send, Info, Loader2 } from "lucide-react";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 const MAX = 500;
 
@@ -55,7 +56,7 @@ export default function BroadcastMessageModal({ open, onClose, onSend }: Props) 
     <div
       className={`fixed inset-0 z-[1100] flex items-center justify-center p-4 transition-opacity duration-150 ${show ? "opacity-100" : "opacity-0"}`}
       style={{ background: "rgba(15,23,42,0.45)" }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget && !sending) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div
         className={`w-full max-w-md rounded-2xl bg-white shadow-2xl border border-gray-100 transition-all duration-150 ${show ? "scale-100 translate-y-0 opacity-100" : "scale-95 translate-y-2 opacity-0"}`}

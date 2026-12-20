@@ -48,6 +48,7 @@ import { PreviewPage } from './PreviewPage'
 import { ExcelSheetView } from './ExcelSheetView'
 import { printSheets, workbookGrids, type SheetGrid } from '../excelGrid'
 import ReportCanvas from '../../reportsettings/components/ReportCanvas'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink'
 
 type Snapshot = { draft: unknown; rows: ServiceMapping[]; generated: string } | null
 
@@ -705,7 +706,7 @@ export function PrintPreviewModal({
             aria-modal
             aria-labelledby="print-preview-title"
             className={`fixed inset-0 ${layerClassName} flex items-center justify-center bg-ink-900/60 p-0 sm:p-3`}
-            onClick={() => { if (!exporting) onClose() }}
+            onClick={blinkOutside}
         >
             <div
                 className="flex h-[100dvh] w-full max-w-[1680px] flex-col overflow-hidden rounded-none bg-white shadow-2xl sm:h-[94vh] sm:w-[95vw] sm:rounded-2xl"
