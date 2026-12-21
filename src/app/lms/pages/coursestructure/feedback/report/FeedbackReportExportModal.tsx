@@ -35,6 +35,7 @@ import { Feedback, FeedbackQuestion } from "../types/feedback";
 import type { FieldRow } from "@/app/lms/pages/businessreports/components/PrintPreviewModal";
 import FeedbackPrintPreview, { sheetFileBase, type FeedbackPrintSpec } from "./FeedbackPrintPreview";
 import { filtersLine } from "../feedbackComponts/feedbackListModel";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 const poppins = Poppins({
   subsets: ["latin"],
@@ -1222,9 +1223,7 @@ export default function FeedbackReportExportModal({
       // popup lives at 100000 (see client/src/app/lms/component/NotificationBell.tsx),
       // and z-[2000] let it punch through this backdrop.
       className={`${poppins.className} fixed inset-0 z-[100010] bg-black/40 ${printSpec ? "hidden" : "flex"} items-center justify-center`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onClick={blinkOutside}
     >
       <div
         className="bg-white rounded-xl shadow-xl overflow-hidden flex flex-col"
@@ -1721,9 +1720,7 @@ export default function FeedbackReportExportModal({
           aria-modal="true"
           aria-label="Filters"
           className="fixed inset-0 z-[2010] bg-black/40 flex items-center justify-center"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setFiltersOpen(false);
-          }}
+          onClick={blinkOutside}
         >
           <div
             className="bg-white rounded-xl shadow-xl flex flex-col"

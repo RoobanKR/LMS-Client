@@ -1,6 +1,6 @@
 import { SettingsHelp } from '../SettingsHelp';
 import React from 'react';
-import { ClipboardCheck, Eye, Home, Mail, MessageCircle } from 'lucide-react';
+import { BarChart3, ClipboardCheck, Eye, Home, Mail, MessageCircle } from 'lucide-react';
 import {
   readStudentReview, STUDENT_REVIEW_LABEL, type ExerciseStudentReview,
 } from '../../../pages/courses/coursesdetailedview/components/lib/studentView';
@@ -239,7 +239,7 @@ export const NotificationsStep: React.FC<NotificationsStepProps> = ({
       <div className={styles.generalFields}>
         <FormRow
           label="After submitting"
-          help="What students can open from the ⋮ menu on this exercise once they have handed it in. Tick one; leave both clear for no button."
+          help="What students can open on this exercise once they have handed it in. From the ⋮ menu: tick one of the answers or the marks, or leave both clear. View Result is a button of its own, shown only when ticked."
           note="The marks show even when Course Setup › Student view › View grade is off. Review code answer there can still turn the answers off for the whole course."
           compact={compact}
         >
@@ -263,12 +263,29 @@ export const NotificationsStep: React.FC<NotificationsStepProps> = ({
               title: 'Show marks only',
               desc: "Each question's mark and the total, without the questions or answers.",
             })}
+            {reviewCheck({
+              checked: review.viewResult,
+              onChange: (v) => setReview({ viewResult: v }),
+              title: 'Show the View Result button',
+              desc: 'A View Result button on the submitted test, opening its result page. Course Setup › Student view › View grade has to be on too.',
+            })}
 
             {/* What the student will see in the ⋮ menu. */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 2 }}>
               <span style={{ fontSize: compact ? 11.5 : 12.5, fontWeight: 600, color: D.textMuted, fontFamily: FONT }}>
                 Students see:
               </span>
+              {review.viewResult && (
+                <span style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 8, height: compact ? 30 : 34, padding: '0 14px',
+                  borderRadius: 8, background: '#fff', border: `1px solid ${D.border}`,
+                  boxShadow: '0 2px 8px rgba(16,24,40,.08)', color: '#175CD3',
+                  fontSize: compact ? 12.5 : 13.5, fontWeight: 600, fontFamily: FONT,
+                }}>
+                  <span style={{ display: 'inline-flex' }}><BarChart3 size={14} /></span>
+                  View Result
+                </span>
+              )}
               {reviewButton ? (
                 <span style={{
                   display: 'inline-flex', alignItems: 'center', gap: 8, height: compact ? 30 : 34, padding: '0 14px',
@@ -279,7 +296,7 @@ export const NotificationsStep: React.FC<NotificationsStepProps> = ({
                   <span style={{ color: D.textMuted, display: 'inline-flex' }}>{reviewButton.icon}</span>
                   {reviewButton.label}
                 </span>
-              ) : (
+              ) : review.viewResult ? null : (
                 <span style={{ fontSize: compact ? 12 : 13, color: D.textHint, fontFamily: FONT }}>No button</span>
               )}
             </div>

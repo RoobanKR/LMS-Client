@@ -51,11 +51,10 @@ export interface ModalProps {
    *  reader's mental anchor. Defaults to false — most modals size to
    *  content. */
   stableHeight?: boolean;
-  /** When false, a click on the overlay stops closing the modal and blinks the
-   *  dialog instead — for forms where a stray click outside throws away typing.
-   *  Escape and the close button are deliberately left working: removing every
-   *  dismissal path strands keyboard users. Defaults to true, so callers that
-   *  don't opt in keep click-outside-to-close. */
+  /** By default a click on the overlay does not close the modal, it blinks the
+   *  dialog: a stray click outside must not throw away typing. Escape and the
+   *  close button are deliberately left working: removing every dismissal path
+   *  strands keyboard users. Pass true for click-outside-to-close. */
   dismissOnOutsideClick?: boolean;
 }
 
@@ -71,7 +70,7 @@ export function Modal({
   closeTone = "default",
   compact = false,
   stableHeight = false,
-  dismissOnOutsideClick = true,
+  dismissOnOutsideClick = false,
 }: ModalProps) {
   const reduceMotion = useReducedMotion();
   const { ref: contentRef, blink } = useModalBlink<HTMLDivElement>();

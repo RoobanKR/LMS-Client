@@ -49,6 +49,7 @@ import {
   SkipForward
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Dynamic imports
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
@@ -614,7 +615,7 @@ const ImageModal = ({ image, onClose }: { image: { url: string; alt: string } | 
     return (
         <div
             className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/70 backdrop-blur-sm"
-            onClick={onClose}
+            onClick={blinkOutside}
         >
             <div
                 className="relative flex flex-col rounded-xl shadow-2xl border overflow-hidden"

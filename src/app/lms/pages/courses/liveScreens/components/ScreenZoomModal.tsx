@@ -4,6 +4,7 @@ import { getToken } from "@/lib/session";
 import React, { useEffect, useRef, useState } from "react";
 import { X, AlertTriangle, ShieldAlert, Clock, Monitor, WifiOff, ChevronDown, Send, MessageSquare, Loader2 } from "lucide-react";
 import type { ScreenStudent, ScreenViolationsResponse, ScreenViolationItem } from "../types/liveScreens.types";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com";
 
@@ -132,7 +133,7 @@ export default function ScreenZoomModal({ assessmentId, student, stream, onClose
     <div
       className="fixed inset-0 z-[1000] flex items-center justify-center p-2 sm:p-4"
       style={{ background: "rgba(15,15,30,0.7)", backdropFilter: "blur(4px)" }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         className="bg-white rounded-2xl w-full overflow-hidden flex flex-col"

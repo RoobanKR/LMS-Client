@@ -54,8 +54,10 @@ import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLE
 import { useScreenRecording } from './useScreenRecording'
 import { useFaceProctor } from './useFaceProctor'
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
+import { isConnectionLost } from "./connectionPause";
 import { API_ORIGIN } from '@/lib/apiBase'
 import { uploadRecordingToVps } from '@/lib/uploadRecording'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Piston API configuration
 // Self-hosted Piston (Docker, port 2000) via NEXT_PUBLIC_PISTON_URL; falls back to the public API.
@@ -1372,7 +1374,7 @@ export default function CodeEditor({
         return (
             <div
                 className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm"
-                onClick={onClose}
+                onClick={blinkOutside}
             >
                 <div
                     className={`relative flex flex-col rounded-xl shadow-2xl border overflow-hidden ${theme === 'dark' ? 'bg-gray-900 border-gray-700' : 'bg-white border-gray-200'}`}
@@ -1757,8 +1759,7 @@ export default function CodeEditor({
         //   2. Pop up ExitConfirmationModal (REMOVED — auto-prompting on a
         //      passive event was a UX trap; the toolbar "Exit" button still
         //      uses the modal for the explicit-intent case).
-        //   3. Auto re-enter fullscreen (moved into the dedicated effect
-        //      below, which is correctly gated on securitySettings.fullScreenMode).
+        //   3. Auto re-enter fullscreen (moved to useAssessmentSecurity).
         // ESC suppression now also respects the security setting — if the
         // teacher didn't require fullscreen, ESC must work normally.
         const handleFullscreenChange = () => {
@@ -1852,36 +1853,9 @@ export default function CodeEditor({
         });
     }, [exercise, category, isAssessmentMode, hasStarted]);
     // --- Security Effects ---
-    // Fullscreen enforcement: only run when the teacher actually required it.
-    // Previously this effect attached its listener unconditionally and warned
-    // the student "Fullscreen Required" + auto re-entered fullscreen even when
-    // the assessment's security settings had `fullScreenMode: false`. Gate the
-    // whole thing on the setting so disabled = no listener, no toast, no
-    // re-entry.
-    useEffect(() => {
-        if (!securitySettings.fullScreenMode) return;
-
-        const handleFullscreenChange = () => {
-            const isFullscreen = !!document.fullscreenElement;
-            setIsFullscreen(isFullscreen);
-            setIsInFullscreenMode(isFullscreen);
-
-            if (isAssessmentMode && hasStarted && !isFullscreen) {
-                showToast({
-                    type: 'warning',
-                    title: 'Fullscreen Required',
-                    message: 'Please return to fullscreen mode',
-                    duration: 3000
-                });
-                setTimeout(() => {
-                    document.documentElement.requestFullscreen().catch(() => { });
-                }, 1000);
-            }
-        }
-
-        document.addEventListener('fullscreenchange', handleFullscreenChange)
-        return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
-    }, [isAssessmentMode, hasStarted, securitySettings.fullScreenMode])
+    // Fullscreen: useAssessmentSecurity keeps a test that requires it in it
+    // (testFullscreen.ts). A second re-entry here would pull the test back
+    // into fullscreen over the Wi-Fi list while it is offline.
 
     // --- Tab Switch Detection ---
     // Removed: this useEffect ran a SECOND visibilitychange listener that
@@ -1907,6 +1881,8 @@ export default function CodeEditor({
             setTimeLeft(duration * 60); // Convert minutes to seconds
 
             const timer = setInterval(() => {
+                // Stands still while the connection is lost (connectionPause.ts).
+                if (isConnectionLost()) return;
                 setTimeLeft(prev => {
                     if (prev === null || prev <= 0) {
                         clearInterval(timer);
@@ -1934,6 +1910,7 @@ export default function CodeEditor({
         const totalSeconds = totalDuration * 60;
         setExerciseTimeLeft(totalSeconds);
         const timer = setInterval(() => {
+            if (isConnectionLost()) return; // stands still while offline (connectionPause.ts)
             setExerciseTimeLeft(prev => {
                 if (prev === null || prev <= 0) {
                     clearInterval(timer);
@@ -4287,7 +4264,7 @@ else:
     const submitConfirmDialog = showSubmitConfirm ? (
         <div
             style={{ position: 'fixed', inset: 0, zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(2px)' }}
-            onClick={(e: any) => { if (e.target === e.currentTarget) setShowSubmitConfirm(false); }}
+            onClick={blinkOutside}
         >
             <div style={{ background: '#fff', borderRadius: 12, padding: '24px 28px', maxWidth: 440, width: '90%', boxShadow: '0 20px 50px rgba(0,0,0,0.15)', fontFamily: FONT }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
@@ -5680,7 +5657,7 @@ else:
             {false && showDetailsModal && exercise && (
                 <div
                     style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-                    onClick={e => { if (e.target === e.currentTarget) setShowDetailsModal(false); }}>
+                    onClick={blinkOutside}>
                     <div style={{ background: '#fff', borderRadius: 14, boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxHeight: '80vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1.5px solid #e4e4ed', fontFamily: FONT }}>
                         <div style={{ padding: '13px 16px', borderBottom: '1.5px solid #e4e4ed', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f7f7fb', flexShrink: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -5789,7 +5766,7 @@ else:
                 return (
                     <div
                         style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-                        onClick={e => { if (e.target === e.currentTarget) setShowOverviewModal(false); }}>
+                        onClick={blinkOutside}>
                         <div style={{ background: '#fff', borderRadius: 14, boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxHeight: '86vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1.5px solid #e4e4ed', fontFamily: FONT }}>
                             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid #e4e4ed', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#fff7ed', flexShrink: 0 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>

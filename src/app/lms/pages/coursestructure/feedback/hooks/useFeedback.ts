@@ -110,8 +110,8 @@ export const useGetCourseFeedbackStatistics = (courseId: string) => {
   });
 };
 
-// Create feedback mutation
-export const useCreateFeedback = () => {
+// Create feedback mutation. `silent`: the caller shows its own success toast.
+export const useCreateFeedback = ({ silent = false } = {}) => {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -124,7 +124,7 @@ export const useCreateFeedback = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: feedbackKeys.lists() });
-      toast.success('Feedback created successfully!');
+      if (!silent) toast.success('Feedback created successfully!');
     },
     onError: (error: any) => {
       const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to create feedback';
@@ -133,8 +133,8 @@ export const useCreateFeedback = () => {
   });
 };
 
-// Update feedback mutation
-export const useUpdateFeedback = () => {
+// Update feedback mutation. `silent`: the caller shows its own success toast.
+export const useUpdateFeedback = ({ silent = false } = {}) => {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -149,7 +149,7 @@ export const useUpdateFeedback = () => {
       queryClient.invalidateQueries({ queryKey: feedbackKeys.lists() });
       queryClient.invalidateQueries({ queryKey: feedbackKeys.detail(variables.id) });
       queryClient.invalidateQueries({ queryKey: feedbackKeys.statistics(variables.id) });
-      toast.success('Feedback updated successfully!');
+      if (!silent) toast.success('Feedback updated successfully!');
     },
     onError: (error: any) => {
       const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to update feedback';
@@ -200,6 +200,36 @@ export const useToggleFeedbackStatus = () => {
     },
     onError: (error: any) => {
       const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to update status';
+      toast.error(message);
+    },
+  });
+};
+
+// Remind students who haven't answered. The toast says what the server did,
+// skips included; the list refetch brings back who was reminded when.
+export const useRemindFeedbackStudents = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ feedbackId, studentIds }: { feedbackId: string; studentIds: string[] }) =>
+      feedbackService.remindStudents(feedbackId, studentIds),
+    onSuccess: (res, variables) => {
+      queryClient.invalidateQueries({ queryKey: feedbackKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: feedbackKeys.detail(variables.feedbackId) });
+      const n = (k: number, what: string) => (k ? `${k} ${what}` : '');
+      const notes = [
+        n(res.skipped.justReminded, 'reminded in the last 2 minutes'),
+        n(res.skipped.answered, 'already answered'),
+        n(res.skipped.notInBatch, 'not in this batch'),
+      ].filter(Boolean).join(', ');
+      if (res.sent > 0) {
+        toast.success(notes ? `${res.text}. Skipped: ${notes}.` : res.text || 'Reminder sent');
+      } else {
+        toast(notes ? `No reminder sent. Skipped: ${notes}.` : 'No reminder sent');
+      }
+    },
+    onError: (error: { response?: { data?: { message?: { value?: string }[] } }; message?: string }) => {
+      const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to send reminders';
       toast.error(message);
     },
   });

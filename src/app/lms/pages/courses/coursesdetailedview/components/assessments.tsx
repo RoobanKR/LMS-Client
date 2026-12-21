@@ -25,11 +25,13 @@ import type {
   AsmtStatus, CardMenuItem, ModuleAssessmentCardData, StudentAction, StudentButtonKey,
 } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
 import { openStudentReview, reviewOpensAtMs } from "./studentReview/reviewData"
-import { STUDENT_VIEW_ALL, studentReviewAccess, type StudentView } from "./lib/studentView"
+import { STUDENT_VIEW_ALL, studentReviewAccess, studentReviewOf, type StudentView } from "./lib/studentView"
 import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
 import { resumeDeadlineMs, studentCloseMs, timeLeftLabel, useOpenAttempts, whenLabel, type OpenAttempt } from "./YouDo/resumeWindow"
+import { logTestActivity } from "./YouDo/testActivityLog"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Interfaces ────────────────────────────────────────────────────────────────
 
@@ -184,8 +186,9 @@ interface ExercisesProps {
   onCardStart?: (exercise: Exercise) => void
   /**
    * Course Setup › Student view. A submitted test offers View Result only
-   * with View grade, and ⋮ › Review my answers only with Review code answer;
-   * with neither it shows just "Submitted".
+   * with View grade (and the exercise's own Show the View Result button), and
+   * ⋮ › Review my answers only with Review code answer; with neither it
+   * shows just "Submitted".
    */
   studentView?: StudentView
 }
@@ -859,7 +862,7 @@ function StartExercisePopup({
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
         background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)',
       }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         style={{
@@ -1038,7 +1041,7 @@ function ResumeModal({ exercise, onResume, onStartFresh, onClose }: ResumeModalP
         background: 'rgba(15,23,42,0.65)', backdropFilter: 'blur(8px)',
         WebkitBackdropFilter: 'blur(8px)',
       }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         style={{
@@ -1466,7 +1469,11 @@ export default function Assessments({
   // "Start Test" button routes on to the real youdo/* test page.
   // `target` — a tab already opened inside the click (Retest opens it before
   // its network call, so the browser's popup blocker allows it).
-  const openInstructionsTab = (exercise: Exercise, target?: Window | null) => {
+  const openInstructionsTab = (exercise: Exercise, target?: Window | null, how?: string) => {
+    // The Live Dashboard's Activity log: Start Assessment (or Retest) clicked.
+    logTestActivity(String(exercise._id), { type: 'start_clicked', ...(how ? { detail: how } : {}) }, {
+      courseId: courseId != null ? String(courseId) : null,
+    })
     const qs = Array.isArray((exercise as any).questions) ? (exercise as any).questions : []
     const payload = {
       exercise: { ...exercise, questions: qs },
@@ -1512,7 +1519,7 @@ export default function Assessments({
     // `attempt_active`: an attempt is still running — just continue it.
     if (res.success || res.code === 'attempt_active') {
       onSectionSubmit?.()   // refetch answers so this row shows the fresh attempt
-      openInstructionsTab(exercise, tab)
+      openInstructionsTab(exercise, tab, 'Retest')
       return
     }
     try { tab?.close() } catch { /* ignore */ }
@@ -1719,9 +1726,14 @@ export default function Assessments({
       : ''
 
     let student: StudentAction
-    // A course that hides marks: "Submitted" with nothing to open (Retake /
-    // Retest still beside it while one can start).
-    if (isCompleted || submittedEarlier) student = { kind: studentView.viewGrade ? 'result' : 'submitted', again: isCompleted && startable ? againLabel : undefined }
+    // View Result only when the exercise ticks it (Student Answer Review ›
+    // Show the View Result button, 18 Dec 2026) and the course shows marks;
+    // otherwise "Submitted" with nothing to open (Retake / Retest still beside
+    // it while one can start; ⋮ › Review my answers as the exercise allows).
+    if (isCompleted || submittedEarlier) {
+      const viewResult = studentView.viewGrade && studentReviewOf(exercise).viewResult
+      student = { kind: viewResult ? 'result' : 'submitted', again: isCompleted && startable ? againLabel : undefined }
+    }
     else if (resume) student = { kind: 'resume', hint: resumeHint || undefined }
     // Before the server's list has loaded (or on a server without it), what
     // this browser remembers.
@@ -1885,7 +1897,7 @@ export default function Assessments({
             display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
             background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)',
           }}
-          onClick={() => { if (!restartingMock) setMockRetestExercise(null) }}
+          onClick={blinkOutside}
         >
           <div
             style={{

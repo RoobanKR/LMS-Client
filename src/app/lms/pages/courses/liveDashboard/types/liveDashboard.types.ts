@@ -210,6 +210,12 @@ export interface DashboardStudentTabSwitch {
   tabSwitchCount: number;
   tabSwitchLimit: number | null;
   lastTabSwitchAt: string;
+  /** "window": another app came on top of the test (the page lost focus);
+   *  "tab": the page was hidden (both sent since 18 Dec 2026); "fullscreen":
+   *  they left fullscreen, which uses the same allowance (19 Dec 2026). */
+  away?: "tab" | "window" | "fullscreen";
+  /** Went out while offline and did not come back once the network was. */
+  afterOffline?: boolean;
 }
 
 /** The security settings other than tab switching, as the test page
@@ -237,17 +243,31 @@ export interface DashboardStudentSecurityViolation {
 /** One alert card on the dashboard (useLiveDashboard): a tab switch or
  *  another security setting, one card per learner and kind. */
 export interface SecurityAlert {
-  /** `${studentId}:${kind}` */
+  /** `${studentId}:${kind}`; `${studentId}:net` for Offline / Back online,
+   *  so the one replaces the other. */
   key: string;
   studentId: string;
   studentName: string;
-  kind: "tabSwitch" | SecurityViolationType;
+  /** offline / online: the test page's connection (from the Activity log);
+   *  otherSystem: the test was opened on a second system and blocked. */
+  kind: "tabSwitch" | SecurityViolationType | "offline" | "online" | "otherSystem";
   count: number;
   limit: number | null;
   /** The limit is used up. */
   limitReached: boolean;
   /** When the dashboard heard of it (ms). */
   at: number;
+  /** offline / online / otherSystem: when it happened, by the server (ms). */
+  happenedAt?: number;
+  /** online: how long the page was offline. */
+  seconds?: number | null;
+  /** The system's IP address, when known. */
+  ip?: string;
+  /** tabSwitch: "window" when another app came on top of the test,
+   *  "fullscreen" when they left fullscreen. */
+  how?: "tab" | "window" | "fullscreen";
+  /** tabSwitch: stayed out of the test once the network was back. */
+  afterOffline?: boolean;
 }
 
 /** "dashboard:student_joined" — a full new student row. */

@@ -7,7 +7,8 @@ import remarkGfm from 'remark-gfm'
 import { X, Send, Bot, User, Loader2, Maximize2, Minimize2, ArrowUpDown, Plus, Trash2, Clock, History, MoreVertical, RefreshCw, Copy, Check, Download, Bookmark, AlertCircle, FileText } from "lucide-react"
 
 // --- FIX: UNCOMMENTED/ADDED THE ACTUAL API IMPORT ---
-import { createNote } from "@/app/lms/pages/courses/coursesdetailedview/api/notesPanelService" 
+import { createNote } from "@/app/lms/pages/courses/coursesdetailedview/api/notesPanelService"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"; 
 // ----------------------------------------------------
 
 interface Message {
@@ -647,7 +648,7 @@ const saveNoteToPanel = async () => {
   return (
     <>
       {expandMode === "fullscreen" && (
-        <div className="fixed inset-0 bg-black/10 z-40" onClick={onClose} />
+        <div className="fixed inset-0 bg-black/10 z-40" onClick={blinkOutside} />
       )}
       
       <div className={`${getContainerClasses()}${!embedded ? ` ${expandMode === "fullscreen" ? 'z-50' : 'z-40'}` : ''}`}>

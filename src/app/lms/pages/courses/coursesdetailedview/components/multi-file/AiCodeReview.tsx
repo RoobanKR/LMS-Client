@@ -12,6 +12,7 @@ import {
   AlertTriangle, CheckCircle2, Clock, Cpu, Lightbulb, Loader2, RefreshCw, Sparkles, Target, X, XCircle,
 } from "lucide-react"
 import { http } from "@/lib/http"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 export interface AiReviewComplexity {
   value: string
@@ -91,7 +92,7 @@ export function AiReviewPrompt({
   const checks = ["Time complexity", "Space complexity", "Correctness", "Efficiency", "Code quality & readability", "Edge cases & best practices"]
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 1160, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: FONT }} role="dialog" aria-modal="true" aria-labelledby="ai-review-prompt-title">
-      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(16,24,40,0.45)" }} />
+      <div onClick={blinkOutside} style={{ position: "absolute", inset: 0, background: "rgba(16,24,40,0.45)" }} />
       <div className="animate-in fade-in zoom-in-95 duration-150" style={{ position: "relative", width: "min(440px, 100%)", background: "#fff", borderRadius: 16, boxShadow: "0 24px 48px rgba(16,24,40,0.24)", padding: 22 }}>
         <button type="button" onClick={onClose} aria-label="Cancel" className="hover:bg-[#F2F4F7]" style={{ position: "absolute", top: 12, right: 12, width: 30, height: 30, borderRadius: 8, border: 0, background: "transparent", color: "#667085", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
           <X size={16} />

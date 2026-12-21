@@ -47,6 +47,7 @@ import {
 import {
   BODY_CELL, HEAD_CELL, RetestRequestsTable, UnlockModal, type UnlockTarget,
 } from "./RetestControls";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 // Row status (./attemptStatus) → StatusPill tone + label.
@@ -926,7 +927,7 @@ const SendMessageModal: React.FC<SendMessageModalProps> = ({ name, email, onClos
   return (
     <div
       className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/50"
-      onMouseDown={(e) => { if (e.target === e.currentTarget && !sending) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div className="w-full max-w-md max-h-[90dvh] rounded-2xl bg-surface shadow-xl border border-hairline overflow-y-auto">
         <div className="flex items-center justify-between px-5 py-4 border-b border-hairline">
@@ -1036,7 +1037,7 @@ const BroadcastMessageModal: React.FC<BroadcastModalProps> = ({ open, onClose, o
   return (
     <div
       className={`fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/50 transition-opacity duration-150 ${show ? "opacity-100" : "opacity-0"}`}
-      onMouseDown={(e) => { if (e.target === e.currentTarget && !sending) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div
         className={`w-full max-w-md max-h-[90dvh] rounded-2xl bg-surface shadow-xl border border-hairline overflow-y-auto transition-all duration-150 ${show ? "scale-100 translate-y-0 opacity-100" : "scale-95 translate-y-2 opacity-0"}`}

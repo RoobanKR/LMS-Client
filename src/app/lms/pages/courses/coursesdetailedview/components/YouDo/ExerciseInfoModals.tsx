@@ -2,6 +2,7 @@
 import React from "react";
 import { FileText, Award, X } from "lucide-react";
 import { ExerciseDetailsContent } from "../ExerciseInfoModals";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 const T = {
   orange: '#F27757',
@@ -80,8 +81,8 @@ export const ExerciseInfoButtons: React.FC<{
   );
 };
 
-const Overlay: React.FC<{ onClose: () => void; children: React.ReactNode }> = ({ onClose, children }) => (
-  <div style={{ position: "fixed", inset: 0, zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(26,26,46,0.45)", backdropFilter: "blur(3px)" }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+const Overlay: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div style={{ position: "fixed", inset: 0, zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(26,26,46,0.45)", backdropFilter: "blur(3px)" }} onClick={blinkOutside}>
     {children}
   </div>
 );
@@ -183,7 +184,7 @@ const ExerciseInfoModals: React.FC<ExerciseInfoModalsProps> = ({
     <>
       {/* Exercise Info */}
       {showDetailsModal && (
-        <Overlay onClose={() => setShowDetailsModal(false)}>
+        <Overlay>
           <ModalShell width={440}>
             <ModalHeader icon={<FileText size={13} style={{ color: T.textSub }} />} title="Exercise Info" onClose={() => setShowDetailsModal(false)} />
             <div style={{ flex: 1, overflowY: "auto", padding: "14px 18px 14px" }}>
@@ -196,7 +197,7 @@ const ExerciseInfoModals: React.FC<ExerciseInfoModalsProps> = ({
 
       {/* Score Overview */}
       {showOverviewModal && (
-        <Overlay onClose={() => setShowOverviewModal(false)}>
+        <Overlay>
           <ModalShell>
             <ModalHeader icon={<Award size={13} style={{ color: T.textSub }} />} title={isGraded ? "Score Overview" : "Question Overview"} onClose={() => setShowOverviewModal(false)} />
             <div style={{ flex: 1, overflowY: "auto", padding: "4px 18px 12px" }}>

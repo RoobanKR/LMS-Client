@@ -56,6 +56,7 @@ import StudentMultiFilePreview from './StudentMultiFilePreview';
 import StudentDbPreview from './StudentDbPreview';
 import ExerciseDetailsModal from './ExerciseDetailsModal';
 import StudentFrontendPreview from './StudentFrontendPreview';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens (parity with QuestionsView) ────────────────────────────────
 const JKT: React.CSSProperties = {
@@ -2101,7 +2102,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
 
         {/* Exercise Info modal */}
         {showProgInfoModal && (
-          <div onClick={() => setShowProgInfoModal(false)}
+          <div onClick={blinkOutside}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <div onClick={(e) => e.stopPropagation()}
               style={{ width: 440, maxWidth: '90vw', background: T2.bg, borderRadius: 10, boxShadow: '0 20px 50px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
@@ -2124,7 +2125,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
         )}
         {/* Score Overview modal */}
         {showProgScoreModal && (
-          <div onClick={() => setShowProgScoreModal(false)}
+          <div onClick={blinkOutside}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <div onClick={(e) => e.stopPropagation()}
               style={{ width: 440, maxWidth: '90vw', background: T2.bg, borderRadius: 10, boxShadow: '0 20px 50px rgba(0,0,0,0.2)', overflow: 'hidden' }}>

@@ -8,6 +8,7 @@
 import React, { useEffect, useMemo, useState } from "react"
 import { LayoutGrid, X } from "lucide-react"
 import type { PedagogyTemplate, TemplateLevel, TemplateModule } from "./pedagogyTemplate"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number.isFinite(n) ? Math.floor(n) : lo))
 
@@ -94,7 +95,7 @@ export default function TemplateDialog({
     ]
 
     return (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={blinkOutside}>
             <div
                 role="dialog"
                 aria-modal="true"

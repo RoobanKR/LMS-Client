@@ -69,6 +69,7 @@ import {
 import { QuestionSourcePicker } from '../uploadcourseresources/components/youdo/assessments/questionsource/QuestionSourcePicker';
 import { API_ORIGIN } from '@/lib/apiBase'
 import { readStudentReview, STUDENT_REVIEW_NONE } from '../coursesdetailedview/components/lib/studentView'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 export interface ExercisePayload {
@@ -5713,7 +5714,7 @@ const renderNotifications = useCallback(() => (
           role="dialog"
           aria-modal="true"
           aria-labelledby="close-confirm-title"
-          onClick={(e) => { if (e.target === e.currentTarget) setShowDiscardConfirm(false); }}
+          onClick={blinkOutside}
           style={{
             position: 'fixed', inset: 0, zIndex: 1200,
             background: 'rgba(15, 23, 42, 0.5)', backdropFilter: 'blur(2px)',
@@ -5952,7 +5953,7 @@ const renderNotifications = useCallback(() => (
       </div>
       {warningModal && (
         <div role="presentation"
-          onClick={() => setWarningModal(null)}
+          onClick={blinkOutside}
           style={{
             position: 'fixed', inset: 0, zIndex: 95,
             background: 'rgba(15, 23, 42, 0.55)',
@@ -6013,7 +6014,7 @@ const renderNotifications = useCallback(() => (
       )}
       {confirmSaveOpen && (
         <div role="presentation"
-          onClick={() => !isLoading && setConfirmSaveOpen(false)}
+          onClick={blinkOutside}
           style={{
             position: 'fixed', inset: 0, zIndex: 90,
             background: 'rgba(15, 23, 42, 0.55)',

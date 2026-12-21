@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Search, Filter, Loader, Check, ChevronRight, ChevronLeft, BookOpen, Code, Database, Layout, AlertCircle, Eye, Info, CheckCircle } from 'lucide-react';
 import { questionBankService } from '@/app/lms/pages/questionbanks/api/questionBankService';
 import { toast } from 'react-toastify';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 interface Question {
   _id: string;
@@ -142,7 +143,7 @@ const QuestionDetailModal: React.FC<{
   return (
     <div 
       className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div 
         className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden"

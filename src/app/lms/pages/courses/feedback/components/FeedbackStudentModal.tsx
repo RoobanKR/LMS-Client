@@ -1,11 +1,11 @@
 import { getToken } from "@/lib/session";
 // components/FeedbackStudentModal.tsx
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   X, Send, CheckCircle, MessageSquare,
   ChevronLeft, ChevronRight,
-  Star, Pencil, RotateCcw,
+  Star, Pencil, RotateCcw, LayoutList, ListOrdered,
 } from 'lucide-react';
 import { readStoredUserData } from '@/app/lms/shared/ui/navItems';
 import { Poppins } from 'next/font/google';
@@ -13,6 +13,8 @@ import { Feedback } from '@/app/lms/pages/coursestructure/feedback/types/feedbac
 import toast from 'react-hot-toast';
 import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
+import { Modal } from '@/app/lms/shared/ui/Modal';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // Strip HTML tags to count visible characters for the rich-text answer.
 const htmlTextLength = (html: string): number => {
@@ -74,6 +76,21 @@ interface RatingInputProps {
 // A read-only scale keeps its look but takes no clicks or hover.
 const RO_BUTTON = 'disabled:pointer-events-none';
 
+// What the student has entered, in a form two renders can compare: the
+// answered questions and the comment (an emptied editor counts as none).
+const answerSnapshot = (answers: Record<string, AnswerData>, overall: string) =>
+  JSON.stringify([
+    Object.keys(answers)
+      .sort()
+      .filter((k) => answers[k]?.answer !== undefined && answers[k]?.answer !== '')
+      .map((k) => [k, answers[k].answer, answers[k].reason || '']),
+    (overall || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim() ? overall : '',
+  ]);
+
+// The answer a student picks, and Submit, are orange (the app's brand); the
+// form's headings, question numbers and view switch are dark slate, so a
+// choice never looks like a heading.
+
 // Emoji ladder — worst → best. We pick a slice that fits the question's value
 // range so a 1–3 scale uses the first three and 1–5 uses all five.
 const EMOJI_LADDER = ['😞', '🙁', '😐', '🙂', '😀', '🤩'];
@@ -121,7 +138,7 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
             <span className="ml-2 text-2xs text-gray-500">
               {selectedAnswer} / {max}
               {selectedLabel && (
-                <span className="ml-1.5 font-semibold text-amber-600">{selectedLabel}</span>
+                <span className="ml-1.5 font-semibold text-brand-700">{selectedLabel}</span>
               )}
             </span>
           )}
@@ -154,8 +171,8 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
                 className={`${RO_BUTTON} w-11 h-11 rounded-full border text-[22px] leading-none flex items-center justify-center transition-all
                   ${
                     active
-                      ? 'bg-indigo-50 border-indigo-400 scale-110'
-                      : 'bg-white border-gray-200 hover:border-indigo-300 grayscale opacity-60 hover:grayscale-0 hover:opacity-100'
+                      ? 'bg-brand-50 border-brand-500 ring-2 ring-brand-200 scale-110'
+                      : 'bg-white border-gray-200 hover:border-brand-300 grayscale opacity-60 hover:grayscale-0 hover:opacity-100'
                   }`}
               >
                 {pickEmoji(i)}
@@ -164,7 +181,7 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
           })}
         </div>
         {selectedLabel && (
-          <p className="text-2xs font-semibold text-indigo-600 mt-1.5">{selectedLabel}</p>
+          <p className="text-2xs font-semibold text-brand-700 mt-1.5">{selectedLabel}</p>
         )}
       </div>
     );
@@ -184,8 +201,8 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
               className={`${RO_BUTTON} w-9 h-9 rounded-md text-sm font-medium border transition-colors
                 ${
                   active
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-white text-gray-600 border-gray-200 hover:border-indigo-400 hover:text-indigo-600'
+                    ? 'bg-brand-700 text-white border-brand-700'
+                    : 'bg-white text-gray-600 border-gray-200 hover:border-brand-500 hover:text-brand-700'
                 }`}
             >
               {val}
@@ -195,7 +212,7 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
       </div>
 
       {selectedLabel && (
-        <p className="text-2xs font-semibold text-indigo-600 mt-1.5">{selectedLabel}</p>
+        <p className="text-2xs font-semibold text-brand-700 mt-1.5">{selectedLabel}</p>
       )}
     </div>
   );
@@ -247,6 +264,8 @@ interface QuestionCardProps {
   answerData: AnswerData | undefined;
   onAnswer: (qText: string, value: any) => void;
   readOnly?: boolean;
+  /** Shown alone, in the middle of the screen (step-by-step). */
+  focus?: boolean;
 }
 
 const QuestionCard: React.FC<QuestionCardProps> = ({
@@ -255,6 +274,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
   answerData,
   onAnswer,
   readOnly = false,
+  focus = false,
 }) => {
   const answer = answerData?.answer;
   const isDone = answer !== undefined && answer !== '';
@@ -263,12 +283,11 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
   return (
     <div className="py-4 first:pt-0 last:pb-0">
       <div className="flex items-start gap-3">
-        {/* Number badge */}
         {/* Number badge — stays a number after answering; only the color
             flips to show it's done. */}
         <div
-          className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-2xs font-semibold transition-colors
-            ${isDone ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-500'}`}
+          className={`flex-shrink-0 ${focus ? 'w-7 h-7 text-xs' : 'w-6 h-6 text-2xs'} rounded-full flex items-center justify-center font-semibold transition-colors
+            ${isDone ? 'bg-slate-800 text-white' : 'bg-gray-100 text-gray-500'}`}
         >
           {index + 1}
         </div>
@@ -276,7 +295,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
         <div className="flex-1 min-w-0">
           {/* Question header */}
           <div className="flex items-start justify-between gap-3">
-            <p className="text-sm font-medium text-gray-900 leading-snug">
+            <p className={`${focus ? 'text-base sm:text-lg' : 'text-sm'} font-medium text-gray-900 leading-snug`}>
               {question.questionText}
               {question.isRequired && <span className="text-red-500 ml-0.5">*</span>}
             </p>
@@ -310,7 +329,7 @@ interface OverallSectionProps {
 const OverallSection: React.FC<OverallSectionProps> = ({ feedback, value, onChange, readOnly = false }) => (
   <div className="py-4">
     <div className="flex items-center gap-2 mb-1">
-      <MessageSquare className="w-3.5 h-3.5 text-indigo-500" />
+      <MessageSquare className="w-3.5 h-3.5 text-slate-500" />
       <p className="text-sm font-medium text-gray-900">
         {(feedback as any).overallReasonLabel || 'Additional comments'}
         <span className="text-2xs font-normal text-gray-400 ml-1.5">(optional)</span>
@@ -353,12 +372,14 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 }) => {
   const isPage = variant === 'page';
   // Modal floats over the page; page variant is a plain white full page —
-  // no card, no backdrop.
+  // no card, no backdrop. Full height with `h-dvh`, not `h-[100dvh]`: the app
+  // is zoomed to 95% (globals.css), and only the kit's viewport utilities undo
+  // that, so a raw 100dvh stopped short and left a strip under the footer.
   const wrapperCls = isPage
-    ? 'min-h-[100dvh] bg-white flex items-stretch justify-center'
+    ? 'min-h-dvh bg-white flex items-stretch justify-center'
     : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-5';
   const cardCls = isPage
-    ? 'bg-white w-full max-w-7xl h-[100dvh] flex flex-col overflow-hidden'
+    ? 'bg-white w-full max-w-7xl h-dvh flex flex-col overflow-hidden'
     : 'bg-white rounded-xl w-full max-w-7xl h-[92dvh] max-h-[92dvh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden';
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerData>>({});
@@ -366,6 +387,15 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const [mode, setMode] = useState<'overview' | 'step'>('overview');
   const [isSubmitted, setSubmitted] = useState(false);
   const [isSubmitting, setSubmitting] = useState(false);
+  // Submit asks first; the answers go only from the confirmation's Submit.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  // Close (X) asks first too.
+  const [closeAskOpen, setCloseAskOpen] = useState(false);
+  // The answers the form opened with, to tell whether anything has changed.
+  const [baseline, setBaseline] = useState(() => answerSnapshot({}, ''));
+  // Set when the student chose to leave, so the browser's own "Leave site?"
+  // prompt doesn't ask a second time.
+  const leavingRef = useRef(false);
 
   const submitMutation = useSubmitStudentResponse();
 
@@ -388,10 +418,17 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   // the form and that response, not the feedback object, so a background
   // refetch does not wipe answers the student is still typing.
   useEffect(() => {
-    if (!isOpen || !feedback) return;
+    if (!isOpen) return;
     setStep(0);
     setSubmitted(false);
+    setConfirmOpen(false);
+    setCloseAskOpen(false);
     setMode('overview');
+    leavingRef.current = false;
+  }, [isOpen, feedback?._id]);
+
+  useEffect(() => {
+    if (!isOpen || !feedback) return;
     const qs = feedback.questions || [];
     const prev: Record<string, AnswerData> = {};
     (Array.isArray(myResponse?.answers) ? myResponse.answers : []).forEach((a) => {
@@ -406,6 +443,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     });
     setAnswers(prev);
     setOverall(myResponse?.overallReason || '');
+    setBaseline(answerSnapshot(prev, myResponse?.overallReason || ''));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, feedback?._id, responseStamp]);
 
@@ -414,6 +452,25 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       setAnswers((p) => ({ ...p, [qText]: { ...p[qText], answer: value } })),
     []
   );
+
+  // Answers changed and not sent yet.
+  const dirty = useMemo(
+    () => answerSnapshot(answers, overallReason) !== baseline,
+    [answers, overallReason, baseline]
+  );
+
+  // Closing the browser tab, reloading or typing another address with
+  // unsent answers: the browser asks "Leave site?" first.
+  useEffect(() => {
+    if (!isOpen || !dirty || isSubmitted) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      if (leavingRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isOpen, dirty, isSubmitted]);
 
   if (!feedback || !isOpen) return null;
 
@@ -437,7 +494,25 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       : '';
   })();
 
-  const handleSubmit = async () => {
+  const answeredAll = questions.filter(
+    (q) => answers[q.questionText]?.answer !== undefined && answers[q.questionText]?.answer !== ''
+  ).length;
+  // Submits still possible after this one.
+  const attemptsLeftAfter = maxAttempts - attemptsUsed - 1;
+
+  // X: ask first; the confirmation's Close leaves (on the page, closes the tab).
+  const requestClose = () => {
+    if (isSubmitting) return;
+    setCloseAskOpen(true);
+  };
+  const leave = () => {
+    leavingRef.current = true;
+    setCloseAskOpen(false);
+    onClose();
+  };
+
+  // Submit: the same checks as before, then the confirmation.
+  const handleSubmit = () => {
     if (isSubmitting || locked) return;
 
     const missing = questions.filter(
@@ -457,7 +532,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       toast.error('Please login again to submit feedback');
       return;
     }
+    setConfirmOpen(true);
+  };
 
+  // The confirmation's Submit: send, then the thank-you screen, then close.
+  const confirmSubmit = async () => {
+    if (isSubmitting || locked) return;
     setSubmitting(true);
     try {
       await submitMutation.mutateAsync({
@@ -472,14 +552,17 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         },
       });
       // The submit hook shows the success / error toast — one each.
+      setConfirmOpen(false);
       setSubmitted(true);
       setTimeout(() => {
         setSubmitted(false);
+        leavingRef.current = true;
         onClose();
       }, 3000);
     } catch (err: any) {
       if (err?.response?.status === 401) {
         setTimeout(() => {
+          leavingRef.current = true;
           window.location.href = '/login';
         }, 2000);
       }
@@ -545,22 +628,23 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   })();
 
   return (
-    <div className={`${poppins.className} ${wrapperCls}`}>
+    <div className={`${poppins.className} ${wrapperCls}`} onClick={isPage ? undefined : blinkOutside}>
       <div className={cardCls}>
-        {/* ── Header ── */}
-        <div className="flex-shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b border-gray-100">
-          <div className="flex items-start justify-between gap-3">
+        {/* ── Header — one slim row, so the questions get the screen ── */}
+        <div className="flex-shrink-0 px-4 sm:px-5 py-2 border-b border-gray-100">
+          <div className="flex items-center gap-3">
+            <span className="flex-shrink-0 inline-flex items-center text-2xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded uppercase tracking-wide">
+              Feedback
+            </span>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1">
-                <span className="inline-flex items-center text-2xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded uppercase tracking-wide">
-                  Feedback
-                </span>
-                <span className="text-2xs text-gray-400">
+              <h2
+                className="text-sm font-semibold text-gray-900 leading-tight tracking-tight truncate"
+                title={feedback.feedbackTitle}
+              >
+                {(feedback as any).feedbackTitle}
+                <span className="ml-2 text-2xs font-normal text-gray-400">
                   {questions.length} question{questions.length !== 1 ? 's' : ''}
                 </span>
-              </div>
-              <h2 className="text-md font-semibold text-gray-900 leading-tight tracking-tight truncate">
-                {(feedback as any).feedbackTitle}
               </h2>
               {(feedback as any).feedbackDescription && (
                 <div
@@ -570,9 +654,22 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 />
               )}
             </div>
+            {/* Progress — required questions answered */}
+            <div className="hidden sm:flex flex-shrink-0 items-center gap-2 w-60">
+              <span className="text-2xs text-gray-500 uppercase tracking-wide tabular-nums whitespace-nowrap">
+                {answeredReq}/{totalRequired} required
+              </span>
+              <div className="h-1 flex-1 bg-gray-100 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${allDone ? 'bg-emerald-500' : 'bg-slate-800'}`}
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <span className={`w-8 text-right text-2xs font-semibold tabular-nums ${allDone ? 'text-emerald-600' : 'text-slate-700'}`}>{progressPct}%</span>
+            </div>
             {/* On the page variant this closes the tab (see the page's onClose). */}
             <button
-              onClick={onClose}
+              onClick={requestClose}
               aria-label="Close"
               title={isPage ? 'Close this tab' : 'Close'}
               className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors flex-shrink-0"
@@ -581,51 +678,26 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
             </button>
           </div>
 
-          {/* Progress */}
-          <div className="mt-3">
-            <div className="flex items-center justify-between text-2xs mb-1">
-              <span className="text-gray-500 uppercase tracking-wide">
-                {answeredReq}/{totalRequired} required
-              </span>
-              <span className="font-semibold text-indigo-600">{progressPct}%</span>
-            </div>
-            <div className="h-1 bg-gray-100 rounded-full overflow-hidden">
+          {/* Progress on a narrow screen: under the title */}
+          <div className="sm:hidden mt-1.5 flex items-center gap-2">
+            <span className="text-2xs text-gray-500 tabular-nums">{answeredReq}/{totalRequired} required</span>
+            <div className="h-1 flex-1 bg-gray-100 rounded-full overflow-hidden">
               <div
-                className="h-full bg-indigo-600 rounded-full transition-all duration-500"
+                className={`h-full rounded-full transition-all duration-500 ${allDone ? 'bg-emerald-500' : 'bg-slate-800'}`}
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-
-            {/* Step dots */}
-            {mode === 'step' && (
-              <div className="flex items-center gap-1 mt-2">
-                {questions.map((q, i) => {
-                  const done =
-                    answers[q.questionText]?.answer !== undefined &&
-                    answers[q.questionText]?.answer !== '';
-                  const active = i === step;
-                  return (
-                    <button
-                      key={i}
-                      onClick={() => setStep(i)}
-                      className={`h-1 rounded-full transition-all duration-200 cursor-pointer
-                        ${active ? 'w-5 bg-indigo-600' : done ? 'w-2.5 bg-indigo-300' : 'w-2.5 bg-gray-200'}`}
-                      aria-label={`Question ${i + 1}`}
-                    />
-                  );
-                })}
-              </div>
-            )}
+            <span className={`text-2xs font-semibold tabular-nums ${allDone ? 'text-emerald-600' : 'text-slate-700'}`}>{progressPct}%</span>
           </div>
 
           {/* Already submitted: when, and whether another attempt is left. */}
           {myResponse && (
             <div
               role="status"
-              className={`mt-3 flex items-start gap-2 rounded-md border px-2.5 py-2 text-2xs leading-relaxed ${
+              className={`mt-2 flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-2xs leading-relaxed ${
                 locked
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                  : 'border-slate-200 bg-slate-50 text-slate-700'
               }`}
             >
               {locked ? (
@@ -653,47 +725,82 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         </div>
 
         {/* ── Body ── */}
-        <div className={`flex-1 overflow-y-auto px-3 sm:px-6 py-2 bg-white ${thinScroll}`}>
-          {groupedVisible.map((group, gIdx) => (
-            <div
-              key={(group.category ?? '__ungrouped__') + '-' + gIdx}
-              className={gIdx > 0 ? 'mt-4 pt-4 border-t border-gray-100' : ''}
-            >
-              {group.category && (
-                <div className="flex items-center gap-2 px-1 pt-2 pb-1">
-                  <span className="text-2xs font-semibold uppercase tracking-[0.12em] text-indigo-700">
-                    {group.category}
-                  </span>
-                  <span className="h-px flex-1 bg-gradient-to-r from-indigo-200 to-transparent" />
-                  <span className="text-2xs text-gray-400">
-                    {group.items.length} question{group.items.length !== 1 ? 's' : ''}
-                  </span>
+        <div className={`flex-1 overflow-y-auto px-3 sm:px-6 bg-white ${thinScroll}`}>
+          <div
+            className={
+              mode === 'step'
+                ? 'mx-auto w-full max-w-2xl min-h-full flex flex-col justify-center py-6'
+                : 'mx-auto w-full max-w-3xl py-3'
+            }
+          >
+            {mode === 'step' && (
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <span className="text-2xs font-semibold uppercase tracking-wide text-gray-500">
+                  Question {step + 1} of {questions.length}
+                </span>
+                <div className="flex items-center gap-1">
+                  {questions.map((q, i) => {
+                    const done =
+                      answers[q.questionText]?.answer !== undefined &&
+                      answers[q.questionText]?.answer !== '';
+                    const active = i === step;
+                    return (
+                      <button
+                        key={i}
+                        onClick={() => setStep(i)}
+                        className={`h-1.5 rounded-full transition-all duration-200 cursor-pointer
+                          ${active ? 'w-6 bg-slate-800' : done ? 'w-3 bg-slate-400' : 'w-3 bg-gray-200'}`}
+                        aria-label={`Question ${i + 1}`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <div className={mode === 'step' ? 'rounded-xl border border-gray-200 bg-white px-5 py-5 sm:px-7 shadow-sm' : ''}>
+              {groupedVisible.map((group, gIdx) => (
+                <div
+                  key={(group.category ?? '__ungrouped__') + '-' + gIdx}
+                  className={gIdx > 0 ? 'mt-4 pt-4 border-t border-gray-100' : ''}
+                >
+                  {group.category && (
+                    <div className="flex items-center gap-2 px-1 pt-2 pb-1">
+                      <span className="text-2xs font-semibold uppercase tracking-[0.12em] text-slate-600">
+                        {group.category}
+                      </span>
+                      <span className="h-px flex-1 bg-gradient-to-r from-slate-200 to-transparent" />
+                      <span className="text-2xs text-gray-400">
+                        {group.items.length} question{group.items.length !== 1 ? 's' : ''}
+                      </span>
+                    </div>
+                  )}
+                  <div className="divide-y divide-gray-100">
+                    {group.items.map(({ q, idx }) => (
+                      <QuestionCard
+                        key={q._id?.$oid || q.questionText}
+                        question={q}
+                        index={idx}
+                        answerData={answers[q.questionText]}
+                        onAnswer={setAnswer}
+                        readOnly={locked}
+                        focus={mode === 'step'}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+
+              {allowOverall && (mode === 'overview' || (mode === 'step' && isLastStep)) && (
+                <div className="mt-4 pt-4 border-t border-gray-100">
+                  <OverallSection feedback={feedback} value={overallReason} onChange={setOverall} readOnly={locked} />
                 </div>
               )}
-              <div className="divide-y divide-gray-100">
-                {group.items.map(({ q, idx }) => (
-                  <QuestionCard
-                    key={q._id?.$oid || q.questionText}
-                    question={q}
-                    index={idx}
-                    answerData={answers[q.questionText]}
-                    onAnswer={setAnswer}
-                    readOnly={locked}
-                  />
-                ))}
-              </div>
             </div>
-          ))}
-
-          {allowOverall && (mode === 'overview' || (mode === 'step' && isLastStep)) && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
-              <OverallSection feedback={feedback} value={overallReason} onChange={setOverall} readOnly={locked} />
-            </div>
-          )}
+          </div>
         </div>
 
         {/* ── Footer — buttons centered, status pinned left ── */}
-        <div className="relative flex-shrink-0 px-3 sm:px-5 py-2.5 border-t border-gray-100 bg-gray-50 flex flex-wrap items-center justify-center gap-3">
+        <div className="relative flex-shrink-0 px-3 sm:px-5 py-1.5 border-t border-gray-100 bg-gray-50 flex flex-wrap items-center justify-center gap-3">
           {/* Status */}
           <div className="absolute left-5 hidden sm:flex items-center gap-1.5 min-w-0 max-w-[38%]">
             <span
@@ -712,15 +819,37 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
           {/* Controls — centered */}
           <div className="flex items-center justify-center gap-1.5 flex-shrink-0">
-            <button
-              onClick={() => {
-                setMode(mode === 'overview' ? 'step' : 'overview');
-                setStep(0);
-              }}
-              className="text-2xs font-medium text-gray-600 hover:text-indigo-600 transition-colors h-7 px-2.5 rounded-md hover:bg-white border border-transparent hover:border-gray-200"
+            {/* View: all questions, or one at a time */}
+            <div
+              role="group"
+              aria-label="View"
+              className="inline-flex items-center h-7 p-0.5 rounded-md border border-gray-200 bg-white"
             >
-              {mode === 'overview' ? 'Step-by-step' : 'Overview'}
-            </button>
+              {(['overview', 'step'] as const).map((m) => {
+                const on = mode === m;
+                const Icon = m === 'overview' ? LayoutList : ListOrdered;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => {
+                      if (on) return;
+                      setMode(m);
+                      setStep(0);
+                    }}
+                    className={`inline-flex items-center gap-1 h-full px-2.5 rounded text-2xs transition-colors ${
+                      on
+                        ? 'bg-slate-800 text-white font-semibold'
+                        : 'font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+                    }`}
+                  >
+                    <Icon className="w-3 h-3" />
+                    {m === 'overview' ? 'Overview' : 'Step-by-step'}
+                  </button>
+                );
+              })}
+            </div>
 
             {mode === 'step' && (
               <>
@@ -750,7 +879,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 ${locked
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-not-allowed'
                   : allDone
-                    ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                    ? 'bg-brand-700 text-white hover:bg-brand-800'
                     : 'bg-gray-200 text-gray-400 cursor-not-allowed'
                 }`}
             >
@@ -788,6 +917,89 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Submit → this confirmation → Submit sends. Closes only from its own
+          buttons, X or Esc, and not while the answers are being sent. */}
+      <Modal
+        open={confirmOpen}
+        onClose={() => { if (!isSubmitting) setConfirmOpen(false); }}
+        title="Submit your feedback?"
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(false)}
+              disabled={isSubmitting}
+              className="h-8 px-3.5 rounded-md border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              Keep editing
+            </button>
+            <button
+              type="button"
+              onClick={confirmSubmit}
+              disabled={isSubmitting}
+              autoFocus
+              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-md bg-brand-700 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {isSubmitting ? 'Sending…' : 'Submit'}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-gray-700">
+          You answered <span className="font-semibold">{answeredAll} of {questions.length}</span> questions.
+        </p>
+        <p className="mt-1.5 text-xs text-gray-500">
+          {attemptsLeftAfter > 0
+            ? `You can still change your answers and submit again ${attemptsLeftAfter} more time${attemptsLeftAfter === 1 ? '' : 's'}.`
+            : 'After you submit, your answers cannot be changed.'}
+        </p>
+      </Modal>
+
+      {/* X → this confirmation → Close leaves. Like the one above, an outside
+          click doesn't close it. */}
+      <Modal
+        open={closeAskOpen}
+        onClose={() => setCloseAskOpen(false)}
+        title={dirty ? 'Close without submitting?' : 'Close feedback?'}
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCloseAskOpen(false)}
+              autoFocus
+              className="h-8 px-3.5 rounded-md border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50"
+            >
+              {locked ? 'Cancel' : 'Keep editing'}
+            </button>
+            <button
+              type="button"
+              onClick={leave}
+              className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-md text-xs font-semibold text-white ${
+                dirty ? 'bg-rose-600 hover:bg-rose-700' : 'bg-slate-800 hover:bg-slate-900'
+              }`}
+            >
+              <X className="w-3.5 h-3.5" />
+              Close
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-gray-700">
+          {locked
+            ? 'Your feedback is already submitted.'
+            : dirty
+              ? myResponse
+                ? 'Your changes are not submitted. If you close now, your last submitted answers stay as they were.'
+                : 'Your answers are not submitted yet. If you close now, they will be lost.'
+              : myResponse
+                ? 'Nothing has changed since you last submitted.'
+                : "You haven't submitted this feedback yet."}
+        </p>
+      </Modal>
     </div>
   );
 };

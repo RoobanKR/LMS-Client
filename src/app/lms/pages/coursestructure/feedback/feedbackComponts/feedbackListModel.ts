@@ -32,6 +32,11 @@ export const FORM_STATUS_META: Record<FormStatusKey, { label: string; tone: Stat
   inactive: { label: 'Inactive', tone: 'neutral' },
 };
 
+/** The status shown for a form. One saved half way ("Save & Next") counts as
+ *  a draft but says so: unlike a scheduled form, it will not open by itself. */
+export const statusOf = (fb: Feedback): { label: string; tone: StatusPillTone } =>
+  fb.isDraft && fb.isActive ? { label: 'Unfinished', tone: 'warn' } : FORM_STATUS_META[formStatus(fb)];
+
 /** Each trainer's name on a form: its trainer list, else its one trainer. */
 export const trainerNamesOf = (fb: Feedback): string[] => {
   const list = Array.isArray(fb.trainers) ? fb.trainers : [];
@@ -277,7 +282,7 @@ export function buildFormsPrintSpec(
       responses: batch.students ? `${n} / ${batch.students}` : `${n}`,
       rate: pct(rateOf(n, batch.students)),
       avg: avg ? avg.toFixed(1) : '—',
-      status: FORM_STATUS_META[formStatus(fb)].label,
+      status: statusOf(fb).label,
       window: windowOf(fb),
       created: fmtDay(fb.createdAt) || '—',
     };

@@ -23,6 +23,7 @@ import {
   ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Circle, CircleDot, FileText, Info,
   ListOrdered, Loader2, MoreHorizontal, Play, Save, Send, X,
 } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 export const FONT = "var(--font-poppins), 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
 export const UI = {
@@ -452,7 +453,7 @@ export function ProblemListDrawer({ open, onClose, questions, currentIndex, stat
   const done = questions.reduce((n: number, _q: any, i: number) => n + (statusOf(i) === 'submitted' ? 1 : 0), 0);
   return createPortal(
     <div className={`fw-drawer-root${shown ? ' is-open' : ''}`}>
-      <div className="fw-scrim" onClick={onClose} aria-hidden="true" />
+      <div className="fw-scrim" onClick={blinkOutside} aria-hidden="true" />
       <aside className="fw-drawer" role="dialog" aria-modal="true" aria-labelledby="fw-problem-list-title">
         <div className="fw-drawer-head">
           <div>
@@ -637,7 +638,7 @@ export function ImageZoom({ src, onClose }: { src: string; onClose: () => void }
   }, [onClose]);
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <div className="fw-overlay" onClick={onClose}>
+    <div className="fw-overlay" onClick={blinkOutside}>
       <div className="fw-zoom" onClick={(e) => e.stopPropagation()}>
         <img src={src} alt="Question image, enlarged" />
         <button type="button" className="fw-icon" aria-label="Close image" onClick={onClose}><X size={16} /></button>
@@ -683,7 +684,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, busy, onCon
   }, [open, busy, onCancel]);
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
-    <div className="fw-overlay" onClick={() => { if (!busy) onCancel(); }}>
+    <div className="fw-overlay" onClick={blinkOutside}>
       <div className="fw-dialog" role="alertdialog" aria-modal="true" aria-labelledby="fw-confirm-title" onClick={(e) => e.stopPropagation()}>
         <div className="fw-dialog-body">
           <h2 className="fw-dialog-title" id="fw-confirm-title">{title}</h2>

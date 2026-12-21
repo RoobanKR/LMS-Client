@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 import { entityApi } from "@/app/lms/pages/courses/api/coursesData"
 import { PlainBreadcrumb } from "./PlainBreadcrumb"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export type BlockType =
@@ -2503,7 +2504,7 @@ export const PageCreationModal: React.FC<PageCreationModalProps> = ({
 
   return (
     <div className={`fixed inset-0 z-[70] flex ${isDark ? "dark" : ""}`}>
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={onBack} />
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={blinkOutside} />
       <div className={`relative flex flex-col ${modalSize} overflow-hidden shadow-2xl border border-white/10`} style={{ background: isDark ? "#0f1117" : "#ffffff" }} onClick={e => e.stopPropagation()}>
 
      {/* ── Top Bar ── */}

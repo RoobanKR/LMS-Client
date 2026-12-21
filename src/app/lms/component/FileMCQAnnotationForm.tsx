@@ -8,6 +8,7 @@ import {
   GraduationCap, Hash, BookOpen, CheckCircle2, ChevronRight,
 } from "lucide-react"
 import { API_ORIGIN } from '@/lib/apiBase'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── TYPES ──────────────────────────────────────────────────────────────────────
 interface MCQOpt {
@@ -189,7 +190,7 @@ const ImageUploadModal: React.FC<{ onUpload: (url: string) => void; onClose: () 
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center" style={{ background: "rgba(26,26,46,0.45)", backdropFilter: "blur(2px)" }}
-      onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      onClick={blinkOutside}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4 overflow-hidden" style={{ border: "1px solid var(--lms-border)" }}>
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-sm font-bold" style={{ color: "var(--lms-text-main)", fontFamily: "var(--lms-font)" }}>Insert Image</span>

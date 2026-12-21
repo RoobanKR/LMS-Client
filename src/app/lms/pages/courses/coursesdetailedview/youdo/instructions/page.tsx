@@ -30,6 +30,8 @@ import { captureSharedScreen } from "@/app/lms/pages/courses/coursesdetailedview
 import { isMockAssessment } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/mockTest";
 import { attemptsAllowedOf } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat";
 import { resumeDeadlineMs, studentCloseMs, timeLeftLabel, whenLabel } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/resumeWindow";
+import { logTestActivity } from "@/app/lms/pages/courses/coursesdetailedview/components/YouDo/testActivityLog";
+import { getDeviceId } from "@/lib/deviceId";
 import {
   Home, ChevronRight, ArrowLeft, CalendarDays, Clock, ClipboardList, Award,
   RotateCcw, Trophy, Code2, Gauge, ListChecks, SlidersHorizontal, Play,
@@ -1008,6 +1010,10 @@ function InstructionsContent() {
     if (!exercise || starting) return;
     setStarting(true);
     setStartError(null);
+    // The Live Dashboard's Activity log: Start clicked on the instructions.
+    logTestActivity(String(exercise._id || exerciseId || ""), { type: "start_confirmed" }, {
+      courseId: context?.courseId || exercise?.courseId || null,
+    });
     const { key, path } = resolveRoute(exercise, mock);
 
     // Fullscreen needs a real user gesture — request it inside the click so it
@@ -1026,6 +1032,7 @@ function InstructionsContent() {
     if ((path === "programming" || path === "mockprogramming") && security.screenRecordingEnabled) {
       const stream = await captureSharedScreen(!!security.cameraMicEnabled);
       if (!stream) {
+        logTestActivity(String(exercise._id || exerciseId || ""), { type: "start_confirmed", detail: "Screen sharing was not given — not started" });
         if (typeof document !== "undefined" && document.fullscreenElement) document.exitFullscreen().catch(() => {});
         setStartError("Screen sharing is required for this assessment. Click Start again and choose “Entire Screen”.");
         setStarting(false);
@@ -1078,6 +1085,7 @@ function InstructionsContent() {
           nodeId: context?.nodeId || "",
           nodeType: context?.nodeType || "",
           category: context?.category || "You_Do",
+          deviceId: getDeviceId(), // the Activity log's System 1, 2…
         }),
         keepalive: true,
       }).catch(() => { /* attendance is best effort */ });

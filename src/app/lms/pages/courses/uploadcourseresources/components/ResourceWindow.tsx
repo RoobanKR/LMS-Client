@@ -8,6 +8,7 @@ import React, { useEffect, useId, useRef, useState } from "react"
 import { AlertCircle, ArrowDownToLine, CheckCircle2, ChevronRight, Pencil, Plus, X } from "lucide-react"
 import TipTapEditor from "@/app/lms/component/tiptopEditor"
 import { fmtLimit } from "./resourceFileFormats"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 // ─── Look ──────────────────────────────────────────────────────────────────────
 // Quiet neutrals; colour is kept for the pictures, for what is new, and for the one
@@ -434,7 +435,8 @@ export function NameBox({ title, action, start, tail = "", picture, problem, err
   const why = name ? problem(name) : ""
   return (
     <div className="rw-root rw-top" {...noDrop}>
-      <div className="rw-back" aria-hidden="true" onMouseDown={() => { if (!busy) onCancel() }} />
+      {/* Closes from its Cancel, not an outside click: that blinks the box. */}
+      <div className="rw-back" aria-hidden="true" onClick={blinkOutside} />
       <form
         className="rw-ask"
         role="dialog"

@@ -18,6 +18,7 @@ import { ChevronRight, X } from "lucide-react"
 import type { FileTypeConfig } from "./Types"
 import { PageCreationModal, type HierarchyInfo } from "./Pagecreationmodal"
 import { BookGlyph, FileGlyph, FolderGlyph, LinkGlyph, PencilGlyph } from "./ResourcePictures"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 interface NotionResourceModalProps {
   isOpen: boolean
@@ -173,7 +174,8 @@ export const NotionResourceModal: React.FC<NotionResourceModalProps> = ({
     <>
       <style>{CSS}</style>
       <div className="arw-root" role="dialog" aria-modal="true" aria-labelledby="arw-title">
-        <div className="arw-back" aria-hidden="true" onClick={onClose} />
+        {/* Closes only from its X: a click outside blinks the window. */}
+        <div className="arw-back" aria-hidden="true" onClick={blinkOutside} />
         <div className="arw-panel" style={{ "--n": cards.length } as React.CSSProperties}>
           <div className="arw-head">
             <h2 id="arw-title">Add a new resource</h2>

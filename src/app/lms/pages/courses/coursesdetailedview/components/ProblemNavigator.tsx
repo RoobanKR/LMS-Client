@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import { ArrowUpDown, Check, ChevronLeft, ChevronRight, ListOrdered, Lock, Search, SkipForward, X } from "lucide-react";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 export type NavProblem = { id: string | number; title: string; difficulty?: string };
 
@@ -171,7 +172,7 @@ export default function ProblemNavigator({
 
     const drawer = open ? (
         <div style={{ position: "fixed", inset: 0, zIndex: 9000, fontFamily: font }} role="presentation">
-            <div onClick={() => setOpen(false)} style={{ position: "absolute", inset: 0, background: "rgba(16,27,59,0.35)" }} />
+            <div onClick={blinkOutside} style={{ position: "absolute", inset: 0, background: "rgba(16,27,59,0.35)" }} />
             <aside
                 role="dialog"
                 aria-modal="true"

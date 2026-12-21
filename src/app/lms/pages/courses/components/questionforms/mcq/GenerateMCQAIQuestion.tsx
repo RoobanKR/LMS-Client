@@ -7,6 +7,7 @@ import {
   List, CheckSquare, ToggleLeft, AlignLeft, BookOpen,
   Equal, MoveVertical, Binary, ChevronDown as ChevronDownIcon
 } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── FONT INJECTION ───────────────────────────────────────────────────────────
 const injectFonts = (() => {
@@ -350,7 +351,6 @@ const GenerateMCQAIQuestion: React.FC<GenerateMCQAIQuestionProps> = ({
   });
 
   const abortControllerRef   = useRef<AbortController | null>(null);
-  const modalRef             = useRef<HTMLDivElement>(null);
   const hasShownLimitWarning = useRef(false);
 
   const exerciseName =
@@ -482,16 +482,6 @@ const GenerateMCQAIQuestion: React.FC<GenerateMCQAIQuestionProps> = ({
       onExternalOpenHandled?.();
     }
   }, [externalOpen]);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (modalRef.current && !modalRef.current.contains(event.target as Node)) {
-        if (!loading) handleCloseWithConfirm();
-      }
-    };
-    if (showModal) document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showModal, loading]);
 
 
 
@@ -1299,8 +1289,8 @@ useEffect(() => {
 
       {/* ── MODAL ── */}
       {showModal && (
-        <div className="lms-modal-backdrop-ai">
-          <div ref={modalRef} style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 960, border: '1.5px solid var(--lms-border)', maxHeight: '92dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <div className="lms-modal-backdrop-ai" onClick={blinkOutside}>
+          <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 960, border: '1.5px solid var(--lms-border)', maxHeight: '92dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
 
             {/* ── HEADER ── */}
             <div className="max-sm:!px-3" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 20px', background: 'var(--lms-bg-white)', borderBottom: '1.5px solid var(--lms-border)', flexShrink: 0 }}>

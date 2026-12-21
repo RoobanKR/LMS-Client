@@ -32,6 +32,7 @@ import { FeedbackForm } from './feedbackComponts/feedbackForm';
 import { useCourseRosterQuery } from '@/queries/courseRoster';
 import { useGetAllFeedback } from './hooks/useFeedback';
 import { getUserRole } from '../coursestructurecomponents/types/util';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -77,38 +78,37 @@ function FeedbackPageContent() {
   const { data: courseData = null } = useCourseRosterQuery(courseId || '');
 
   // Feedback forms already created for this course — used to show the new
-  // form's sequence number (e.g. "Feedback #4" when 3 already exist).
+  // form's sequence number (e.g. "Feedback #4" when 3 already exist). Counted
+  // when the form opens: "Save & Next" adds it to the list half way.
   const { data: courseFeedbacks } = useGetAllFeedback(courseId || undefined);
+  const [newFormNumber, setNewFormNumber] = useState(1);
   const feedbackNumber = (() => {
     const list = Array.isArray(courseFeedbacks) ? courseFeedbacks : [];
     if (editingFeedback) {
       const idx = list.findIndex((f: any) => f._id === editingFeedback._id);
       return idx >= 0 ? idx + 1 : list.length || 1;
     }
-    return list.length + 1;
+    return newFormNumber;
   })();
 
   useEffect(() => {
     setUserRole(getUserRole());
   }, []);
 
-  // Lock body scroll while modal open + close on Escape
+  // Lock body scroll while modal open. It closes only from X / Cancel — not a
+  // click outside, not Escape — so a half-typed form is never lost by mistake.
   useEffect(() => {
     if (!showFormModal) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeFormModal();
-    };
-    window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prev;
-      window.removeEventListener('keydown', onKey);
     };
   }, [showFormModal]);
 
   const openCreate = () => {
     setEditingFeedback(null);
+    setNewFormNumber((Array.isArray(courseFeedbacks) ? courseFeedbacks.length : 0) + 1);
     setShowFormModal(true);
   };
 
@@ -224,7 +224,7 @@ function FeedbackPageContent() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
             className={`${poppins.className} fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-sm`}
-            onClick={closeFormModal}
+            onClick={blinkOutside}
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.97, y: 8 }}

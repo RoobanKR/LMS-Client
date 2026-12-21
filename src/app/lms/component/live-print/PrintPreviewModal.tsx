@@ -21,6 +21,7 @@ import {
 } from "@/app/lms/pages/dynamicfieldsettings/api/printSetting";
 import { printDocumentHtml } from "@/app/lms/shared/print/printLayout";
 import PrintLayoutEditor from "@/app/lms/component/live-print/PrintLayoutEditor";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 export interface PrintPreviewModalProps {
     open: boolean;
@@ -125,7 +126,7 @@ export default function PrintPreviewModal({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 className="fixed inset-0 z-modal flex items-center justify-center bg-ink-900/40 backdrop-blur-[2px] p-0 sm:p-4"
-                onClick={onClose}
+                onClick={blinkOutside}
             >
                 <motion.div
                     key="lp-print-panel"

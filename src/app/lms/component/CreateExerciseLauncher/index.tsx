@@ -20,6 +20,7 @@ import { skillList } from '@/lib/skillLabels';
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { TEMPLATES, buildSeedDocument, templateSummary, type TemplateSpec } from './templates'
 import { parseCommand, COMMAND_EXAMPLES, type ParseResult } from './commandParser'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 type Phase = 'choose' | 'template' | 'command' | 'review'
 
@@ -557,7 +558,7 @@ export default function CreateExerciseLauncher({
     return (
         <div className="xcl">
             <style>{CSS}</style>
-            <div className="xcl-scrim" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+            <div className="xcl-scrim" onClick={blinkOutside}>
                 <div className="xcl-app" role="dialog" aria-modal="true" aria-label="Create exercise">
 
                     <div className="xcl-bar">

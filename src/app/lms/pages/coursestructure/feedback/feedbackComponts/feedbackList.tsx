@@ -241,9 +241,14 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
         }}
       />
 
-      {/* Responses Modal */}
+      {/* Responses Modal — the live copy of the form, so reminders sent from it
+          (and new responses) show without reopening it. */}
       <FeedbackResponsesModal
-        feedback={selectedFeedback}
+        feedback={
+          selectedFeedback && Array.isArray(feedbacks)
+            ? (feedbacks as Feedback[]).find((f) => f._id === selectedFeedback._id) ?? selectedFeedback
+            : selectedFeedback
+        }
         isOpen={showResponsesModal}
         onClose={() => {
           setShowResponsesModal(false);

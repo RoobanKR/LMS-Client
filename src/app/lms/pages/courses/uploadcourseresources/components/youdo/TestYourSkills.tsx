@@ -34,6 +34,7 @@ import { useQuery } from "@tanstack/react-query";
 import AddQuestionViaDocument from "@/app/lms/pages/courses/components/AddQuestionViaDocument";
 import { questionBankService } from "@/apiServices/questionBankService";
 import TestYourSKillsQuestionBanklist from "./testyouskillscomponents/TestYourSKillsQuestionBanklist";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const T = {
@@ -249,7 +250,7 @@ const DeleteConfirmationModal: React.FC<{
     <div 
       className="fixed inset-0 z-[2100] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.75)', backdropFilter: 'blur(4px)' }}
-      onClick={onCancel}
+      onClick={blinkOutside}
     >
       <div 
         className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 max-h-[90dvh] overflow-hidden overflow-y-auto"
@@ -324,7 +325,7 @@ const BulkDeleteConfirmationModal: React.FC<{
     <div 
       className="fixed inset-0 z-[2100] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.75)', backdropFilter: 'blur(4px)' }}
-      onClick={onCancel}
+      onClick={blinkOutside}
     >
       <div 
         className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 max-h-[90dvh] overflow-hidden overflow-y-auto"

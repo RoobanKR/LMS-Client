@@ -6,7 +6,8 @@ import {
   CreateFeedbackPayload,
   UpdateFeedbackPayload,
   ToggleStatusPayload,
-  FeedbackStatistics
+  FeedbackStatistics,
+  RemindResult
 } from '../types/feedback';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://lmsserver-yeve.onrender.com';
@@ -258,6 +259,29 @@ export const feedbackService = {
   },
 
   // Submit student response
+  // "Feedback pending" reminder to the students picked on Student Responses.
+  // The server skips anyone who answered, is outside the form's batch, or was
+  // reminded in the last two minutes, and says how many it sent.
+  remindStudents: async (feedbackId: string, studentIds: string[]): Promise<RemindResult> => {
+    const response = await axios.post(
+      `${API_BASE_URL}/remind/feedback/${feedbackId}`,
+      { studentIds },
+      { headers: getHeaders() }
+    );
+    const data = response.data?.data || {};
+    return {
+      asked: Number(data.asked) || 0,
+      sent: Number(data.sent) || 0,
+      delivered: Number(data.delivered) || 0,
+      skipped: {
+        answered: Number(data.skipped?.answered) || 0,
+        notInBatch: Number(data.skipped?.notInBatch) || 0,
+        justReminded: Number(data.skipped?.justReminded) || 0,
+      },
+      text: response.data?.message?.[0]?.value || '',
+    };
+  },
+
   submitStudentResponse: async (feedbackId: string, data: { answers: any[]; overallReason?: string }, token?: string): Promise<any> => {
     try {
       const authToken = token || getToken();

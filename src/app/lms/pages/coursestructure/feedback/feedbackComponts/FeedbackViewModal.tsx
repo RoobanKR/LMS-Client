@@ -18,6 +18,7 @@ import {
 import { Poppins } from 'next/font/google';
 import { Feedback } from '../types/feedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // Strip HTML tags to count visible characters for rich-text answers.
 const htmlTextLength = (html: string): number => {
@@ -381,9 +382,7 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
   return (
     <div
       className={`${poppins.className} fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-5`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onClick={blinkOutside}
     >
       <div
         className="bg-white rounded-xl w-full max-w-7xl h-[92dvh] max-h-[92dvh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden"

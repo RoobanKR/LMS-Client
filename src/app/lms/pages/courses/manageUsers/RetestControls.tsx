@@ -13,6 +13,7 @@ import { EmptyState, StatusPill } from "@/app/lms/shared/ui";
 import type { StatusPillTone } from "@/app/lms/shared/ui/StatusPill";
 import { UserAvatar } from "@/app/lms/pages/usermanagement/components/UserAvatar";
 import { Loading } from "@/components/loading-ui/loading";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 /** Who Unlock is for. A request's own exercise / subcategory win over the page's. */
 export interface UnlockTarget {
@@ -81,7 +82,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({ name, plural, requireS
   return (
     <div
       className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/50"
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         className="relative w-full max-w-md max-h-[90dvh] rounded-2xl overflow-y-auto bg-surface shadow-xl border border-hairline"

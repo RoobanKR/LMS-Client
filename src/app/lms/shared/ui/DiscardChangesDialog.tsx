@@ -18,9 +18,7 @@ export function DiscardChangesDialog({
     open: boolean
     onConfirm: () => void
     onCancel: () => void
-    /** Forwarded to the kit Modal. Left undefined by default so every existing
-     *  caller keeps click-outside-to-dismiss; the client console passes false
-     *  so this dialog refuses the overlay click like the wizard behind it. */
+    /** Forwarded to the kit Modal, which refuses the overlay click by default. */
     dismissOnOutsideClick?: boolean
 }) {
     return (

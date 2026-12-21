@@ -20,6 +20,7 @@ import {
 } from "lucide-react"
 import { io as socketIOClient, Socket } from "socket.io-client"
 import { API_ORIGIN } from '@/lib/apiBase'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
 let _uid = 0
@@ -584,7 +585,7 @@ function LiveStatsModal({
       backgroundColor: "rgba(0,0,0,0.8)", backdropFilter: "blur(6px)",
       display: "flex", alignItems: "center", justifyContent: "center",
       padding: 20,
-    }} onClick={onClose}>
+    }} onClick={blinkOutside}>
       <div
         onClick={e => e.stopPropagation()}
         style={{

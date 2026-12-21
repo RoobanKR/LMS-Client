@@ -17,6 +17,29 @@ const activeStreams = new Set<MediaStream>();
 const cameraStreams = new Set<MediaStream>();
 let installed = false;
 
+// The browser's own camera / screen prompt, opened by the page: it takes the
+// focus and can drop fullscreen, which is not the student leaving the test
+// (testAway.ts, testFullscreen.ts). It counts as open for PROMPT_MAX_MS at
+// most, and a moment after it closes (the page hears of the change late).
+const PROMPT_MAX_MS = 3 * 60 * 1000;
+const PROMPT_AFTER_MS = 2000;
+const openPrompts = new Set<{ at: number }>();
+let promptClosedAt = 0;
+function duringPrompt<T>(p: Promise<T>): Promise<T> {
+  const mark = { at: Date.now() };
+  openPrompts.add(mark);
+  const done = () => { openPrompts.delete(mark); promptClosedAt = Date.now(); };
+  p.then(done, done);
+  return p;
+}
+/** A camera / screen prompt the page opened is up, or has only just closed. */
+export function isCapturePromptOpen(): boolean {
+  const now = Date.now();
+  if (now - promptClosedAt < PROMPT_AFTER_MS) return true;
+  for (const m of openPrompts) if (now - m.at < PROMPT_MAX_MS) return true;
+  return false;
+}
+
 function remember(stream: MediaStream): MediaStream {
   try {
     if (stream && typeof stream.getTracks === "function") {
@@ -45,7 +68,7 @@ export function installMediaRegistry(): void {
   if (typeof md.getUserMedia === "function") {
     const orig = md.getUserMedia.bind(md);
     md.getUserMedia = (constraints?: MediaStreamConstraints) =>
-      orig(constraints).then((s) => {
+      duringPrompt(orig(constraints)).then((s) => {
         remember(s);
         // Track camera streams so the face proctor can reuse one.
         try {
@@ -62,7 +85,7 @@ export function installMediaRegistry(): void {
   if (typeof (md as any).getDisplayMedia === "function") {
     const orig = (md as any).getDisplayMedia.bind(md);
     (md as any).getDisplayMedia = (constraints?: any) =>
-      orig(constraints).then(remember);
+      duringPrompt<MediaStream>(orig(constraints)).then(remember);
   }
 }
 

@@ -65,6 +65,7 @@ import {
     XAxis,
     YAxis,
 } from "recharts";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Public props ────────────────────────────────────────────────────────
 // The parent (FeedbackReport in lddashboard/page.tsx) already builds one row
@@ -1440,7 +1441,7 @@ export default function FeedbackReportDesignerModal({
             role="dialog"
             aria-modal="true"
             aria-label="Detailed feedback report designer"
-            onClick={onClose}
+            onClick={blinkOutside}
         >
             <div
                 className="relative flex h-[94dvh] w-[97vw] max-w-[1440px] overflow-hidden rounded-tile border border-hairline bg-surface shadow-2xl"

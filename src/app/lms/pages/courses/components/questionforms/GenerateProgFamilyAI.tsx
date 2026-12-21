@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { callGeminiJSON, GeminiError } from './geminiClient';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── FONT / TOKEN INJECTION ────────────────────────────────────────────────
 // Mirrors `mcq/GenerateMCQAIQuestion.tsx` — same :root tokens; safe to call
@@ -471,7 +472,6 @@ const GenerateProgFamilyAI: React.FC<Props> = ({
   }, [perDifficultyQuotas?.easy, perDifficultyQuotas?.medium, perDifficultyQuotas?.hard]);
 
   const abortRef = useRef<AbortController | null>(null);
-  const modalRef = useRef<HTMLDivElement>(null);
 
   // ── Helpers ──
   const effectiveMaxCount = maxCount && maxCount > 0 ? Math.min(maxCount, 5) : 5;
@@ -513,18 +513,6 @@ const GenerateProgFamilyAI: React.FC<Props> = ({
       setSettings(prev => ({ ...prev, numQuestions: effectiveMaxCount }));
     }
   }, [effectiveMaxCount]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Click outside → confirm-close
-  useEffect(() => {
-    if (!isOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (modalRef.current && !modalRef.current.contains(e.target as Node)) {
-        if (!loading) handleCloseWithConfirm();
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [isOpen, loading, generatedQuestions.length, topicInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep selectAll in sync
   useEffect(() => {
@@ -1131,8 +1119,8 @@ const GenerateProgFamilyAI: React.FC<Props> = ({
   // ── Render ──
   return (
     <div className="pf-ai-root">
-      <div className="pf-modal-backdrop">
-        <div ref={modalRef}
+      <div className="pf-modal-backdrop" onClick={blinkOutside}>
+        <div
           style={{
             background: 'var(--pf-bg-white)', borderRadius: 'var(--pf-radius-lg)',
             boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 960,

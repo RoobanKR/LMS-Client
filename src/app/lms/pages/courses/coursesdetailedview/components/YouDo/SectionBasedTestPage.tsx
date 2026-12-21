@@ -20,6 +20,7 @@ import { useFaceProctor } from "./useFaceProctor"
 import { toast } from "react-toastify"
 import { useExamLiveEmitter } from "../useExamLiveEmitter"
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
+import { isConnectionLost } from "./connectionPause";
 
 // ─── EmbeddedMCQ ──────────────────────────────────────────────────────────────
 // MCQ's root div is position:fixed / inset:0.  A CSS transform on a parent
@@ -406,8 +407,9 @@ export default function SectionBasedTestPage({
   // Called when a section is submitted (MCQ via onCloseExercise, others via button)
   const handleSectionComplete = useCallback(() => {
     // Exit browser-native fullscreen that a sub-component (e.g. code-editor)
-    // may have requested, so it doesn't bleed into the next section.
-    if (document.fullscreenElement) {
+    // may have requested, so it doesn't bleed into the next section. A test
+    // that requires fullscreen stays in it to the end.
+    if (document.fullscreenElement && !securityConfig.requireFullscreen) {
       document.exitFullscreen().catch(() => {})
     }
 
@@ -419,7 +421,7 @@ export default function SectionBasedTestPage({
       // Last section — open the final submit confirmation
       setShowSubmitConfirm(true)
     }
-  }, [currentSectionKey, activeSectionIndex, sections.length])
+  }, [currentSectionKey, activeSectionIndex, sections.length, securityConfig.requireFullscreen])
 
   // ── Final submit ──────────────────────────────────────────────────────────
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -525,7 +527,8 @@ export default function SectionBasedTestPage({
     if (secs <= 0) return
     if (sectionResume && sectionResume.index === activeSectionIndex) secs = Math.max(1, secs - sectionResume.used)
     setSectionTimeLeft(secs)
-    const iv = setInterval(() => setSectionTimeLeft(p => Math.max(0, p - 1)), 1000)
+    // Both timers stand still while the connection is lost (connectionPause.ts).
+    const iv = setInterval(() => { if (!isConnectionLost()) setSectionTimeLeft(p => Math.max(0, p - 1)) }, 1000)
     return () => clearInterval(iv)
   }, [activeSectionIndex, hasSectionDurations, sectionResume]) // eslint-disable-line
 
@@ -555,7 +558,7 @@ export default function SectionBasedTestPage({
     const secs = (exercise.exerciseInformation?.totalDuration ?? 0) * 60
     if (secs <= 0) return
     setTotalTimeLeft(secs)
-    const iv = setInterval(() => setTotalTimeLeft(p => Math.max(0, p - 1)), 1000)
+    const iv = setInterval(() => { if (!isConnectionLost()) setTotalTimeLeft(p => Math.max(0, p - 1)) }, 1000)
     return () => clearInterval(iv)
   }, [hasSectionDurations]) // eslint-disable-line
 

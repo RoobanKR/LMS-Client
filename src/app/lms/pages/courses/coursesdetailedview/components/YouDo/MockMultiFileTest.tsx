@@ -51,6 +51,7 @@ import ResumeGate from "./ResumeGate";
 import TestMessageBell from "./TestMessageBell";
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
 import type { MockExercise } from "./mockTest";
+import { logTestActivity } from "./testActivityLog";
 
 const FONT = "'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
 const TIME_UP = "Time limit reached";
@@ -106,7 +107,6 @@ export default function MockMultiFileTest({
   // Fullscreen is required and the page is out of it (a held Esc, Firefox, an
   // http address): the "Fullscreen required" box covers the test until it is
   // back in.
-  const [fsLost, setFsLost] = useState(false);
   const autoReasonRef = useRef<string | null>(null);
   const endingRef = useRef(false);
   const finishedRef = useRef(false);
@@ -270,8 +270,9 @@ export default function MockMultiFileTest({
         return;
       }
       finishedRef.current = true;
-      // Time-up is an ordinary auto-submit; Mock tests never lock.
-      if (reason && reason !== TIME_UP && !mock) await lockTerminated(reason);
+      // Time-up is an ordinary auto-submit; Mock tests never lock, nor does
+      // anything in test mode.
+      if (reason && reason !== TIME_UP && !mock && !ASSESSMENT_LOCK_DISABLED) await lockTerminated(reason);
       if (tabKey) { try { localStorage.removeItem(tabKey); } catch { /* ignore */ } }
       dropCodeCopies("");
       try { live.submitted(); } catch { /* ignore */ }
@@ -328,9 +329,13 @@ export default function MockMultiFileTest({
   handInOnceRef.current = handInOnce;
 
   // Time-up or a proctoring limit: submit what the student has, with the reason.
+  // Test mode (NEXT_PUBLIC_DISABLE_ASSESSMENT_LOCK) only warns on the other
+  // limits (face checks); the tab-switch limit hands the code in there too
+  // (18 Dec 2026: staging runs in test mode and the test went on at 5/3),
+  // without the lock below.
   const autoSubmit = useCallback(async (reason: string) => {
     if (endingRef.current || finishedRef.current || codeDoneRef.current) return;
-    if (ASSESSMENT_LOCK_DISABLED && reason !== TIME_UP) {
+    if (ASSESSMENT_LOCK_DISABLED && reason !== TIME_UP && reason !== TAB_LIMIT) {
       // One toast, replaced in place — never a growing stack.
       toast(`${reason} — ignored (test mode).`, { icon: "⚠️", id: "mock-test-mode", duration: 4000 });
       return;
@@ -387,57 +392,9 @@ export default function MockMultiFileTest({
     if (running && sec.preventTabSwitch && tabSwitches > 0 && tabSwitches >= maxTabs) void autoSubmitRef.current(TAB_LIMIT);
   }, [running, sec.preventTabSwitch, tabSwitches, maxTabs]);
 
-  // Fullscreen required: the test stays in fullscreen until it is handed in.
-  //  • Esc belongs to the page (Keyboard Lock), so pressing it does not leave
-  //    fullscreen. Chrome / Edge on https only: the browser itself still lets
-  //    the student out by holding Esc for 2 seconds, and Firefox and http
-  //    addresses have no lock at all.
-  //  • Out of fullscreen anyway, the "Fullscreen required" box covers the
-  //    test and the editor takes no input. Its button, or any real key, takes
-  //    the test back into fullscreen (a browser enters fullscreen only from a
-  //    click or a key press).
-  useEffect(() => {
-    if (!running || !sec.requireFullscreen) { setFsLost(false); return; }
-    const check = () => setFsLost(!document.fullscreenElement);
-    check();
-    document.addEventListener("fullscreenchange", check);
-    return () => document.removeEventListener("fullscreenchange", check);
-  }, [running, sec.requireFullscreen]);
-  useEffect(() => {
-    if (!running || !sec.requireFullscreen) return;
-    const kb = (navigator as Navigator & { keyboard?: { lock?: (keys?: string[]) => Promise<void>; unlock?: () => void } }).keyboard;
-    if (!kb?.lock) return;
-    // The lock acts only in fullscreen: take it again each time the page is back in.
-    const lock = () => { if (document.fullscreenElement) kb.lock?.(["Escape"]).catch(() => { /* not https / refused */ }); };
-    lock();
-    document.addEventListener("fullscreenchange", lock);
-    return () => {
-      document.removeEventListener("fullscreenchange", lock);
-      try { kb.unlock?.(); } catch { /* ignore */ }
-    };
-  }, [running, sec.requireFullscreen]);
-  const fsBack = running && fsLost;
-  const backToFullscreen = (fromClick: boolean) => {
-    if (document.fullscreenElement) return;
-    document.documentElement.requestFullscreen().catch(() => {
-      if (fromClick) toast.error("Allow fullscreen to continue the test.", { id: "mock-fs" });
-    });
-  };
-  const backToFullscreenRef = useRef(backToFullscreen);
-  backToFullscreenRef.current = backToFullscreen;
-  useEffect(() => {
-    if (!fsBack) return;
-    // Keys: swallowed, and any real key (not Esc, a modifier or a held key)
-    // goes back into fullscreen. Clicks go to the box's button below.
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.repeat || e.key === "Escape" || ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"].includes(e.key)) return;
-      backToFullscreenRef.current(false);
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [fsBack]);
+  // Fullscreen required: useAssessmentSecurity keeps the test in it until it
+  // is handed in, and ConnectionStatusBanner covers it while it is out
+  // (testFullscreen.ts).
 
   useFaceProctor({
     isActive: running && cameraOn,
@@ -490,14 +447,22 @@ export default function MockMultiFileTest({
     if (attempt.timeLeftSeconds <= 0 && sec.autoSubmitOnTimeout !== false) void autoSubmit(TIME_UP);
   }, [running, attempt.hasTimer, attempt.timeLeftSeconds, sec.autoSubmitOnTimeout, autoSubmit]);
 
-  // The server closed the attempt (its expiry sweep, or a security limit
-  // this page's own count missed) → end here too, with the server's reason.
+  // The attempt as it was when this page opened it: true active, false
+  // already handed in or ended (on this or another system). Read once.
+  const attemptStatus = attempt.attempt?.status;
+  const [openedActive, setOpenedActive] = useState<boolean | null>(null);
+  if (attemptStatus && openedActive === null) setOpenedActive(attemptStatus === "active");
+  const closedAtOpen = openedActive === false;
+
+  // The server closed the attempt while it was open here (its expiry sweep,
+  // or a security limit this page's own count missed) → end here too, with
+  // the server's reason. An attempt that was already closed when the page
+  // opened is never handed in a second time: the page says it is over.
   const serverEndText = attempt.attempt?.terminationReason === "timer" ? TIME_UP : serverEndMessage(attempt.attempt);
   useEffect(() => {
-    const st = attempt.attempt?.status;
-    if (!running || !st || st === "active") return;
-    void autoSubmit(st === "terminated" ? serverEndText : TIME_UP);
-  }, [running, attempt.attempt?.status, serverEndText, autoSubmit]);
+    if (!running || openedActive !== true || !attemptStatus || attemptStatus === "active") return;
+    void autoSubmit(attemptStatus === "terminated" ? serverEndText : TIME_UP);
+  }, [running, openedActive, attemptStatus, serverEndText, autoSubmit]);
 
   // A hand-in that has not reached the server tries again by itself: every
   // 15 s, as soon as the connection is back, and right after the student logs
@@ -586,8 +551,14 @@ export default function MockMultiFileTest({
   const onAnswerSaved = useCallback((qid: string) => {
     try { liveRef.current.answerSaved(qid); } catch { /* ignore */ }
   }, []);
+  // Run code / Run tests: the Live Dashboard's Activity log.
+  const onRun = useCallback((what: "code" | "tests", qid: string | null) => {
+    logTestActivity(exerciseId, {
+      type: "run_code", detail: what === "tests" ? "Ran the tests" : "Ran the code", ...(qid ? { questionId: qid } : {}),
+    }, { courseId });
+  }, [exerciseId, courseId]);
   const examHooks: MultiFileExamHooks = {
-    headerSlot, registerFinalSubmit, onQuestionChange, onAnswerSaved,
+    headerSlot, registerFinalSubmit, onQuestionChange, onAnswerSaved, onRun,
     initialQuestionId: attempt.resumeQuestionId,
     localBackupKey: codeKey || undefined,
   };
@@ -609,12 +580,17 @@ export default function MockMultiFileTest({
     );
   }
 
-  if (phase === "blocked") {
+  if (phase === "blocked" || (closedAtOpen && phase !== "ended")) {
+    const ended = attemptStatus === "terminated" && attempt.attempt?.terminationReason === "security";
+    const text = phase === "blocked" ? blockedText
+      : ended
+        ? (mock ? "This attempt has ended. Take the mock test again with Retest on the assessment list." : "This test has ended for you.")
+        : (mock ? "You have already submitted this mock test. Take it again with Retest on the assessment list." : "You have already submitted this test.");
     return screen(
       <>
         <Lock size={30} style={{ color: "#F97316", margin: "0 auto 12px" }} />
         <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>{testName}</h3>
-        <p style={{ fontSize: 13, color: "#475467", marginTop: 8, lineHeight: 1.6 }}>{blockedText}</p>
+        <p style={{ fontSize: 13, color: "#475467", marginTop: 8, lineHeight: 1.6 }}>{text}</p>
         <button type="button" onClick={() => onExit({ submitted: false })} style={{ marginTop: 16, padding: "10px 18px", borderRadius: 6, border: "none", background: "#F97316", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
           Back to assessments
         </button>
@@ -700,7 +676,7 @@ export default function MockMultiFileTest({
         courseId={courseId}
         waitForSharedStream={screenOn}
       />
-      <div className="w-full h-full" inert={!!ending || fsBack}>
+      <div className="w-full h-full" inert={!!ending}>
         <MultiFileCodeEditor
           exercise={exercise}
           courseId={courseId}
@@ -742,19 +718,6 @@ export default function MockMultiFileTest({
               )}
             </>
           )}
-        </>,
-      )}
-      {/* Out of fullscreen: the "Fullscreen required" box. */}
-      {fsBack && cover(
-        <>
-          <Monitor size={30} style={{ color: "#F97316", margin: "0 auto 12px" }} />
-          <h3 style={{ fontSize: 16, fontWeight: 700, color: "#101828", margin: 0 }}>Fullscreen required</h3>
-          <p style={{ fontSize: 13, color: "#475467", marginTop: 8, lineHeight: 1.6 }}>
-            This test runs in fullscreen. Go back to fullscreen to continue.
-          </p>
-          <button type="button" onClick={() => backToFullscreen(true)} style={{ marginTop: 16, padding: "10px 18px", borderRadius: 6, border: "none", background: "#F97316", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-            Return to fullscreen
-          </button>
         </>,
       )}
     </div>

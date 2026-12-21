@@ -32,6 +32,7 @@ import {
   type ExternalParticipant,
   type BulkUploadResult,
 } from '@/app/lms/pages/external/assessment/api/externalAssessment';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 const ORANGE = '#E8640C';
 const ITEMS_PER_PAGE = 10;
@@ -413,7 +414,7 @@ export default function ExternalParticipantsPanel({
         <div
           className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
           style={{ background: 'rgba(30,41,59,0.55)', backdropFilter: 'blur(4px)' }}
-          onMouseDown={(e) => { if (e.target === e.currentTarget) setConfirmDelete(null); }}
+          onMouseDown={blinkOutside}
         >
           <div className="w-full max-w-sm rounded-2xl bg-surface p-5 shadow-2xl">
             <h3 className="text-sm font-bold text-heading">Remove this participant?</h3>
@@ -480,7 +481,7 @@ function AddParticipantForm({
     <div
       className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
       style={{ background: 'rgba(30,41,59,0.55)', backdropFilter: 'blur(6px)' }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget && !mutation.isPending) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div className="w-full max-w-md max-h-[90dvh] overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-surface shadow-2xl">
         <header className="flex items-center justify-between px-5 py-3 border-b border-hairline">
@@ -587,7 +588,7 @@ function BulkUploadDialog({
     <div
       className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
       style={{ background: 'rgba(30,41,59,0.55)', backdropFilter: 'blur(6px)' }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div
         className="w-full max-w-lg max-h-[90dvh] rounded-2xl bg-surface overflow-hidden shadow-2xl flex flex-col sm:max-h-[88vh]"

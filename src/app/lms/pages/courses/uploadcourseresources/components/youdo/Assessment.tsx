@@ -41,6 +41,7 @@ import { groupKeyForExercise, type AssessmentGroup } from "@/apiServices/moduleA
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 // Brand palette. Keys are named `blue*` for historical reasons — this file
@@ -822,7 +823,7 @@ const SectionPickerModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }} onClick={onClose}>
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }} onClick={blinkOutside}>
       <div className="bg-white rounded-2xl w-full max-w-lg overflow-hidden" style={{ boxShadow: '0 20px 56px rgba(0,0,0,0.25)' }} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b" style={{ borderColor: T.border, background: T.blueLight }}>
           <div className="flex items-center gap-2">
@@ -908,7 +909,7 @@ const TypePickerModal: React.FC<{
   const progLimit = section?.progLimit || 0;
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }} onClick={onClose}>
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }} onClick={blinkOutside}>
       <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden" style={{ boxShadow: '0 20px 56px rgba(0,0,0,0.25)' }} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b" style={{ borderColor: T.border, background: 'rgba(139,92,246,0.10)' }}>
           <div className="flex items-center gap-2">

@@ -19,6 +19,7 @@
 // fades away while the mouse rests (`away`).
 import React, { Fragment, useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, Maximize, Minimize, Minus, Plus, X } from "lucide-react"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 const CSS = `
   .vb-wrap { container-type: inline-size; flex-shrink: 0; position: relative; z-index: 5; }
@@ -393,7 +394,7 @@ export function CloseConfirm({ name, where, onNo, onYes }: {
     return () => window.removeEventListener("keydown", onKey, true)
   }, [])
   return (
-    <div className="vb-cf-back" onClick={e => { if (e.target === e.currentTarget) act.current.onNo() }}>
+    <div className="vb-cf-back" onClick={blinkOutside}>
       <style>{CONFIRM_CSS}</style>
       <div ref={boxRef} className="vb-cf" role="alertdialog" aria-modal="true"
         aria-labelledby="vb-cf-title" aria-describedby="vb-cf-text">

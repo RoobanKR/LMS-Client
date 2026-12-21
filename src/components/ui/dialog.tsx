@@ -4,6 +4,7 @@ import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { XIcon } from "lucide-react"
 
+import { blinkBox } from "@/app/lms/shared/ui/useModalBlink"
 import { cn } from "@/lib/utils"
 
 function Dialog({
@@ -50,9 +51,15 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  dismissOnOutsideClick = false,
+  onPointerDownOutside,
+  onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  /** By default a click outside blinks the dialog instead of closing it, so a
+   *  stray click never throws away typing. Pass true for a search palette. */
+  dismissOnOutsideClick?: boolean
 }) {
   return (
     <DialogPortal data-slot="dialog-portal">
@@ -71,6 +78,17 @@ function DialogContent({
           runs under the browser chrome with no way to reach its buttons. */}
       <DialogPrimitive.Content
         data-slot="dialog-content"
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event)
+          if (dismissOnOutsideClick) return
+          event.preventDefault()
+          const outside = event.target as HTMLElement | null
+          if (outside?.dataset?.slot === "dialog-overlay") blinkBox(outside.nextElementSibling)
+        }}
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event)
+          if (!dismissOnOutsideClick) event.preventDefault()
+        }}
         className={cn(
           "bg-surface data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-modal grid grid-cols-[minmax(0,1fr)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border border-hairline p-6 shadow-xl duration-200 max-lg:w-[calc(100%-2rem)] max-lg:max-h-[calc(100dvh-2rem)] max-lg:overflow-y-auto",
           className

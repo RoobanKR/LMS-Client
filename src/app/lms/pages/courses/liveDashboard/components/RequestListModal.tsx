@@ -10,6 +10,7 @@ import React, { useEffect } from "react";
 import { ClipboardList, RefreshCw, X } from "lucide-react";
 import type { RetestRequestRecord } from "@/app/lms/pages/courses/coursesdetailedview/api/retest";
 import { RetestRequestsTable, type UnlockTarget } from "@/app/lms/pages/courses/manageUsers/RetestControls";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 interface RequestListModalProps {
   open: boolean;
@@ -40,7 +41,7 @@ export default function RequestListModal({
   return (
     <div
       className="fixed inset-0 z-[950] flex items-center justify-center bg-black/50 p-4"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div
         role="dialog"

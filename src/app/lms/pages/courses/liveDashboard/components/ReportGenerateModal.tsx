@@ -36,6 +36,7 @@ import {
 } from "../utils/reportDetails";
 import { findExercise } from "../utils/assessmentHeader";
 import { runDateOf, scheduleText } from "@/app/lms/pages/courses/courseReport/reportData";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 type StudentsMode = "all" | "selected";
@@ -833,7 +834,7 @@ export default function ReportGenerateModal(props: ReportGenerateModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Generate Report"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div
         className="relative flex w-full flex-col overflow-hidden rounded-xl bg-white shadow-2xl"

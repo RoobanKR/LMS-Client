@@ -19,6 +19,7 @@ import {
 import { userPermission } from '@/apiServices/tokenVerify';
 import { usePermissions } from '@/hooks/usePermissions';
 import { PERMISSION_IDS } from '@/components/permissions';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 const T = {
@@ -707,7 +708,7 @@ export default function CourseLogReportPage() {
       {/* ════════════════ PRINT / CUSTOM REPORT MODAL ════════════════ */}
       {showPrint && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-          onClick={() => setShowPrint(false)}>
+          onClick={blinkOutside}>
           <div onClick={e => e.stopPropagation()} style={{ width: '90vw', maxWidth: 1200, height: '88vh', background: '#fff', borderRadius: 14, boxShadow: '0 20px 60px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
             {/* Header */}

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { ChevronRight, Navigation } from "lucide-react";
 import type { HierarchyInfo } from "./Pagecreationmodal";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens ─────────────────────────────────────────────────────────────
 const T = {
@@ -141,7 +142,7 @@ export const BreadcrumbBar: React.FC<BreadcrumbBarProps> = ({ crumbs, onNavigate
         <div
           className="fixed inset-0 z-[200] flex items-center justify-center"
           style={{ background: "rgba(15,15,30,0.55)", backdropFilter: "blur(4px)" }}
-          onClick={() => setConfirm(null)}
+          onClick={blinkOutside}
         >
           <div
             className="flex flex-col gap-3.5 p-5 rounded-2xl"

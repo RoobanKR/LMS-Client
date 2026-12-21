@@ -14,6 +14,7 @@ import React, { useMemo, useState } from 'react';
 import { X, FileText, CheckSquare, Square, FlaskConical, EyeOff, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { SelectionQuota } from './mcq/QuestionBankSelector';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 const JKT: React.CSSProperties = {
   fontFamily: "'Poppins', -apple-system, BlinkMacSystemFont, sans-serif",
@@ -217,7 +218,7 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-[120]" style={{ background: 'rgba(26,26,46,0.45)', backdropFilter: 'blur(3px)' }} onClick={onClose} />
+      <div className="fixed inset-0 z-[120]" style={{ background: 'rgba(26,26,46,0.45)', backdropFilter: 'blur(3px)' }} onClick={blinkOutside} />
       <div className="fixed inset-0 z-[121] flex items-center justify-center p-3 sm:p-4" style={{ pointerEvents: 'none' }}>
         <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col"
           style={{ ...JKT, border: '1px solid #e4e4ed', maxHeight: '84dvh', pointerEvents: 'auto' }}>

@@ -18,6 +18,7 @@ import {
   modulesFor, asEditorExercise, saveSlideExercise, newQuestionId, plainTitle, questionTypeOf, placeName, placeWhere,
 } from "./slideExercises"
 import SlideExercisePopup from "./SlideExercisePopup"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 const ProgrammingQuestionForm = dynamic(() => import("../../../components/questionforms/ProgrammingQuestionForm"), { ssr: false })
 const FrontendQuestionForm = dynamic(() => import("../../../components/questionforms/FrontendQuestionForm"), { ssr: false })
@@ -158,7 +159,7 @@ export default function ManageSlideExercise({
       <div
         role="dialog" aria-modal="true" aria-label={`${place} exercise`}
         style={{ position: "fixed", inset: 0, zIndex: 9000, background: "rgba(23,24,27,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
-        onMouseDown={e => { if (e.target === e.currentTarget && !saving) onClose() }}
+        onMouseDown={blinkOutside}
       >
         <div style={{ width: "min(720px, 100%)", maxHeight: "90vh", display: "flex", flexDirection: "column", background: "#fff", borderRadius: 14, boxShadow: "0 24px 64px rgba(0,0,0,0.25)", overflow: "hidden", fontFamily: "inherit" }}>
           {/* Head */}

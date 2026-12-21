@@ -39,6 +39,7 @@ import {
   getScore,
   isMcqQuestion,
 } from './lib';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 interface QuestionDetailDrawerProps {
   question: Question | null;
@@ -558,7 +559,7 @@ export default function QuestionDetailDrawer({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18, ease: easeStandard }}
             className="fixed inset-0 z-popover flex items-center justify-center bg-ink-900/80 p-6"
-            onClick={() => setPreviewImage(null)}
+            onClick={blinkOutside}
           >
             <motion.div
               initial={{ scale: 0.96 }}

@@ -69,6 +69,9 @@ export interface Feedback {
   };
   isActive: boolean;
   isPublished: boolean;
+  // Saved with "Save & Next" but not finished: students don't get it until
+  // "Create Feedback".
+  isDraft?: boolean;
   startDate: string;
   endDate: string | null;
   // Extra submission window after endDate — students can still respond
@@ -77,10 +80,28 @@ export interface Feedback {
   gracePeriodDays?: number;
   isAnonymousAllowed: boolean;
   maxAttempts: number;
+  // "Feedback pending" reminders sent from Student Responses, per student.
+  studentReminders?: FeedbackReminder[];
   createdAt: string;
   updatedAt: string;
   createdBy: string;
   updatedBy: string;
+}
+
+export interface FeedbackReminder {
+  studentId: string;
+  lastAt: string;
+  count: number;
+}
+
+/** POST /remind/feedback/:id — what the server sent and skipped. */
+export interface RemindResult {
+  asked: number;
+  sent: number;
+  delivered: number;
+  skipped: { answered: number; notInBatch: number; justReminded: number };
+  /** The server's message, e.g. "Reminder sent to 3 students". */
+  text: string;
 }
 
 export interface CreateFeedbackPayload {
@@ -97,6 +118,7 @@ export interface CreateFeedbackPayload {
   questions: FeedbackQuestion[];
   ratingScale?: RatingConfig;
   isPublished?: boolean;
+  isDraft?: boolean;
   startDate?: string;
   endDate?: string;
   gracePeriodEndDate?: string;
@@ -119,6 +141,7 @@ export interface UpdateFeedbackPayload {
   ratingScale?: RatingConfig;
   isPublished?: boolean;
   isActive?: boolean;
+  isDraft?: boolean;
   startDate?: string;
   endDate?: string;
   gracePeriodEndDate?: string;

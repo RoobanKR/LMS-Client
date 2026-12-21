@@ -20,6 +20,7 @@ import { X, Plus, Database, Globe, FlaskConical, FileText, ChevronRight } from '
 import { D } from '../wizard/ui';
 import type { ExternalQuestionOrigin } from '@/app/lms/pages/external/assessment/api/externalAssessment';
 import type { SourceQuota } from './quota';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 export interface AddQuestionRoute {
   key: ExternalQuestionOrigin;
@@ -103,7 +104,7 @@ export default function AddQuestionPicker({
         transition={{ duration: 0.14 }}
         className="fixed inset-0 z-[1000] flex items-center justify-center p-3 sm:p-4"
         style={{ background: 'rgba(30,41,59,0.55)', backdropFilter: 'blur(5px)' }}
-        onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+        onMouseDown={blinkOutside}
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.97, y: 8 }}

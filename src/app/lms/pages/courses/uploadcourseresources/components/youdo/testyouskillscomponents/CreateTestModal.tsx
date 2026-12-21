@@ -23,6 +23,7 @@ import {
 
 import { youDoMcqApi, getEntityTypeFromNodeType } from '@/app/lms/pages/courses/api/testYourSkillsApi';
 import TestYourSkillsGenerateMCQAIQuestion,  { GeneratedQuestion } from './TestYourSkillsGenerateMCQAIQuestion';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── TOAST SYSTEM ───────────────────────────────────────────────────────────
 type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -761,7 +762,7 @@ const ImageUploadModal: React.FC<{
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.45)' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      onClick={blinkOutside}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4 overflow-hidden"
         style={{ border: '1px solid var(--lms-border)' }}>
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
@@ -2746,7 +2747,7 @@ if (block.type === 'paragraph') {
   };
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center p-3 bg-black/50 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[150] flex items-center justify-center p-3 bg-black/50 backdrop-blur-sm" onClick={blinkOutside}>
       <div className="flex flex-col overflow-hidden w-full sm:w-[96vw] max-w-[1500px] h-[96dvh] max-h-[96dvh] bg-white rounded-xl shadow-2xl border border-gray-200">
         <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2.5 flex-shrink-0 border-b border-gray-200 bg-white">
           <div className="flex items-center gap-3 min-w-0">
