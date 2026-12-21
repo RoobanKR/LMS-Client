@@ -9,9 +9,7 @@
  * double as status filters, a toolbar (search · trainers · columns ·
  * refresh · Report · Add Feedback), a selectable sortable table and a pager.
  *
- * Every per-form action the old nested table had is kept with the same
- * handlers — Manage Questions, View Responses and Report stay one click
- * away; View / Edit / Activate / Delete move into the row's kebab menu.
+ * Every per-form action is grouped in the row's kebab menu.
  * "Report" (or the bulk bar's "Print report") prints the selected forms, or
  * every form the filters leave when nothing is selected. */
 
@@ -47,19 +45,16 @@ const ICON_BUTTON_CLASS =
 const ACTION_ITEM_CLASS = 'min-h-9 gap-3 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer [&_svg]:size-4 [&_svg]:stroke-[1.6]';
 const MENU_CLASS = 'rounded-2xl border border-hairline bg-surface p-1.5 shadow-[0_12px_40px_-12px_rgba(15,23,42,0.25),0_2px_8px_rgba(15,23,42,0.06)]';
 // The inline action icons keep the old table's icons, titles and hover hues.
-const INLINE_ICON = 'p-1.5 rounded-lg text-subtle transition-colors';
-
-const DEFAULT_COLUMNS = ['num', 'title', 'trainer', 'questions', 'responses', 'rate', 'avg', 'status', 'created', 'actions'];
+const DEFAULT_COLUMNS = ['title', 'responses', 'status', 'created', 'actions'];
 const ALL_COLUMNS: Array<{ key: string; label: string; alwaysOn?: boolean }> = [
-  { key: 'num', label: '#', alwaysOn: true },
   { key: 'title', label: 'Feedback Title', alwaysOn: true },
   { key: 'trainer', label: 'Trainer' },
   { key: 'questions', label: 'Questions' },
-  { key: 'responses', label: 'Responses' },
+  { key: 'responses', label: 'Responses', alwaysOn: true },
   { key: 'rate', label: 'Response Rate' },
   { key: 'avg', label: 'Avg Rating' },
   { key: 'window', label: 'Feedback Window' },
-  { key: 'status', label: 'Status' },
+  { key: 'status', label: 'Status', alwaysOn: true },
   { key: 'created', label: 'Created' },
   { key: 'actions', label: 'Actions', alwaysOn: true },
 ];
@@ -187,14 +182,8 @@ export default function FeedbackBatchView({
 
   const columns: Column<Feedback>[] = [
     {
-      key: 'num', label: '#',
-      className: 'w-[4%] pl-4 pr-2 text-left text-xs text-faint tabular-nums align-middle whitespace-nowrap',
-      skeletonWidth: '20px',
-      render: (_f, i) => (currentPage - 1) * pageSize + i + 1,
-    },
-    {
       key: 'title', label: 'Feedback Title', sortKey: 'title',
-      className: 'w-[20%] px-3 text-left align-middle',
+      className: 'w-[36%] pl-5 pr-3 text-left align-middle',
       skeletonWidth: '80%',
       render: (f) => (
         <span className="block truncate font-medium text-heading" title={f.feedbackTitle || 'Untitled'}>
@@ -219,7 +208,7 @@ export default function FeedbackBatchView({
     },
     {
       key: 'responses', label: 'Responses', sortKey: 'responses',
-      className: 'w-[9%] px-3 text-left align-middle tabular-nums whitespace-nowrap',
+      className: 'w-[18%] px-3 text-left align-middle tabular-nums whitespace-nowrap',
       render: (f) => {
         const n = responsesOf(f);
         return (
@@ -252,7 +241,7 @@ export default function FeedbackBatchView({
     },
     {
       key: 'status', label: 'Status', sortKey: 'status',
-      className: 'w-[9%] px-3 text-left align-middle',
+      className: 'w-[16%] px-3 text-left align-middle',
       render: (f) => {
         const s = statusOf(f);
         return (
@@ -264,7 +253,7 @@ export default function FeedbackBatchView({
     },
     {
       key: 'created', label: 'Created', sortKey: 'created',
-      className: 'w-[9%] px-3 text-left align-middle whitespace-nowrap',
+      className: 'w-[17%] px-3 text-left align-middle whitespace-nowrap',
       render: (f) => (
         <span className="text-xs text-subtle">
           {f.createdAt ? format(new Date(f.createdAt), 'MMM d, yyyy') : 'N/A'}
@@ -273,7 +262,7 @@ export default function FeedbackBatchView({
     },
     {
       key: 'actions', label: 'Actions',
-      className: 'no-print w-[12%] pl-2 pr-3 text-right align-middle whitespace-nowrap',
+      className: 'no-print w-[13%] pl-2 pr-4 text-right align-middle whitespace-nowrap',
       skeletonWidth: '60px',
       render: (f) => {
         const toggling = togglingId === f._id;
@@ -281,33 +270,6 @@ export default function FeedbackBatchView({
           // The menu portals, but React still bubbles its clicks and keys
           // through here — keep them off the row.
           <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => actions.questions(f)}
-              className={`${INLINE_ICON} hover:text-indigo-600 hover:bg-indigo-50 dark:hover:text-indigo-400 dark:hover:bg-indigo-900/20`}
-              title="Manage Questions"
-              aria-label={`Manage questions of ${f.feedbackTitle || 'Untitled'}`}
-            >
-              <ListChecks className="size-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => actions.responses(f)}
-              className={`${INLINE_ICON} hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-900/20`}
-              title="View Responses"
-              aria-label={`View responses of ${f.feedbackTitle || 'Untitled'}`}
-            >
-              <MessageSquare className="size-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => actions.report(f)}
-              className={`${INLINE_ICON} hover:text-violet-600 hover:bg-violet-50 dark:hover:text-violet-400 dark:hover:bg-violet-900/20`}
-              title="Report"
-              aria-label={`Report of ${f.feedbackTitle || 'Untitled'}`}
-            >
-              <BarChart3 className="size-4" />
-            </button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button type="button" title="More actions" aria-label={`More actions for ${f.feedbackTitle || 'Untitled'}`} className={ICON_BUTTON_CLASS}>
@@ -315,6 +277,16 @@ export default function FeedbackBatchView({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" sideOffset={4} collisionPadding={8} className={`w-52 ${MENU_CLASS}`}>
+                <DropdownMenuItem onSelect={() => actions.questions(f)} className={ACTION_ITEM_CLASS}>
+                  <ListChecks /> Manage questions
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => actions.responses(f)} className={ACTION_ITEM_CLASS}>
+                  <MessageSquare /> View responses
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => actions.report(f)} className={ACTION_ITEM_CLASS}>
+                  <BarChart3 /> Report
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="mx-1 my-1.5" />
                 <DropdownMenuItem onSelect={() => actions.view(f)} className={ACTION_ITEM_CLASS}>
                   <Eye /> View details
                 </DropdownMenuItem>
@@ -484,9 +456,10 @@ export default function FeedbackBatchView({
             title={selected.length
               ? 'Print the selected forms — pick columns, preview, print or export'
               : 'Print the listed forms — pick columns, preview, print or export'}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border border-brand-300 bg-surface px-2.5 text-xs font-semibold text-brand-strong transition-colors hover:border-brand-400 hover:bg-brand-wash disabled:cursor-not-allowed disabled:border-hairline-strong disabled:text-faint"
+            aria-label={selected.length ? `Generate report for ${selected.length} selected forms` : 'Generate report for listed forms'}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-control border border-hairline-strong bg-surface text-subtle transition-colors hover:border-brand-300 hover:bg-brand-wash hover:text-brand-strong disabled:cursor-not-allowed disabled:text-faint"
           >
-            <Printer className="size-3.5" /> {selected.length ? `Report (${selected.length})` : 'Report'}
+            <Printer className="size-4" />
           </button>
           {onCreate && (
             <button
@@ -520,9 +493,11 @@ export default function FeedbackBatchView({
               <button
                 type="button"
                 onClick={report}
-                className="inline-flex h-7 items-center gap-1.5 rounded-full bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20"
+                title={`Print report for ${selected.length} selected forms`}
+                aria-label={`Print report for ${selected.length} selected forms`}
+                className="inline-flex size-7 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
               >
-                <Printer size={13} /> Print report
+                <Printer size={14} />
               </button>
             )}
             emptyTitle={hasActiveFilters ? 'No forms match these filters' : 'No feedback forms in this batch yet'}

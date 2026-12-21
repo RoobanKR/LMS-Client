@@ -1,7 +1,7 @@
 import { getToken } from "@/lib/session";
 // components/FeedbackStudentModal.tsx
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X, Send, CheckCircle, MessageSquare,
   ChevronLeft, ChevronRight,
@@ -137,8 +137,8 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
                 className={`w-11 h-11 rounded-full border text-[22px] leading-none flex items-center justify-center transition-all
                   ${
                     active
-                      ? 'bg-indigo-50 border-indigo-400 scale-110'
-                      : 'bg-white border-gray-200 hover:border-indigo-300 grayscale opacity-60 hover:grayscale-0 hover:opacity-100'
+                      ? 'bg-slate-50 border-slate-500 scale-110'
+                      : 'bg-white border-gray-200 hover:border-slate-400 grayscale opacity-60 hover:grayscale-0 hover:opacity-100'
                   }`}
               >
                 {pickEmoji(i)}
@@ -147,7 +147,7 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
           })}
         </div>
         {selectedLabel && (
-          <p className="text-2xs font-semibold text-indigo-600 mt-1.5">{selectedLabel}</p>
+          <p className="text-2xs font-semibold text-slate-700 mt-1.5">{selectedLabel}</p>
         )}
       </div>
     );
@@ -166,8 +166,8 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
               className={`w-9 h-9 rounded-md text-sm font-medium border transition-colors
                 ${
                   active
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-white text-gray-600 border-gray-200 hover:border-indigo-400 hover:text-indigo-600'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-gray-600 border-gray-200 hover:border-slate-400 hover:text-slate-900'
                 }`}
             >
               {val}
@@ -177,7 +177,7 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
       </div>
 
       {selectedLabel && (
-        <p className="text-2xs font-semibold text-indigo-600 mt-1.5">{selectedLabel}</p>
+        <p className="text-2xs font-semibold text-slate-700 mt-1.5">{selectedLabel}</p>
       )}
     </div>
   );
@@ -221,43 +221,30 @@ const TextInput: React.FC<TextInputProps> = ({ question, value, onAnswer }) => {
 
 interface QuestionCardProps {
   question: any;
-  index: number;
   answerData: AnswerData | undefined;
   onAnswer: (qText: string, value: any) => void;
 }
 
 const QuestionCard: React.FC<QuestionCardProps> = ({
   question,
-  index,
   answerData,
   onAnswer,
 }) => {
   const answer = answerData?.answer;
-  const isDone = answer !== undefined && answer !== '';
   const isRating = question.questionType === 'rating';
 
   return (
-    <div className="py-4 first:pt-0 last:pb-0">
+    <div className="py-5 first:pt-1 last:pb-1">
       <div className="flex items-start gap-3">
-        {/* Number badge */}
-        {/* Number badge — stays a number after answering; only the color
-            flips to show it's done. */}
-        <div
-          className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-2xs font-semibold transition-colors
-            ${isDone ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-500'}`}
-        >
-          {index + 1}
-        </div>
-
         <div className="flex-1 min-w-0">
           {/* Question header */}
           <div className="flex items-start justify-between gap-3">
-            <p className="text-sm font-medium text-gray-900 leading-snug">
+            <p className="text-base font-medium leading-relaxed text-gray-900">
               {question.questionText}
               {question.isRequired && <span className="text-red-500 ml-0.5">*</span>}
             </p>
             {!isRating && (
-              <span className="flex-shrink-0 inline-flex items-center gap-1 text-2xs font-medium px-1.5 py-0.5 rounded uppercase tracking-wide bg-sky-50 text-sky-700">
+              <span className="flex-shrink-0 inline-flex items-center gap-1 text-2xs font-medium px-1.5 py-0.5 rounded uppercase tracking-wide bg-gray-100 text-gray-600">
                 <Pencil className="w-3 h-3" />
                 Text
               </span>
@@ -332,16 +319,20 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     ? 'min-h-[100dvh] bg-white flex items-stretch justify-center'
     : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-5';
   const cardCls = isPage
-    ? 'bg-white w-full max-w-7xl h-[100dvh] flex flex-col overflow-hidden'
-    : 'bg-white rounded-xl w-full max-w-7xl h-[92dvh] max-h-[92dvh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden';
+    ? 'bg-white w-full max-w-3xl h-[100dvh] flex flex-col overflow-hidden'
+    : 'bg-white rounded-2xl w-full max-w-3xl h-[88dvh] max-h-[88dvh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden';
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerData>>({});
   const [overallReason, setOverall] = useState('');
-  const [mode] = useState<'overview' | 'step'>('step');
   const [isSubmitted, setSubmitted] = useState(false);
   const [isSubmitting, setSubmitting] = useState(false);
 
   const submitMutation = useSubmitStudentResponse();
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step]);
 
   useEffect(() => {
     if (isOpen && feedback) {
@@ -368,10 +359,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       answers[q.questionText]?.answer !== undefined &&
       answers[q.questionText]?.answer !== ''
   ).length;
-  const progressPct = totalRequired > 0 ? Math.round((answeredReq / totalRequired) * 100) : 0;
-  const allDone = progressPct === 100;
+  const allDone = answeredReq === totalRequired;
   const allowOverall = (feedback as any).allowOverallReason !== false;
-  const isLastStep = step === questions.length - 1;
+  const isLastStep = questions.length === 0 || step >= questions.length - 1;
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
@@ -463,15 +453,16 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   }
 
   // ── Main modal ──────────────────────────────────────────────────────────────
-  const visibleQuestions = mode === 'step' ? [questions[step]] : questions;
+  const currentQuestion = questions.length
+    ? questions[Math.min(Math.max(step, 0), questions.length - 1)]
+    : null;
+  const visibleQuestions = currentQuestion ? [currentQuestion] : [];
 
-  // Group visible questions by category, preserving each question's original
-  // index in the full questions list so numbering / step semantics stay intact.
-  const groupedVisible: { category: string | null; items: { q: any; idx: number }[] }[] = (() => {
-    const groups: { category: string | null; items: { q: any; idx: number }[] }[] = [];
+  // Show the current question under its optional category label.
+  const groupedVisible: { category: string | null; items: any[] }[] = (() => {
+    const groups: { category: string | null; items: any[] }[] = [];
     const map = new Map<string, number>();
-    visibleQuestions.forEach((q, i) => {
-      const realIdx = mode === 'step' ? step : i;
+    visibleQuestions.forEach((q) => {
       const cat = (q as any).category?.trim?.() || null;
       const key = cat || '__ungrouped__';
       let gIdx = map.get(key);
@@ -480,7 +471,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         map.set(key, gIdx);
         groups.push({ category: cat, items: [] });
       }
-      groups[gIdx].items.push({ q, idx: realIdx });
+      groups[gIdx].items.push(q);
     });
     return groups;
   })();
@@ -492,14 +483,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         <div className="flex-shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b border-gray-100">
           <div className="flex items-start justify-between gap-3">
             <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1">
-                <span className="text-xs font-medium text-gray-500">
+              <div className="flex items-center gap-2 mb-1.5">
+                <span className="text-xs font-semibold text-gray-600 tabular-nums">
                   Question {Math.min(step + 1, Math.max(questions.length, 1))} of {questions.length}
                 </span>
-                <span className="h-1 w-1 rounded-full bg-gray-300" aria-hidden="true" />
-                <span className="text-xs text-gray-500">{totalRequired - answeredReq} required remaining</span>
               </div>
-              <h2 className="text-md font-semibold text-gray-900 leading-tight tracking-tight truncate">
+              <h2 className="text-lg font-semibold text-gray-900 leading-tight tracking-tight truncate">
                 {(feedback as any).feedbackTitle}
               </h2>
               {(feedback as any).feedbackDescription && (
@@ -523,7 +512,14 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
           {/* Single, quiet question progress indicator */}
           <div className="mt-3">
-            <div className="h-1 bg-gray-100 rounded-full overflow-hidden">
+            <div
+              className="h-1 bg-gray-100 rounded-full overflow-hidden"
+              role="progressbar"
+              aria-label="Feedback question progress"
+              aria-valuemin={0}
+              aria-valuemax={questions.length || 1}
+              aria-valuenow={questions.length ? step + 1 : 0}
+            >
               <div
                 className="h-full bg-gray-800 rounded-full transition-all duration-300"
                 style={{ width: `${questions.length ? ((step + 1) / questions.length) * 100 : 0}%` }}
@@ -533,29 +529,25 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         </div>
 
         {/* ── Body ── */}
-        <div className={`flex-1 overflow-y-auto px-3 sm:px-6 py-2 bg-white ${thinScroll}`}>
+        <div ref={bodyRef} className={`flex-1 overflow-y-auto px-4 sm:px-8 py-5 bg-white ${thinScroll}`}>
           {groupedVisible.map((group, gIdx) => (
             <div
               key={(group.category ?? '__ungrouped__') + '-' + gIdx}
-              className={gIdx > 0 ? 'mt-4 pt-4 border-t border-gray-100' : ''}
+              className={`mx-auto w-full max-w-2xl ${gIdx > 0 ? 'mt-4 pt-4 border-t border-gray-100' : ''}`}
             >
               {group.category && (
                 <div className="flex items-center gap-2 px-1 pt-2 pb-1">
-                  <span className="text-2xs font-semibold uppercase tracking-[0.12em] text-indigo-700">
+                  <span className="text-2xs font-semibold uppercase tracking-[0.12em] text-gray-500">
                     {group.category}
                   </span>
-                  <span className="h-px flex-1 bg-gradient-to-r from-indigo-200 to-transparent" />
-                  <span className="text-2xs text-gray-400">
-                    {group.items.length} question{group.items.length !== 1 ? 's' : ''}
-                  </span>
+                  <span className="h-px flex-1 bg-gray-100" />
                 </div>
               )}
-              <div className="divide-y divide-gray-100">
-                {group.items.map(({ q, idx }) => (
+              <div>
+                {group.items.map((q) => (
                   <QuestionCard
                     key={q._id?.$oid || q.questionText}
                     question={q}
-                    index={idx}
                     answerData={answers[q.questionText]}
                     onAnswer={setAnswer}
                   />
@@ -565,85 +557,59 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           ))}
 
           {allowOverall && isLastStep && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
+            <div className="mx-auto mt-5 w-full max-w-2xl border-t border-gray-100 pt-4">
               <OverallSection feedback={feedback} value={overallReason} onChange={setOverall} />
             </div>
           )}
         </div>
 
-        {/* ── Footer — buttons centered, status pinned left ── */}
-        <div className="relative flex-shrink-0 px-3 sm:px-5 py-2.5 border-t border-gray-100 bg-gray-50 flex flex-wrap items-center justify-center gap-3">
-          {/* Status */}
-          <div className="absolute left-5 hidden sm:flex items-center gap-1.5 min-w-0 max-w-[38%]">
-            <span
-              className={`w-1.5 h-1.5 rounded-full flex-shrink-0 transition-colors ${
-                allDone ? 'bg-emerald-500' : 'bg-gray-300'
-              }`}
-            />
-            <span className="text-2xs text-gray-600 truncate">
-              {allDone
-                ? 'Ready to submit'
-                : `${totalRequired - answeredReq} required remaining`}
-            </span>
-          </div>
+        {/* ── Footer ── */}
+        <div className="flex-shrink-0 border-t border-gray-100 bg-gray-50 px-4 py-3 sm:px-6">
+          <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className={`h-2 w-2 flex-shrink-0 rounded-full ${allDone ? 'bg-emerald-500' : 'bg-gray-300'}`} />
+              <span className="truncate text-xs text-gray-600">
+                {allDone ? 'Ready to submit' : `${totalRequired - answeredReq} required remaining`}
+              </span>
+            </div>
 
-          {/* Controls — centered */}
-          <div className="flex items-center justify-center gap-1.5 flex-shrink-0">
-            {(
-              <>
+            <div className="ml-auto flex flex-shrink-0 items-center justify-end gap-2">
+              <button
+                onClick={() => setStep((s) => Math.max(0, s - 1))}
+                disabled={step === 0}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" /> Back
+              </button>
+              {!isLastStep ? (
                 <button
-                  onClick={() => setStep((s) => Math.max(0, s - 1))}
-                  disabled={step === 0}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 text-2xs font-medium rounded-md border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  onClick={() => setStep((s) => Math.min(questions.length - 1, s + 1))}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-slate-800"
                 >
-                  <ChevronLeft className="w-3 h-3" /> Back
+                  Next <ChevronRight className="h-4 w-4" />
                 </button>
-                {!isLastStep && (
-                  <button
-                    onClick={() => setStep((s) => Math.min(questions.length - 1, s + 1))}
-                    className="inline-flex items-center gap-1 h-7 px-2.5 text-2xs font-medium rounded-md border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-                  >
-                    Next <ChevronRight className="w-3 h-3" />
-                  </button>
-                )}
-              </>
-            )}
-
-            <button
-              onClick={handleSubmit}
-              disabled={isSubmitting || !allDone}
-              className={`inline-flex items-center gap-1.5 h-7 px-3.5 rounded-md text-2xs font-semibold transition-colors
-                ${allDone
-                  ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                  : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                }`}
-            >
-              {isSubmitting ? (
-                <>
-                  <svg className="animate-spin h-3 w-3" fill="none" viewBox="0 0 24 24">
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8v8H4z"
-                    />
-                  </svg>
-                  Sending…
-                </>
               ) : (
-                <>
-                  <Send className="w-3 h-3" />
-                  Submit
-                </>
+                <button
+                  onClick={handleSubmit}
+                  disabled={isSubmitting || !allDone}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition-colors ${
+                    allDone ? 'bg-slate-900 text-white hover:bg-slate-800' : 'cursor-not-allowed bg-gray-200 text-gray-400'
+                  }`}
+                >
+                  {isSubmitting ? (
+                    <>
+                      <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                      </svg>
+                      Sending…
+                    </>
+                  ) : (
+                    <><Send className="h-4 w-4" /> Submit feedback</>
+                  )}
+                </button>
               )}
-            </button>
+            </div>
           </div>
         </div>
       </div>

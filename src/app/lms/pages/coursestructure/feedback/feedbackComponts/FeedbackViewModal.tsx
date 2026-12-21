@@ -1,8 +1,7 @@
 // components/FeedbackViewModal.tsx
-// Admin-side preview of how a published feedback form will appear to students.
-// Visual language matches FeedbackStudentModal + the rest of the feedback
-// module: Poppins, indigo accent, flat questions with hairline dividers,
-// compact rating buttons, sticky header/footer, thin custom scrollbar.
+// Admin-side preview of the same one-question-at-a-time flow students use.
+// Keep this preview focused on one question and use the same restrained slate
+// controls so trainers can see the actual response experience.
 
 import React, { useState, useEffect } from 'react';
 import {
@@ -52,14 +51,11 @@ interface AnswerWithReason {
   reason: string;
 }
 
-type ViewMode = 'overview' | 'step';
-
 export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
   feedback,
   isOpen,
   onClose,
 }) => {
-  const [mode, setMode] = useState<ViewMode>('overview');
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerWithReason>>({});
   const [overallReason, setOverallReason] = useState('');
@@ -68,7 +64,6 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
   // Reset state on open/close.
   useEffect(() => {
     if (isOpen) {
-      setMode('overview');
       setCurrentStep(0);
       setAnswers({});
       setOverallReason('');
@@ -122,18 +117,19 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
       answers[q.questionText]?.answer !== undefined &&
       answers[q.questionText]?.answer !== ''
   ).length;
-  const progress = totalRequired > 0 ? Math.round((answeredRequired / totalRequired) * 100) : 0;
-  const allDone = progress === 100;
-  const isLastStep = currentStep === questions.length - 1;
+  const allDone = answeredRequired === totalRequired;
+  const isLastStep = questions.length === 0 || currentStep >= questions.length - 1;
 
-  // ── Group questions by category (admin can preview the grouping too) ─────
-  type Group = { category: string | null; items: { q: any; idx: number }[] };
-  const visibleQuestions = mode === 'step' ? [questions[currentStep]] : questions;
+  // ── Group the current question under its optional category label ─────────
+  type Group = { category: string | null; items: any[] };
+  const currentQuestion = questions.length
+    ? questions[Math.min(Math.max(currentStep, 0), questions.length - 1)]
+    : null;
+  const visibleQuestions = currentQuestion ? [currentQuestion] : [];
   const groups: Group[] = (() => {
     const out: Group[] = [];
     const map = new Map<string, number>();
-    visibleQuestions.forEach((q, i) => {
-      const realIdx = mode === 'step' ? currentStep : i;
+    visibleQuestions.forEach((q) => {
       const cat = (q as any).category?.trim?.() || null;
       const key = cat || '__ungrouped__';
       let g = map.get(key);
@@ -142,7 +138,7 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
         map.set(key, g);
         out.push({ category: cat, items: [] });
       }
-      out[g].items.push({ q, idx: realIdx });
+      out[g].items.push(q);
     });
     return out;
   })();
@@ -168,7 +164,7 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
     const selectedLabel =
       typeof selected === 'number' ? labels[selected - min] || '' : '';
     const labelStrip = selectedLabel && (
-      <p className="text-[11px] font-semibold text-indigo-600 mt-1.5">{selectedLabel}</p>
+      <p className="text-[11px] font-semibold text-slate-700 mt-1.5">{selectedLabel}</p>
     );
 
     if (style === 'star') {
@@ -221,8 +217,8 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
                   className={`w-11 h-11 rounded-full border text-[22px] leading-none flex items-center justify-center transition-all
                     ${
                       active
-                        ? 'bg-indigo-50 border-indigo-400 scale-110'
-                        : 'bg-white border-gray-200 hover:border-indigo-300 grayscale opacity-60 hover:grayscale-0 hover:opacity-100'
+                        ? 'bg-slate-50 border-slate-500 scale-110'
+                        : 'bg-white border-gray-200 hover:border-slate-400 grayscale opacity-60 hover:grayscale-0 hover:opacity-100'
                     }`}
                 >
                   {pickEmoji(i)}
@@ -247,8 +243,8 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
                 className={`w-9 h-9 rounded-md text-[13px] font-medium border transition-colors
                   ${
                     active
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-white text-gray-600 border-gray-200 hover:border-indigo-400 hover:text-indigo-600'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-gray-600 border-gray-200 hover:border-slate-400 hover:text-slate-900'
                   }`}
               >
                 {val}
@@ -290,23 +286,12 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
     );
   };
 
-  const QuestionRow = ({ question, index }: { question: any; index: number }) => {
-    const answerData = answers[question.questionText];
-    const answer = answerData?.answer;
-    const isDone = answer !== undefined && answer !== '';
+  const QuestionRow = ({ question }: { question: any }) => {
     const isRating = question.questionType === 'rating';
 
     return (
-      <div className="py-4 first:pt-0 last:pb-0">
+      <div className="py-5 first:pt-1 last:pb-1">
         <div className="flex items-start gap-3">
-          {/* Number badge — stays a number after answering; only the color
-              flips to show it's done (mirrors the student view). */}
-          <div
-            className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold transition-colors
-              ${isDone ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-500'}`}
-          >
-            {index + 1}
-          </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-3">
               <p className="text-[13px] font-medium text-gray-900 leading-snug">
@@ -314,7 +299,7 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
                 {question.isRequired && <span className="text-red-500 ml-0.5">*</span>}
               </p>
               {!isRating && (
-                <span className="flex-shrink-0 inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded uppercase tracking-wide bg-sky-50 text-sky-700">
+                <span className="flex-shrink-0 inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded uppercase tracking-wide bg-gray-100 text-gray-600">
                   <Pencil className="w-3 h-3" />
                   Text
                 </span>
@@ -331,7 +316,7 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
   const OverallSection = () => (
     <div className="py-4">
       <div className="flex items-center gap-2 mb-1">
-        <MessageSquare className="w-3.5 h-3.5 text-indigo-500" />
+      <MessageSquare className="w-3.5 h-3.5 text-gray-500" />
         <p className="text-[13px] font-medium text-gray-900">
           {(feedback as any).overallReasonLabel || 'Additional comments'}
           <span className="text-[11px] font-normal text-gray-400 ml-1.5">(optional)</span>
@@ -385,7 +370,7 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
       onClick={blinkOutside}
     >
       <div
-        className="bg-white rounded-xl w-full max-w-7xl h-[92dvh] max-h-[92dvh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden"
+        className="bg-white rounded-2xl w-full max-w-3xl h-[88dvh] max-h-[88dvh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -396,11 +381,11 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
                 <span className="inline-flex items-center text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded uppercase tracking-wide">
                   Preview
                 </span>
-                <span className="text-[11px] text-gray-400">
-                  {questions.length} question{questions.length !== 1 ? 's' : ''}
+                <span className="text-[11px] font-medium tabular-nums text-gray-500">
+                  Question {Math.min(currentStep + 1, Math.max(questions.length, 1))} of {questions.length}
                 </span>
               </div>
-              <h2 className="text-[15px] font-semibold text-gray-900 leading-tight tracking-tight truncate">
+              <h2 className="text-lg font-semibold text-gray-900 leading-tight tracking-tight truncate">
                 {feedback.feedbackTitle}
               </h2>
               {feedback.feedbackDescription && (
@@ -420,143 +405,84 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({
             </button>
           </div>
 
-          {/* Progress */}
+          {/* One quiet position indicator */}
           <div className="mt-3">
-            <div className="flex items-center justify-between text-[10px] mb-1">
-              <span className="text-gray-500 uppercase tracking-wide">
-                {answeredRequired}/{totalRequired} required
-              </span>
-              <span className="font-semibold text-indigo-600">{progress}%</span>
-            </div>
-            <div className="h-1 bg-gray-100 rounded-full overflow-hidden">
+            <div className="h-1 overflow-hidden rounded-full bg-gray-100">
               <div
-                className="h-full bg-indigo-600 rounded-full transition-all duration-500"
-                style={{ width: `${progress}%` }}
+                className="h-full rounded-full bg-gray-800 transition-all duration-300"
+                style={{ width: `${questions.length ? ((currentStep + 1) / questions.length) * 100 : 0}%` }}
               />
             </div>
-
-            {mode === 'step' && (
-              <div className="flex flex-wrap items-center gap-1 mt-2">
-                {questions.map((q, i) => {
-                  const done =
-                    answers[q.questionText]?.answer !== undefined &&
-                    answers[q.questionText]?.answer !== '';
-                  const active = i === currentStep;
-                  return (
-                    <button
-                      key={i}
-                      onClick={() => setCurrentStep(i)}
-                      className={`h-1 rounded-full transition-all duration-200 cursor-pointer
-                        ${
-                          active
-                            ? 'w-5 bg-indigo-600'
-                            : done
-                            ? 'w-2.5 bg-indigo-300'
-                            : 'w-2.5 bg-gray-200'
-                        }`}
-                      aria-label={`Question ${i + 1}`}
-                    />
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
 
         {/* Body */}
-        <div className={`flex-1 overflow-y-auto px-3 sm:px-6 py-2 bg-white ${thinScroll}`}>
+        <div className={`flex-1 overflow-y-auto px-4 sm:px-8 py-5 bg-white ${thinScroll}`}>
           {groups.map((group, gIdx) => (
             <div
               key={(group.category ?? '__ungrouped__') + '-' + gIdx}
-              className={gIdx > 0 ? 'mt-4 pt-4 border-t border-gray-100' : ''}
+              className={`mx-auto w-full max-w-2xl ${gIdx > 0 ? 'mt-4 pt-4 border-t border-gray-100' : ''}`}
             >
               {group.category && (
-                <div className="flex items-center gap-2 px-1 pt-2 pb-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-indigo-700">
+                <div className="flex items-center gap-2 px-1 pt-1 pb-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-gray-500">
                     {group.category}
                   </span>
-                  <span className="h-px flex-1 bg-gradient-to-r from-indigo-200 to-transparent" />
-                  <span className="text-[10px] text-gray-400">
-                    {group.items.length} question{group.items.length !== 1 ? 's' : ''}
-                  </span>
+                  <span className="h-px flex-1 bg-gray-100" />
                 </div>
               )}
-              <div className="divide-y divide-gray-100">
-                {group.items.map(({ q, idx }) => (
-                  <QuestionRow key={q._id?.$oid || q.questionText} question={q} index={idx} />
+              <div>
+                {group.items.map((q) => (
+                  <QuestionRow key={q._id?.$oid || q.questionText} question={q} />
                 ))}
               </div>
             </div>
           ))}
 
-          {allowOverallReason && (mode === 'overview' || (mode === 'step' && isLastStep)) && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
+          {allowOverallReason && isLastStep && (
+            <div className="mx-auto mt-5 w-full max-w-2xl border-t border-gray-100 pt-4">
               <OverallSection />
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="flex-shrink-0 px-3 sm:px-5 py-2.5 border-t border-gray-100 bg-gray-50 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className={`w-1.5 h-1.5 rounded-full flex-shrink-0 transition-colors ${
-                allDone ? 'bg-emerald-500' : 'bg-gray-300'
-              }`}
-            />
-            <span className="text-[11px] text-gray-600 truncate">
-              {allDone
-                ? 'Ready to submit'
-                : `${totalRequired - answeredRequired} required remaining`}
-            </span>
-          </div>
+        <div className="flex-shrink-0 border-t border-gray-100 bg-gray-50 px-4 py-3 sm:px-6">
+          <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className={`h-2 w-2 flex-shrink-0 rounded-full ${allDone ? 'bg-emerald-500' : 'bg-gray-300'}`} />
+              <span className="truncate text-xs text-gray-600">
+                {allDone ? 'Ready to submit' : `${totalRequired - answeredRequired} required remaining`}
+              </span>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
-            <button
-              onClick={() => {
-                setMode(mode === 'overview' ? 'step' : 'overview');
-                setCurrentStep(0);
-              }}
-              className="text-[11px] font-medium text-gray-600 hover:text-indigo-600 transition-colors h-7 px-2.5 rounded-md hover:bg-white border border-transparent hover:border-gray-200"
-            >
-              {mode === 'overview' ? 'Step-by-step' : 'Overview'}
-            </button>
-
-            {mode === 'step' && (
-              <>
+            <div className="ml-auto flex flex-shrink-0 items-center justify-end gap-2">
+              <button
+                onClick={() => setCurrentStep((s) => Math.max(0, s - 1))}
+                disabled={currentStep === 0}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" /> Back
+              </button>
+              {!isLastStep ? (
                 <button
-                  onClick={() => setCurrentStep((s) => Math.max(0, s - 1))}
-                  disabled={currentStep === 0}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-medium rounded-md border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  onClick={() => setCurrentStep((s) => Math.min(questions.length - 1, s + 1))}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-slate-800"
                 >
-                  <ChevronLeft className="w-3 h-3" /> Back
+                  Next <ChevronRight className="h-4 w-4" />
                 </button>
-                {!isLastStep && (
-                  <button
-                    onClick={() =>
-                      setCurrentStep((s) => Math.min(questions.length - 1, s + 1))
-                    }
-                    className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-medium rounded-md border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-                  >
-                    Next <ChevronRight className="w-3 h-3" />
-                  </button>
-                )}
-              </>
-            )}
-
-            <button
-              onClick={handleSubmit}
-              disabled={!allDone}
-              className={`inline-flex items-center gap-1.5 h-7 px-3.5 rounded-md text-[11px] font-semibold transition-colors
-                ${
-                  allDone
-                    ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                    : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                }`}
-            >
-              <Send className="w-3 h-3" />
-              Submit Feedback
-            </button>
+              ) : (
+                <button
+                  onClick={handleSubmit}
+                  disabled={!allDone}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition-colors ${
+                    allDone ? 'bg-slate-900 text-white hover:bg-slate-800' : 'cursor-not-allowed bg-gray-200 text-gray-400'
+                  }`}
+                >
+                  <Send className="h-4 w-4" /> Submit feedback
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
