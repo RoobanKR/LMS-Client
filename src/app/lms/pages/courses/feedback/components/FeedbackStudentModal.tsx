@@ -92,9 +92,11 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
 
   return (
     <div className="mt-2 sm:mt-3">
-      <p className="text-sm leading-relaxed text-slate-600 sm:text-[16px]">
-        Choose a rating from {min}{minLabel ? ` (${minLabel})` : ''} to {max}{maxLabel ? ` (${maxLabel})` : ''}.
-      </p>
+      {style === 'number' && (
+        <p className="text-sm leading-relaxed text-slate-600 sm:text-[16px]">
+          Choose a rating from {min}{minLabel ? ` (${minLabel})` : ''} to {max}{maxLabel ? ` (${maxLabel})` : ''}.
+        </p>
+      )}
       <div
         role="group"
         aria-label="Rating options"
