@@ -90,14 +90,14 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
   };
 
   return (
-    <div className="mt-3 sm:mt-4">
+    <div className="mt-2 sm:mt-3">
       <p className="text-sm leading-relaxed text-slate-600 sm:text-[16px]">
         Choose a rating from {min}{minLabel ? ` (${minLabel})` : ''} to {max}{maxLabel ? ` (${maxLabel})` : ''}.
       </p>
       <div
         role="group"
         aria-label="Rating options"
-        className="mt-5 flex flex-wrap gap-2 sm:mt-7 sm:gap-4"
+        className="mt-4 flex flex-wrap gap-2 sm:gap-4"
       >
         {values.map((val, i) => {
           const active = selectedAnswer === val;
@@ -110,7 +110,7 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
               onClick={() => selectRating(val)}
               aria-label={`Rate ${val} of ${max}${label ? `: ${label}` : ''}`}
               aria-pressed={active}
-              className={`group relative flex h-[clamp(2.75rem,13vw,4.5rem)] w-[clamp(2.75rem,13vw,4.5rem)] cursor-pointer items-center justify-center rounded-xl border font-semibold
+              className={`group relative flex size-[clamp(2.75rem,min(12vw,9vh),4.25rem)] cursor-pointer items-center justify-center rounded-xl border font-semibold
                 transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95 motion-reduce:transition-none
                 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-600
                 ${active
@@ -136,13 +136,13 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
         })}
       </div>
 
-      <div aria-live="polite" className="mt-5 min-h-[3.5rem] sm:mt-6">
+      <div aria-live="polite" className="mt-3 min-h-7 sm:mt-4">
         {hasSelection && (
-          <div key={selectedAnswer} className={styles.selectionFeedback}>
+          <div key={selectedAnswer} className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${styles.selectionFeedback}`}>
             {selectedLabel && (
-              <p className="text-base font-semibold text-violet-700 sm:text-[20px]">{selectedLabel}</p>
+              <p className="text-base font-semibold text-violet-700 sm:text-[18px]">{selectedLabel}</p>
             )}
-            <p className="mt-1 flex items-center gap-2 text-sm text-slate-600">
+            <p className="flex items-center gap-1.5 text-sm text-slate-600">
               <CheckCircle aria-hidden="true" className="h-4 w-4 text-violet-600" />
               Rating selected
             </p>
@@ -205,7 +205,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
 
   return (
     <section>
-      <h3 className="text-[clamp(1.15rem,2.5vw,1.5rem)] font-semibold leading-relaxed text-slate-900">
+      <h3 className="text-[clamp(1.15rem,2.5vw,1.5rem)] font-semibold leading-snug text-slate-900">
         {question.questionText}
         {question.isRequired && <span className="ml-1 text-red-600" aria-label="required">*</span>}
       </h3>
@@ -269,10 +269,10 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 }) => {
   const isPage = variant === 'page';
   const wrapperCls = isPage
-    ? 'h-[100dvh] overflow-hidden bg-[#f4f2f0] flex items-center justify-center px-3 py-3 sm:p-5'
+    ? 'h-dvh overflow-hidden bg-[#f4f2f0] flex items-center justify-center px-3 py-3 sm:p-4'
     : 'fixed inset-0 overflow-hidden bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
   const cardCls = `w-full max-w-[960px] min-h-0 rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 flex flex-col overflow-hidden
-    ${isPage ? 'h-full max-h-[680px]' : 'max-h-full'}`;
+    ${isPage ? 'h-full max-h-[740px]' : 'max-h-full'}`;
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerData>>({});
   const [overallReason, setOverall] = useState('');
@@ -313,7 +313,10 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   ).length;
   const allDone = answeredReq === totalRequired;
   const allowOverall = (feedback as any).allowOverallReason !== false;
-  const isLastStep = questions.length === 0 || step >= questions.length - 1;
+  // Optional comments get their own step so they cannot push a rating off screen.
+  const lastStepIndex = Math.max(0, questions.length - (allowOverall ? 0 : 1));
+  const isCommentsStep = allowOverall && step >= questions.length;
+  const isLastStep = step >= lastStepIndex;
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
@@ -377,7 +380,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       <div
         className={`${poppins.className} ${
           isPage
-            ? 'h-[100dvh] overflow-hidden bg-[#f4f2f0] flex items-center justify-center p-4'
+            ? 'h-dvh overflow-hidden bg-[#f4f2f0] flex items-center justify-center p-4'
             : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4'
         }`}
       >
@@ -403,21 +406,25 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   }
 
   // ── Main modal ──────────────────────────────────────────────────────────────
-  const currentQuestion = questions.length
-    ? questions[Math.min(Math.max(step, 0), questions.length - 1)]
-    : null;
+  const currentQuestion = isCommentsStep ? null : questions[step] ?? null;
   const currentAnswer = currentQuestion ? answers[currentQuestion.questionText]?.answer : undefined;
-  const canContinue = !currentQuestion?.isRequired || (currentAnswer !== undefined && currentAnswer !== '');
+  const hasCurrentAnswer = currentAnswer !== undefined && currentAnswer !== '';
+  const canContinue = !currentQuestion?.isRequired || hasCurrentAnswer;
+  const nextLabel = step === questions.length - 1 && allowOverall
+    ? 'Continue'
+    : !currentQuestion?.isRequired && !hasCurrentAnswer
+      ? 'Skip question'
+      : 'Next question';
   const category = currentQuestion?.category?.trim();
-  const navigationButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 sm:px-6 text-sm sm:text-[15px] font-semibold transition-[background-color,box-shadow,transform] duration-200 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-600 disabled:cursor-not-allowed disabled:opacity-50';
+  const navigationButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 sm:px-6 text-sm sm:text-[15px] font-semibold transition-[background-color,box-shadow,transform] duration-200 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-600 disabled:cursor-not-allowed disabled:opacity-50';
   const primaryButton = 'bg-[#172143] text-white shadow-sm hover:bg-[#25335a] hover:shadow-md disabled:hover:bg-[#172143] disabled:hover:shadow-sm';
 
   return (
     <div className={`${poppins.className} ${wrapperCls}`}>
       <div className={cardCls}>
         {/* Header */}
-        <header className="flex max-h-[45%] shrink-0 flex-col px-5 pt-[clamp(0.75rem,3vh,2rem)] sm:px-10">
-          <div className="flex min-h-0 items-start justify-between gap-4 border-b border-slate-200 pb-[clamp(0.75rem,2.4vh,1.75rem)]">
+        <header className="flex max-h-[45%] shrink-0 flex-col px-5 pt-[clamp(0.75rem,2.4vh,1.5rem)] sm:px-10">
+          <div className="flex min-h-0 items-start justify-between gap-4 border-b border-slate-200 pb-[clamp(0.5rem,1.8vh,1.25rem)]">
             <div className={`min-h-0 min-w-0 flex-1 self-stretch overflow-y-auto overscroll-contain ${thinScroll}`}>
               <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-violet-700">
                 Course feedback
@@ -447,9 +454,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           </div>
 
           {questions.length > 0 && (
-            <div className="shrink-0 border-b border-slate-200 py-[clamp(0.75rem,2.4vh,1.5rem)]">
-              <p className="mb-3 text-sm font-semibold tabular-nums text-slate-700 sm:text-[16px]">
-                Question {step + 1} of {questions.length}
+            <div className="shrink-0 border-b border-slate-200 py-[clamp(0.5rem,1.8vh,1.25rem)]">
+              <p className="mb-2 text-sm font-semibold tabular-nums text-slate-700 sm:text-[16px]">
+                {isCommentsStep ? 'All questions complete' : `Question ${step + 1} of ${questions.length}`}
               </p>
               <div
                 className="h-2.5 overflow-hidden rounded-full bg-slate-100"
@@ -457,11 +464,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 aria-label="Feedback question progress"
                 aria-valuemin={0}
                 aria-valuemax={questions.length}
-                aria-valuenow={step + 1}
+                aria-valuenow={Math.min(step + 1, questions.length)}
               >
                 <div
                   className="h-full rounded-full bg-emerald-500 transition-[width] duration-300 ease-out motion-reduce:transition-none"
-                  style={{ width: `${((step + 1) / questions.length) * 100}%` }}
+                  style={{ width: `${(Math.min(step + 1, questions.length) / questions.length) * 100}%` }}
                 />
               </div>
             </div>
@@ -469,7 +476,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         </header>
 
         {/* Current question */}
-        <div ref={bodyRef} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-[clamp(0.75rem,3vh,2rem)] sm:px-10 ${thinScroll}`}>
+        <div ref={bodyRef} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-[clamp(0.75rem,2vh,1.5rem)] sm:px-10 ${thinScroll}`}>
           {currentQuestion && (
             <div key={step} className={styles.questionEnter}>
               {category && (
@@ -485,15 +492,15 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
             </div>
           )}
 
-          {allowOverall && isLastStep && (
-            <div className={currentQuestion ? 'mt-5 border-t border-slate-200 pt-5' : ''}>
+          {isCommentsStep && (
+            <div key="comments" className={styles.questionEnter}>
               <OverallSection feedback={feedback} value={overallReason} onChange={setOverall} />
             </div>
           )}
         </div>
 
         {/* Navigation */}
-        <footer className="shrink-0 bg-white px-5 pb-[clamp(0.75rem,2.5vh,2rem)] sm:px-10">
+        <footer className="shrink-0 bg-white px-5 pb-[clamp(0.75rem,2vh,1.5rem)] sm:px-10">
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-[clamp(0.75rem,2vh,1.5rem)]">
             <button
               type="button"
@@ -506,11 +513,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
             {!isLastStep ? (
               <button
                 type="button"
-                onClick={() => setStep((s) => Math.min(questions.length - 1, s + 1))}
+                onClick={() => setStep((s) => Math.min(lastStepIndex, s + 1))}
                 disabled={!canContinue}
                 className={`group ml-auto ${navigationButton} ${primaryButton}`}
               >
-                {canContinue && !currentQuestion?.isRequired && (currentAnswer === undefined || currentAnswer === '') ? 'Skip question' : 'Next question'}
+                {nextLabel}
                 <ChevronRight className="h-5 w-5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
               </button>
             ) : (
