@@ -126,8 +126,8 @@ function GenerateReportContent() {
   const trainerLabel =
     rf.trainerSel === 'all'
       ? rf.trainerOptions.length > 1
-        ? `All trainers (${rf.trainerOptions.length})`
-        : activeFeedback?.trainerName || 'All trainers'
+        ? `All forms (${rf.trainerOptions.length})`
+        : activeFeedback?.trainerName || 'All forms'
       : rf.trainerOptions.find((o) => o.feedbackId === rf.trainerSel)?.trainerName || 'Trainer';
   const filtersText = filtersLine(
     [
@@ -233,7 +233,7 @@ function GenerateReportContent() {
               <>
                 Combined report —{' '}
                 <span className="text-gray-700 dark:text-gray-300 font-medium">
-                  {trainerOptions.length} trainers
+                  {trainerOptions.length} forms
                 </span>
               </>
             ) : (

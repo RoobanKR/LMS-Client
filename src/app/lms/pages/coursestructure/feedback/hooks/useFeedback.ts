@@ -205,6 +205,36 @@ export const useToggleFeedbackStatus = () => {
   });
 };
 
+// Remind students who haven't answered. The toast says what the server did,
+// skips included; the list refetch brings back who was reminded when.
+export const useRemindFeedbackStudents = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ feedbackId, studentIds }: { feedbackId: string; studentIds: string[] }) =>
+      feedbackService.remindStudents(feedbackId, studentIds),
+    onSuccess: (res, variables) => {
+      queryClient.invalidateQueries({ queryKey: feedbackKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: feedbackKeys.detail(variables.feedbackId) });
+      const n = (k: number, what: string) => (k ? `${k} ${what}` : '');
+      const notes = [
+        n(res.skipped.justReminded, 'reminded in the last 2 minutes'),
+        n(res.skipped.answered, 'already answered'),
+        n(res.skipped.notInBatch, 'not in this batch'),
+      ].filter(Boolean).join(', ');
+      if (res.sent > 0) {
+        toast.success(notes ? `${res.text}. Skipped: ${notes}.` : res.text || 'Reminder sent');
+      } else {
+        toast(notes ? `No reminder sent. Skipped: ${notes}.` : 'No reminder sent');
+      }
+    },
+    onError: (error: { response?: { data?: { message?: { value?: string }[] } }; message?: string }) => {
+      const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to send reminders';
+      toast.error(message);
+    },
+  });
+};
+
 // Submit student response mutation
 export const useSubmitStudentResponse = () => {
   const queryClient = useQueryClient();
