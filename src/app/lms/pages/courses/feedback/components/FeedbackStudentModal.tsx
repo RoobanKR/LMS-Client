@@ -5,13 +5,14 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X, Send, CheckCircle, MessageSquare,
   ChevronLeft, ChevronRight,
-  Star, Pencil,
+  Star,
 } from 'lucide-react';
 import { Poppins } from 'next/font/google';
 import { Feedback } from '@/app/lms/pages/coursestructure/feedback/types/feedback';
 import toast from 'react-hot-toast';
 import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
+import styles from './FeedbackStudentModal.module.css';
 
 // Strip HTML tags to count visible characters for the rich-text answer.
 const htmlTextLength = (html: string): number => {
@@ -71,114 +72,83 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
   const count = max - min + 1;
   const values = Array.from({ length: count }, (_, i) => min + i);
 
-  // The label stored for a value on the form's rating scale — shown only
-  // after the student picks, so the scale itself stays clean.
-  const labelFor = (val: any): string =>
-    typeof val === 'number' ? labels[val - min] || '' : '';
-  const selectedLabel = labelFor(selectedAnswer);
+  const [click, setClick] = useState(0);
+  const labelFor = (val: number): string => labels[val - min]?.trim() || '';
+  const hasSelection = typeof selectedAnswer === 'number' && values.includes(selectedAnswer);
+  const selectedLabel = hasSelection ? labelFor(selectedAnswer) : '';
+  const minLabel = labelFor(min);
+  const maxLabel = labelFor(max);
 
-  // ── Star style ─────────────────────────────────────────────────────────
-  if (style === 'star') {
-    return (
-      <div className="mt-2.5">
-        <div className="flex flex-wrap items-center gap-1">
-          {values.map((val) => {
-            const active = typeof selectedAnswer === 'number' && selectedAnswer >= val;
-            return (
-              <button
-                key={val}
-                onClick={() => onAnswer(question.questionText, val)}
-                aria-label={`Rate ${val} of ${max}`}
-                className="p-0.5 transition-transform hover:scale-110"
-              >
-                <Star
-                  className={`w-7 h-7 ${
-                    active
-                      ? 'text-amber-400 fill-amber-400'
-                      : 'text-gray-200 hover:text-amber-300'
-                  }`}
-                />
-              </button>
-            );
-          })}
-          {typeof selectedAnswer === 'number' && (
-            <span className="ml-2 text-2xs text-gray-500">
-              {selectedAnswer} / {max}
-              {selectedLabel && (
-                <span className="ml-1.5 font-semibold text-amber-600">{selectedLabel}</span>
-              )}
-            </span>
-          )}
-        </div>
-      </div>
-    );
-  }
+  const pickEmoji = (i: number) => {
+    if (count <= 1) return EMOJI_LADDER[EMOJI_LADDER.length - 1];
+    return EMOJI_LADDER[Math.round((i / (count - 1)) * (EMOJI_LADDER.length - 1))];
+  };
 
-  // ── Emoji style ────────────────────────────────────────────────────────
-  if (style === 'emoji') {
-    // Distribute the available emojis across the scale so the first emoji
-    // maps to `min` and the last to `max` regardless of how many steps.
-    const pickEmoji = (i: number) => {
-      if (count <= 1) return EMOJI_LADDER[EMOJI_LADDER.length - 1];
-      const t = i / (count - 1);
-      const idx = Math.round(t * (EMOJI_LADDER.length - 1));
-      return EMOJI_LADDER[idx];
-    };
-    return (
-      <div className="mt-2.5">
-        <div className="flex flex-wrap gap-2">
-          {values.map((val, i) => {
-            const active = selectedAnswer === val;
-            return (
-              <button
-                key={val}
-                onClick={() => onAnswer(question.questionText, val)}
-                aria-label={`Rate ${val} of ${max}`}
-                className={`w-11 h-11 rounded-full border text-[22px] leading-none flex items-center justify-center transition-all
-                  ${
-                    active
-                      ? 'bg-slate-50 border-slate-500 scale-110'
-                      : 'bg-white border-gray-200 hover:border-slate-400 grayscale opacity-60 hover:grayscale-0 hover:opacity-100'
-                  }`}
-              >
-                {pickEmoji(i)}
-              </button>
-            );
-          })}
-        </div>
-        {selectedLabel && (
-          <p className="text-2xs font-semibold text-slate-700 mt-1.5">{selectedLabel}</p>
-        )}
-      </div>
-    );
-  }
+  const selectRating = (value: number) => {
+    onAnswer(question.questionText, value);
+    setClick((previous) => previous + 1);
+  };
 
-  // ── Number style (default) ─────────────────────────────────────────────
   return (
-    <div className="mt-2.5">
-      <div className="flex flex-wrap gap-1.5">
-        {values.map((val) => {
+    <div className="mt-3 sm:mt-4">
+      <p className="text-sm leading-relaxed text-slate-600 sm:text-[16px]">
+        Choose a rating from {min}{minLabel ? ` (${minLabel})` : ''} to {max}{maxLabel ? ` (${maxLabel})` : ''}.
+      </p>
+      <div
+        role="group"
+        aria-label="Rating options"
+        className="mt-5 flex flex-wrap gap-2 sm:mt-7 sm:gap-4"
+      >
+        {values.map((val, i) => {
           const active = selectedAnswer === val;
+          const filledStar = style === 'star' && hasSelection && selectedAnswer >= val;
+          const label = labelFor(val);
           return (
             <button
               key={val}
-              onClick={() => onAnswer(question.questionText, val)}
-              className={`w-9 h-9 rounded-md text-sm font-medium border transition-colors
-                ${
-                  active
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-gray-600 border-gray-200 hover:border-slate-400 hover:text-slate-900'
+              type="button"
+              onClick={() => selectRating(val)}
+              aria-label={`Rate ${val} of ${max}${label ? `: ${label}` : ''}`}
+              aria-pressed={active}
+              className={`group relative flex h-[clamp(2.75rem,13vw,4.5rem)] w-[clamp(2.75rem,13vw,4.5rem)] cursor-pointer items-center justify-center rounded-xl border font-semibold
+                transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95 motion-reduce:transition-none
+                focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-600
+                ${active
+                  ? 'border-violet-600 bg-violet-600 text-white ring-4 ring-violet-200 shadow-sm'
+                  : 'border-slate-300 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50'
                 }`}
             >
-              {val}
+              {style === 'star' ? (
+                <Star
+                  aria-hidden="true"
+                  className={`h-6 w-6 sm:h-8 sm:w-8 ${active ? 'fill-white text-white' : filledStar ? 'fill-violet-500 text-violet-500' : 'text-slate-400 group-hover:text-violet-500'}`}
+                />
+              ) : style === 'emoji' ? (
+                <span aria-hidden="true" className="text-2xl leading-none sm:text-3xl">{pickEmoji(i)}</span>
+              ) : (
+                <span className="text-[22px] tabular-nums sm:text-[30px]">{val}</span>
+              )}
+              {active && click > 0 && (
+                <span key={click} aria-hidden="true" className={styles.ratingRipple} />
+              )}
             </button>
           );
         })}
       </div>
 
-      {selectedLabel && (
-        <p className="text-2xs font-semibold text-slate-700 mt-1.5">{selectedLabel}</p>
-      )}
+      <div aria-live="polite" className="mt-5 min-h-[3.5rem] sm:mt-6">
+        {hasSelection && (
+          <div key={selectedAnswer} className={styles.selectionFeedback}>
+            {selectedLabel && (
+              <p className="text-base font-semibold text-violet-700 sm:text-[20px]">{selectedLabel}</p>
+            )}
+            <p className="mt-1 flex items-center gap-2 text-sm text-slate-600">
+              <CheckCircle aria-hidden="true" className="h-4 w-4 text-violet-600" />
+              Rating selected
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
@@ -193,7 +163,7 @@ const TextInput: React.FC<TextInputProps> = ({ question, value, onAnswer }) => {
   const max = question.maxLength || 500;
   const textLen = htmlTextLength(value || '');
   return (
-    <div className="mt-2.5 feedback-tiptap">
+    <div className="mt-4 feedback-tiptap">
       <TipTapEditor
         value={value || ''}
         onChange={(html: string) => {
@@ -209,7 +179,7 @@ const TextInput: React.FC<TextInputProps> = ({ question, value, onAnswer }) => {
         editable={true}
       />
       <p
-        className={`text-2xs text-right mt-1 ${
+        className={`text-xs text-right mt-2 ${
           textLen > max * 0.9 ? 'text-amber-600' : 'text-gray-400'
         }`}
       >
@@ -234,32 +204,17 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
   const isRating = question.questionType === 'rating';
 
   return (
-    <div className="py-5 first:pt-1 last:pb-1">
-      <div className="flex items-start gap-3">
-        <div className="flex-1 min-w-0">
-          {/* Question header */}
-          <div className="flex items-start justify-between gap-3">
-            <p className="text-base font-medium leading-relaxed text-gray-900">
-              {question.questionText}
-              {question.isRequired && <span className="text-red-500 ml-0.5">*</span>}
-            </p>
-            {!isRating && (
-              <span className="flex-shrink-0 inline-flex items-center gap-1 text-2xs font-medium px-1.5 py-0.5 rounded uppercase tracking-wide bg-gray-100 text-gray-600">
-                <Pencil className="w-3 h-3" />
-                Text
-              </span>
-            )}
-          </div>
-
-          {/* Answer input */}
-          {isRating ? (
-            <RatingInput question={question} selectedAnswer={answer} onAnswer={onAnswer} />
-          ) : (
-            <TextInput question={question} value={answer || ''} onAnswer={onAnswer} />
-          )}
-        </div>
-      </div>
-    </div>
+    <section>
+      <h3 className="text-[clamp(1.15rem,2.5vw,1.5rem)] font-semibold leading-relaxed text-slate-900">
+        {question.questionText}
+        {question.isRequired && <span className="ml-1 text-red-600" aria-label="required">*</span>}
+      </h3>
+      {isRating ? (
+        <RatingInput question={question} selectedAnswer={answer} onAnswer={onAnswer} />
+      ) : (
+        <TextInput question={question} value={answer || ''} onAnswer={onAnswer} />
+      )}
+    </section>
   );
 };
 
@@ -270,15 +225,15 @@ interface OverallSectionProps {
 }
 
 const OverallSection: React.FC<OverallSectionProps> = ({ feedback, value, onChange }) => (
-  <div className="py-4">
+  <div className="py-2">
     <div className="flex items-center gap-2 mb-1">
-      <MessageSquare className="w-3.5 h-3.5 text-indigo-500" />
-      <p className="text-sm font-medium text-gray-900">
+      <MessageSquare className="h-4 w-4 text-slate-500" />
+      <p className="text-base font-semibold text-slate-900">
         {(feedback as any).overallReasonLabel || 'Additional comments'}
-        <span className="text-2xs font-normal text-gray-400 ml-1.5">(optional)</span>
+        <span className="ml-1.5 text-xs font-normal text-slate-500">(optional)</span>
       </p>
     </div>
-    <p className="text-2xs text-gray-500 mb-2 ml-5">
+    <p className="mb-3 text-sm leading-relaxed text-slate-600">
       Share any extra thoughts, suggestions, or feedback about this course.
     </p>
     <div className="feedback-tiptap">
@@ -295,7 +250,7 @@ const OverallSection: React.FC<OverallSectionProps> = ({ feedback, value, onChan
         editable={true}
       />
     </div>
-    <p className="text-2xs text-gray-400 text-right mt-1">
+    <p className="mt-2 text-right text-xs text-slate-500">
       {htmlTextLength(value)} characters
     </p>
   </div>
@@ -313,14 +268,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   variant = 'modal',
 }) => {
   const isPage = variant === 'page';
-  // Modal floats over the page; page variant is a plain white full page —
-  // no card, no backdrop.
   const wrapperCls = isPage
-    ? 'min-h-[100dvh] bg-white flex items-stretch justify-center'
-    : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-5';
-  const cardCls = isPage
-    ? 'bg-white w-full max-w-3xl h-[100dvh] flex flex-col overflow-hidden'
-    : 'bg-white rounded-2xl w-full max-w-3xl h-[88dvh] max-h-[88dvh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden';
+    ? 'min-h-[100dvh] bg-[#f4f2f0] flex items-center justify-center px-3 py-5 sm:p-8'
+    : 'fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
+  const cardCls = `w-full max-w-[960px] rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 flex flex-col overflow-hidden
+    ${isPage ? '' : 'max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)]'}`;
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerData>>({});
   const [overallReason, setOverall] = useState('');
@@ -331,7 +283,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    bodyRef.current?.scrollTo({ top: 0 });
   }, [step]);
 
   useEffect(() => {
@@ -425,24 +377,22 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       <div
         className={`${poppins.className} ${
           isPage
-            ? 'min-h-screen bg-white flex items-center justify-center p-4'
+            ? 'min-h-[100dvh] bg-[#f4f2f0] flex items-center justify-center p-4'
             : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4'
         }`}
       >
         <div
-          className={`bg-white px-8 py-10 text-center max-w-sm w-full ${
-            isPage ? '' : 'rounded-xl shadow-2xl border border-gray-200'
-          }`}
+          className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white px-8 py-10 text-center shadow-xl shadow-slate-900/10"
         >
           <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="w-6 h-6 text-emerald-600" />
           </div>
-          <h3 className="text-md font-semibold text-gray-900 mb-1.5">Feedback submitted</h3>
-          <p className="text-xs text-gray-500">
+          <h3 className="mb-2 text-xl font-semibold text-slate-900">Feedback submitted</h3>
+          <p className="text-sm leading-relaxed text-slate-600">
             Your responses have been recorded. Thank you for your feedback.
           </p>
           <div className="mt-5 h-1 bg-gray-100 rounded-full overflow-hidden">
-            <div className="h-full bg-emerald-500 rounded-full w-full animate-pulse" />
+            <div className="h-full bg-emerald-500 rounded-full w-full motion-safe:animate-pulse" />
           </div>
           <p className="text-2xs text-gray-400 mt-2 uppercase tracking-wide">
             Closing automatically…
@@ -456,162 +406,135 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const currentQuestion = questions.length
     ? questions[Math.min(Math.max(step, 0), questions.length - 1)]
     : null;
-  const visibleQuestions = currentQuestion ? [currentQuestion] : [];
-
-  // Show the current question under its optional category label.
-  const groupedVisible: { category: string | null; items: any[] }[] = (() => {
-    const groups: { category: string | null; items: any[] }[] = [];
-    const map = new Map<string, number>();
-    visibleQuestions.forEach((q) => {
-      const cat = (q as any).category?.trim?.() || null;
-      const key = cat || '__ungrouped__';
-      let gIdx = map.get(key);
-      if (gIdx === undefined) {
-        gIdx = groups.length;
-        map.set(key, gIdx);
-        groups.push({ category: cat, items: [] });
-      }
-      groups[gIdx].items.push(q);
-    });
-    return groups;
-  })();
+  const currentAnswer = currentQuestion ? answers[currentQuestion.questionText]?.answer : undefined;
+  const canContinue = !currentQuestion?.isRequired || (currentAnswer !== undefined && currentAnswer !== '');
+  const category = currentQuestion?.category?.trim();
+  const navigationButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 sm:px-6 text-sm sm:text-[15px] font-semibold transition-[background-color,box-shadow,transform] duration-200 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-600 disabled:cursor-not-allowed disabled:opacity-50';
+  const primaryButton = 'bg-[#172143] text-white shadow-sm hover:bg-[#25335a] hover:shadow-md disabled:hover:bg-[#172143] disabled:hover:shadow-sm';
 
   return (
     <div className={`${poppins.className} ${wrapperCls}`}>
       <div className={cardCls}>
-        {/* ── Header ── */}
-        <div className="flex-shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b border-gray-100">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1.5">
-                <span className="text-xs font-semibold text-gray-600 tabular-nums">
-                  Question {Math.min(step + 1, Math.max(questions.length, 1))} of {questions.length}
-                </span>
-              </div>
-              <h2 className="text-lg font-semibold text-gray-900 leading-tight tracking-tight truncate">
-                {(feedback as any).feedbackTitle}
+        {/* Header */}
+        <header className="shrink-0 px-5 pt-6 sm:px-10 sm:pt-9">
+          <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-5 sm:pb-7">
+            <div className="min-w-0 flex-1">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-violet-700">
+                Course feedback
+              </p>
+              <h2 className="break-words text-[24px] font-semibold leading-tight tracking-tight text-slate-950 sm:text-[32px]">
+                {feedback.feedbackTitle}
               </h2>
-              {(feedback as any).feedbackDescription && (
+              {feedback.feedbackDescription ? (
                 <div
-                  className="text-2xs text-gray-500 mt-0.5 line-clamp-1 [&_p]:inline"
-                  // Description is rich text (TipTap HTML)
-                  dangerouslySetInnerHTML={{ __html: (feedback as any).feedbackDescription }}
+                  className="mt-2 break-words text-sm leading-relaxed text-slate-600 sm:text-[16px]"
+                  dangerouslySetInnerHTML={{ __html: feedback.feedbackDescription }}
                 />
+              ) : (
+                <p className="mt-2 text-sm text-slate-600 sm:text-base">
+                  Your feedback helps us improve the course.
+                </p>
               )}
             </div>
-            {!isPage && (
-              <button
-                onClick={onClose}
-                aria-label="Close"
-                className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors flex-shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close feedback"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-600"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
 
-          {/* Single, quiet question progress indicator */}
-          <div className="mt-3">
-            <div
-              className="h-1 bg-gray-100 rounded-full overflow-hidden"
-              role="progressbar"
-              aria-label="Feedback question progress"
-              aria-valuemin={0}
-              aria-valuemax={questions.length || 1}
-              aria-valuenow={questions.length ? step + 1 : 0}
-            >
+          {questions.length > 0 && (
+            <div className="border-b border-slate-200 py-5 sm:py-6">
+              <p className="mb-3 text-sm font-semibold tabular-nums text-slate-700 sm:text-[16px]">
+                Question {step + 1} of {questions.length}
+              </p>
               <div
-                className="h-full bg-gray-800 rounded-full transition-all duration-300"
-                style={{ width: `${questions.length ? ((step + 1) / questions.length) * 100 : 0}%` }}
+                className="h-2.5 overflow-hidden rounded-full bg-slate-100"
+                role="progressbar"
+                aria-label="Feedback question progress"
+                aria-valuemin={0}
+                aria-valuemax={questions.length}
+                aria-valuenow={step + 1}
+              >
+                <div
+                  className="h-full rounded-full bg-emerald-500 transition-[width] duration-300 ease-out motion-reduce:transition-none"
+                  style={{ width: `${((step + 1) / questions.length) * 100}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </header>
+
+        {/* Current question */}
+        <div ref={bodyRef} className={`min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8 ${thinScroll}`}>
+          {currentQuestion && (
+            <div key={step} className={styles.questionEnter}>
+              {category && (
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  {category}
+                </p>
+              )}
+              <QuestionCard
+                question={currentQuestion}
+                answerData={answers[currentQuestion.questionText]}
+                onAnswer={setAnswer}
               />
             </div>
-          </div>
-        </div>
-
-        {/* ── Body ── */}
-        <div ref={bodyRef} className={`flex-1 overflow-y-auto px-4 sm:px-8 py-5 bg-white ${thinScroll}`}>
-          {groupedVisible.map((group, gIdx) => (
-            <div
-              key={(group.category ?? '__ungrouped__') + '-' + gIdx}
-              className={`mx-auto w-full max-w-2xl ${gIdx > 0 ? 'mt-4 pt-4 border-t border-gray-100' : ''}`}
-            >
-              {group.category && (
-                <div className="flex items-center gap-2 px-1 pt-2 pb-1">
-                  <span className="text-2xs font-semibold uppercase tracking-[0.12em] text-gray-500">
-                    {group.category}
-                  </span>
-                  <span className="h-px flex-1 bg-gray-100" />
-                </div>
-              )}
-              <div>
-                {group.items.map((q) => (
-                  <QuestionCard
-                    key={q._id?.$oid || q.questionText}
-                    question={q}
-                    answerData={answers[q.questionText]}
-                    onAnswer={setAnswer}
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
+          )}
 
           {allowOverall && isLastStep && (
-            <div className="mx-auto mt-5 w-full max-w-2xl border-t border-gray-100 pt-4">
+            <div className={currentQuestion ? 'mt-5 border-t border-slate-200 pt-5' : ''}>
               <OverallSection feedback={feedback} value={overallReason} onChange={setOverall} />
             </div>
           )}
         </div>
 
-        {/* ── Footer ── */}
-        <div className="flex-shrink-0 border-t border-gray-100 bg-gray-50 px-4 py-3 sm:px-6">
-          <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className={`h-2 w-2 flex-shrink-0 rounded-full ${allDone ? 'bg-emerald-500' : 'bg-gray-300'}`} />
-              <span className="truncate text-xs text-gray-600">
-                {allDone ? 'Ready to submit' : `${totalRequired - answeredReq} required remaining`}
-              </span>
-            </div>
-
-            <div className="ml-auto flex flex-shrink-0 items-center justify-end gap-2">
+        {/* Navigation */}
+        <footer className="shrink-0 px-5 pb-6 sm:px-10 sm:pb-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5 sm:pt-6">
+            <button
+              type="button"
+              onClick={() => setStep((s) => Math.max(0, s - 1))}
+              disabled={step === 0 || isSubmitting}
+              className={`${navigationButton} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
+            >
+              <ChevronLeft className="h-4 w-4" /> Back
+            </button>
+            {!isLastStep ? (
               <button
-                onClick={() => setStep((s) => Math.max(0, s - 1))}
-                disabled={step === 0}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+                type="button"
+                onClick={() => setStep((s) => Math.min(questions.length - 1, s + 1))}
+                disabled={!canContinue}
+                className={`group ml-auto ${navigationButton} ${primaryButton}`}
               >
-                <ChevronLeft className="h-4 w-4" /> Back
+                {canContinue && !currentQuestion?.isRequired && (currentAnswer === undefined || currentAnswer === '') ? 'Skip question' : 'Next question'}
+                <ChevronRight className="h-5 w-5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
               </button>
-              {!isLastStep ? (
-                <button
-                  onClick={() => setStep((s) => Math.min(questions.length - 1, s + 1))}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-slate-800"
-                >
-                  Next <ChevronRight className="h-4 w-4" />
-                </button>
-              ) : (
-                <button
-                  onClick={handleSubmit}
-                  disabled={isSubmitting || !allDone}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition-colors ${
-                    allDone ? 'bg-slate-900 text-white hover:bg-slate-800' : 'cursor-not-allowed bg-gray-200 text-gray-400'
-                  }`}
-                >
-                  {isSubmitting ? (
-                    <>
-                      <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                      </svg>
-                      Sending…
-                    </>
-                  ) : (
-                    <><Send className="h-4 w-4" /> Submit feedback</>
-                  )}
-                </button>
-              )}
-            </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={isSubmitting || !allDone}
+                className={`ml-auto ${navigationButton} ${primaryButton}`}
+              >
+                {isSubmitting ? (
+                  <>
+                    <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                    </svg>
+                    Sending…
+                  </>
+                ) : (
+                  <><Send className="h-4 w-4" /> Submit feedback</>
+                )}
+              </button>
+            )}
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );

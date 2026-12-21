@@ -1,0 +1,49 @@
+.ratingRipple {
+  position: absolute;
+  inset: -4px;
+  border: 2px solid #a78bfa;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: rating-ripple 420ms ease-out both;
+}
+
+.selectionFeedback {
+  animation: feedback-enter 180ms ease-out both;
+}
+
+.questionEnter {
+  animation: feedback-enter 220ms ease-out both;
+}
+
+@keyframes rating-ripple {
+  from {
+    opacity: 0.85;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes feedback-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ratingRipple {
+    display: none;
+  }
+
+  .selectionFeedback,
+  .questionEnter {
+    animation: none;
+  }
+}
