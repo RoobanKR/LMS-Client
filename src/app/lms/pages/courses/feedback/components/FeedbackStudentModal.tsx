@@ -360,12 +360,14 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 }) => {
   const isPage = variant === 'page';
   // Modal floats over the page; page variant is a plain white full page —
-  // no card, no backdrop.
+  // no card, no backdrop. Full height with `h-dvh`, not `h-[100dvh]`: the app
+  // is zoomed to 95% (globals.css), and only the kit's viewport utilities undo
+  // that, so a raw 100dvh stopped short and left a strip under the footer.
   const wrapperCls = isPage
-    ? 'min-h-[100dvh] bg-white flex items-stretch justify-center'
+    ? 'min-h-dvh bg-white flex items-stretch justify-center'
     : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-5';
   const cardCls = isPage
-    ? 'bg-white w-full max-w-7xl h-[100dvh] flex flex-col overflow-hidden'
+    ? 'bg-white w-full max-w-7xl h-dvh flex flex-col overflow-hidden'
     : 'bg-white rounded-xl w-full max-w-7xl h-[92dvh] max-h-[92dvh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden';
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerData>>({});
