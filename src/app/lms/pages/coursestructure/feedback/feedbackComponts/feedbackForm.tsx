@@ -6,9 +6,10 @@
 // "General" first, plus one tab per category ("Add Category" asks a name and
 // opens a new tab). A card is just the question text + required; a
 // per-question rating type appears only when Step 1's feedback type is
-// Custom. "Save & Next" stores what is filled on every step and every category
-// tab; a new form stays a draft, unseen by students, until "Create Feedback".
-// Edit reopens the same two steps pre-filled.
+// Custom. Step 1's "Save" stores the configuration and stays on Step 1 (a new
+// form as a draft, unseen by students, until "Create Feedback"); "Next" only
+// moves on. The last step saves the form AND its questions together; edit
+// reopens the same two steps pre-filled.
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
@@ -20,6 +21,7 @@ import {
   Check,
   ListChecks,
   Settings2,
+  Save,
 } from 'lucide-react';
 import { Feedback, FeedbackQuestion, QuestionType, RatingStyle } from '../types/feedback';
 import { useCourseRosterQuery } from '@/queries/courseRoster';
@@ -541,13 +543,13 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
   const updateMutation = useUpdateFeedback({ silent: true });
 
   const isEditing = !!feedback;
-  // The stored form: the one being edited, or the draft "Save & Next" created.
+  // The stored form: the one being edited, or the draft Step 1's "Save" created.
   const [draftId, setDraftId] = useState<string | null>(null);
   const formId = feedback?._id || draftId;
   // Students don't have it yet: a new form, or one saved half way.
   const unfinished = !feedback || !!feedback.isDraft;
   // Which button is saving, and whether this visit has saved anything.
-  const [saving, setSaving] = useState<'next' | 'finish' | null>(null);
+  const [saving, setSaving] = useState<'save' | 'finish' | null>(null);
   const [savedOnce, setSavedOnce] = useState(false);
   const savingRef = useRef(false);
 
@@ -751,9 +753,8 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       : undefined;
 
   // ── Step 2 validation — the question cards ─────────────────────────────────
-  // Only finishing needs a question: a tab left empty must not block the next.
-  const validateQuestions = (finish: boolean): boolean => {
-    if (finish && filledDrafts.length === 0) {
+  const validateQuestions = (): boolean => {
+    if (filledDrafts.length === 0) {
       toast.error('Add at least one question');
       return false;
     }
@@ -833,7 +834,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     if (filledDrafts.length > 0 && !untypedDraft) payload.questions = composeQuestions();
 
     savingRef.current = true;
-    setSaving(finish ? 'finish' : 'next');
+    setSaving(finish ? 'finish' : 'save');
     try {
       if (formId) {
         if (finish && unfinished) payload.isDraft = false;
@@ -863,40 +864,30 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     }
   };
 
-  // The category tab after the open one; undefined on the last tab.
-  const questionTabs = ['', ...existingCategories];
-  const openTab = questionTabs.indexOf(activeCategory);
-  const nextTab = openTab >= 0 ? questionTabs[openTab + 1] : undefined;
-
-  // Step 1 → Step 2: only when the configuration is complete and stored.
-  const handleNext = async () => {
-    if (validateConfig() && (await save(false))) setStep(2);
+  // Step 1 → Step 2 once the configuration is complete. Moving on stores
+  // nothing: "Save" does that, and the last step saves everything.
+  const handleNext = () => {
+    if (validateConfig()) setStep(2);
   };
 
-  // Config may have been edited via Back — re-check before saving.
-  const step2Ready = (finish: boolean): boolean => {
-    if (!validateConfig()) {
-      setStep(1);
-      return false;
-    }
-    return validateQuestions(finish);
-  };
-
-  // Step 2, one category tab → the next.
-  const handleSaveTab = async () => {
-    if (nextTab === undefined || !step2Ready(false)) return;
-    if (await save(false)) setActiveCategory(nextTab);
+  // Step 1's "Save": stores the configuration and stays on Step 1.
+  const handleSaveConfig = async () => {
+    if (validateConfig()) await save(false);
   };
 
   const handleFinish = async () => {
-    if (step2Ready(true) && (await save(true))) onSuccess?.();
+    // Config may have been edited via Back — re-check before saving.
+    if (!validateConfig()) {
+      setStep(1);
+      return;
+    }
+    if (validateQuestions() && (await save(true))) onSuccess?.();
   };
 
-  // Enter in a field does what the main button does.
+  // Enter in a field: Next on Step 1, finish on Step 2.
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (step === 1) handleNext();
-    else if (nextTab !== undefined) handleSaveTab();
     else handleFinish();
   };
 
@@ -1806,52 +1797,52 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             </button>
           )}
           {step === 1 ? (
-            // key + preventDefault: this button sits where the submit button
+            // key + preventDefault: these buttons sit where the submit button
             // renders on step 2 — without them React reuses the DOM node,
             // the click's default action fires on the morphed submit button
             // and the form saves & closes immediately.
-            <button
-              key="wizard-next"
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNext();
-              }}
-              disabled={!!saving}
-              className={primaryBtnCls}
-            >
-              {saving === 'next' ? 'Saving…' : 'Save & Next'}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          ) : (
             <>
-              {/* Main button: the next category tab, or — on the last tab —
-                  finish. Finishing early stays possible from any tab. */}
               <button
-                key="wizard-finish"
-                type={nextTab === undefined ? 'submit' : 'button'}
-                onClick={nextTab === undefined ? undefined : handleFinish}
+                key="wizard-save"
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSaveConfig();
+                }}
                 disabled={!!saving}
-                className={
-                  nextTab === undefined
-                    ? primaryBtnCls
-                    : 'inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed'
-                }
+                title="Save this page"
+                className="inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {saving === 'finish' && (
+                {saving === 'save' ? (
                   <span className="h-3 w-3 rounded-full border-2 border-current border-t-transparent animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
                 )}
-                {unfinished
-                  ? saving === 'finish' ? 'Creating…' : 'Create Feedback'
-                  : saving === 'finish' ? 'Updating…' : 'Update Feedback'}
+                {saving === 'save' ? 'Saving…' : 'Save'}
               </button>
-              {nextTab !== undefined && (
-                <button key="wizard-save-tab" type="submit" disabled={!!saving} className={primaryBtnCls}>
-                  {saving === 'next' ? 'Saving…' : 'Save & Next'}
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <button
+                key="wizard-next"
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNext();
+                }}
+                disabled={!!saving}
+                className={primaryBtnCls}
+              >
+                Next
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </>
+          ) : (
+            <button key="wizard-finish" type="submit" disabled={!!saving} className={primaryBtnCls}>
+              {saving === 'finish' && (
+                <span className="h-3 w-3 rounded-full border-2 border-white border-t-transparent animate-spin" />
+              )}
+              {unfinished
+                ? saving === 'finish' ? 'Creating…' : 'Create Feedback'
+                : saving === 'finish' ? 'Updating…' : 'Update Feedback'}
+            </button>
           )}
         </div>
       </div>

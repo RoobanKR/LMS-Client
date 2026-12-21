@@ -32,7 +32,7 @@ export const FORM_STATUS_META: Record<FormStatusKey, { label: string; tone: Stat
   inactive: { label: 'Inactive', tone: 'neutral' },
 };
 
-/** The status shown for a form. One saved half way ("Save & Next") counts as
+/** The status shown for a form. One saved half way (Step 1 "Save") counts as
  *  a draft but says so: unlike a scheduled form, it will not open by itself. */
 export const statusOf = (fb: Feedback): { label: string; tone: StatusPillTone } =>
   fb.isDraft && fb.isActive ? { label: 'Unfinished', tone: 'warn' } : FORM_STATUS_META[formStatus(fb)];

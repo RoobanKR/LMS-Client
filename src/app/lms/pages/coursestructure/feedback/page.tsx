@@ -79,7 +79,7 @@ function FeedbackPageContent() {
 
   // Feedback forms already created for this course — used to show the new
   // form's sequence number (e.g. "Feedback #4" when 3 already exist). Counted
-  // when the form opens: "Save & Next" adds it to the list half way.
+  // when the form opens: Step 1's "Save" adds it to the list half way.
   const { data: courseFeedbacks } = useGetAllFeedback(courseId || undefined);
   const [newFormNumber, setNewFormNumber] = useState(1);
   const feedbackNumber = (() => {

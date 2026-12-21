@@ -69,7 +69,7 @@ export interface Feedback {
   };
   isActive: boolean;
   isPublished: boolean;
-  // Saved with "Save & Next" but not finished: students don't get it until
+  // Saved from Step 1 but not finished: students don't get it until
   // "Create Feedback".
   isDraft?: boolean;
   startDate: string;
