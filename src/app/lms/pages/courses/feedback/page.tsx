@@ -3,16 +3,19 @@
 // Dedicated student feedback route — opened in a new tab from the course
 // list's Feedback button (no modal on the list anymore). Loads the course's
 // published & active feedback form and shows it; closing returns to the
-// course list (or closes the tab it was opened into).
+// feedback list (or closes the tab it was opened into).
 'use client';
 
-import React, { Suspense, useEffect, useMemo } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { Poppins } from 'next/font/google';
 import { FeedbackStudentModal } from './components/FeedbackStudentModal';
-import { useGetAllFeedback } from '../../coursestructure/feedback/hooks/useFeedback';
+import { feedbackKeys, useGetAllFeedback } from '../../coursestructure/feedback/hooks/useFeedback';
+import { useQueryClient } from '@tanstack/react-query';
 import { Loading } from '@/components/loading-ui/loading';
+import { getCurrentUserIdFromAuth } from '@/apiServices/studentcoursepage';
+import { feedbackIdOf, hasStudentSubmitted, readFeedbackSubmission } from '../../feedback/components/submissionStatus';
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -42,14 +45,34 @@ function StudentFeedbackContent() {
   // the course's open form (?courseId only).
   const feedbackId = searchParams.get('feedbackId') || '';
 
-  const { data: feedbacks, isLoading } = useGetAllFeedback(courseId || undefined);
+  const { data: feedbacks, isLoading, isFetching, isFetchedAfterMount, isError } = useGetAllFeedback(courseId || undefined, { fresh: true });
+  const [studentId, setStudentId] = useState<string | null>(null);
+  const [verifiedCourseId, setVerifiedCourseId] = useState<string | null>(null);
+  const [remoteSubmittedId, setRemoteSubmittedId] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  useEffect(() => { setStudentId(getCurrentUserIdFromAuth() || ''); }, []);
+  useEffect(() => {
+    if (isFetchedAfterMount && !isFetching && !isError) setVerifiedCourseId(courseId);
+  }, [courseId, isFetchedAfterMount, isFetching, isError]);
+  useEffect(() => {
+    const onSubmission = (event: StorageEvent) => {
+      const notice = readFeedbackSubmission(event);
+      if (!notice || notice.studentId !== studentId || notice.courseId !== courseId) return;
+      setRemoteSubmittedId(notice.feedbackId);
+      queryClient.invalidateQueries({ queryKey: feedbackKeys.list(courseId) });
+    };
+    window.addEventListener('storage', onSubmission);
+    return () => window.removeEventListener('storage', onSubmission);
+  }, [studentId, courseId, queryClient]);
 
   // The form students answer — the named one, else the course's published &
   // active feedback.
   const feedback = useMemo(() => {
     if (!Array.isArray(feedbacks)) return null;
     const live = feedbacks.filter((fb) => fb.isPublished && fb.isActive);
-    return (feedbackId && live.find((fb) => String(fb._id) === feedbackId)) || live[0] || null;
+    return feedbackId
+      ? live.find((fb) => feedbackIdOf(fb._id) === feedbackId) || null
+      : live[0] || null;
   }, [feedbacks, feedbackId]);
 
   // Browser tab shows which feedback form this is.
@@ -59,20 +82,21 @@ function StudentFeedbackContent() {
     }
   }, [feedback]);
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     // Opened in its own tab (window.open from the course list or the
     // Feedback list) — close it. `window.opener` is null for a tab opened
     // with noopener, so try closing first rather than checking it; a tab the
     // browser will not let a script close (a typed URL, a pasted link) is
-    // still open a moment later, and goes to the course list instead.
+    // still open a moment later, and goes to the feedback list instead.
     if (typeof window === 'undefined') return;
     window.close();
     setTimeout(() => {
-      if (!window.closed) router.push('/lms/pages/courses');
+      if (!window.closed) router.replace('/lms/pages/feedback');
     }, 300);
-  };
+  }, [router]);
 
-  if (isLoading) {
+  const statusVerified = verifiedCourseId === courseId;
+  if (studentId === null || (courseId && (isLoading || (!statusVerified && !isError)))) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <Loading size="size-8" />
@@ -80,7 +104,7 @@ function StudentFeedbackContent() {
     );
   }
 
-  if (!courseId || !feedback) {
+  if (!courseId || !feedback || (!statusVerified && isError)) {
     return (
       <div className={`${poppins.className} min-h-screen flex items-center justify-center bg-gray-50 p-4`}>
         <div className="bg-white rounded-xl px-8 py-10 text-center max-w-sm w-full shadow-lg border border-gray-200">
@@ -91,16 +115,18 @@ function StudentFeedbackContent() {
             No feedback available
           </h3>
           <p className="text-[12px] text-gray-500">
-            {courseId
-              ? 'There is no active feedback form for this course right now.'
-              : 'No course was selected — open feedback from the course list.'}
+            {isError
+              ? 'Could not check the feedback status. Please return to the feedback list and try again.'
+              : courseId
+                ? 'There is no active feedback form for this course right now.'
+                : 'No course was selected. Open a form from the feedback list.'}
           </p>
           <button
             onClick={handleClose}
             className="mt-5 inline-flex items-center gap-1.5 h-8 px-3.5 text-[12px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to courses
+            Back to feedback
           </button>
         </div>
       </div>
@@ -113,6 +139,7 @@ function StudentFeedbackContent() {
       isOpen={true}
       onClose={handleClose}
       courseId={courseId}
+      alreadySubmitted={hasStudentSubmitted(feedback, studentId) || remoteSubmittedId === feedbackIdOf(feedback._id)}
       variant="page"
     />
   );

@@ -1,9 +1,10 @@
 // hooks/useFeedback.ts
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { CreateFeedbackPayload, UpdateFeedbackPayload, ToggleStatusPayload } from '../types/feedback';
+import { CreateFeedbackPayload, UpdateFeedbackPayload, ToggleStatusPayload, Feedback } from '../types/feedback';
 import toast from 'react-hot-toast';
 import { feedbackService } from '@/app/lms/pages/coursestructure/feedback/api/feedbackService';
+import { feedbackIdOf, hasStudentSubmitted, notifyFeedbackSubmitted } from '../../../feedback/components/submissionStatus';
 
 // Query Keys
 export const feedbackKeys = {
@@ -26,7 +27,7 @@ const getToken = (): string | null => {
 };
 
 // Get all feedback
-export const useGetAllFeedback = (courseId?: string) => {
+export const useGetAllFeedback = (courseId?: string, { fresh = false } = {}) => {
   return useQuery({
     queryKey: feedbackKeys.list(courseId),
     queryFn: () => {
@@ -36,7 +37,8 @@ export const useGetAllFeedback = (courseId?: string) => {
       }
       return feedbackService.getAllFeedback(courseId, token);
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: fresh ? 0 : 5 * 60 * 1000,
+    ...(fresh ? { enabled: !!courseId, refetchOnMount: 'always' as const, refetchOnWindowFocus: true } : {}),
     retry: 1,
     onError: (error: any) => {
       console.error('Error fetching feedback:', error);
@@ -240,19 +242,35 @@ export const useSubmitStudentResponse = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ feedbackId, data }: { feedbackId: string; data: { answers: any[]; overallReason?: string } }) => {
+    mutationFn: ({ feedbackId, data }: { feedbackId: string; courseId: string; data: { answers: any[]; overallReason?: string } }) => {
       const token = getToken();
       if (!token) {
         throw new Error('Authentication required. Please login again.');
       }
       return feedbackService.submitStudentResponse(feedbackId, data, token);
     },
-    onSuccess: () => {
+    onSuccess: (response, { feedbackId, courseId }) => {
+      // The POST returns the saved response. Update this tab immediately and
+      // notify any other open feedback list to refresh its own cache.
+      const studentId = feedbackIdOf(response?.studentId);
+      if (studentId) {
+        queryClient.setQueryData<Feedback[]>(feedbackKeys.list(courseId), (forms) =>
+          forms?.map((form) =>
+            feedbackIdOf(form._id) === feedbackId && !hasStudentSubmitted(form, studentId)
+              ? { ...form, studentResponses: [...(form.studentResponses || []), response] }
+              : form,
+          ),
+        );
+        notifyFeedbackSubmitted(feedbackId, courseId, studentId);
+      }
       queryClient.invalidateQueries({ queryKey: feedbackKeys.all });
       toast.success('Feedback submitted successfully!');
     },
-    onError: (error: any) => {
+    onError: (error: any, { courseId }) => {
       const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to submit feedback';
+      if (typeof message === 'string' && message.toLowerCase().includes('already submitted')) {
+        queryClient.invalidateQueries({ queryKey: feedbackKeys.list(courseId) });
+      }
       toast.error(message);
     },
   });

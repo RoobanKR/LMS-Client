@@ -7,7 +7,7 @@
 //   /lms/pages/courses/feedback?courseId=<id>
 // in a NEW TAB (matches how the course-list Feedback button already works)
 // so the list stays open behind the form. Once the student has already
-// submitted a response for a form, the action flips to a green "Done" chip.
+// submitted a response for a form, the action flips to a green "Submitted" chip.
 //
 // The LISTING is a mirror of User Management (/lms/pages/usermanagement):
 // same slim heading, same compact search + Filter toolbar, same inline filter
@@ -138,7 +138,7 @@ function StudentFeedbackList() {
         }
     };
 
-    const statusLabel = selectedStatus === "pending" ? "Pending" : "Done";
+    const statusLabel = selectedStatus === "pending" ? "Pending" : "Submitted";
     const activeFilterCount = selectedStatus === "all" ? 0 : 1;
     const hasActiveFilters = activeFilterCount > 0 || !!searchTerm.trim();
     const clearAllFilters = () => { setSelectedStatus("all"); setSearchTerm(""); };
@@ -153,20 +153,15 @@ function StudentFeedbackList() {
         window.open(url, "_blank", "noopener,noreferrer");
     };
 
-    // Row action — the Done chip and the Give feedback button, both opening
-    // the same route (the form shows the student's own answers once they have
-    // submitted, so "Done" stays useful as a review link).
+    // Submitted forms are a status, so students cannot open another attempt.
     const renderActions = (r: FeedbackRow) =>
         r.submitted ? (
-            <button
-                type="button"
-                onClick={() => openInNewTab(r.courseId, r.id)}
-                title="You've already submitted this feedback — click to review"
-                className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-control border border-success-500/20 bg-success-50 text-xs font-semibold text-success-700 hover:bg-success-50/70 transition-colors duration-150"
+            <span
+                className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-control border border-success-500/20 bg-success-50 text-xs font-semibold text-success-700"
             >
                 <CheckCircle2 size={13} strokeWidth={2.2} />
-                Done
-            </button>
+                Submitted
+            </span>
         ) : (
             <button
                 type="button"
@@ -227,7 +222,7 @@ function StudentFeedbackList() {
                     <span className="h-3 w-px bg-hairline-strong" aria-hidden />
                     <span>Pending <b className="font-semibold text-warn-700">{pending}</b></span>
                     <span className="h-3 w-px bg-hairline-strong" aria-hidden />
-                    <span>Done <b className="font-semibold text-success-700">{done}</b></span>
+                    <span>Submitted <b className="font-semibold text-success-700">{done}</b></span>
                 </div>
             </div>
 
@@ -322,7 +317,7 @@ function StudentFeedbackList() {
                                 >
                                     <option value="all">All feedback</option>
                                     <option value="pending">Pending — not submitted yet</option>
-                                    <option value="done">Done — already submitted</option>
+                                    <option value="done">Submitted</option>
                                 </select>
                             </div>
                         </div>

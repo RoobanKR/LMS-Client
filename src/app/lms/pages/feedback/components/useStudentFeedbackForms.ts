@@ -13,7 +13,7 @@
 // forms were missing here while its card still showed Feedback.)
 
 import { useEffect, useMemo, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useCoursesListQuery } from "@/queries/courses";
 import { isBlockedEnrollment } from "@/lib/api/courses";
 import { getCurrentUserIdFromAuth } from "@/apiServices/studentcoursepage";
@@ -22,6 +22,7 @@ import { feedbackKeys } from "../../coursestructure/feedback/hooks/useFeedback";
 import { trainerNamesOf } from "../../coursestructure/feedback/feedbackComponts/feedbackListModel";
 import type { Feedback } from "../../coursestructure/feedback/types/feedback";
 import type { FeedbackRow } from "./types";
+import { feedbackIdOf, hasStudentSubmitted, readFeedbackSubmission } from "./submissionStatus";
 
 const FIVE_MIN = 5 * 60 * 1000;
 
@@ -35,9 +36,23 @@ export function useStudentFeedbackForms({ enabled = true }: { enabled?: boolean 
     // server render and both pages share one course-list cache entry.
     // null = not read yet; "" = no signed-in user.
     const [userId, setUserId] = useState<string | null>(null);
+    const [recentSubmissions, setRecentSubmissions] = useState<Set<string>>(() => new Set());
+    const queryClient = useQueryClient();
     useEffect(() => {
         if (enabled) setUserId(getCurrentUserIdFromAuth() || "");
     }, [enabled]);
+
+    useEffect(() => {
+        if (!enabled || !userId) return;
+        const onSubmission = (event: StorageEvent) => {
+            const notice = readFeedbackSubmission(event);
+            if (!notice || notice.studentId !== userId) return;
+            setRecentSubmissions((previous) => new Set([...previous, `${userId}:${notice.feedbackId}`]));
+            queryClient.invalidateQueries({ queryKey: feedbackKeys.list(notice.courseId) });
+        };
+        window.addEventListener("storage", onSubmission);
+        return () => window.removeEventListener("storage", onSubmission);
+    }, [enabled, userId, queryClient]);
 
     const coursesQuery = useCoursesListQuery(enabled && userId ? userId : null);
     const courses = useMemo(
@@ -54,6 +69,8 @@ export function useStudentFeedbackForms({ enabled = true }: { enabled?: boolean 
             queryFn: () => feedbackService.getAllFeedback(course._id, tokenOf()),
             enabled: !!tokenOf(),
             staleTime: FIVE_MIN,
+            refetchOnMount: "always" as const,
+            refetchOnWindowFocus: "always" as const,
             retry: 1,
         })),
     });
@@ -65,28 +82,27 @@ export function useStudentFeedbackForms({ enabled = true }: { enabled?: boolean 
         courses.forEach((course, i) => {
             const list = (formQueries[i]?.data || []) as Feedback[];
             for (const fb of list) {
-                const id = String(fb?._id || "");
+                const id = feedbackIdOf(fb?._id);
                 if (!id || seen.has(id) || !fb.isPublished || !fb.isActive) continue;
                 seen.add(id);
-                const responses = Array.isArray(fb.studentResponses) ? fb.studentResponses : [];
                 out.push({
                     id,
                     title: String(fb.feedbackTitle || "Feedback"),
                     course: course.courseName || "—",
-                    courseId: String(fb.courseId || course._id),
+                    courseId: feedbackIdOf(fb.courseId) || course._id,
                     trainer: trainerNamesOf(fb).join(", ") || "Course-level",
                     batch: [fb.phase, fb.batchName].filter(Boolean).join(" · ") || "—",
                     startISO: String(fb.startDate || ""),
                     endISO: String(fb.endDate || ""),
                     active: !!fb.isActive,
-                    submitted: !!userId && responses.some((r) => String(r?.studentId || "") === userId),
+                    submitted: hasStudentSubmitted(fb, userId) || recentSubmissions.has(`${userId}:${id}`),
                 });
             }
         });
         return out;
         // formQueries is a new array every render; formsStamp tracks its data.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [courses, formsStamp, userId]);
+    }, [courses, formsStamp, userId, recentSubmissions]);
 
     const formsLoading = formQueries.some((q) => q.isLoading);
     return {

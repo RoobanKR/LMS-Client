@@ -3,7 +3,7 @@ import { getToken } from "@/lib/session";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  X, Send, CheckCircle, MessageSquare,
+  Send, CheckCircle, MessageSquare,
   ChevronLeft, ChevronRight,
   Star,
 } from 'lucide-react';
@@ -34,6 +34,7 @@ interface FeedbackStudentModalProps {
   isOpen: boolean;
   onClose: () => void;
   courseId: string;
+  alreadySubmitted?: boolean;
   // 'modal' (default) floats over the current page with a backdrop;
   // 'page' renders as a normal full page for the dedicated feedback route.
   variant?: 'modal' | 'page';
@@ -265,6 +266,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   isOpen,
   onClose,
   courseId,
+  alreadySubmitted = false,
   variant = 'modal',
 }) => {
   const isPage = variant === 'page';
@@ -281,19 +283,26 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
   const submitMutation = useSubmitStudentResponse();
   const bodyRef = useRef<HTMLDivElement>(null);
+  const feedbackId = feedback?._id;
 
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
   }, [step]);
 
   useEffect(() => {
-    if (isOpen && feedback) {
+    if (isOpen && feedbackId) {
       setStep(0);
       setAnswers({});
       setOverall('');
       setSubmitted(false);
     }
-  }, [isOpen, feedback]);
+  }, [isOpen, feedbackId]);
+
+  useEffect(() => {
+    if (!isSubmitted) return;
+    const timer = window.setTimeout(onClose, 1800);
+    return () => window.clearTimeout(timer);
+  }, [isSubmitted, onClose]);
 
   const setAnswer = useCallback(
     (qText: string, value: any) =>
@@ -319,7 +328,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const isLastStep = step >= lastStepIndex;
 
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || isSubmitted || alreadySubmitted) return;
 
     const missing = questions.filter(
       (q) =>
@@ -342,7 +351,8 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     setSubmitting(true);
     try {
       await submitMutation.mutateAsync({
-        feedbackId: (feedback as any)._id,
+        feedbackId: feedback._id,
+        courseId,
         data: {
           answers: Object.entries(answers).map(([questionText, d]) => ({
             questionText,
@@ -353,21 +363,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         },
       });
       setSubmitted(true);
-      toast.success('Feedback submitted.');
-      setTimeout(() => {
-        setSubmitted(false);
-        onClose();
-      }, 3000);
     } catch (err: any) {
-      if (err?.response?.status === 401) {
-        toast.error('Session expired. Please login again.');
+      if (err?.response?.status === 401 || err?.message === 'Session expired. Please login again.') {
         setTimeout(() => {
           window.location.href = '/login';
         }, 2000);
-      } else {
-        toast.error(
-          err?.response?.data?.message?.[0]?.value || 'Failed to submit. Please try again.'
-        );
       }
     } finally {
       setSubmitting(false);
@@ -375,7 +375,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   };
 
   // ── Success screen ──────────────────────────────────────────────────────────
-  if (isSubmitted) {
+  if (isSubmitted || alreadySubmitted) {
     return (
       <div
         className={`${poppins.className} ${
@@ -394,12 +394,17 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           <p className="text-sm leading-relaxed text-slate-600">
             Your responses have been recorded. Thank you for your feedback.
           </p>
-          <div className="mt-5 h-1 bg-gray-100 rounded-full overflow-hidden">
-            <div className="h-full bg-emerald-500 rounded-full w-full motion-safe:animate-pulse" />
-          </div>
-          <p className="text-2xs text-gray-400 mt-2 uppercase tracking-wide">
-            Closing automatically…
-          </p>
+          {isSubmitted ? (
+            <p className="mt-5 text-xs text-slate-500">Returning to feedback…</p>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-5 rounded-lg bg-[#172143] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#25335a]"
+            >
+              Back to feedback
+            </button>
+          )}
         </div>
       </div>
     );
@@ -443,14 +448,6 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close feedback"
-              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-600"
-            >
-              <X className="h-5 w-5" />
-            </button>
           </div>
 
           {questions.length > 0 && (
