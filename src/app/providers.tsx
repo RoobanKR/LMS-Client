@@ -219,8 +219,10 @@ const POC_COMPANION_ROUTES: Record<string, string[]> = {
 // sit outside the LMS auth gate — a redirect to /login would strand exactly
 // the person the link was sent to.
 // /set-password checks the login token itself (first-login password step).
+// /poll is a live poll's vote page, opened from the QR code on the trainer's
+// screen by anyone in the room (lms/.../components/livePoll.tsx).
 const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/', '/set-password']
-const PUBLIC_ROUTE_PREFIXES = ['/assessment']
+const PUBLIC_ROUTE_PREFIXES = ['/assessment', '/poll']
 
 // `/dev/*` holds the component layout harnesses (see src/app/dev/*), which
 // mount a single component with mock props so its layout can be inspected at
@@ -719,6 +721,7 @@ function AuthWrapper({ children }: { children: ReactNode }) {
     !isSuperAdminRoute &&
     !isDevHarnessPath(pathname) &&
     !['/login', '/login', '/register', '/forgot-password', '/', '/set-password'].includes(pathname) &&
+    !(pathname === '/poll' || pathname.startsWith('/poll/')) &&
     !isAuthenticated
   ) {
     return <ClientWorkspaceSkeleton showTabs={false} />

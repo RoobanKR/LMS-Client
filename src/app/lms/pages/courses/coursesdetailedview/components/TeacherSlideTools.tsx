@@ -8,7 +8,7 @@
 //   • Blinking corner badges when the slide has MCQs or an exercise — a click
 //     opens the same editor as the menu.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { HelpCircle, Plus, Pencil, Code2, Zap } from "lucide-react"
+import { HelpCircle, Plus, Pencil, Code2, Zap, BarChart3 } from "lucide-react"
 
 export const TEACHER_TOOLS_CSS = `
   @keyframes tst-blink {
@@ -33,6 +33,7 @@ export const TEACHER_TOOLS_CSS = `
   }
   .tst-badge-mcq { background: linear-gradient(135deg,#F97316,#EA580C); animation: tst-blink 1.4s ease-in-out infinite; }
   .tst-badge-ex { background: linear-gradient(135deg,#2563EB,#1D4ED8); animation: tst-blink-blue 1.4s ease-in-out infinite; }
+  .tst-badge-poll { background: #fff; color: #111827; border: 1.5px solid #E5E7EB; box-shadow: 0 4px 12px rgba(17,24,39,.12); }
   .tst-badge:hover { animation-play-state: paused; filter: brightness(1.05); }
   .tst-menu {
     position: fixed; z-index: 10000; min-width: 230px; padding: 4px; background: #fff; border-radius: 10px;
@@ -135,13 +136,15 @@ export function SlideMenu({ menu, word, mcqCount, exerciseCount, hasExercise, mc
 }
 
 /** Blinking badges in the stage's top-right corner: the slide has MCQs / an exercise. */
-export function CornerBadges({ top, mcqCount, exerciseCount, onMcq, onExercise, exerciseTitle = "Manage this slide's exercise", word = "Slide" }: {
+export function CornerBadges({ top, mcqCount, exerciseCount, onMcq, onExercise, onPoll, exerciseTitle = "Manage this slide's exercise", word = "Slide" }: {
   top: number
   word?: "Slide" | "Page" | "Video"
   mcqCount: number
   exerciseCount: number | null
   onMcq: () => void
   onExercise: () => void
+  /** Strict mode on: the MCQs here as a live poll (livePoll.tsx) */
+  onPoll?: () => void
   exerciseTitle?: string
 }) {
   if (!mcqCount && exerciseCount == null) return null
@@ -150,6 +153,11 @@ export function CornerBadges({ top, mcqCount, exerciseCount, onMcq, onExercise, 
       {mcqCount > 0 && (
         <button type="button" className="tst-badge tst-badge-mcq" onClick={onMcq} title={word === "Video" ? "Edit the MCQs at this moment" : `Edit the MCQs on this ${word.toLowerCase()}`}>
           <HelpCircle size={14} /> MCQ · {mcqCount}
+        </button>
+      )}
+      {mcqCount > 0 && onPoll && (
+        <button type="button" className="tst-badge tst-badge-poll" onClick={onPoll} title="Show these MCQs as a live poll with a QR code">
+          <BarChart3 size={14} color="#EA580C" /> Live poll
         </button>
       )}
       {exerciseCount != null && (

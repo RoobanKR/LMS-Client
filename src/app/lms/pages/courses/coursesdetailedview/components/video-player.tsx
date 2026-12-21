@@ -444,7 +444,8 @@ export default function VideoPlayer({
     // Only playing forward counts as watching, not a jump
     if (time < from || time - from > 3) return;
 
-    const match = getMcqInStretch(from, time);
+    // Held by strict mode in class: the trainer runs the quiz as a live poll
+    const match = hold ? null : getMcqInStretch(from, time);
     const ex = exerciseEnabled
       ? exerciseList.find(e => !shownExercises.current.has(e.position) && e.position > from - 0.05 && e.position <= time + 0.1)
       : undefined;
@@ -858,7 +859,7 @@ export default function VideoPlayer({
 
         {/* Right section */}
         <div className="flex items-center gap-2">
-          {hold && <StrictChip limit={hold.limit} kind="video" />}
+          {hold && <StrictChip limit={hold.limit} kind="video" poll={hold.poll} />}
           {/* Download — only for a file whose Allow Download is on */}
           {onDownload && (
             <button onClick={onDownload} title="Download" {...strictDownload(hold ? hold.limit : null)}

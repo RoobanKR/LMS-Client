@@ -16,6 +16,7 @@ import { syncSocketAuth } from "@/apiServices/socketClient"
 import { API_ORIGIN } from "@/lib/apiBase"
 import { getToken } from "@/lib/session"
 import { clock } from "./slide-exercise/slideExercises"
+import { StudentPollCard } from "./livePoll"
 
 export type StrictKind = "ppt" | "pdf" | "word" | "video"
 
@@ -213,6 +214,8 @@ export interface StrictHold {
   /** A video: the class is watching on from `limit`, since `heardAt` (performance.now()). */
   playing: boolean
   heardAt: number
+  /** The code of the live poll the trainer shows from this file (livePoll.tsx). */
+  poll: string | null
 }
 
 /** A student's viewer: how far it may go now; null = everything is open. */
@@ -225,10 +228,10 @@ export function useStrictLimit({ enabled, courseId, fileId, kind }: StrictFile):
     let ended = false
     let newest = 0
     let timer: ReturnType<typeof setTimeout> | undefined
-    const take = (d: { held: boolean; limit?: number; playing?: boolean; at: number }) => {
+    const take = (d: { held: boolean; limit?: number; playing?: boolean; poll?: string; at: number }) => {
       if (ended || d.at < newest) return // an older answer that came late
       newest = d.at
-      setHold(d.held ? { limit: d.limit ?? 0, playing: !!d.playing, heardAt: performance.now() } : null)
+      setHold(d.held ? { limit: d.limit ?? 0, playing: !!d.playing, heardAt: performance.now(), poll: d.poll || null } : null)
     }
     const ask = async () => {
       clearTimeout(timer)
@@ -241,7 +244,7 @@ export function useStrictLimit({ enabled, courseId, fileId, kind }: StrictFile):
         timer = setTimeout(ask, socket?.connected ? ASK_MS : ASK_OFFLINE_MS)
       }
     }
-    const onPush = (d: { fileId: string; held: boolean; limit?: number; playing?: boolean; at: number }) => {
+    const onPush = (d: { fileId: string; held: boolean; limit?: number; playing?: boolean; poll?: string; at: number }) => {
       if (String(d?.fileId) === String(fileId)) take(d)
     }
     ask()
@@ -291,12 +294,18 @@ export const strictNextTitle = (kind: StrictKind, limit: number) =>
 export const strictDownload = (limit: number | null) =>
   limit === null ? {} : { disabled: true, title: "Download opens after the class" }
 
-/** "Up to slide 10", beside the student's pager. */
-export function StrictChip({ limit, kind }: { limit: number; kind: StrictKind }) {
+/**
+ * "Up to slide 10", beside the student's pager; and while the trainer shows a
+ * live poll from this file, its vote card in place of the slide's quiz.
+ */
+export function StrictChip({ limit, kind, poll = null }: { limit: number; kind: StrictKind; poll?: string | null }) {
   return (
-    <span role="status" title="The rest opens as your trainer goes on"
-      className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border border-orange-200 bg-orange-50 text-orange-800 text-[11px] font-semibold leading-none whitespace-nowrap cursor-help select-none">
-      <Lock size={11} /> Up to {placeText(kind, limit)}
-    </span>
+    <>
+      <span role="status" title="The rest opens as your trainer goes on"
+        className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border border-orange-200 bg-orange-50 text-orange-800 text-[11px] font-semibold leading-none whitespace-nowrap cursor-help select-none">
+        <Lock size={11} /> Up to {placeText(kind, limit)}
+      </span>
+      {poll && <StudentPollCard code={poll} />}
+    </>
   )
 }

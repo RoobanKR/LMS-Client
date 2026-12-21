@@ -16,6 +16,7 @@ import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
 import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
+import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
@@ -297,7 +298,8 @@ export default function WordViewer({
   // ── Strict mode: a student's pages end at the class's (null = no limit)
   const strictFile = { courseId, fileId, kind: "word" as const }
   const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, pdfReady ? currentPage : null)
-  const limit = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })?.limit ?? null
+  const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
+  const limit = hold?.limit ?? null
   const lastPage = Math.min(totalPages, limit ?? totalPages)
 
   const [isFullscreen, setIsFullscreen] = useState(false)
@@ -516,8 +518,21 @@ export default function WordViewer({
   const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
   const shownExercises = useRef<Set<number>>(new Set())
   const canAnnotate = teacherMode && !!fileId && !!entityId && (mcqEnabled || exerciseEnabled)
+  // ── Strict mode, in class: the page's MCQs go to a live poll (livePoll.tsx).
+  // The trainer's poll window opens on going on from the page, or from its
+  // Live poll badge; a held student gets the poll's vote card, not the quiz.
+  const pollOn = teacherMode && mcqEnabled && !!strictClass?.on
+  const [pollAt, setPollAt] = useState<number | null>(null)
+  const polledPages = useRef<Set<number>>(new Set())
+  const pollThenNext = useRef<number | null>(null)
+  const pollDue = (p: number) => pollOn && teacherMcqsOn(p).length > 0 && !polledPages.current.has(p)
+  const openPoll = (p: number, thenNext = false) => {
+    polledPages.current.add(p)
+    pollThenNext.current = thenNext ? p : null
+    setPollAt(p)
+  }
   // Something is open over the pages: the keys don't turn pages under it
-  const overlayOpen = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || !!activeMcqGroup
+  const overlayOpen = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || !!activeMcqGroup || pollAt !== null
   const openPageMenu = (e: React.MouseEvent) => {
     e.preventDefault()
     if (!canAnnotate || !pdfReady) return
@@ -530,25 +545,38 @@ export default function WordViewer({
   // moving on another way opens them over the next page. On the last page
   // Next stays on while they wait.
   const pagePending = (p: number) =>
-    (mcqPages.has(p) && !triggeredPages.current.has(p)) ||
+    (limit === null && mcqPages.has(p) && !triggeredPages.current.has(p)) ||
     (exerciseEnabled && !!exercisesBy.get(p) && !shownExercises.current.has(p))
   const [duePages, setDuePages] = useState<number[]>([])
   const queuePage = (p: number) => setDuePages(d => (d.includes(p) ? d : [...d, p]))
   const advanceAfter = useRef<number | null>(null)
   const pageWaiting = !teacherMode && pdfReady && progressLoaded && totalPages > 0 && pagePending(currentPage)
   const nextPage = () => {
-    if (pageWaiting) {
+    // The trainer in class: the page's live poll first
+    if (pollDue(currentPage)) openPoll(currentPage, true)
+    else if (pageWaiting) {
       advanceAfter.current = currentPage
       queuePage(currentPage)
     } else goToPage(currentPage + 1)
   }
+  // The keys use the newest (the class switch, the page's MCQs may change)
+  const nextPageRef = useRef(nextPage)
+  nextPageRef.current = nextPage
   const lastPageRef = useRef(currentPage)
   useEffect(() => {
     const from = lastPageRef.current
     lastPageRef.current = currentPage
     if (!teacherMode && currentPage > from && pagePending(from)) queuePage(from)
+    // The trainer went on another way (the page box): the poll of the page left
+    if (teacherMode && currentPage === from + 1 && pollDue(from)) openPoll(from)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage, teacherMode])
+  const closePoll = () => {
+    const p = pollAt
+    setPollAt(null)
+    if (p !== null && pollThenNext.current === p && currentPage === p) goToPage(p + 1)
+    pollThenNext.current = null
+  }
   useEffect(() => {
     if (teacherMode || !progressLoaded || !duePages.length || activeMcqGroup || openExercise) return
     const p = duePages[0]
@@ -604,7 +632,7 @@ export default function WordViewer({
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
       if (pdfReady && (e.key === "ArrowRight" || e.key === "PageDown")) {
         e.preventDefault()
-        nextPage()
+        nextPageRef.current()
       }
       if (pdfReady && (e.key === "ArrowLeft"  || e.key === "PageUp"))   { e.preventDefault(); goToPage(currentPage - 1) }
       if (e.key === "f" || e.key === "F") { e.preventDefault(); handleFullscreen() }
@@ -708,7 +736,7 @@ export default function WordViewer({
       onIn: () => setPageScale(s => Math.min(3, s + 0.25)),
       onOut: () => setPageScale(s => Math.max(0.5, s - 0.25)),
     } : undefined,
-    chips: limit !== null ? <StrictChip limit={limit} kind="word" /> : undefined,
+    chips: limit !== null ? <StrictChip limit={limit} kind="word" poll={hold?.poll} /> : undefined,
   } : null
 
   // Still getting the document ready, or its first page isn't drawn yet.
@@ -851,6 +879,7 @@ export default function WordViewer({
                         exerciseCount={exerciseEnabled && exerciseOn(currentPage) ? exerciseOn(currentPage)!.questions.length : null}
                         onMcq={() => setMcqEditPage(currentPage)}
                         onExercise={() => setExerciseEditPage(currentPage)}
+                        onPoll={pollOn ? () => openPoll(currentPage) : undefined}
                         exerciseTitle="Manage this page's exercise"
                       />
                     ) : exerciseEnabled && exerciseOn(currentPage) ? (
@@ -927,6 +956,16 @@ export default function WordViewer({
                 onResume={() => setActiveMcqGroup(null)}
                 onDismiss={() => setActiveMcqGroup(null)}
                 onComplete={answers => saveMcqAnswers(activeMcqGroup.page, answers)}
+              />
+            )}
+
+            {/* Strict mode, in class: the trainer's live poll of the page's MCQs */}
+            {pollAt !== null && (
+              <LivePollWindow
+                fileId={fileId || ""}
+                label={`Page ${pollAt}`}
+                questions={pollQuestionsOf(teacherMcqsOn(pollAt), fileId || "", pollAt)}
+                onClose={closePoll}
               />
             )}
           </div>

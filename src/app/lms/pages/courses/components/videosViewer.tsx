@@ -4,11 +4,12 @@ import { fetchFileMcqs } from "./fileMcqList";
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm";
 import { TEACHER_TOOLS_CSS, CornerBadges } from "../coursesdetailedview/components/TeacherSlideTools";
 import { StrictSwitch, useStrictClass } from "../coursesdetailedview/components/strictMode"
+import { LivePollWindow, pollQuestionsOf } from "../coursesdetailedview/components/livePoll"
 import { useSlideExercises, clock, type ConfiguredLanguages } from "../coursesdetailedview/components/slide-exercise/slideExercises";
 import ManageSlideExercise from "../coursesdetailedview/components/slide-exercise/ManageSlideExercise";
 import {
   X, Play, Pause, Volume2, VolumeX, Maximize, Minimize,
-  FileText, Sparkles, HelpCircle,
+  FileText, Sparkles, HelpCircle, BarChart3,
   Plus, Trash2, AlertCircle, Loader, Copy, ChevronUp, ChevronDown,
   List, CheckSquare, AlignLeft, Bold, Italic, Underline, Image,
   ZoomIn, ZoomOut, Check, Save,
@@ -1309,6 +1310,11 @@ export default function VideoViewer({
   }, [apiBaseUrl, entityType, entityId, tabType, subcategory, folderKey, fileId])
   useEffect(() => { reloadSavedMcqs() }, [reloadSavedMcqs])
   const [showMcqList,  setShowMcqList]  = useState(false);
+  // Strict mode, in class: the moment whose live poll is open (see pollOnTime)
+  const [pollAt,       setPollAt]       = useState<number | null>(null);
+  const polledAt        = useRef<Set<number>>(new Set());
+  const resumeAfterPoll = useRef(false);
+  const pollTimeRef     = useRef(0);
   const [showAnnotationModal, setShowAnnotationModal] = useState(false);
   const [annotationTimestamp, setAnnotationTimestamp] = useState(0);
 
@@ -1393,8 +1399,8 @@ export default function VideoViewer({
 
 
   useEffect(()=>{
-    // Not while a question / exercise editor is open, nor while typing
-    if (showMcqForm || showAnnotationModal || exerciseEditAt !== null) return;
+    // Not while a question / exercise editor or the live poll is open, nor while typing
+    if (showMcqForm || showAnnotationModal || exerciseEditAt !== null || pollAt !== null) return;
     const h=(e)=>{
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.isContentEditable || t.tagName === "TEXTAREA" ||
@@ -1410,7 +1416,7 @@ export default function VideoViewer({
     };
     document.addEventListener("keydown",h);
     return ()=>document.removeEventListener("keydown",h);
-  },[isPlaying,currentTime,duration,showMcqForm,showAnnotationModal,exerciseEditAt]);
+  },[isPlaying,currentTime,duration,showMcqForm,showAnnotationModal,exerciseEditAt,pollAt]);
 
   useEffect(()=>{
     const h=()=>setIsFullscreen(!!document.fullscreenElement);
@@ -1452,6 +1458,39 @@ const openMcqForm = () => {
   const mcqMarkers = savedMcqs.filter((m,i,arr)=>arr.findIndex(x=>Math.abs(x.timestamp-m.timestamp)<0.5)===i);
   const progress   = duration>0?(currentTime/duration)*100:0;
 
+  // ── Strict mode, in class: the MCQs at a moment go to a live poll
+  // (livePoll.tsx). Playing on past the moment pauses the video and opens the
+  // poll window; the video plays on when it closes. The bar's Live poll button
+  // opens the poll of the last moment passed.
+  const pollOn = mcqEnabled && !!strict?.on;
+  const mcqTime = (q: any) => Number(q?.videoTimestamp ?? q?.timestamp ?? 0);
+  const pollTimes = mcqMarkers.map(mcqTime).sort((a, b) => a - b);
+  const openPoll = (t: number) => {
+    polledAt.current.add(t);
+    const v = videoRef.current as HTMLVideoElement | null;
+    resumeAfterPoll.current = !!v && !v.paused;
+    if (resumeAfterPoll.current) safePause();
+    setPollAt(t);
+  };
+  const closePoll = () => {
+    setPollAt(null);
+    if (resumeAfterPoll.current) safePlay();
+    resumeAfterPoll.current = false;
+  };
+  const pollOnTime = (time: number, paused: boolean) => {
+    const from = pollTimeRef.current;
+    pollTimeRef.current = time;
+    // Only playing forward counts, not a jump
+    if (!pollOn || pollAt !== null || paused || time < from || time - from > 3) return;
+    const due = pollTimes.find(t => t > from - 0.05 && t <= time + 0.1 && !polledAt.current.has(t));
+    if (due !== undefined) openPoll(due);
+  };
+  const pollNow = () => {
+    const passed = pollTimes.filter(t => t <= currentTime + 0.5);
+    const t = passed.length ? passed[passed.length - 1] : pollTimes[0];
+    if (t !== undefined) openPoll(t);
+  };
+
   return (
     <div className="fixed inset-0 z-40 bg-black">
       {canExercise && <style>{TEACHER_TOOLS_CSS}</style>}
@@ -1461,7 +1500,7 @@ const openMcqForm = () => {
         {!videoError ? (
           <>
             <video ref={videoRef} src={activeVideoUrl} className="w-full h-full object-contain"
-              onTimeUpdate={()=>{ if(videoRef.current) setCurrentTime(videoRef.current.currentTime); }}
+              onTimeUpdate={e=>{ const v = e.currentTarget; setCurrentTime(v.currentTime); pollOnTime(v.currentTime, v.paused); }}
               onLoadedMetadata={()=>{ if(videoRef.current){ setDuration(videoRef.current.duration); setVideoError(""); } }}
               onWaiting={()=>setBuffering(true)} onCanPlay={()=>setBuffering(false)}
               // Also when a media key or a headset plays or pauses it
@@ -1537,6 +1576,13 @@ const openMcqForm = () => {
                 <div className="text-white/60 text-xs bg-black/40 px-2 py-1 rounded">Right-click to add MCQ</div>
               </div> */}
               <div className="flex items-center gap-1.5">
+                {pollOn && pollTimes.length>0 && (
+                  <button onClick={pollNow}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm bg-white text-gray-900 hover:bg-gray-100 transition-colors"
+                    title="Show the MCQs of the last moment passed as a live poll with a QR code">
+                    <BarChart3 className="w-4 h-4 text-orange-600"/>Live poll
+                  </button>
+                )}
                 {mcqEnabled && savedMcqs.length>0 && (
                   <button onClick={()=>setShowMcqList(!showMcqList)}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors ${showMcqList?"bg-yellow-500 text-black":"text-white hover:bg-white/20"}`}>
@@ -1820,6 +1866,16 @@ const openMcqForm = () => {
           hierarchy={hierarchy}
           onChanged={reloadExercises}
           onClose={() => { setExerciseEditAt(null); reloadExercises(); }}
+        />
+      )}
+
+      {/* Strict mode, in class: the live poll of the MCQs at a moment */}
+      {pollAt !== null && (
+        <LivePollWindow
+          fileId={fileId}
+          label={`At ${clock(pollAt)}`}
+          questions={pollQuestionsOf(savedMcqs.filter(q => Math.abs(mcqTime(q) - pollAt) < 0.5), fileId, Math.round(pollAt))}
+          onClose={closePoll}
         />
       )}
     </div>
