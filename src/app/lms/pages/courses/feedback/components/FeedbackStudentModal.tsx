@@ -1,11 +1,11 @@
 import { getToken } from "@/lib/session";
 // components/FeedbackStudentModal.tsx
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   X, Send, CheckCircle, MessageSquare,
   ChevronLeft, ChevronRight,
-  Star, Pencil, RotateCcw,
+  Star, Pencil, RotateCcw, LayoutList, ListOrdered,
 } from 'lucide-react';
 import { readStoredUserData } from '@/app/lms/shared/ui/navItems';
 import { Poppins } from 'next/font/google';
@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
 import { Modal } from '@/app/lms/shared/ui/Modal';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // Strip HTML tags to count visible characters for the rich-text answer.
 const htmlTextLength = (html: string): number => {
@@ -74,6 +75,17 @@ interface RatingInputProps {
 
 // A read-only scale keeps its look but takes no clicks or hover.
 const RO_BUTTON = 'disabled:pointer-events-none';
+
+// What the student has entered, in a form two renders can compare: the
+// answered questions and the comment (an emptied editor counts as none).
+const answerSnapshot = (answers: Record<string, AnswerData>, overall: string) =>
+  JSON.stringify([
+    Object.keys(answers)
+      .sort()
+      .filter((k) => answers[k]?.answer !== undefined && answers[k]?.answer !== '')
+      .map((k) => [k, answers[k].answer, answers[k].reason || '']),
+    (overall || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim() ? overall : '',
+  ]);
 
 // The answer a student picks is orange (the app's brand); the form's headings,
 // question numbers and progress stay indigo, so a choice never looks like a
@@ -377,6 +389,13 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const [isSubmitting, setSubmitting] = useState(false);
   // Submit asks first; the answers go only from the confirmation's Submit.
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Close (X) asks first too.
+  const [closeAskOpen, setCloseAskOpen] = useState(false);
+  // The answers the form opened with, to tell whether anything has changed.
+  const [baseline, setBaseline] = useState(() => answerSnapshot({}, ''));
+  // Set when the student chose to leave, so the browser's own "Leave site?"
+  // prompt doesn't ask a second time.
+  const leavingRef = useRef(false);
 
   const submitMutation = useSubmitStudentResponse();
 
@@ -403,7 +422,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     setStep(0);
     setSubmitted(false);
     setConfirmOpen(false);
+    setCloseAskOpen(false);
     setMode('overview');
+    leavingRef.current = false;
   }, [isOpen, feedback?._id]);
 
   useEffect(() => {
@@ -422,6 +443,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     });
     setAnswers(prev);
     setOverall(myResponse?.overallReason || '');
+    setBaseline(answerSnapshot(prev, myResponse?.overallReason || ''));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, feedback?._id, responseStamp]);
 
@@ -430,6 +452,25 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       setAnswers((p) => ({ ...p, [qText]: { ...p[qText], answer: value } })),
     []
   );
+
+  // Answers changed and not sent yet.
+  const dirty = useMemo(
+    () => answerSnapshot(answers, overallReason) !== baseline,
+    [answers, overallReason, baseline]
+  );
+
+  // Closing the browser tab, reloading or typing another address with
+  // unsent answers: the browser asks "Leave site?" first.
+  useEffect(() => {
+    if (!isOpen || !dirty || isSubmitted) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      if (leavingRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isOpen, dirty, isSubmitted]);
 
   if (!feedback || !isOpen) return null;
 
@@ -458,6 +499,17 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   ).length;
   // Submits still possible after this one.
   const attemptsLeftAfter = maxAttempts - attemptsUsed - 1;
+
+  // X: ask first; the confirmation's Close leaves (on the page, closes the tab).
+  const requestClose = () => {
+    if (isSubmitting) return;
+    setCloseAskOpen(true);
+  };
+  const leave = () => {
+    leavingRef.current = true;
+    setCloseAskOpen(false);
+    onClose();
+  };
 
   // Submit: the same checks as before, then the confirmation.
   const handleSubmit = () => {
@@ -504,11 +556,13 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       setSubmitted(true);
       setTimeout(() => {
         setSubmitted(false);
+        leavingRef.current = true;
         onClose();
       }, 3000);
     } catch (err: any) {
       if (err?.response?.status === 401) {
         setTimeout(() => {
+          leavingRef.current = true;
           window.location.href = '/login';
         }, 2000);
       }
@@ -574,7 +628,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   })();
 
   return (
-    <div className={`${poppins.className} ${wrapperCls}`}>
+    <div className={`${poppins.className} ${wrapperCls}`} onClick={isPage ? undefined : blinkOutside}>
       <div className={cardCls}>
         {/* ── Header — one slim row, so the questions get the screen ── */}
         <div className="flex-shrink-0 px-4 sm:px-5 py-2 border-b border-gray-100">
@@ -615,7 +669,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
             </div>
             {/* On the page variant this closes the tab (see the page's onClose). */}
             <button
-              onClick={onClose}
+              onClick={requestClose}
               aria-label="Close"
               title={isPage ? 'Close this tab' : 'Close'}
               className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors flex-shrink-0"
@@ -765,15 +819,37 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
           {/* Controls — centered */}
           <div className="flex items-center justify-center gap-1.5 flex-shrink-0">
-            <button
-              onClick={() => {
-                setMode(mode === 'overview' ? 'step' : 'overview');
-                setStep(0);
-              }}
-              className="text-2xs font-medium text-gray-600 hover:text-indigo-600 transition-colors h-7 px-2.5 rounded-md hover:bg-white border border-transparent hover:border-gray-200"
+            {/* View: all questions, or one at a time */}
+            <div
+              role="group"
+              aria-label="View"
+              className="inline-flex items-center h-7 p-0.5 rounded-md border border-gray-200 bg-white"
             >
-              {mode === 'overview' ? 'Step-by-step' : 'Overview'}
-            </button>
+              {(['overview', 'step'] as const).map((m) => {
+                const on = mode === m;
+                const Icon = m === 'overview' ? LayoutList : ListOrdered;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => {
+                      if (on) return;
+                      setMode(m);
+                      setStep(0);
+                    }}
+                    className={`inline-flex items-center gap-1 h-full px-2.5 rounded text-2xs transition-colors ${
+                      on
+                        ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                        : 'font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+                    }`}
+                  >
+                    <Icon className="w-3 h-3" />
+                    {m === 'overview' ? 'Overview' : 'Step-by-step'}
+                  </button>
+                );
+              })}
+            </div>
 
             {mode === 'step' && (
               <>
@@ -879,6 +955,49 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           {attemptsLeftAfter > 0
             ? `You can still change your answers and submit again ${attemptsLeftAfter} more time${attemptsLeftAfter === 1 ? '' : 's'}.`
             : 'After you submit, your answers cannot be changed.'}
+        </p>
+      </Modal>
+
+      {/* X → this confirmation → Close leaves. Like the one above, an outside
+          click doesn't close it. */}
+      <Modal
+        open={closeAskOpen}
+        onClose={() => setCloseAskOpen(false)}
+        title={dirty ? 'Close without submitting?' : 'Close feedback?'}
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCloseAskOpen(false)}
+              autoFocus
+              className="h-8 px-3.5 rounded-md border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50"
+            >
+              {locked ? 'Cancel' : 'Keep editing'}
+            </button>
+            <button
+              type="button"
+              onClick={leave}
+              className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-md text-xs font-semibold text-white ${
+                dirty ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'
+              }`}
+            >
+              <X className="w-3.5 h-3.5" />
+              Close
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-gray-700">
+          {locked
+            ? 'Your feedback is already submitted.'
+            : dirty
+              ? myResponse
+                ? 'Your changes are not submitted. If you close now, your last submitted answers stay as they were.'
+                : 'Your answers are not submitted yet. If you close now, they will be lost.'
+              : myResponse
+                ? 'Nothing has changed since you last submitted.'
+                : "You haven't submitted this feedback yet."}
         </p>
       </Modal>
     </div>
