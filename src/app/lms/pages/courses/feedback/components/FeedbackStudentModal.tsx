@@ -269,10 +269,10 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 }) => {
   const isPage = variant === 'page';
   const wrapperCls = isPage
-    ? 'min-h-[100dvh] bg-[#f4f2f0] flex items-center justify-center px-3 py-5 sm:p-8'
-    : 'fixed inset-0 bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
-  const cardCls = `w-full max-w-[960px] rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 flex flex-col overflow-hidden
-    ${isPage ? '' : 'max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)]'}`;
+    ? 'h-[100dvh] overflow-hidden bg-[#f4f2f0] flex items-center justify-center px-3 py-3 sm:p-5'
+    : 'fixed inset-0 overflow-hidden bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
+  const cardCls = `w-full max-w-[960px] min-h-0 rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 flex flex-col overflow-hidden
+    ${isPage ? 'h-full max-h-[680px]' : 'max-h-full'}`;
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerData>>({});
   const [overallReason, setOverall] = useState('');
@@ -377,7 +377,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       <div
         className={`${poppins.className} ${
           isPage
-            ? 'min-h-[100dvh] bg-[#f4f2f0] flex items-center justify-center p-4'
+            ? 'h-[100dvh] overflow-hidden bg-[#f4f2f0] flex items-center justify-center p-4'
             : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4'
         }`}
       >
@@ -416,9 +416,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     <div className={`${poppins.className} ${wrapperCls}`}>
       <div className={cardCls}>
         {/* Header */}
-        <header className="shrink-0 px-5 pt-6 sm:px-10 sm:pt-9">
-          <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-5 sm:pb-7">
-            <div className="min-w-0 flex-1">
+        <header className="flex max-h-[45%] shrink-0 flex-col px-5 pt-[clamp(0.75rem,3vh,2rem)] sm:px-10">
+          <div className="flex min-h-0 items-start justify-between gap-4 border-b border-slate-200 pb-[clamp(0.75rem,2.4vh,1.75rem)]">
+            <div className={`min-h-0 min-w-0 flex-1 self-stretch overflow-y-auto overscroll-contain ${thinScroll}`}>
               <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-violet-700">
                 Course feedback
               </p>
@@ -447,7 +447,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           </div>
 
           {questions.length > 0 && (
-            <div className="border-b border-slate-200 py-5 sm:py-6">
+            <div className="shrink-0 border-b border-slate-200 py-[clamp(0.75rem,2.4vh,1.5rem)]">
               <p className="mb-3 text-sm font-semibold tabular-nums text-slate-700 sm:text-[16px]">
                 Question {step + 1} of {questions.length}
               </p>
@@ -469,7 +469,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         </header>
 
         {/* Current question */}
-        <div ref={bodyRef} className={`min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8 ${thinScroll}`}>
+        <div ref={bodyRef} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-[clamp(0.75rem,3vh,2rem)] sm:px-10 ${thinScroll}`}>
           {currentQuestion && (
             <div key={step} className={styles.questionEnter}>
               {category && (
@@ -493,8 +493,8 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         </div>
 
         {/* Navigation */}
-        <footer className="shrink-0 px-5 pb-6 sm:px-10 sm:pb-8">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5 sm:pt-6">
+        <footer className="shrink-0 bg-white px-5 pb-[clamp(0.75rem,2.5vh,2rem)] sm:px-10">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-[clamp(0.75rem,2vh,1.5rem)]">
             <button
               type="button"
               onClick={() => setStep((s) => Math.max(0, s - 1))}
