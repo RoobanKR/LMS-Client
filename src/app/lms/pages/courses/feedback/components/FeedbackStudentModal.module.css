@@ -1,7 +1,7 @@
 .ratingRipple {
   position: absolute;
   inset: -4px;
-  border: 2px solid #a78bfa;
+  border: 2px solid var(--rate);
   border-radius: inherit;
   pointer-events: none;
   animation: rating-ripple 420ms ease-out both;
@@ -37,7 +37,7 @@
 .slider::-webkit-slider-runnable-track {
   height: 10px;
   border-radius: 999px;
-  background: linear-gradient(#7c3aed, #7c3aed) left / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--slider-ratio, 0)) 100% no-repeat #e2e8f0;
+  background: linear-gradient(var(--rate), var(--rate)) left / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--slider-ratio, 0)) 100% no-repeat #e2e8f0;
 }
 
 .slider[data-answered='false']::-webkit-slider-runnable-track {
@@ -53,7 +53,7 @@
 .slider[data-answered='true']::-moz-range-progress {
   height: 10px;
   border-radius: 999px;
-  background: #7c3aed;
+  background: var(--rate);
 }
 
 .slider::-webkit-slider-thumb {
@@ -62,7 +62,7 @@
   width: var(--thumb);
   height: var(--thumb);
   margin-top: -10px;
-  border: 3px solid #7c3aed;
+  border: 3px solid var(--rate);
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 4px rgb(15 23 42 / 0.25);
@@ -72,18 +72,18 @@
   box-sizing: border-box;
   width: var(--thumb);
   height: var(--thumb);
-  border: 3px solid #7c3aed;
+  border: 3px solid var(--rate);
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 4px rgb(15 23 42 / 0.25);
 }
 
 .slider[data-answered='true']::-webkit-slider-thumb {
-  background: #7c3aed;
+  background: var(--rate);
 }
 
 .slider[data-answered='true']::-moz-range-thumb {
-  background: #7c3aed;
+  background: var(--rate);
 }
 
 .slider:focus-visible::-webkit-slider-thumb {
@@ -97,6 +97,8 @@
 }
 
 .sliderBlock {
+  /* Neutral until a rating is chosen; then the rating's own colour. */
+  --rate: #64748b;
   max-width: 42rem;
   margin-top: 1.25rem;
 }
@@ -134,7 +136,7 @@
 
 .sliderTickActive,
 .sliderTickActive .optionLabel {
-  color: #6d28d9;
+  color: var(--rate);
   font-weight: 700;
 }
 
@@ -183,7 +185,7 @@
 }
 
 .optionLabelActive {
-  color: #6d28d9;
+  color: var(--rate);
   font-weight: 700;
 }
 
