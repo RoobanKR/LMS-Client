@@ -12,7 +12,7 @@ interface FeedbackViewModalProps {
   onClose: () => void;
 }
 
-/** Review the student form and optionally submit a separate staff preview. */
+/** Staff try the form as a student sees it. Nothing answered here is saved. */
 export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({ feedback, courseName, isOpen, onClose }) => (
   <Dialog.Root open={isOpen && !!feedback} onOpenChange={(open) => { if (!open) onClose(); }}>
     {feedback && isOpen && (
@@ -24,7 +24,7 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({ feedback, 
         >
           <Dialog.Title className="sr-only">Review questions</Dialog.Title>
           <Dialog.Description className="sr-only">
-            A student-view preview of this feedback form. Submitted previews are saved separately.
+            A student-view preview of this feedback form. Answers here are not saved.
           </Dialog.Description>
           <FeedbackStudentModal
             key={feedback._id}

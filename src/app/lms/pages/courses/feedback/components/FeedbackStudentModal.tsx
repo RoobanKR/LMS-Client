@@ -10,7 +10,7 @@ import {
 import { Poppins } from 'next/font/google';
 import { Feedback, RatingStyle } from '@/app/lms/pages/coursestructure/feedback/types/feedback';
 import toast from 'react-hot-toast';
-import { useSubmitPreviewResponse, useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
+import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
 import styles from './FeedbackStudentModal.module.css';
 import {
@@ -422,7 +422,6 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const allowTabClose = useRef(false);
 
   const submitMutation = useSubmitStudentResponse();
-  const previewMutation = useSubmitPreviewResponse();
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
@@ -532,13 +531,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       answers[q.questionText]?.answer !== undefined &&
       answers[q.questionText]?.answer !== ''
   ).length;
-  const hasAnyAnswer = questions.some((q) => {
-    const answer = answers[q.questionText]?.answer;
-    return answer !== undefined && answer !== '';
-  });
-  // Staff only look through a preview: nothing is mandatory, and it can be
-  // submitted with whatever they chose to answer.
-  const canSubmit = preview ? hasAnyAnswer : answeredReq === totalRequired;
+  const canSubmit = answeredReq === totalRequired;
   const allowOverall = (feedback as any).allowOverallReason !== false;
   // Optional comments get their own step so they cannot push a rating off screen.
   const lastStepIndex = Math.max(0, questions.length - (allowOverall ? 0 : 1));
@@ -552,7 +545,8 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting || isSubmitted || alreadySubmitted) return;
+    // A preview is only for looking through the form: it never submits.
+    if (preview || isSubmitting || isSubmitted || alreadySubmitted) return;
 
     const missing = questions.filter(
       (q) =>
@@ -561,7 +555,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           answers[q.questionText].answer === '' ||
           answers[q.questionText].answer === undefined)
     );
-    if (!preview && missing.length) {
+    if (missing.length) {
       toast.error('Answer all required questions before submitting.');
       return;
     }
@@ -574,8 +568,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
     setSubmitting(true);
     try {
-      const mutation = preview ? previewMutation : submitMutation;
-      await mutation.mutateAsync({
+      await submitMutation.mutateAsync({
         feedbackId: feedback._id,
         courseId,
         data: {
@@ -588,7 +581,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         },
       });
       allowTabClose.current = true;
-      if (!preview) clearFeedbackDraft(draftKey);
+      clearFeedbackDraft(draftKey);
       setSubmitted(true);
     } catch (err: any) {
       if (err?.response?.status === 401 || err?.message === 'Session expired. Please login again.') {
@@ -620,14 +613,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="w-6 h-6 text-emerald-600" />
           </div>
-          <h3 className="mb-2 text-xl font-semibold text-slate-900">{preview ? 'Preview submitted' : 'Feedback submitted'}</h3>
+          <h3 className="mb-2 text-xl font-semibold text-slate-900">Feedback submitted</h3>
           <p className="text-sm leading-relaxed text-slate-600">
-            {preview
-              ? 'Your preview response was saved and will appear under Preview responses in the report.'
-              : 'Your responses have been recorded. Thank you for your feedback.'}
+            Your responses have been recorded. Thank you for your feedback.
           </p>
           {isSubmitted ? (
-            <p className="mt-5 text-xs text-slate-500">{preview ? 'Closing preview…' : 'Returning to feedback…'}</p>
+            <p className="mt-5 text-xs text-slate-500">Returning to feedback…</p>
           ) : (
             <button
               type="button"
@@ -700,7 +691,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                   </DialogTitle>
                   <DialogDescription className="text-sm leading-relaxed text-slate-600">
                     {preview
-                      ? 'Close this preview? Your trial answers will be cleared.'
+                      ? 'Close this preview? Trial answers are not saved.'
                       : draftSaved
                         ? 'Your progress will be saved on this device. You can continue when you open this feedback again.'
                         : 'Your browser could not save the draft. We will try to save it again before closing.'}
@@ -795,7 +786,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 Next
                 <ChevronRight className="h-5 w-5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
               </button>
-            ) : preview && !hasAnyAnswer ? (
+            ) : preview ? (
               <button type="button" onClick={onClose} className={`ml-auto ${navigationButton} ${primaryButton}`}>
                 Close preview
               </button>
@@ -829,9 +820,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                       Submit feedback?
                     </DialogTitle>
                     <DialogDescription className="text-sm leading-relaxed text-slate-600">
-                      {preview
-                        ? 'Save this preview response for checking the feedback report?'
-                        : 'Once submitted, your answers cannot be changed. Are you sure you want to submit?'}
+                      Once submitted, your answers cannot be changed. Are you sure you want to submit?
                     </DialogDescription>
                   </DialogHeader>
                   <DialogFooter className="flex-row justify-end gap-2 pt-2">

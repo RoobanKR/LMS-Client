@@ -60,7 +60,6 @@ export function buildWorkbook(feedback: Feedback, batchNameByStudent: Map<string
   const grades = Array.from({ length: scale }, (_, i) => scale - i); // [5,4,3,2,1]
 
   const responses = (feedback.studentResponses || []) as any[];
-  const isPreview = feedback.reportSource === 'preview';
 
   const ratingOf = (r: any, q: FeedbackQuestion): number | null => {
     const a = r.answers?.find((x: any) => x.questionText === q.questionText);
@@ -80,8 +79,8 @@ export function buildWorkbook(feedback: Feedback, batchNameByStudent: Map<string
       id: i + 1,
       submittedAt: r.submittedAt || '',
       email: r.isAnonymous ? 'anonymous' : r.studentEmail || '',
-      name: isPreview ? `Preview · ${r.studentName || 'Staff'}` : r.isAnonymous ? 'Anonymous' : r.studentName || '—',
-      track: isPreview ? feedback.batchName || '—' : batchNameByStudent.get(String(r.studentId)) || '—',
+      name: r.isAnonymous ? 'Anonymous' : r.studentName || '—',
+      track: batchNameByStudent.get(String(r.studentId)) || '—',
       ratings: ratingQuestions.map((q) => ratingOf(r, q)),
       comments: texts.join(' | '),
     };
@@ -108,7 +107,7 @@ export function buildWorkbook(feedback: Feedback, batchNameByStudent: Map<string
     };
   });
 
-  return { ratingQuestions, scale, grades, responses, masterRows, gradeCounts, columnTotals, consolidated, isPreview };
+  return { ratingQuestions, scale, grades, responses, masterRows, gradeCounts, columnTotals, consolidated };
 }
 
 export type Workbook = ReturnType<typeof buildWorkbook>;
@@ -172,7 +171,7 @@ export const MasterDataTable: React.FC<{ wb: Workbook }> = ({ wb }) => {
             <th className={thCls}>ID</th>
             <th className={thCls}>Completion Time</th>
             <th className={thCls}>Email</th>
-            <th className={thCls}>{wb.isPreview ? 'Previewed by' : 'Trainee Name'}</th>
+            <th className={thCls}>Trainee Name</th>
             <th className={thCls}>Track / Batch</th>
             {ratingQuestions.map((q, i) => (
               <th key={i} className={qThCls}>

@@ -15,7 +15,6 @@ export const feedbackKeys = {
   detail: (id: string) => [...feedbackKeys.details(), id] as const,
   statistics: (id: string) => [...feedbackKeys.all, 'statistics', id] as const,
   courseStatistics: (courseId: string) => [...feedbackKeys.all, 'course-statistics', courseId] as const,
-  previewResponses: (courseId: string) => [...feedbackKeys.all, 'preview-responses', courseId] as const,
   // `?summary=1` — the same list minus studentResponses/questions/statistics.
   // Its own entry (the payload shape differs from list()) but under the same
   // 'feedback' root, so the mutations below still invalidate it.
@@ -287,34 +286,6 @@ export const useSubmitStudentResponse = () => {
       if (typeof message === 'string' && message.toLowerCase().includes('already submitted')) {
         queryClient.invalidateQueries({ queryKey: feedbackKeys.list(courseId) });
       }
-      toast.error(message);
-    },
-  });
-};
-// Staff preview data is kept in a separate query from student responses.
-export const useGetFeedbackPreviewResponses = (courseId: string) =>
-  useQuery({
-    queryKey: feedbackKeys.previewResponses(courseId),
-    queryFn: () => feedbackService.getPreviewResponses(courseId),
-    enabled: !!courseId,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    retry: 1,
-  });
-
-export const useSubmitPreviewResponse = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ feedbackId, data }: {
-      feedbackId: string; courseId: string;
-      data: { answers: any[]; overallReason?: string };
-    }) => feedbackService.submitPreviewResponse(feedbackId, data),
-    onSuccess: (_response, { courseId }) => {
-      queryClient.invalidateQueries({ queryKey: feedbackKeys.previewResponses(courseId) });
-      toast.success('Preview feedback saved.');
-    },
-    onError: (error: any) => {
-      const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Could not save preview feedback';
       toast.error(message);
     },
   });

@@ -25,7 +25,6 @@ import {
   GRADE_COLORS,
   PARAM_COLORS,
   Workbook,
-  MasterDataTable,
   thCls,
   tdCls,
   numCls,
@@ -83,7 +82,7 @@ export async function exportReportExcel(
     'ID',
     'Completion Time',
     'Email',
-    wb.isPreview ? 'Previewed by' : 'Trainee Name',
+    'Trainee Name',
     'Track / Batch',
     ...qHeaders,
     'Feedback / Comments',
@@ -174,9 +173,7 @@ export async function exportReportExcel(
   // Submission summary
   ws3.addRow([]);
   const s1 = ws3.addRow([
-    wb.isPreview
-      ? `${responses.length} preview submissions — excluded from student results.`
-      : `Out of ${audienceCount || '—'} students — ${responses.length} submitted feedback, ${notSubmitted.length} not submitted.`,
+    `Out of ${audienceCount || '—'} students — ${responses.length} submitted feedback, ${notSubmitted.length} not submitted.`,
   ]);
   s1.font = { bold: true, size: 10 };
   if (notSubmitted.length > 0) {
@@ -249,7 +246,7 @@ export async function exportReportPdf(
   autoTable(doc, {
     ...tableTheme,
     startY: y,
-    head: [['ID', 'Completion Time', 'Email', wb.isPreview ? 'Previewed by' : 'Trainee Name', 'Track / Batch', ...qHeaders, 'Feedback / Comments']],
+    head: [['ID', 'Completion Time', 'Email', 'Trainee Name', 'Track / Batch', ...qHeaders, 'Feedback / Comments']],
     body: masterRows.map((r) => [
       String(r.id),
       r.submittedAt ? format(new Date(r.submittedAt), 'dd MMM yyyy, h:mm a') : '—',
@@ -295,9 +292,7 @@ export async function exportReportPdf(
   doc.setFontSize(9);
   doc.setTextColor(0);
   doc.text(
-    wb.isPreview
-      ? `${responses.length} preview submissions — excluded from student results.`
-      : `Out of ${audienceCount || '—'} students — ${responses.length} submitted feedback, ${notSubmitted.length} not submitted.`,
+    `Out of ${audienceCount || '—'} students — ${responses.length} submitted feedback, ${notSubmitted.length} not submitted.`,
     margin,
     y
   );
@@ -379,11 +374,6 @@ export const ConsolidatedReportTable: React.FC<{
 
             {/* Submission summary + not-submitted list (Excel bottom block) */}
             <div className="border border-gray-100 dark:border-gray-800 rounded-md p-3">
-              {wb.isPreview ? (
-                <p className="text-xs font-semibold text-violet-700">
-                  {responses.length} preview submission{responses.length === 1 ? '' : 's'} · Excluded from student results
-                </p>
-              ) : (
               <p className="text-[11.5px] text-gray-700 dark:text-gray-300">
                 Out of <span className="font-semibold">{audienceCount || '—'}</span> student
                 {audienceCount === 1 ? '' : 's'} —{' '}
@@ -396,7 +386,6 @@ export const ConsolidatedReportTable: React.FC<{
                 </span>{' '}
                 not submitted.
               </p>
-              )}
               {notSubmitted.length > 0 && (
                 <div className="mt-2">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
@@ -445,11 +434,6 @@ export const GeneratedReportBody: React.FC<{
 
   return (
     <div className="space-y-4 max-w-7xl mx-auto">
-      {wb.isPreview && (
-        <div className="rounded-lg border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
-          <span className="font-semibold">Preview report</span> · {wb.responses.length} staff preview submission{wb.responses.length === 1 ? '' : 's'}. Student results are excluded.
-        </div>
-      )}
       {/* ── Parameter performance — chart half, captions half ──────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-md p-4">
@@ -561,12 +545,6 @@ export const GeneratedReportBody: React.FC<{
           <Layers className="h-3.5 w-3.5" /> Consolidated Report
         </h4>
         <ConsolidatedReportTable wb={wb} audienceCount={audienceCount} notSubmitted={notSubmitted} />
-        {wb.isPreview && (
-          <section className="mt-4 space-y-2">
-            <h3 className="text-sm font-semibold text-violet-800">Preview responses</h3>
-            <MasterDataTable wb={wb} />
-          </section>
-        )}
       </div>
     </div>
   );

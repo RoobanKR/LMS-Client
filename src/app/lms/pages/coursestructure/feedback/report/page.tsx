@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/breadcrumb';
 import DashboardLayout from '../../../../component/layout';
 import { StaffLayout } from '../../../../component/stafflayout/staff-layout';
-import { useGetFeedbackById, useGetFeedbackPreviewResponses } from '../hooks/useFeedback';
+import { useGetFeedbackById } from '../hooks/useFeedback';
 import { getUserRole } from '../../coursestructurecomponents/types/util';
 import {
   buildWorkbook,
@@ -71,24 +71,7 @@ function ReportPageContent() {
   const [userRole, setUserRole] = useState<string>('');
   useEffect(() => setUserRole(getUserRole()), []);
 
-  const { data: form, isLoading, isError, error } = useGetFeedbackById(feedbackId);
-  const [preview, setPreview] = useState(searchParams.get('source') === 'preview');
-  const previews = useGetFeedbackPreviewResponses(courseId || form?.courseId || '');
-  const previewRows = useMemo(
-    () => (previews.data || []).find((group) => group.feedbackId === feedbackId)?.responses || [],
-    [previews.data, feedbackId],
-  );
-  const feedback = useMemo(() => {
-    if (!preview) return form;
-    if (!form || !previews.isSuccess) return undefined;
-    return {
-      ...form,
-      feedbackTitle: `${form.feedbackTitle} — Preview responses`,
-      reportSource: 'preview' as const,
-      studentResponses: previewRows,
-    };
-  }, [preview, form, previews.isSuccess, previewRows]);
-
+  const { data: feedback, isLoading, isError, error } = useGetFeedbackById(feedbackId);
   // Count of students (role === 'student') enrolled in the course. Fetched
   // from the same endpoint other pages use; null while loading so the card
   // can render a dash.
@@ -168,7 +151,7 @@ function ReportPageContent() {
               <BreadcrumbLink
                 href={`/lms/pages/coursestructure/feedback/report/generate?feedbackId=${feedbackId}${
                   courseId ? `&courseId=${courseId}` : ''
-                }${batchSuffix}${preview ? '&source=preview' : ''}`}
+                }${batchSuffix}`}
                 className="flex items-center gap-1 text-[11px] text-orange-600 hover:text-orange-800 hover:underline dark:text-orange-400 dark:hover:text-orange-300"
               >
                 <Download className="h-3 w-3" /> Generated Report
@@ -205,19 +188,10 @@ function ReportPageContent() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="Response source"
-          value={preview ? 'preview' : 'student'}
-          onChange={(event) => setPreview(event.target.value === 'preview')}
-          className={`h-8 rounded-md border px-2 text-xs ${preview ? 'border-violet-300 bg-violet-50 text-violet-800' : 'border-slate-200 bg-white text-slate-700'}`}
-        >
-          <option value="student">Student responses</option>
-          <option value="preview">Preview responses ({previewRows.length})</option>
-        </select>
         <button
           onClick={() =>
             router.push(
-              `/lms/pages/coursestructure/feedback/report/generate?feedbackId=${feedbackId}&courseId=${courseId}${batchSuffix}${preview ? '&source=preview' : ''}`
+              `/lms/pages/coursestructure/feedback/report/generate?feedbackId=${feedbackId}&courseId=${courseId}${batchSuffix}`
             )
           }
           disabled={!feedback}
@@ -231,7 +205,7 @@ function ReportPageContent() {
 
       {/* Body */}
       <div className="flex-1 min-h-0 overflow-auto px-3 sm:px-4 py-4 bg-gray-50/40 dark:bg-gray-950">
-        {isLoading || (preview && previews.isLoading) ? (
+        {isLoading ? (
           <div className="flex items-center justify-center h-40">
             <div className="animate-spin rounded-full h-6 w-6 border-2 border-indigo-600 border-t-transparent" />
           </div>
@@ -242,14 +216,14 @@ function ReportPageContent() {
             </div>
             <h3 className="text-[14px] font-semibold text-gray-900 mb-1">Couldn't load report</h3>
             <p className="text-[12px] text-gray-500">
-              {preview && previews.isError ? 'Could not load preview responses.' : error?.message || 'Feedback document not found.'}
+              {error?.message || 'Feedback document not found.'}
             </p>
           </div>
         ) : (
           <ReportAnalysisBody
             feedback={feedback}
             stats={stats!}
-            enrolledStudents={preview ? null : enrolledStudents}
+            enrolledStudents={enrolledStudents}
             wb={wb}
           />
         )}

@@ -27,7 +27,10 @@ import { BRAND_FALLBACK } from '@/app/lms/pages/reportsettings/api/brand';
 import { fetchInstitutionById } from '@/app/lms/pages/instutionmanagement/api/institutionService';
 import { PrintPreviewModal, type FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
 import type { ServiceMapping } from '@/app/lms/pages/servicemapping/api/serviceMappingService';
-import type { ReportClientBlock } from '@/app/lms/pages/servicemapping/components/serviceReport';
+import type { ReportAppendix, ReportClientBlock } from '@/app/lms/pages/servicemapping/components/serviceReport';
+import { workbookGrids } from '@/app/lms/pages/businessreports/excelGrid';
+import { saveAs } from 'file-saver';
+import type { Workbook } from 'exceljs';
 
 export type FeedbackPrintSpec = {
   /** {title} token — e.g. "Feedback Forms — Phase I · Batch A". */
@@ -42,6 +45,11 @@ export type FeedbackPrintSpec = {
   /** Keyed by FieldRow.dataKey; '' / '—' for empty. */
   rows: Record<string, string>[];
   filenameBase: string;
+  /** Tables printed after the rows (the Overall report's other two). */
+  appendix?: ReportAppendix[];
+  /** The sheet's own workbook, with the ticked columns: the Excel View draws
+   *  it and the Excel download saves it. Absent: the shared flat sheet. */
+  buildExcel?: (fieldKeys: string[]) => Promise<Workbook>;
 };
 
 /** "Feedback-Forms-Batch-A-2026-10-07" — the naming every other report download uses. */
@@ -63,11 +71,12 @@ export default function FeedbackPrintPreview({
 }: {
   spec: FeedbackPrintSpec | null;
   onClose: () => void;
-  /** The modal's own PDF / Excel menu. Off by default — the per-form report
-   *  keeps its existing downloads; list-level prints turn it on. */
+  /** The modal's own PDF / Excel menu, and with it the Excel View. Off by
+   *  default — the export dialogs that open this keep their own downloads. */
   showExport?: boolean;
 }) {
   const open = spec !== null;
+  const buildExcel = spec?.buildExcel;
 
   /* ── Letterhead + saved design (ProgramCalendarReportTab's pattern) ──
    *  Fetched the first time a sheet opens rather than on mount — most
@@ -152,6 +161,15 @@ export default function FeedbackPrintPreview({
       defaultEnabled={spec?.defaultEnabled ?? EMPTY_ENABLED}
       filenameBase={spec?.filenameBase}
       showExport={showExport}
+      appendix={spec?.appendix}
+      noFillerRows={Boolean(spec?.appendix)}
+      exportExcel={buildExcel
+        ? async (_table, _meta, filename, keys) => {
+            const buffer = await (await buildExcel(keys)).xlsx.writeBuffer();
+            saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${filename}.xlsx`);
+          }
+        : undefined}
+      excelView={buildExcel ? async (keys) => workbookGrids(await buildExcel(keys)) : undefined}
       layerClassName="z-[1250]"
     />
   );

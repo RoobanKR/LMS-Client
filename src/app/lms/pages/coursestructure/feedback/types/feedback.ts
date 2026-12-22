@@ -38,22 +38,6 @@ export interface FeedbackTrainer {
   trainerEmail?: string;
 }
 
-export interface FeedbackPreviewResponse {
-  _id: string;
-  studentId: string;
-  studentName: string;
-  studentEmail: string;
-  answers: { questionText: string; questionType: QuestionType; answer: string | number; reason?: string }[];
-  overallReason?: string;
-  overallRating?: number;
-  submittedAt: string;
-}
-
-export interface FeedbackPreviewGroup {
-  feedbackId: string;
-  responses: FeedbackPreviewResponse[];
-}
-
 export interface Feedback {
   _id: string;
   courseId: string;
@@ -77,8 +61,6 @@ export interface Feedback {
   // Form-level rating scale set at creation; rating questions inherit it.
   ratingScale?: RatingConfig;
   studentResponses: any[];
-  /** Only set on a report view built from staff preview responses. */
-  reportSource?: 'preview';
   statistics: {
     totalStudents: number;
     averageRating: number;
