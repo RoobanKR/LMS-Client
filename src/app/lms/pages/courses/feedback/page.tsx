@@ -16,7 +16,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCoursesListQuery } from '@/queries/courses';
 import { Loading } from '@/components/loading-ui/loading';
 import { getCurrentUserIdFromAuth } from '@/apiServices/studentcoursepage';
-import { feedbackIdOf, hasStudentSubmitted, readFeedbackSubmission } from '../../feedback/components/submissionStatus';
+import { feedbackAttempts, feedbackIdOf, readFeedbackSubmission } from '../../feedback/components/submissionStatus';
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -137,6 +137,11 @@ function StudentFeedbackContent() {
     );
   }
 
+  const attempts = feedbackAttempts(feedback, studentId);
+  // A submission in another tab uses up a one-attempt form at once; with more
+  // attempts the refetch it triggers brings the new count.
+  const usedElsewhere = attempts.max === 1 && remoteSubmittedId === feedbackIdOf(feedback._id);
+
   return (
     <FeedbackStudentModal
       key={`${studentId}:${feedbackIdOf(feedback._id)}`}
@@ -146,7 +151,8 @@ function StudentFeedbackContent() {
       onClose={handleClose}
       courseId={courseId}
       courseName={courseName}
-      alreadySubmitted={hasStudentSubmitted(feedback, studentId) || remoteSubmittedId === feedbackIdOf(feedback._id)}
+      alreadySubmitted={attempts.used >= attempts.max || usedElsewhere}
+      attemptsUsed={attempts.used}
       variant="page"
     />
   );

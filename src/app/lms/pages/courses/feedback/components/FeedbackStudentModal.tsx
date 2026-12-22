@@ -46,7 +46,10 @@ interface FeedbackStudentModalProps {
   /** Shown above the form's title, e.g. "Java feedback". */
   courseName?: string;
   studentId: string;
+  /** No attempts left: the form is closed to this student. */
   alreadySubmitted?: boolean;
+  /** Times this student has submitted the form before. */
+  attemptsUsed?: number;
   preview?: boolean;
   // 'modal' (default) floats over the current page with a backdrop;
   // 'page' renders as a full page; 'embedded' fits an existing dialog.
@@ -372,6 +375,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   courseName,
   studentId,
   alreadySubmitted = false,
+  attemptsUsed = 0,
   preview = false,
   variant = 'modal',
 }) => {
@@ -386,12 +390,15 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     ${isPage || isEmbedded ? 'h-full max-h-[740px]' : 'max-h-full'}`;
   const feedbackId = feedback?._id;
   const draftKey = preview ? null : feedbackDraftKey(studentId, feedbackId);
-  const [draft, setDraft] = useState(() => readFeedbackDraft(draftKey, feedback));
+  const [draft, setDraft] = useState(() => readFeedbackDraft(draftKey, feedback, studentId));
   const draftRef = useRef(draft);
   const { step, answers, overallReason } = draft;
   const [draftSaved, setDraftSaved] = useState(true);
   const draftSavedRef = useRef(true);
   const [isSubmitted, setSubmitted] = useState(false);
+  const maxAttempts = Math.max(1, Number(feedback?.maxAttempts) || 1);
+  // Fixed at submit: attemptsUsed moves on once the submission is counted.
+  const [attemptsLeft, setAttemptsLeft] = useState(0);
   const [isSubmitting, setSubmitting] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
@@ -405,7 +412,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
   useEffect(() => {
     if (isOpen && feedbackId) {
-      const restored = readFeedbackDraft(draftKey, feedback);
+      const restored = readFeedbackDraft(draftKey, feedback, studentId);
       draftRef.current = restored;
       setDraft(restored);
       draftSavedRef.current = true;
@@ -463,7 +470,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     // Follow a newer draft if this feedback was also opened in another tab.
     const onDraftChange = (event: StorageEvent) => {
       if (event.key !== draftKey || !event.newValue || !draftSavedRef.current || allowTabClose.current) return;
-      const restored = readFeedbackDraft(draftKey, feedback);
+      const restored = readFeedbackDraft(draftKey, feedback, studentId);
       draftRef.current = restored;
       setDraft(restored);
     };
@@ -558,6 +565,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       });
       allowTabClose.current = true;
       clearFeedbackDraft(draftKey);
+      setAttemptsLeft(Math.max(0, maxAttempts - attemptsUsed - 1));
       setSubmitted(true);
     } catch (err: any) {
       if (err?.response?.status === 401 || err?.message === 'Session expired. Please login again.') {
@@ -593,6 +601,13 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           <p className="text-sm leading-relaxed text-slate-600">
             Your responses have been recorded. Thank you for your feedback.
           </p>
+          {maxAttempts > 1 && (
+            <p className="mt-3 text-sm font-medium text-slate-800">
+              {isSubmitted && attemptsLeft > 0
+                ? `You can answer again ${attemptsLeft} more ${attemptsLeft === 1 ? 'time' : 'times'}.`
+                : `You have used all ${maxAttempts} attempts.`}
+            </p>
+          )}
           {isSubmitted ? (
             <p className="mt-5 text-xs text-slate-500">Returning to feedback…</p>
           ) : (
@@ -630,6 +645,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 {preview && (
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                     Preview
+                  </span>
+                )}
+                {!preview && maxAttempts > 1 && (
+                  <span className="rounded-md bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700">
+                    Attempt {Math.min(attemptsUsed + 1, maxAttempts)} of {maxAttempts}
+                    {attemptsUsed > 0 && ' · replaces your previous answers'}
                   </span>
                 )}
               </div>
@@ -796,7 +817,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                       Submit feedback?
                     </DialogTitle>
                     <DialogDescription className="text-sm leading-relaxed text-slate-600">
-                      Once submitted, your answers cannot be changed. Are you sure you want to submit?
+                      {attemptsUsed + 1 < maxAttempts
+                        ? `This is attempt ${attemptsUsed + 1} of ${maxAttempts}. You can answer again later.`
+                        : 'Once submitted, your answers cannot be changed.'} Are you sure you want to submit?
                     </DialogDescription>
                   </DialogHeader>
                   <DialogFooter className="flex-row justify-end gap-2 pt-2">

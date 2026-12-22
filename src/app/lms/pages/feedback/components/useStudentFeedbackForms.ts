@@ -22,7 +22,7 @@ import { feedbackKeys } from "../../coursestructure/feedback/hooks/useFeedback";
 import { trainerNamesOf } from "../../coursestructure/feedback/feedbackComponts/feedbackListModel";
 import type { Feedback } from "../../coursestructure/feedback/types/feedback";
 import type { FeedbackRow } from "./types";
-import { feedbackIdOf, hasStudentSubmitted, readFeedbackSubmission } from "./submissionStatus";
+import { feedbackAttempts, feedbackIdOf, readFeedbackSubmission } from "./submissionStatus";
 
 const FIVE_MIN = 5 * 60 * 1000;
 
@@ -85,6 +85,9 @@ export function useStudentFeedbackForms({ enabled = true }: { enabled?: boolean 
                 const id = feedbackIdOf(fb?._id);
                 if (!id || seen.has(id) || !fb.isPublished || !fb.isActive) continue;
                 seen.add(id);
+                const attempts = feedbackAttempts(fb, userId);
+                // Just submitted in another tab; the refetch brings the count.
+                const used = attempts.used || (recentSubmissions.has(`${userId}:${id}`) ? 1 : 0);
                 out.push({
                     id,
                     title: String(fb.feedbackTitle || "Feedback"),
@@ -95,7 +98,9 @@ export function useStudentFeedbackForms({ enabled = true }: { enabled?: boolean 
                     startISO: String(fb.startDate || ""),
                     endISO: String(fb.endDate || ""),
                     active: !!fb.isActive,
-                    submitted: hasStudentSubmitted(fb, userId) || recentSubmissions.has(`${userId}:${id}`),
+                    submitted: used > 0,
+                    attemptsUsed: used,
+                    maxAttempts: attempts.max,
                 });
             }
         });

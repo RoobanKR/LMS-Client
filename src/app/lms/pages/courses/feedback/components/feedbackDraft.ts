@@ -1,4 +1,5 @@
 import type { Feedback, FeedbackQuestion } from '../../../coursestructure/feedback/types/feedback';
+import { feedbackIdOf } from '../../../feedback/components/submissionStatus';
 
 export interface AnswerData {
   answer: string | number;
@@ -30,11 +31,27 @@ function validAnswer(question: FeedbackQuestion, value: unknown): value is strin
   return typeof value === 'string';
 }
 
-export function readFeedbackDraft(key: string | null, feedback: Feedback | null): FeedbackDraft {
+/** What the student answered last time, so a further attempt starts from it. */
+function previousAnswers(feedback: Feedback, studentId: string): FeedbackDraft {
+  const response = (feedback.studentResponses || []).find((r) => feedbackIdOf(r?.studentId) === studentId);
+  if (!response) return emptyDraft();
+  const answers: Record<string, AnswerData> = {};
+  for (const question of feedback.questions || []) {
+    const saved = response.answers?.find((a: { questionText?: string }) => a?.questionText === question.questionText);
+    if (!saved) continue;
+    const value = question.questionType === 'rating' ? Number(saved.answer) : saved.answer;
+    if (validAnswer(question, value)) {
+      answers[question.questionText] = { answer: value, reason: typeof saved.reason === 'string' ? saved.reason : '' };
+    }
+  }
+  return { step: 0, answers, overallReason: typeof response.overallReason === 'string' ? response.overallReason : '' };
+}
+
+export function readFeedbackDraft(key: string | null, feedback: Feedback | null, studentId = ''): FeedbackDraft {
   if (!key || !feedback || typeof window === 'undefined') return emptyDraft();
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) return emptyDraft();
+    if (!raw) return studentId ? previousAnswers(feedback, studentId) : emptyDraft();
     const stored = JSON.parse(raw);
     const questions = feedback.questions || [];
     const answers = Object.fromEntries(questions.flatMap((question) => {
