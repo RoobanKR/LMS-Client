@@ -3,8 +3,10 @@
 // Live poll: in a strict-mode class, a slide's (page's, video moment's) MCQs are
 // voted on from phones, like Slido.
 //   • The trainer's viewer opens LivePollWindow on going on from the slide: a QR
-//     code first, and beside the people count a Questions list to start a
-//     question from. The votes come in live.
+//     code first, with the first question already on, so whoever scans it gets
+//     the question at once. The window goes on to the question when the first
+//     person joins, and the votes come in live. With several questions, Next
+//     question or the Questions list changes the one on show.
 //   • Anyone in the room scans the QR and votes on /poll/<code>, without signing
 //     in (PollVote). Only how many people are there and how many picked each
 //     option is kept, no names.
@@ -328,8 +330,6 @@ const LPW_CSS = `
   .lpw-btn.on { border-color: #FDBA74; background: #FFF7ED; color: #C2410C; }
   .lpw-btn.main { border-color: #EA580C; background: #EA580C; color: #fff; }
   .lpw-btn.main:hover { background: #C2410C; }
-  .lpw-btn.call { border-color: #EA580C; color: #C2410C; animation: lpw-call 1.6s ease-in-out infinite; }
-  @keyframes lpw-call { 0%, 100% { box-shadow: 0 0 0 0 rgba(234,88,12,.35) } 50% { box-shadow: 0 0 0 7px rgba(234,88,12,0) } }
   .lpw-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #F3F4F6; color: #374151; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
   .lpw-x { width: 36px; padding: 0; justify-content: center; }
   .lpw-body { flex: 1; min-height: 0; display: flex; gap: 22px; padding: 22px; }
@@ -373,13 +373,14 @@ const LPW_CSS = `
   .lpw-row-text { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .lpw-row-side { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .lpw-row-votes { font-size: 12px; color: #6B7280; }
+  .lpw-now { height: 30px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 700; color: #15803D; }
   .lpw-small { height: 30px; padding: 0 11px; font-size: 13px; border-radius: 8px; }
   @media (max-width: 760px) { .lpw-body { flex-direction: column; overflow-y: auto; } .lpw-join { width: auto; flex-direction: row; } .lpw-join img { max-width: 120px; } .lpw-lobby { flex-direction: column; text-align: center; } }
 `
 
 /**
- * The trainer's poll window over the viewer. Opens on the QR code; a question
- * goes to the phones only when started from Questions.
+ * The trainer's poll window over the viewer. The first question is on from the
+ * start; the QR code fills the window until somebody has joined.
  */
 export function LivePollWindow({ fileId, label, questions, onClose }: {
   fileId: string
@@ -393,7 +394,8 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
   })
   const [state, setState] = useState<PollState | null>(null)
   const [tallies, setTallies] = useState<Record<string, number>>({})
-  const [live, setLive] = useState<number | null>(null) // index of the question on show
+  const [live, setLive] = useState(0) // index of the question on show
+  const [joined, setJoined] = useState(false) // somebody came: the question instead of the big QR code
   const [revealed, setRevealed] = useState(false)
   const [listOpen, setListOpen] = useState(false)
   const [lost, setLost] = useState(false)
@@ -413,11 +415,11 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
   const say = useRef<() => void>(() => {})
   say.current = async () => {
     const { live: i, revealed: r } = want.current
-    const q = i === null ? null : questions[i]
+    const q = questions[i]
     try {
       const res = await sendPoll({
         code: codeRef.current,
-        question: q ? { key: q.key, fileId, label, number: i! + 1, total: questions.length, title: q.title, options: q.options, correct: q.correct } : null,
+        question: q ? { key: q.key, fileId, label, number: i + 1, total: questions.length, title: q.title, options: q.options, correct: q.correct } : null,
         open: !r,
         reveal: r,
       })
@@ -426,6 +428,10 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
       setLost(false)
       setState({ code: data.code, here: data.here, question: data.question })
       setTallies(data.tallies || {})
+      // The server knows the code from here on. Asked before (a remembered code
+      // after a restart, or a day later), it refused the live votes: ask again.
+      const socket = syncSocketAuth()
+      if (socket?.connected) socket.emit("poll:join", { code: data.code })
       if (data.code !== codeRef.current) {
         setCode(data.code)
         try { localStorage.setItem(CODE_KEY, data.code) } catch { /* only for after a restart */ }
@@ -484,12 +490,17 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
     return () => document.removeEventListener("keydown", onKey, true)
   }, [listOpen, onClose])
 
-  const start = (i: number | null) => {
-    setRevealed(false)
+  // Stays on once somebody came, also when their phone goes quiet
+  const here = state?.here ?? 0
+  useEffect(() => { if (here > 0) setJoined(true) }, [here])
+
+  const show = (i: number) => {
+    if (i !== live) setRevealed(false)
     setLive(i)
+    setJoined(true)
     setListOpen(false)
   }
-  const q = live === null ? null : questions[live]
+  const q = questions[live]
   const shown = state?.question && q && state.question.key === q.key ? state.question : null
   const votes = shown?.votes || (q ? q.options.map(() => 0) : [])
   const voted = shown?.voted ?? 0
@@ -505,10 +516,12 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
         <span className="lpw-where">{label}</span>
         {lost && <span className="lpw-where" style={{ color: "#B91C1C" }}>· No connection, trying again</span>}
         <span className="lpw-gap" />
-        <span className="lpw-here" title="People on the vote page"><Users size={17} /> {state?.here ?? 0}</span>
-        <button type="button" className={`lpw-btn${listOpen ? " on" : live === null ? " call" : ""}`} onClick={() => setListOpen(o => !o)} aria-expanded={listOpen}>
-          <ListChecks size={17} /> Questions <span className="lpw-count">{questions.length}</span>
-        </button>
+        <span className="lpw-here" title="People on the vote page"><Users size={17} /> {here}</span>
+        {questions.length > 1 && (
+          <button type="button" className={`lpw-btn${listOpen ? " on" : ""}`} onClick={() => setListOpen(o => !o)} aria-expanded={listOpen}>
+            <ListChecks size={17} /> Questions <span className="lpw-count">{questions.length}</span>
+          </button>
+        )}
         <button type="button" className="lpw-btn lpw-x" onClick={onClose} aria-label="Close the poll" title="Close the poll"><X size={18} /></button>
       </div>
 
@@ -523,8 +536,8 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
                 <span className="lpw-row-text">{item.title || "Untitled question"}</span>
                 <span className="lpw-row-side">
                   {live === i
-                    ? <button type="button" className="lpw-btn lpw-small" onClick={() => start(null)}>Stop</button>
-                    : <button type="button" className="lpw-btn lpw-small main" onClick={() => start(i)}>{n ? "Show again" : "Start"}</button>}
+                    ? <span className="lpw-now">On now</span>
+                    : <button type="button" className="lpw-btn lpw-small" onClick={() => show(i)}>Show</button>}
                   {n > 0 && <span className="lpw-row-votes">{n} {n === 1 ? "vote" : "votes"}</span>}
                 </span>
               </div>
@@ -534,14 +547,14 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
       )}
 
       <div className="lpw-body">
-        {!q ? (
+        {!q || !joined ? (
           <div className="lpw-lobby">
             {qrImg}
             <div className="lpw-lobby-text">
               <h2>Scan to vote</h2>
               <p>or open <b>{joinAt}</b> and enter</p>
               <div className="lpw-code">{code ? spaced(code) : "··· ···"}</div>
-              <div className="lpw-hint"><ListChecks size={15} /> Start a question from Questions</div>
+              <div className="lpw-hint"><ListChecks size={15} /> The question shows as soon as someone joins</div>
             </div>
           </div>
         ) : (
@@ -553,7 +566,7 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
             </div>
             <div className="lpw-card">
               <div className="lpw-q">
-                {questions.length > 1 && <p className="lpw-q-label">Question {live! + 1} of {questions.length}</p>}
+                {questions.length > 1 && <p className="lpw-q-label">Question {live + 1} of {questions.length}</p>}
                 <p className="lpw-q-title">{q.title || "Untitled question"}</p>
                 {q.options.map((o, i) => {
                   const pct = percent(votes, i)
@@ -578,8 +591,8 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
                 <button type="button" className={`lpw-btn${revealed ? " on" : ""}`} onClick={() => setRevealed(r => !r)}>
                   {revealed ? "Hide answer" : "Show answer"}
                 </button>
-                {live! < questions.length - 1
-                  ? <button type="button" className="lpw-btn main" onClick={() => start(live! + 1)}>Next question <ChevronRight size={16} /></button>
+                {live < questions.length - 1
+                  ? <button type="button" className="lpw-btn main" onClick={() => show(live + 1)}>Next question <ChevronRight size={16} /></button>
                   : <button type="button" className="lpw-btn main" onClick={onClose}>Done</button>}
               </div>
             </div>
