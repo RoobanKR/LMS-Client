@@ -213,8 +213,8 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
   return (
     <section>
       <h3 className="text-[clamp(1.15rem,2.5vw,1.5rem)] font-semibold leading-snug text-slate-900">
-        {question.questionText}
-        {question.isRequired && <span className="ml-1 text-red-600" aria-label="required">*</span>}
+        {question.questionText.trimEnd()}
+        {question.isRequired && <span className="text-red-600" aria-label="required">{'\u2060\u00a0*'}</span>}
       </h3>
       {isRating ? (
         <RatingInput question={question} selectedAnswer={answer} onAnswer={onAnswer} />
