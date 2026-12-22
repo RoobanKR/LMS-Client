@@ -135,7 +135,9 @@ function StudentFeedbackContent() {
 
   return (
     <FeedbackStudentModal
+      key={`${studentId}:${feedbackIdOf(feedback._id)}`}
       feedback={feedback}
+      studentId={studentId}
       isOpen={true}
       onClose={handleClose}
       courseId={courseId}

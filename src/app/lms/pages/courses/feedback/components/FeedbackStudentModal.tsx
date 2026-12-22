@@ -14,6 +14,10 @@ import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hook
 import TipTapEditor from '../../../../component/tiptopEditor';
 import styles from './FeedbackStudentModal.module.css';
 import {
+  clearFeedbackDraft, feedbackDraftKey, hasDraftProgress, readFeedbackDraft, saveFeedbackDraft,
+  type AnswerData, type FeedbackDraft,
+} from './feedbackDraft';
+import {
   Dialog, DialogClose, DialogContent, DialogDescription,
   DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog';
@@ -38,15 +42,11 @@ interface FeedbackStudentModalProps {
   isOpen: boolean;
   onClose: () => void;
   courseId: string;
+  studentId: string;
   alreadySubmitted?: boolean;
   // 'modal' (default) floats over the current page with a backdrop;
   // 'page' renders as a normal full page for the dedicated feedback route.
   variant?: 'modal' | 'page';
-}
-
-interface AnswerData {
-  answer: any;
-  reason: string;
 }
 
 const thinScroll =
@@ -272,6 +272,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   isOpen,
   onClose,
   courseId,
+  studentId,
   alreadySubmitted = false,
   variant = 'modal',
 }) => {
@@ -281,32 +282,44 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     : 'fixed inset-0 overflow-hidden bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
   const cardCls = `w-full max-w-[960px] min-h-0 rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 flex flex-col overflow-hidden
     ${isPage ? 'h-full max-h-[740px]' : 'max-h-full'}`;
-  const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, AnswerData>>({});
-  const [overallReason, setOverall] = useState('');
+  const feedbackId = feedback?._id;
+  const draftKey = feedbackDraftKey(studentId, feedbackId);
+  const [draft, setDraft] = useState(() => readFeedbackDraft(draftKey, feedback));
+  const draftRef = useRef(draft);
+  const { step, answers, overallReason } = draft;
+  const [draftSaved, setDraftSaved] = useState(true);
+  const draftSavedRef = useRef(true);
   const [isSubmitted, setSubmitted] = useState(false);
   const [isSubmitting, setSubmitting] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const allowTabClose = useRef(false);
 
   const submitMutation = useSubmitStudentResponse();
   const bodyRef = useRef<HTMLDivElement>(null);
-  const feedbackId = feedback?._id;
-
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
   }, [step]);
 
   useEffect(() => {
     if (isOpen && feedbackId) {
-      setStep(0);
-      setAnswers({});
-      setOverall('');
+      const restored = readFeedbackDraft(draftKey, feedback);
+      draftRef.current = restored;
+      setDraft(restored);
+      draftSavedRef.current = true;
+      setDraftSaved(true);
       setSubmitted(false);
       setShowSubmitConfirm(false);
+      setShowCloseConfirm(false);
       allowTabClose.current = false;
     }
-  }, [isOpen, feedbackId]);
+    // Load once for this student and form, even if the server refreshes it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, feedbackId, draftKey]);
+
+  useEffect(() => {
+    if (isSubmitted || alreadySubmitted) clearFeedbackDraft(draftKey);
+  }, [draftKey, isSubmitted, alreadySubmitted]);
 
   useEffect(() => {
     if (!isOpen || !feedbackId || isSubmitted || alreadySubmitted) return;
@@ -314,12 +327,13 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     // Browsers control the tab-close prompt and its button labels.
     const confirmLeave = (event: BeforeUnloadEvent) => {
       if (allowTabClose.current) return;
+      if (!draftSavedRef.current) saveFeedbackDraft(draftKey, draftRef.current);
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', confirmLeave);
     return () => window.removeEventListener('beforeunload', confirmLeave);
-  }, [isOpen, feedbackId, isSubmitted, alreadySubmitted]);
+  }, [isOpen, feedbackId, draftKey, isSubmitted, alreadySubmitted]);
 
   useEffect(() => {
     if (!isSubmitted) return;
@@ -327,11 +341,59 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     return () => window.clearTimeout(timer);
   }, [isSubmitted, onClose]);
 
-  const setAnswer = useCallback(
-    (qText: string, value: any) =>
-      setAnswers((p) => ({ ...p, [qText]: { ...p[qText], answer: value } })),
-    []
-  );
+  const persistDraft = useCallback((next: FeedbackDraft) => {
+    const saved = saveFeedbackDraft(draftKey, next);
+    draftSavedRef.current = saved;
+    setDraftSaved(saved);
+    return saved;
+  }, [draftKey]);
+
+  const updateDraft = useCallback((update: (previous: FeedbackDraft) => FeedbackDraft) => {
+    if (allowTabClose.current || isSubmitted || alreadySubmitted) return;
+    const next = update(draftRef.current);
+    draftRef.current = next;
+    setDraft(next);
+    persistDraft(next);
+  }, [persistDraft, isSubmitted, alreadySubmitted]);
+
+  useEffect(() => {
+    if (!isOpen || !draftKey || isSubmitted || alreadySubmitted || isSubmitting) return;
+    // Follow a newer draft if this feedback was also opened in another tab.
+    const onDraftChange = (event: StorageEvent) => {
+      if (event.key !== draftKey || !event.newValue || !draftSavedRef.current || allowTabClose.current) return;
+      const restored = readFeedbackDraft(draftKey, feedback);
+      draftRef.current = restored;
+      setDraft(restored);
+    };
+    window.addEventListener('storage', onDraftChange);
+    return () => window.removeEventListener('storage', onDraftChange);
+  }, [isOpen, draftKey, feedback, isSubmitted, alreadySubmitted, isSubmitting]);
+
+  const setAnswer = useCallback((qText: string, value: string | number) => {
+    updateDraft((previous) => ({
+      ...previous,
+      answers: {
+        ...previous.answers,
+        [qText]: { answer: value, reason: previous.answers[qText]?.reason || '' },
+      },
+    }));
+  }, [updateDraft]);
+
+  const setOverall = useCallback((value: string) => {
+    updateDraft((previous) => ({ ...previous, overallReason: value }));
+  }, [updateDraft]);
+
+  const handleSaveAndClose = () => {
+    if (isSubmitting) return;
+    const saved = draftSavedRef.current || persistDraft(draftRef.current);
+    if (!saved) {
+      toast.error('Could not save your progress. Please keep the form open and submit your feedback.');
+      return;
+    }
+    allowTabClose.current = true;
+    setShowCloseConfirm(false);
+    onClose();
+  };
 
   if (!feedback || !isOpen) return null;
 
@@ -349,6 +411,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const lastStepIndex = Math.max(0, questions.length - (allowOverall ? 0 : 1));
   const isCommentsStep = allowOverall && step >= questions.length;
   const isLastStep = step >= lastStepIndex;
+  const changeStep = (direction: number) => {
+    updateDraft((previous) => ({
+      ...previous,
+      step: Math.max(0, Math.min(lastStepIndex, previous.step + direction)),
+    }));
+  };
 
   const handleSubmit = async () => {
     if (isSubmitting || isSubmitted || alreadySubmitted) return;
@@ -386,6 +454,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         },
       });
       allowTabClose.current = true;
+      clearFeedbackDraft(draftKey);
       setSubmitted(true);
     } catch (err: any) {
       if (err?.response?.status === 401 || err?.message === 'Session expired. Please login again.') {
@@ -473,13 +542,57 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 </p>
               )}
             </div>
+            <Dialog open={showCloseConfirm} onOpenChange={setShowCloseConfirm}>
+              <DialogTrigger asChild>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-600 disabled:opacity-50"
+                >
+                  Close
+                </button>
+              </DialogTrigger>
+              <DialogContent
+                showCloseButton={false}
+                className={`${poppins.className} max-w-[400px] rounded-2xl bg-white p-6`}
+              >
+                <DialogHeader className="text-left">
+                  <DialogTitle className="text-lg font-semibold text-slate-900">
+                    Close feedback?
+                  </DialogTitle>
+                  <DialogDescription className="text-sm leading-relaxed text-slate-600">
+                    {draftSaved
+                      ? 'Your progress will be saved on this device. You can continue when you open this feedback again.'
+                      : 'Your browser could not save the draft. We will try to save it again before closing.'}
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter className="flex-row justify-end gap-2 pt-2">
+                  <DialogClose asChild>
+                    <button type="button" className={`${navigationButton} min-w-20 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+                      No
+                    </button>
+                  </DialogClose>
+                  <button type="button" onClick={handleSaveAndClose} className={`${navigationButton} ${primaryButton} min-w-20`}>
+                    Yes
+                  </button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </div>
 
           {questions.length > 0 && (
             <div className="shrink-0 border-b border-slate-200 py-[clamp(0.5rem,1.8vh,1.25rem)]">
-              <p className="mb-2 text-sm font-semibold tabular-nums text-slate-700 sm:text-[16px]">
-                {isCommentsStep ? 'All questions complete' : `Question ${step + 1} of ${questions.length}`}
-              </p>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold tabular-nums text-slate-700 sm:text-[16px]">
+                  {isCommentsStep ? 'All questions complete' : `Question ${step + 1} of ${questions.length}`}
+                </p>
+                {hasDraftProgress(draft) && (
+                  <span aria-live="polite" className={`flex shrink-0 items-center gap-1 text-xs ${draftSaved ? 'text-slate-500' : 'text-amber-700'}`}>
+                    {draftSaved && <CheckCircle aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />}
+                    {draftSaved ? 'Progress saved' : 'Draft not saved'}
+                  </span>
+                )}
+              </div>
               <div
                 className="h-2.5 overflow-hidden rounded-full bg-slate-100"
                 role="progressbar"
@@ -526,7 +639,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-[clamp(0.75rem,2vh,1.5rem)]">
             <button
               type="button"
-              onClick={() => setStep((s) => Math.max(0, s - 1))}
+              onClick={() => changeStep(-1)}
               disabled={step === 0 || isSubmitting}
               className={`${navigationButton} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
             >
@@ -535,7 +648,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
             {!isLastStep ? (
               <button
                 type="button"
-                onClick={() => setStep((s) => Math.min(lastStepIndex, s + 1))}
+                onClick={() => changeStep(1)}
                 disabled={!canContinue}
                 className={`group ml-auto ${navigationButton} ${primaryButton}`}
               >
