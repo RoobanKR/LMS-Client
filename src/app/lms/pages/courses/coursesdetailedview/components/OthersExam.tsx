@@ -123,7 +123,7 @@ const MIME_TYPE_MAP: Record<string, string[]> = {
   docx: ['application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
   xlsx: ['application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
   pptx: ['application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
-  image: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'],
+  image: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
   zip: ['application/zip', 'application/x-zip-compressed', 'application/x-rar-compressed'],
   txt: ['text/plain'],
   csv: ['text/csv', 'application/csv'],
@@ -642,7 +642,8 @@ const FileUploadAnswerArea: React.FC<{
   const inputRef = useRef<HTMLInputElement>(null);
 
   const maxFiles = settings.allowMultiple ? (settings.maxFiles || 5) : 1;
-  const maxSizeMB = settings.maxFileSizeMB || 10;
+  // The server takes at most 100 MB per file, whatever an older question says.
+  const maxSizeMB = Math.min(settings.maxFileSizeMB || 10, 100);
   const allowedTypes = settings.allowedTypes || [];
   const atLimit = files.length >= maxFiles;
 

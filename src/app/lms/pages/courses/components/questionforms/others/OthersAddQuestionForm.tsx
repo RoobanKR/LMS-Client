@@ -231,6 +231,9 @@ const SUPPORTED_FILE_TYPES = [
   { key: 'mp4', label: 'Video', ext: '.mp4,.mov,.avi', icon: '🎥' },
 ];
 
+// The server takes at most 100 MB per file (uploadQuestionFile).
+const MAX_FILE_SIZE_MB = 100;
+
 interface FileUploadSettings {
   allowMultiple: boolean;
   maxFiles: number;
@@ -918,12 +921,12 @@ const FileUploadSettingsPanel: React.FC<{
             <button type="button" onClick={() => onChange({ ...settings, maxFileSizeMB: Math.max(1, settings.maxFileSizeMB - 1) })}
               className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-base transition-all"
               style={{ background: 'var(--lms-bg-surface2)', border: '1.5px solid var(--lms-border)', color: 'var(--lms-text-sec)', cursor: 'pointer' }}>−</button>
-            <input type="number" min={1} max={500} value={settings.maxFileSizeMB}
-              onChange={e => onChange({ ...settings, maxFileSizeMB: Math.max(1, Math.min(500, parseInt(e.target.value) || 1)) })}
+            <input type="number" min={1} max={MAX_FILE_SIZE_MB} value={settings.maxFileSizeMB}
+              onChange={e => onChange({ ...settings, maxFileSizeMB: Math.max(1, Math.min(MAX_FILE_SIZE_MB, parseInt(e.target.value) || 1)) })}
               className="w-14 text-center text-[13px] font-bold rounded-lg py-1"
               style={{ border: '1.5px solid var(--lms-border)', background: '#fff', color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)', outline: 'none' }} />
             <span className="text-[12px] font-semibold" style={{ color: 'var(--lms-text-sec)', fontFamily: 'var(--lms-font)' }}>MB</span>
-            <button type="button" onClick={() => onChange({ ...settings, maxFileSizeMB: Math.min(500, settings.maxFileSizeMB + 1) })}
+            <button type="button" onClick={() => onChange({ ...settings, maxFileSizeMB: Math.min(MAX_FILE_SIZE_MB, settings.maxFileSizeMB + 1) })}
               className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-base transition-all"
               style={{ background: 'var(--lms-orange)', border: '1.5px solid transparent', color: '#fff', cursor: 'pointer' }}>+</button>
           </div>
