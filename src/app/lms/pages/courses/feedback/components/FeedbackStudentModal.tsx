@@ -44,9 +44,10 @@ interface FeedbackStudentModalProps {
   courseId: string;
   studentId: string;
   alreadySubmitted?: boolean;
+  preview?: boolean;
   // 'modal' (default) floats over the current page with a backdrop;
-  // 'page' renders as a normal full page for the dedicated feedback route.
-  variant?: 'modal' | 'page';
+  // 'page' renders as a full page; 'embedded' fits an existing dialog.
+  variant?: 'modal' | 'page' | 'embedded';
 }
 
 const thinScroll =
@@ -274,16 +275,20 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   courseId,
   studentId,
   alreadySubmitted = false,
+  preview = false,
   variant = 'modal',
 }) => {
   const isPage = variant === 'page';
+  const isEmbedded = variant === 'embedded';
   const wrapperCls = isPage
     ? 'h-dvh overflow-hidden bg-[#f4f2f0] flex items-center justify-center px-3 py-3 sm:p-4'
-    : 'fixed inset-0 overflow-hidden bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
+    : isEmbedded
+      ? 'h-full w-full min-h-0 overflow-hidden flex items-center justify-center'
+      : 'fixed inset-0 overflow-hidden bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
   const cardCls = `w-full max-w-[960px] min-h-0 rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 flex flex-col overflow-hidden
-    ${isPage ? 'h-full max-h-[740px]' : 'max-h-full'}`;
+    ${isPage || isEmbedded ? 'h-full max-h-[740px]' : 'max-h-full'}`;
   const feedbackId = feedback?._id;
-  const draftKey = feedbackDraftKey(studentId, feedbackId);
+  const draftKey = preview ? null : feedbackDraftKey(studentId, feedbackId);
   const [draft, setDraft] = useState(() => readFeedbackDraft(draftKey, feedback));
   const draftRef = useRef(draft);
   const { step, answers, overallReason } = draft;
@@ -318,11 +323,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   }, [isOpen, feedbackId, draftKey]);
 
   useEffect(() => {
-    if (isSubmitted || alreadySubmitted) clearFeedbackDraft(draftKey);
-  }, [draftKey, isSubmitted, alreadySubmitted]);
+    if (!preview && (isSubmitted || alreadySubmitted)) clearFeedbackDraft(draftKey);
+  }, [draftKey, preview, isSubmitted, alreadySubmitted]);
 
   useEffect(() => {
-    if (!isOpen || !feedbackId || isSubmitted || alreadySubmitted) return;
+    if (preview || !isOpen || !feedbackId || isSubmitted || alreadySubmitted) return;
 
     // Browsers control the tab-close prompt and its button labels.
     const confirmLeave = (event: BeforeUnloadEvent) => {
@@ -333,7 +338,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     };
     window.addEventListener('beforeunload', confirmLeave);
     return () => window.removeEventListener('beforeunload', confirmLeave);
-  }, [isOpen, feedbackId, draftKey, isSubmitted, alreadySubmitted]);
+  }, [preview, isOpen, feedbackId, draftKey, isSubmitted, alreadySubmitted]);
 
   useEffect(() => {
     if (!isSubmitted) return;
@@ -342,11 +347,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   }, [isSubmitted, onClose]);
 
   const persistDraft = useCallback((next: FeedbackDraft) => {
-    const saved = saveFeedbackDraft(draftKey, next);
+    const saved = preview || saveFeedbackDraft(draftKey, next);
     draftSavedRef.current = saved;
     setDraftSaved(saved);
     return saved;
-  }, [draftKey]);
+  }, [draftKey, preview]);
 
   const updateDraft = useCallback((update: (previous: FeedbackDraft) => FeedbackDraft) => {
     if (allowTabClose.current || isSubmitted || alreadySubmitted) return;
@@ -433,6 +438,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       return;
     }
 
+    // Admin preview uses the real interaction flow but never sends a response.
+    if (preview) {
+      setSubmitted(true);
+      return;
+    }
+
     const token = getToken() || localStorage.getItem('token');
     if (!token) {
       toast.error('Please login again to submit feedback');
@@ -475,7 +486,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         className={`${poppins.className} ${
           isPage
             ? 'h-dvh overflow-hidden bg-[#f4f2f0] flex items-center justify-center p-4'
-            : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4'
+            : isEmbedded
+              ? 'h-full w-full flex items-center justify-center p-4'
+              : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4'
         }`}
       >
         <div
@@ -484,12 +497,14 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="w-6 h-6 text-emerald-600" />
           </div>
-          <h3 className="mb-2 text-xl font-semibold text-slate-900">Feedback submitted</h3>
+          <h3 className="mb-2 text-xl font-semibold text-slate-900">{preview ? 'Preview submitted' : 'Feedback submitted'}</h3>
           <p className="text-sm leading-relaxed text-slate-600">
-            Your responses have been recorded. Thank you for your feedback.
+            {preview
+              ? 'This was a preview. No student responses were recorded.'
+              : 'Your responses have been recorded. Thank you for your feedback.'}
           </p>
           {isSubmitted ? (
-            <p className="mt-5 text-xs text-slate-500">Returning to feedback…</p>
+            <p className="mt-5 text-xs text-slate-500">{preview ? 'Closing preview…' : 'Returning to feedback…'}</p>
           ) : (
             <button
               type="button"
@@ -525,9 +540,14 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         <header className="flex max-h-[45%] shrink-0 flex-col px-5 pt-[clamp(0.75rem,2.4vh,1.5rem)] sm:px-10">
           <div className="flex min-h-0 items-start justify-between gap-4 border-b border-slate-200 pb-[clamp(0.5rem,1.8vh,1.25rem)]">
             <div className={`min-h-0 min-w-0 flex-1 self-stretch overflow-y-auto overscroll-contain ${thinScroll}`}>
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-violet-700">
-                Course feedback
-              </p>
+              <div className="mb-1 flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-violet-700 sm:text-[15px]">Course feedback</p>
+                {preview && (
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                    Preview
+                  </span>
+                )}
+              </div>
               <h2 className="break-words text-[24px] font-semibold leading-tight tracking-tight text-slate-950 sm:text-[32px]">
                 {feedback.feedbackTitle}
               </h2>
@@ -561,9 +581,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                     Close feedback?
                   </DialogTitle>
                   <DialogDescription className="text-sm leading-relaxed text-slate-600">
-                    {draftSaved
-                      ? 'Your progress will be saved on this device. You can continue when you open this feedback again.'
-                      : 'Your browser could not save the draft. We will try to save it again before closing.'}
+                    {preview
+                      ? 'Close this preview? Your trial answers will be cleared.'
+                      : draftSaved
+                        ? 'Your progress will be saved on this device. You can continue when you open this feedback again.'
+                        : 'Your browser could not save the draft. We will try to save it again before closing.'}
                   </DialogDescription>
                 </DialogHeader>
                 <DialogFooter className="flex-row justify-end gap-2 pt-2">
@@ -588,8 +610,8 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 </p>
                 {hasDraftProgress(draft) && (
                   <span aria-live="polite" className={`flex shrink-0 items-center gap-1 text-xs ${draftSaved ? 'text-slate-500' : 'text-amber-700'}`}>
-                    {draftSaved && <CheckCircle aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />}
-                    {draftSaved ? 'Progress saved' : 'Draft not saved'}
+                    {draftSaved && !preview && <CheckCircle aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />}
+                    {preview ? 'Preview only' : draftSaved ? 'Progress saved' : 'Draft not saved'}
                   </span>
                 )}
               </div>
@@ -685,7 +707,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                       Submit feedback?
                     </DialogTitle>
                     <DialogDescription className="text-sm leading-relaxed text-slate-600">
-                      Once submitted, your answers cannot be changed. Are you sure you want to submit?
+                      {preview
+                        ? 'Finish this preview? No student responses will be recorded.'
+                        : 'Once submitted, your answers cannot be changed. Are you sure you want to submit?'}
                     </DialogDescription>
                   </DialogHeader>
                   <DialogFooter className="flex-row justify-end gap-2 pt-2">

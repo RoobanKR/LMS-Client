@@ -277,6 +277,9 @@ export default function FeedbackBatchView({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" sideOffset={4} collisionPadding={8} className={`w-52 ${MENU_CLASS}`}>
+                <DropdownMenuItem onSelect={() => actions.view(f)} className={ACTION_ITEM_CLASS}>
+                  <Eye /> Review questions
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => actions.questions(f)} className={ACTION_ITEM_CLASS}>
                   <ListChecks /> Manage questions
                 </DropdownMenuItem>
@@ -287,9 +290,6 @@ export default function FeedbackBatchView({
                   <BarChart3 /> Report
                 </DropdownMenuItem>
                 <DropdownMenuSeparator className="mx-1 my-1.5" />
-                <DropdownMenuItem onSelect={() => actions.view(f)} className={ACTION_ITEM_CLASS}>
-                  <Eye /> View details
-                </DropdownMenuItem>
                 {actions.edit && (
                   <DropdownMenuItem onSelect={() => actions.edit?.(f)} className={ACTION_ITEM_CLASS}>
                     <Pencil /> Edit
