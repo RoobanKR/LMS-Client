@@ -8,7 +8,7 @@ import {
   ChevronLeft, ChevronRight, MoreVertical, Calendar, Code,
   AlertTriangle, X, Zap, CheckCircle, Edit3, BarChart3, Clock, ClipboardCheck,
   Laptop, Code2, Search,
-  FileText, Database, Eye, PlayCircle, CheckCircle2, Check,
+  FileText, Database, Eye, EyeOff, PlayCircle, CheckCircle2, Check,
   ArrowLeft, GraduationCap, Award, HelpCircle, Info, XCircle,
   Terminal as TerminalIcon, RotateCcw, Flag, AlertCircle, ArrowRight,
   Maximize2, Minimize2, File as FileIcon, FolderPlus, FilePlus,
@@ -56,6 +56,8 @@ import StudentMultiFilePreview from './StudentMultiFilePreview';
 import StudentDbPreview from './StudentDbPreview';
 import ExerciseDetailsModal from './ExerciseDetailsModal';
 import StudentFrontendPreview from './StudentFrontendPreview';
+import { HiddenFromStudentsBadge, HideFromStudentsConfirm } from './HideFromStudents';
+import { isHiddenFromStudents } from '@/lib/hiddenFromStudents';
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens (parity with QuestionsView) ────────────────────────────────
@@ -287,6 +289,7 @@ interface Exercise {
   updatedAt?: string;
   questions?: Question[];
   approvalWorkflow?: any;
+  hiddenFromStudents?: boolean | string;
 }
 
 interface ProblemSolvingProps {
@@ -3546,6 +3549,28 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
     setCreatingExercise(false); setSeed(undefined); setSeedLabel(undefined);
     setShowSettingsModal(true);
   };
+  // Row menu Hide from students / Show to students → Yes / No first.
+  const [visibilityTarget, setVisibilityTarget] = useState<{ exercise: Exercise; hide: boolean } | null>(null);
+  const [visibilitySaving, setVisibilitySaving] = useState(false);
+  const handleVisibility = async () => {
+    if (!visibilityTarget || (activeTab !== 'We_Do' && activeTab !== 'You_Do')) return;
+    const { exercise, hide } = visibilityTarget;
+    setVisibilitySaving(true);
+    try {
+      await exerciseApi.setExerciseVisibility(
+        getEntityType(nodeType), nodeId, exercise._id, subcategory, !hide, activeTab
+      );
+      setExercises(prev => prev.map(e => e._id === exercise._id ? { ...e, hiddenFromStudents: hide } : e));
+      setVisibilityTarget(null);
+      toast.success(hide ? 'Hidden from students' : `Students can see this ${emptyNoun} again`);
+      await fetchExercises({ silent: true });
+    } catch (err: any) {
+      toast.error(err?.message || `Could not change who can see this ${emptyNoun}`);
+    } finally {
+      setVisibilitySaving(false);
+    }
+  };
+
   const handleDeleteConfirm = async () => {
     if (!exerciseToDelete) return;
     setDeleting(true);
@@ -4090,6 +4115,21 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                   style={{ color: '#1a1a2e', fontFamily: JKT.fontFamily }}>
                   <GraduationCap className="h-3.5 w-3.5" style={{ color: submissionStatusMap[exercise._id] ? '#059669' : '#bcbccc' }} />
                   Grade
+                </DropdownMenuItem>
+                <div style={{ height: 1, background: 'rgba(15,23,42,0.06)', margin: '4px 0' }} aria-hidden />
+              </>
+            )}
+
+            {/* Hide from students / Show to students — whatever the exercise's state. */}
+            {(activeTab === 'We_Do' || activeTab === 'You_Do') && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => setVisibilityTarget({ exercise, hide: !isHiddenFromStudents(exercise) })}
+                  className="cursor-pointer text-xs gap-2"
+                  style={{ color: '#1a1a2e', fontFamily: JKT.fontFamily }}>
+                  {isHiddenFromStudents(exercise)
+                    ? <><Eye className="h-3.5 w-3.5" style={{ color: '#059669' }} />Show to students</>
+                    : <><EyeOff className="h-3.5 w-3.5" style={{ color: '#475569' }} />Hide from students</>}
                 </DropdownMenuItem>
                 <div style={{ height: 1, background: 'rgba(15,23,42,0.06)', margin: '4px 0' }} aria-hidden />
               </>
@@ -4754,6 +4794,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                             <span className="truncate" title={ex.exerciseInformation.exerciseName}>
                               {ex.exerciseInformation.exerciseName}
                             </span>
+                            {isHiddenFromStudents(ex) && <HiddenFromStudentsBadge />}
                             {(() => {
                               const a = getApprovalInfo(ex);
                               if (!a.status) return null;
@@ -5065,6 +5106,13 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
           }}
         />
       )}
+
+      <HideFromStudentsConfirm
+        target={visibilityTarget ? { name: visibilityTarget.exercise.exerciseInformation.exerciseName, hide: visibilityTarget.hide } : null}
+        saving={visibilitySaving}
+        onNo={() => setVisibilityTarget(null)}
+        onYes={handleVisibility}
+      />
 
       {/* Delete Modal */}
       {/* Delete Modal */}
