@@ -10,7 +10,7 @@ import {
 import { Poppins } from 'next/font/google';
 import { Feedback, RatingStyle } from '@/app/lms/pages/coursestructure/feedback/types/feedback';
 import toast from 'react-hot-toast';
-import { useSubmitPreviewResponse, useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
+import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
 import styles from './FeedbackStudentModal.module.css';
 import {
@@ -44,10 +44,9 @@ interface FeedbackStudentModalProps {
   courseId: string;
   studentId: string;
   alreadySubmitted?: boolean;
-  preview?: boolean;
   // 'modal' (default) floats over the current page with a backdrop;
-  // 'page' renders as a full page; 'embedded' fits an existing dialog.
-  variant?: 'modal' | 'page' | 'embedded';
+  // 'page' renders as a full page.
+  variant?: 'modal' | 'page';
 }
 
 const thinScroll =
@@ -63,7 +62,9 @@ const thinScroll =
 interface RatingInputProps {
   question: any;
   selectedAnswer: any;
-  onAnswer: (qText: string, value: any) => void;
+  onAnswer?: (qText: string, value: any) => void;
+  /** Staff preview: shows the options, takes no answer. */
+  readOnly?: boolean;
 }
 
 // Emoji ladder — worst → best. We pick a slice that fits the question's value
@@ -147,7 +148,61 @@ const RatingSlider: React.FC<RatingSliderProps> = ({ min, max, value, labelFor, 
   );
 };
 
-const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onAnswer }) => {
+// Face and label colour per mood, lowest rating → highest.
+const MOODS = [
+  { face: '#fca5a5', text: '#b91c1c' },
+  { face: '#fdba74', text: '#c2410c' },
+  { face: '#fde047', text: '#854d0e' },
+  { face: '#bef264', text: '#4d7c0f' },
+  { face: '#86efac', text: '#15803d' },
+];
+
+interface RatingReactionProps {
+  min: number;
+  max: number;
+  value: number | undefined;
+  label: string;
+  hint: string;
+}
+
+// A face that goes from a frown to a smile as the rating rises.
+const RatingReaction: React.FC<RatingReactionProps> = ({ min, max, value, label, hint }) => {
+  const answered = value !== undefined;
+  const ratio = answered ? (max > min ? (value - min) / (max - min) : 1) : 0.5;
+  const mood = MOODS[Math.round(ratio * (MOODS.length - 1))];
+  const ends = 68 - ratio * 8;
+  const mouth = `M30 ${ends} Q50 ${50 + ratio * 34} 70 ${ends}`;
+
+  return (
+    <div className={styles.reaction}>
+      <svg
+        key={value ?? 'none'}
+        viewBox="0 0 100 100"
+        aria-hidden="true"
+        className={`${styles.face} ${answered ? styles.faceReact : ''}`}
+      >
+        <circle cx="50" cy="50" r="46" fill={answered ? mood.face : '#f1f5f9'} />
+        <g fill={answered ? '#1e293b' : '#94a3b8'}>
+          <circle cx="35" cy="40" r="5" />
+          <circle cx="65" cy="40" r="5" />
+        </g>
+        <path d={mouth} fill="none" stroke={answered ? '#1e293b' : '#94a3b8'} strokeWidth="5" strokeLinecap="round" />
+      </svg>
+      <div aria-live="polite">
+        {answered ? (
+          <>
+            {label && <p className="text-lg font-semibold leading-tight sm:text-xl" style={{ color: mood.text }}>{label}</p>}
+            <p className="text-sm text-slate-600">You rated {value} out of {max}</p>
+          </>
+        ) : (
+          <p className="text-sm text-slate-600">{hint}</p>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onAnswer, readOnly = false }) => {
   const min = question.ratingConfig?.minRating ?? 1;
   const max = question.ratingConfig?.maxRating ?? 5;
   const labels = question.ratingConfig?.ratingLabels ?? [];
@@ -166,12 +221,12 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
   };
 
   const selectRating = (value: number) => {
-    onAnswer(question.questionText, value);
+    onAnswer?.(question.questionText, value);
     setClick((previous) => previous + 1);
   };
 
   return (
-    <div className="mt-2 sm:mt-3">
+    <fieldset disabled={readOnly} data-readonly={readOnly} className={styles.rating}>
       {style === 'slider' ? (
         <RatingSlider
           min={min}
@@ -201,7 +256,7 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
               className={`group ${styles.option}`}
             >
               <span
-                className={`relative flex size-[clamp(2.75rem,min(12vw,9vh),4.25rem)] items-center justify-center rounded-xl border font-semibold
+                className={`relative flex size-[clamp(2.75rem,min(13vw,10vh),5rem)] items-center justify-center rounded-xl border font-semibold
                   transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-95 motion-reduce:transition-none
                   group-focus-visible:outline-2 group-focus-visible:outline-offset-4 group-focus-visible:outline-violet-600
                   ${filledStar
@@ -234,23 +289,16 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
       </div>
       )}
 
-      <div aria-live="polite" className="mt-3 min-h-7 sm:mt-4">
-        {style === 'slider' && !hasSelection && (
-          <p className="text-sm text-slate-600">Drag the slider or tap a number to rate.</p>
-        )}
-        {hasSelection && (
-          <div key={selectedAnswer} className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${styles.selectionFeedback}`}>
-            {selectedLabel && (
-              <p className="text-base font-semibold text-violet-700 sm:text-[18px]">{selectedLabel}</p>
-            )}
-            <p className="flex items-center gap-1.5 text-sm text-slate-600">
-              <CheckCircle aria-hidden="true" className="h-4 w-4 text-violet-600" />
-              Rating selected
-            </p>
-          </div>
-        )}
-      </div>
-    </div>
+      {!readOnly && (
+        <RatingReaction
+          min={min}
+          max={max}
+          value={hasSelection ? selectedAnswer : undefined}
+          label={selectedLabel}
+          hint={style === 'slider' ? 'Drag the slider or tap a number to rate.' : 'Tap an option to rate.'}
+        />
+      )}
+    </fieldset>
   );
 };
 
@@ -306,7 +354,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
 
   return (
     <section>
-      <h3 className="text-[clamp(1.15rem,2.5vw,1.5rem)] font-semibold leading-snug text-slate-900">
+      <h3 className={`text-[clamp(1.15rem,2.5vw,1.625rem)] ${isRating ? 'text-center' : ''} font-semibold leading-snug text-slate-900`}>
         {question.questionText.trimEnd()}
         {question.isRequired && <span className="text-red-600" aria-label="required">{'\u2060\u00a0*'}</span>}
       </h3>
@@ -368,33 +416,30 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   courseId,
   studentId,
   alreadySubmitted = false,
-  preview = false,
   variant = 'modal',
 }) => {
   const isPage = variant === 'page';
-  const isEmbedded = variant === 'embedded';
   const wrapperCls = isPage
     ? 'h-dvh overflow-hidden bg-[#f4f2f0] flex items-center justify-center px-3 py-3 sm:p-4'
-    : isEmbedded
-      ? 'h-full w-full min-h-0 overflow-hidden flex items-center justify-center'
-      : 'fixed inset-0 overflow-hidden bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
+    : 'fixed inset-0 overflow-hidden bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
   const cardCls = `w-full max-w-[960px] min-h-0 rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 flex flex-col overflow-hidden
-    ${isPage || isEmbedded ? 'h-full max-h-[740px]' : 'max-h-full'}`;
+    ${isPage ? 'h-full max-h-[740px]' : 'max-h-full'}`;
   const feedbackId = feedback?._id;
-  const draftKey = preview ? null : feedbackDraftKey(studentId, feedbackId);
+  const draftKey = feedbackDraftKey(studentId, feedbackId);
   const [draft, setDraft] = useState(() => readFeedbackDraft(draftKey, feedback));
   const draftRef = useRef(draft);
   const { step, answers, overallReason } = draft;
   const [draftSaved, setDraftSaved] = useState(true);
   const draftSavedRef = useRef(true);
   const [isSubmitted, setSubmitted] = useState(false);
+  // Which way the next question slides in: 1 forward, -1 back.
+  const [direction, setDirection] = useState(1);
   const [isSubmitting, setSubmitting] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const allowTabClose = useRef(false);
 
   const submitMutation = useSubmitStudentResponse();
-  const previewMutation = useSubmitPreviewResponse();
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
@@ -417,11 +462,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   }, [isOpen, feedbackId, draftKey]);
 
   useEffect(() => {
-    if (!preview && (isSubmitted || alreadySubmitted)) clearFeedbackDraft(draftKey);
-  }, [draftKey, preview, isSubmitted, alreadySubmitted]);
+    if (isSubmitted || alreadySubmitted) clearFeedbackDraft(draftKey);
+  }, [draftKey, isSubmitted, alreadySubmitted]);
 
   useEffect(() => {
-    if (preview || !isOpen || !feedbackId || isSubmitted || alreadySubmitted) return;
+    if (!isOpen || !feedbackId || isSubmitted || alreadySubmitted) return;
 
     // Browsers control the tab-close prompt and its button labels.
     const confirmLeave = (event: BeforeUnloadEvent) => {
@@ -432,7 +477,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     };
     window.addEventListener('beforeunload', confirmLeave);
     return () => window.removeEventListener('beforeunload', confirmLeave);
-  }, [preview, isOpen, feedbackId, draftKey, isSubmitted, alreadySubmitted]);
+  }, [isOpen, feedbackId, draftKey, isSubmitted, alreadySubmitted]);
 
   useEffect(() => {
     if (!isSubmitted) return;
@@ -441,11 +486,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   }, [isSubmitted, onClose]);
 
   const persistDraft = useCallback((next: FeedbackDraft) => {
-    const saved = preview || saveFeedbackDraft(draftKey, next);
+    const saved = saveFeedbackDraft(draftKey, next);
     draftSavedRef.current = saved;
     setDraftSaved(saved);
     return saved;
-  }, [draftKey, preview]);
+  }, [draftKey]);
 
   const updateDraft = useCallback((update: (previous: FeedbackDraft) => FeedbackDraft) => {
     if (allowTabClose.current || isSubmitted || alreadySubmitted) return;
@@ -510,12 +555,20 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const lastStepIndex = Math.max(0, questions.length - (allowOverall ? 0 : 1));
   const isCommentsStep = allowOverall && step >= questions.length;
   const isLastStep = step >= lastStepIndex;
-  const changeStep = (direction: number) => {
+  const goToStep = (target: number) => {
+    setDirection(target < step ? -1 : 1);
     updateDraft((previous) => ({
       ...previous,
-      step: Math.max(0, Math.min(lastStepIndex, previous.step + direction)),
+      step: Math.max(0, Math.min(lastStepIndex, target)),
     }));
   };
+  const isAnswered = (q: (typeof questions)[number]) => {
+    const answer = answers[q.questionText]?.answer;
+    return answer !== undefined && answer !== '';
+  };
+  // A question opens once every required one before it is answered.
+  const firstBlocked = questions.findIndex((q) => q.isRequired && !isAnswered(q));
+  const canOpen = (index: number) => firstBlocked === -1 || index <= firstBlocked;
 
   const handleSubmit = async () => {
     if (isSubmitting || isSubmitted || alreadySubmitted) return;
@@ -540,8 +593,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
     setSubmitting(true);
     try {
-      const mutation = preview ? previewMutation : submitMutation;
-      await mutation.mutateAsync({
+      await submitMutation.mutateAsync({
         feedbackId: feedback._id,
         courseId,
         data: {
@@ -554,7 +606,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         },
       });
       allowTabClose.current = true;
-      if (!preview) clearFeedbackDraft(draftKey);
+      clearFeedbackDraft(draftKey);
       setSubmitted(true);
     } catch (err: any) {
       if (err?.response?.status === 401 || err?.message === 'Session expired. Please login again.') {
@@ -575,9 +627,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         className={`${poppins.className} ${
           isPage
             ? 'h-dvh overflow-hidden bg-[#f4f2f0] flex items-center justify-center p-4'
-            : isEmbedded
-              ? 'h-full w-full flex items-center justify-center p-4'
-              : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4'
+            : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4'
         }`}
       >
         <div
@@ -586,14 +636,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="w-6 h-6 text-emerald-600" />
           </div>
-          <h3 className="mb-2 text-xl font-semibold text-slate-900">{preview ? 'Preview submitted' : 'Feedback submitted'}</h3>
+          <h3 className="mb-2 text-xl font-semibold text-slate-900">Feedback submitted</h3>
           <p className="text-sm leading-relaxed text-slate-600">
-            {preview
-              ? 'Your preview response was saved and will appear under Preview responses in the report.'
-              : 'Your responses have been recorded. Thank you for your feedback.'}
+            Your responses have been recorded. Thank you for your feedback.
           </p>
           {isSubmitted ? (
-            <p className="mt-5 text-xs text-slate-500">{preview ? 'Closing preview…' : 'Returning to feedback…'}</p>
+            <p className="mt-5 text-xs text-slate-500">Returning to feedback…</p>
           ) : (
             <button
               type="button"
@@ -629,14 +677,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         <header className="flex max-h-[45%] shrink-0 flex-col px-5 pt-[clamp(0.75rem,2.4vh,1.5rem)] sm:px-10">
           <div className="flex min-h-0 items-start justify-between gap-4 border-b border-slate-200 pb-[clamp(0.5rem,1.8vh,1.25rem)]">
             <div className={`min-h-0 min-w-0 flex-1 self-stretch overflow-y-auto overscroll-contain ${thinScroll}`}>
-              <div className="mb-1 flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold text-violet-700 sm:text-[15px]">Course feedback</p>
-                {preview && (
-                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                    Preview
-                  </span>
-                )}
-              </div>
+              <p className="mb-1 text-sm font-semibold text-violet-700 sm:text-[15px]">Course feedback</p>
               <h2 className="break-words text-[24px] font-semibold leading-tight tracking-tight text-slate-950 sm:text-[32px]">
                 {feedback.feedbackTitle}
               </h2>
@@ -670,11 +711,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                     Close feedback?
                   </DialogTitle>
                   <DialogDescription className="text-sm leading-relaxed text-slate-600">
-                    {preview
-                      ? 'Close this preview? Your trial answers will be cleared.'
-                      : draftSaved
-                        ? 'Your progress will be saved on this device. You can continue when you open this feedback again.'
-                        : 'Your browser could not save the draft. We will try to save it again before closing.'}
+                    {draftSaved
+                      ? 'Your progress will be saved on this device. You can continue when you open this feedback again.'
+                      : 'Your browser could not save the draft. We will try to save it again before closing.'}
                   </DialogDescription>
                 </DialogHeader>
                 <DialogFooter className="flex-row justify-end gap-2 pt-2">
@@ -699,24 +738,26 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 </p>
                 {hasDraftProgress(draft) && (
                   <span aria-live="polite" className={`flex shrink-0 items-center gap-1 text-xs ${draftSaved ? 'text-slate-500' : 'text-amber-700'}`}>
-                    {draftSaved && !preview && <CheckCircle aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />}
-                    {preview ? 'Preview only' : draftSaved ? 'Progress saved' : 'Draft not saved'}
+                    {draftSaved && <CheckCircle aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />}
+                    {draftSaved ? 'Progress saved' : 'Draft not saved'}
                   </span>
                 )}
               </div>
-              <div
-                className="h-2.5 overflow-hidden rounded-full bg-slate-100"
-                role="progressbar"
-                aria-label="Feedback question progress"
-                aria-valuemin={0}
-                aria-valuemax={questions.length}
-                aria-valuenow={Math.min(step + 1, questions.length)}
-              >
-                <div
-                  className="h-full rounded-full bg-emerald-500 transition-[width] duration-300 ease-out motion-reduce:transition-none"
-                  style={{ width: `${(Math.min(step + 1, questions.length) / questions.length) * 100}%` }}
-                />
-              </div>
+              <nav aria-label="Questions" className={styles.steps}>
+                {questions.map((q, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => goToStep(i)}
+                    disabled={!canOpen(i) || isSubmitting}
+                    aria-current={i === step ? 'step' : undefined}
+                    aria-label={`Question ${i + 1}${isAnswered(q) ? ', answered' : ''}`}
+                    title={`Question ${i + 1}`}
+                    data-answered={isAnswered(q)}
+                    className={styles.step}
+                  />
+                ))}
+              </nav>
             </div>
           )}
         </header>
@@ -724,7 +765,11 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         {/* Current question */}
         <div ref={bodyRef} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-[clamp(0.75rem,2vh,1.5rem)] sm:px-10 ${thinScroll}`}>
           {currentQuestion && (
-            <div key={step} className={styles.questionEnter}>
+            <div
+              key={step}
+              className={`${styles.questionEnter} ${currentQuestion.questionType === 'rating' ? styles.centered : ''}`}
+              style={{ '--from': `${direction * 28}px` } as React.CSSProperties}
+            >
               {category && (
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   {category}
@@ -750,7 +795,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-[clamp(0.75rem,2vh,1.5rem)]">
             <button
               type="button"
-              onClick={() => changeStep(-1)}
+              onClick={() => goToStep(step - 1)}
               disabled={step === 0 || isSubmitting}
               className={`${navigationButton} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
             >
@@ -759,9 +804,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
             {!isLastStep ? (
               <button
                 type="button"
-                onClick={() => changeStep(1)}
+                onClick={() => goToStep(step + 1)}
                 disabled={!canContinue}
-                className={`group ml-auto ${navigationButton} ${primaryButton}`}
+                className={`group ml-auto ${navigationButton} ${primaryButton} ${hasCurrentAnswer ? styles.nextReady : ''}`}
               >
                 {nextLabel}
                 <ChevronRight className="h-5 w-5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
@@ -796,9 +841,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                       Submit feedback?
                     </DialogTitle>
                     <DialogDescription className="text-sm leading-relaxed text-slate-600">
-                      {preview
-                        ? 'Save this preview response for checking the feedback report?'
-                        : 'Once submitted, your answers cannot be changed. Are you sure you want to submit?'}
+                      Once submitted, your answers cannot be changed. Are you sure you want to submit?
                     </DialogDescription>
                   </DialogHeader>
                   <DialogFooter className="flex-row justify-end gap-2 pt-2">

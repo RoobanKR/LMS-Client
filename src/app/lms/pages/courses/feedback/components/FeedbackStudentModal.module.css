@@ -7,12 +7,93 @@
   animation: rating-ripple 420ms ease-out both;
 }
 
-.selectionFeedback {
-  animation: feedback-enter 180ms ease-out both;
+.rating {
+  min-width: 0;
+}
+
+/* Staff preview: options sit under a left-aligned question and don't react. */
+.rating[data-readonly='true'] {
+  pointer-events: none;
+}
+
+.rating[data-readonly='true'] .options {
+  justify-content: start;
+  margin-top: 1rem;
+}
+
+.rating[data-readonly='true'] .sliderBlock {
+  margin: 0.75rem 0 0;
+}
+
+.reaction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 76px;
+  margin-top: clamp(0.75rem, 3vh, 2rem);
+}
+
+.face {
+  flex: none;
+  width: clamp(52px, 9vh, 76px);
+  height: clamp(52px, 9vh, 76px);
+}
+
+.faceReact {
+  animation: face-react 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.nextReady {
+  animation: next-ready 420ms ease-out 1;
+}
+
+/* Rating questions sit in the middle of the space the card leaves them. */
+.centered {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100%;
+  text-align: center;
+}
+
+.steps {
+  display: flex;
+  gap: clamp(2px, 0.6vw, 6px);
+  margin-block: -6px;
+}
+
+/* A slim bar to look at, a 24px strip to tap. */
+.step {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 24px;
+  padding: 7px 0;
+  border-radius: 6px;
+  background: #e2e8f0 content-box;
+  cursor: pointer;
+  transition: background-color 200ms ease-out;
+}
+
+.step[data-answered='true'] {
+  background-color: #10b981;
+}
+
+.step[aria-current='step'] {
+  background-color: #7c3aed;
+}
+
+.step:disabled {
+  cursor: not-allowed;
+}
+
+.step:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 0;
 }
 
 .questionEnter {
-  animation: feedback-enter 220ms ease-out both;
+  animation: feedback-enter 260ms ease-out both;
 }
 
 .slider {
@@ -97,8 +178,8 @@
 }
 
 .sliderBlock {
-  max-width: 42rem;
-  margin-top: 1.25rem;
+  max-width: 46rem;
+  margin: 1.5rem auto 0;
 }
 
 .sliderBlock[data-many='true'] {
@@ -155,9 +236,10 @@
 /* One column per rating, five to a row until there is room for them all. */
 .options {
   display: grid;
-  grid-template-columns: repeat(var(--row), minmax(0, 6.5rem));
+  grid-template-columns: repeat(var(--row), minmax(0, 9rem));
+  justify-content: center;
   gap: 12px 4px;
-  margin-top: 1.25rem;
+  margin-top: 1.5rem;
 }
 
 .option {
@@ -206,7 +288,7 @@
 
 @media (min-width: 900px) {
   .options {
-    grid-template-columns: repeat(var(--count), minmax(0, 6.5rem));
+    grid-template-columns: repeat(var(--count), minmax(0, 9rem));
   }
 
   .sliderBlock[data-many='true'] .sliderLabel {
@@ -216,6 +298,21 @@
 
   .sliderLegend {
     display: none;
+  }
+}
+
+@keyframes face-react {
+  from {
+    transform: scale(0.7) rotate(-8deg);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes next-ready {
+  50% {
+    transform: scale(1.05);
   }
 }
 
@@ -233,11 +330,11 @@
 @keyframes feedback-enter {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateX(var(--from, 0));
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateX(0);
   }
 }
 
@@ -246,7 +343,8 @@
     display: none;
   }
 
-  .selectionFeedback,
+  .faceReact,
+  .nextReady,
   .questionEnter {
     animation: none;
   }
