@@ -13,6 +13,10 @@ import toast from 'react-hot-toast';
 import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
 import styles from './FeedbackStudentModal.module.css';
+import {
+  Dialog, DialogClose, DialogContent, DialogDescription,
+  DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from '@/components/ui/dialog';
 
 // Strip HTML tags to count visible characters for the rich-text answer.
 const htmlTextLength = (html: string): number => {
@@ -282,6 +286,8 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const [overallReason, setOverall] = useState('');
   const [isSubmitted, setSubmitted] = useState(false);
   const [isSubmitting, setSubmitting] = useState(false);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const allowTabClose = useRef(false);
 
   const submitMutation = useSubmitStudentResponse();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -297,8 +303,23 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       setAnswers({});
       setOverall('');
       setSubmitted(false);
+      setShowSubmitConfirm(false);
+      allowTabClose.current = false;
     }
   }, [isOpen, feedbackId]);
+
+  useEffect(() => {
+    if (!isOpen || !feedbackId || isSubmitted || alreadySubmitted) return;
+
+    // Browsers control the tab-close prompt and its button labels.
+    const confirmLeave = (event: BeforeUnloadEvent) => {
+      if (allowTabClose.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', confirmLeave);
+    return () => window.removeEventListener('beforeunload', confirmLeave);
+  }, [isOpen, feedbackId, isSubmitted, alreadySubmitted]);
 
   useEffect(() => {
     if (!isSubmitted) return;
@@ -364,10 +385,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           overallReason: overallReason || '',
         },
       });
+      allowTabClose.current = true;
       setSubmitted(true);
     } catch (err: any) {
       if (err?.response?.status === 401 || err?.message === 'Session expired. Please login again.') {
         setTimeout(() => {
+          allowTabClose.current = true;
           window.location.href = '/login';
         }, 2000);
       }
@@ -520,24 +543,58 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 <ChevronRight className="h-5 w-5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={isSubmitting || !allDone}
-                className={`ml-auto ${navigationButton} ${primaryButton}`}
-              >
-                {isSubmitting ? (
-                  <>
-                    <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                    </svg>
-                    Sending…
-                  </>
-                ) : (
-                  <><Send className="h-4 w-4" /> Submit feedback</>
-                )}
-              </button>
+              <Dialog open={showSubmitConfirm} onOpenChange={setShowSubmitConfirm}>
+                <DialogTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={isSubmitting || !allDone}
+                    className={`ml-auto ${navigationButton} ${primaryButton}`}
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                        </svg>
+                        Sending…
+                      </>
+                    ) : (
+                      <><Send className="h-4 w-4" /> Submit feedback</>
+                    )}
+                  </button>
+                </DialogTrigger>
+                <DialogContent
+                  showCloseButton={false}
+                  className={`${poppins.className} max-w-[400px] rounded-2xl bg-white p-6`}
+                >
+                  <DialogHeader className="text-left">
+                    <DialogTitle className="text-lg font-semibold text-slate-900">
+                      Submit feedback?
+                    </DialogTitle>
+                    <DialogDescription className="text-sm leading-relaxed text-slate-600">
+                      Once submitted, your answers cannot be changed. Are you sure you want to submit?
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter className="flex-row justify-end gap-2 pt-2">
+                    <DialogClose asChild>
+                      <button type="button" className={`${navigationButton} min-w-20 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+                        No
+                      </button>
+                    </DialogClose>
+                    <button
+                      type="button"
+                      disabled={isSubmitting || !allDone}
+                      className={`${navigationButton} ${primaryButton} min-w-20`}
+                      onClick={() => {
+                        setShowSubmitConfirm(false);
+                        void handleSubmit();
+                      }}
+                    >
+                      Yes
+                    </button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
             )}
           </div>
         </footer>
