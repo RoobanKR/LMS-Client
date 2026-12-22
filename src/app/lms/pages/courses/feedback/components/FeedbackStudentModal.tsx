@@ -93,7 +93,11 @@ const RatingSlider: React.FC<RatingSliderProps> = ({ min, max, value, labelFor, 
   };
 
   return (
-    <div className="mt-5 max-w-2xl">
+    <div
+      className={styles.sliderBlock}
+      data-many={values.length > 5}
+      style={{ '--count': values.length } as React.CSSProperties}
+    >
       <input
         type="range"
         min={min}
@@ -122,17 +126,23 @@ const RatingSlider: React.FC<RatingSliderProps> = ({ min, max, value, labelFor, 
             type="button"
             tabIndex={-1}
             onClick={() => onSelect(v)}
-            style={{ left: `${percent(v)}%` }}
             className={`${styles.sliderTick} ${value === v ? styles.sliderTickActive : ''}`}
           >
-            {v}
+            <span className={styles.sliderNumber}>{v}</span>
+            <span className={`${styles.optionLabel} ${styles.sliderLabel}`}>{labelFor(v)}</span>
           </button>
         ))}
       </div>
-      <div aria-hidden="true" className="mt-1 flex justify-between gap-4 text-sm text-slate-600">
-        <span>{labelFor(min)}</span>
-        <span className="text-right">{labelFor(max)}</span>
-      </div>
+      {/* Six or more labels can't fit under the ticks of a narrow screen. */}
+      {values.length > 5 && (
+        <ul aria-hidden="true" className={styles.sliderLegend}>
+          {values.filter((v) => labelFor(v)).map((v) => (
+            <li key={v} className={value === v ? styles.sliderTickActive : ''}>
+              <b>{v}</b> {labelFor(v)}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 };
@@ -149,8 +159,6 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
   const labelFor = (val: number): string => labels[val - min]?.trim() || '';
   const hasSelection = typeof selectedAnswer === 'number' && values.includes(selectedAnswer);
   const selectedLabel = hasSelection ? labelFor(selectedAnswer) : '';
-  const minLabel = labelFor(min);
-  const maxLabel = labelFor(max);
 
   const pickEmoji = (i: number) => {
     if (count <= 1) return EMOJI_LADDER[EMOJI_LADDER.length - 1];
@@ -164,11 +172,6 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
 
   return (
     <div className="mt-2 sm:mt-3">
-      {style === 'number' && (
-        <p className="text-sm leading-relaxed text-slate-600 sm:text-[16px]">
-          Choose a rating from {min}{minLabel ? ` (${minLabel})` : ''} to {max}{maxLabel ? ` (${maxLabel})` : ''}.
-        </p>
-      )}
       {style === 'slider' ? (
         <RatingSlider
           min={min}
@@ -181,7 +184,8 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
       <div
         role="group"
         aria-label="Rating options"
-        className="mt-4 flex flex-wrap gap-2 sm:gap-4"
+        className={styles.options}
+        style={{ '--count': count, '--row': Math.min(count, 5) } as React.CSSProperties}
       >
         {values.map((val, i) => {
           const active = selectedAnswer === val;
@@ -194,28 +198,35 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
               onClick={() => selectRating(val)}
               aria-label={`Rate ${val} of ${max}${label ? `: ${label}` : ''}`}
               aria-pressed={active}
-              className={`group relative flex size-[clamp(2.75rem,min(12vw,9vh),4.25rem)] cursor-pointer items-center justify-center rounded-xl border font-semibold
-                transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95 motion-reduce:transition-none
-                focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-600
-                ${filledStar
-                  ? 'border-violet-300 bg-violet-50 text-violet-600'
-                  : active && style !== 'star'
-                    ? 'border-violet-600 bg-violet-600 text-white ring-4 ring-violet-200 shadow-sm'
-                    : 'border-slate-300 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50'
-                }`}
+              className={`group ${styles.option}`}
             >
-              {style === 'star' ? (
-                <Star
-                  aria-hidden="true"
-                  className={`h-6 w-6 sm:h-8 sm:w-8 ${filledStar ? 'fill-violet-600 text-violet-600' : 'text-slate-400 group-hover:text-violet-500'}`}
-                />
-              ) : style === 'emoji' ? (
-                <span aria-hidden="true" className="text-2xl leading-none sm:text-3xl">{pickEmoji(i)}</span>
-              ) : (
-                <span className="text-[22px] tabular-nums sm:text-[30px]">{val}</span>
-              )}
-              {active && click > 0 && (
-                <span key={click} aria-hidden="true" className={styles.ratingRipple} />
+              <span
+                className={`relative flex size-[clamp(2.75rem,min(12vw,9vh),4.25rem)] items-center justify-center rounded-xl border font-semibold
+                  transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-95 motion-reduce:transition-none
+                  group-focus-visible:outline-2 group-focus-visible:outline-offset-4 group-focus-visible:outline-violet-600
+                  ${filledStar
+                    ? 'border-violet-300 bg-violet-50 text-violet-600'
+                    : active && style !== 'star'
+                      ? 'border-violet-600 bg-violet-600 text-white ring-4 ring-violet-200 shadow-sm'
+                      : 'border-slate-300 bg-white text-slate-800 group-hover:border-violet-400 group-hover:bg-violet-50'
+                  }`}
+              >
+                {style === 'star' ? (
+                  <Star
+                    aria-hidden="true"
+                    className={`h-6 w-6 sm:h-8 sm:w-8 ${filledStar ? 'fill-violet-600 text-violet-600' : 'text-slate-400 group-hover:text-violet-500'}`}
+                  />
+                ) : style === 'emoji' ? (
+                  <span aria-hidden="true" className="text-2xl leading-none sm:text-3xl">{pickEmoji(i)}</span>
+                ) : (
+                  <span className="text-[22px] tabular-nums sm:text-[30px]">{val}</span>
+                )}
+                {active && click > 0 && (
+                  <span key={click} aria-hidden="true" className={styles.ratingRipple} />
+                )}
+              </span>
+              {label && (
+                <span className={`${styles.optionLabel} ${active ? styles.optionLabelActive : ''}`}>{label}</span>
               )}
             </button>
           );
@@ -743,7 +754,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
               disabled={step === 0 || isSubmitting}
               className={`${navigationButton} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
             >
-              <ChevronLeft className="h-4 w-4" /> Back
+              <ChevronLeft className="h-4 w-4" /> Previous<span className="-ml-1 hidden sm:inline">question</span>
             </button>
             {!isLastStep ? (
               <button
