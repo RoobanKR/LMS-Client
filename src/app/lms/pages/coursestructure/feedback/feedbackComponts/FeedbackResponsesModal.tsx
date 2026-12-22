@@ -32,6 +32,7 @@ import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import type { FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
 import { sheetFileBase } from '../report/FeedbackPrintPreview';
+import RatingAnswer, { RATING_STYLE_LABEL } from './RatingAnswer';
 import { dateTimeOf, feedbackDetails } from '../report/feedbackReportDetails';
 import { buildFeedbackWorkbook } from '../report/feedbackReportExcel';
 
@@ -306,6 +307,8 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
     return groups;
   };
 
+  const courseName = String(roster?.courseName || '').trim();
+
   const closeAndReset = () => {
     setView('list');
     setSelectedStudent(null);
@@ -398,14 +401,13 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
           ),
         };
       });
-      const course = String(roster?.courseName || '').trim();
       const everyone = totalResponses + (pendingStudents?.length || 0);
       const book = await buildFeedbackWorkbook(
         [{ sheet: { name: sheetName, fields, defaultEnabled: new Set<string>(), rows: records }, keys: fields.map((f) => f.key) }],
         {
           details: [
             ...feedbackDetails({
-              course,
+              course: courseName,
               feedback: feedback.feedbackTitle || '',
               trainer: feedback.trainerName || '',
               batch: [feedback.phase, feedback.batchName].filter(Boolean).join(' · '),
@@ -421,7 +423,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
         new Blob([await book.xlsx.writeBuffer()], {
           type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         }),
-        `${sheetFileBase(course, feedback.feedbackTitle, sheetName)}.xlsx`
+        `${sheetFileBase(courseName, feedback.feedbackTitle, sheetName)}.xlsx`
       );
     } catch (err) {
       console.error(err);
@@ -450,7 +452,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
                 Student Responses
               </h2>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
-                {feedback.feedbackTitle}
+                {[courseName, feedback.feedbackTitle].filter(Boolean).join(' · ')}
               </p>
             </div>
             <button
@@ -475,21 +477,13 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
-                <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-900/40 flex items-center justify-center text-[12px] font-semibold text-indigo-700 dark:text-indigo-300">
-                  {selectedStudent.isAnonymous
-                    ? 'A'
-                    : (selectedStudent.studentName || '?').charAt(0).toUpperCase()}
-                </div>
                 <div className="min-w-0">
                   <h2 className="text-[14px] font-semibold text-gray-900 dark:text-white tracking-tight truncate">
-                    {selectedStudent.isAnonymous ? 'Anonymous Student' : selectedStudent.studentName}
+                    {courseName || 'Student Response'}
                   </h2>
-                  {!selectedStudent.isAnonymous && selectedStudent.studentEmail && (
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate flex items-center gap-1 mt-0.5">
-                      <Mail className="h-3 w-3" />
-                      {selectedStudent.studentEmail}
-                    </p>
-                  )}
+                  <p className="text-[12px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
+                    {feedback.feedbackTitle}
+                  </p>
                 </div>
               </div>
               <button
@@ -1177,27 +1171,17 @@ const DetailBody: React.FC<DetailBodyProps> = ({
   ratingScale,
   questions,
 }) => {
+  const questionOf = (a: StudentResponse['answers'][number]) =>
+    questions.find((q) => q.questionText === a.questionText);
   const renderAnswer = (a: StudentResponse['answers'][number]) => {
     if (a.questionType === 'rating') {
-      const v = Number(a.answer) || 0;
-      // Per-question max so a 1–5 question doesn't get colored against a 1–10 scale.
-      const q = questions.find((qq) => qq.questionText === a.questionText);
-      const perQMax = q?.ratingConfig?.maxRating ?? ratingScale;
       return (
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-gray-900 dark:text-white">
-            <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-500" />
-            {v} <span className="font-normal text-gray-400">/ {perQMax}</span>
-          </span>
-          <span
-            className={`text-[10px] font-medium px-1.5 py-0.5 rounded uppercase tracking-wide ${ratingTone(
-              v,
-              perQMax
-            )}`}
-          >
-            {ratingLabel(v, perQMax)}
-          </span>
-        </div>
+        <RatingAnswer
+          question={questionOf(a)}
+          answer={a.answer}
+          fallbackMax={ratingScale}
+          fallbackLabel={ratingLabel}
+        />
       );
     }
     const html = a.answer?.toString() || '';
@@ -1229,6 +1213,16 @@ const DetailBody: React.FC<DetailBodyProps> = ({
     <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-gray-900">
       {/* Quick stats strip */}
       <div className="flex-shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 px-3 sm:px-5 py-2.5 border-b border-gray-100 dark:border-gray-800 text-[11px] text-gray-500 dark:text-gray-400">
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+            {student.isAnonymous ? 'A' : (student.studentName || '?').charAt(0).toUpperCase()}
+          </span>
+          <span className="truncate text-[12px] font-semibold text-gray-900 dark:text-white">
+            {student.isAnonymous ? 'Anonymous student' : student.studentName}
+          </span>
+          {!student.isAnonymous && student.studentEmail && <span className="truncate">{student.studentEmail}</span>}
+        </span>
+        <span className="h-3 w-px bg-gray-200 dark:bg-gray-700" />
         <span className="inline-flex items-center gap-1">
           <Calendar className="h-3 w-3" />
           {student.submittedAt
@@ -1245,14 +1239,6 @@ const DetailBody: React.FC<DetailBodyProps> = ({
             </span>
           ) : (
             <span className="font-semibold text-gray-400">N/A</span>
-          )}
-        </span>
-        <span className="h-3 w-px bg-gray-200 dark:bg-gray-700" />
-        <span>
-          {student.isAnonymous ? (
-            <span className="text-gray-500">Anonymous</span>
-          ) : (
-            <span className="text-emerald-600 dark:text-emerald-400 font-medium">Identified</span>
           )}
         </span>
       </div>
@@ -1296,7 +1282,9 @@ const DetailBody: React.FC<DetailBodyProps> = ({
                             ) : (
                               <FileText className="h-3 w-3" />
                             )}
-                            {a.questionType === 'rating' ? 'Rating' : 'Text'}
+                            {a.questionType === 'rating'
+                              ? `${RATING_STYLE_LABEL[questionOf(a)?.ratingStyle || 'number']} rating`
+                              : 'Text'}
                           </span>
                         </div>
                         {renderAnswer(a)}

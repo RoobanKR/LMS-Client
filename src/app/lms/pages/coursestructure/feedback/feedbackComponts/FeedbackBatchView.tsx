@@ -43,7 +43,8 @@ const ICON_BUTTON_CLASS =
   'justify-center hover:text-heading hover:border-hairline hover:bg-row-hover ' +
   'data-[state=open]:bg-row-hover data-[state=open]:border-hairline data-[state=open]:text-heading ' +
   'transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30';
-const ACTION_ITEM_CLASS = 'min-h-9 gap-3 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer [&_svg]:size-4 [&_svg]:stroke-[1.6]';
+// Compact, so the menu fits under its row instead of flipping over the header.
+const ACTION_ITEM_CLASS = 'min-h-7 gap-2.5 rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer [&_svg]:size-3.5 [&_svg]:stroke-[1.8]';
 const MENU_CLASS = 'rounded-2xl border border-hairline bg-surface p-1.5 shadow-[0_12px_40px_-12px_rgba(15,23,42,0.25),0_2px_8px_rgba(15,23,42,0.06)]';
 // The inline action icons keep the old table's icons, titles and hover hues.
 const DEFAULT_COLUMNS = ['title', 'questions', 'window', 'responses', 'status', 'actions'];
@@ -284,7 +285,7 @@ export default function FeedbackBatchView({
                   <MoreVertical size={14} />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={4} collisionPadding={8} className={`w-52 ${MENU_CLASS}`}>
+              <DropdownMenuContent align="end" sideOffset={4} collisionPadding={8} className={`w-44 ${MENU_CLASS} p-1`}>
                 <DropdownMenuItem onSelect={() => actions.view(f)} className={ACTION_ITEM_CLASS}>
                   <Eye /> Review questions
                 </DropdownMenuItem>
@@ -297,13 +298,12 @@ export default function FeedbackBatchView({
                 <DropdownMenuItem onSelect={() => actions.report(f)} className={ACTION_ITEM_CLASS}>
                   <BarChart3 /> Report
                 </DropdownMenuItem>
-                <DropdownMenuSeparator className="mx-1 my-1.5" />
+                <DropdownMenuSeparator className="mx-1 my-1" />
                 {actions.edit && (
                   <DropdownMenuItem onSelect={() => actions.edit?.(f)} className={ACTION_ITEM_CLASS}>
                     <Pencil /> Edit
                   </DropdownMenuItem>
                 )}
-                <DropdownMenuSeparator className="mx-1 my-1.5" />
                 {/* Stays open (Client Management's toggle does too) so the
                     reader sees "Updating…" turn into the new state. */}
                 <DropdownMenuItem
@@ -316,7 +316,7 @@ export default function FeedbackBatchView({
                     {toggling ? 'Updating…' : f.isActive ? 'Deactivate' : 'Activate'}
                   </span>
                 </DropdownMenuItem>
-                <DropdownMenuSeparator className="mx-1 my-1.5" />
+                <DropdownMenuSeparator className="mx-1 my-1" />
                 <DropdownMenuItem variant="destructive" onSelect={() => actions.remove(f)} className={ACTION_ITEM_CLASS}>
                   <Trash2 /> Delete
                 </DropdownMenuItem>
