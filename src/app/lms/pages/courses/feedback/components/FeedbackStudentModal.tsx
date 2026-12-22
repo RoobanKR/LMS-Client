@@ -10,7 +10,7 @@ import {
 import { Poppins } from 'next/font/google';
 import { Feedback } from '@/app/lms/pages/coursestructure/feedback/types/feedback';
 import toast from 'react-hot-toast';
-import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
+import { useSubmitPreviewResponse, useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
 import styles from './FeedbackStudentModal.module.css';
 import {
@@ -301,6 +301,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const allowTabClose = useRef(false);
 
   const submitMutation = useSubmitStudentResponse();
+  const previewMutation = useSubmitPreviewResponse();
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
@@ -438,12 +439,6 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       return;
     }
 
-    // Admin preview uses the real interaction flow but never sends a response.
-    if (preview) {
-      setSubmitted(true);
-      return;
-    }
-
     const token = getToken() || localStorage.getItem('token');
     if (!token) {
       toast.error('Please login again to submit feedback');
@@ -452,11 +447,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
 
     setSubmitting(true);
     try {
-      await submitMutation.mutateAsync({
+      const mutation = preview ? previewMutation : submitMutation;
+      await mutation.mutateAsync({
         feedbackId: feedback._id,
         courseId,
         data: {
-          answers: Object.entries(answers).map(([questionText, d]) => ({
+          answers: Object.entries(answers).filter(([, d]) => d.answer !== '').map(([questionText, d]) => ({
             questionText,
             answer: d.answer,
             reason: d.reason || '',
@@ -465,7 +461,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
         },
       });
       allowTabClose.current = true;
-      clearFeedbackDraft(draftKey);
+      if (!preview) clearFeedbackDraft(draftKey);
       setSubmitted(true);
     } catch (err: any) {
       if (err?.response?.status === 401 || err?.message === 'Session expired. Please login again.') {
@@ -500,7 +496,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           <h3 className="mb-2 text-xl font-semibold text-slate-900">{preview ? 'Preview submitted' : 'Feedback submitted'}</h3>
           <p className="text-sm leading-relaxed text-slate-600">
             {preview
-              ? 'This was a preview. No student responses were recorded.'
+              ? 'Your preview response was saved and will appear under Preview responses in the report.'
               : 'Your responses have been recorded. Thank you for your feedback.'}
           </p>
           {isSubmitted ? (
@@ -708,7 +704,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                     </DialogTitle>
                     <DialogDescription className="text-sm leading-relaxed text-slate-600">
                       {preview
-                        ? 'Finish this preview? No student responses will be recorded.'
+                        ? 'Save this preview response for checking the feedback report?'
                         : 'Once submitted, your answers cannot be changed. Are you sure you want to submit?'}
                     </DialogDescription>
                   </DialogHeader>

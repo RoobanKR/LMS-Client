@@ -24,9 +24,10 @@
 'use client';
 
 import { useCourseRosterQuery } from '@/queries/courseRoster';
+import { cn } from '@/lib/utils';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Feedback } from '../types/feedback';
-import { useGetAllFeedback } from '../hooks/useFeedback';
+import { useGetAllFeedback, useGetFeedbackPreviewResponses } from '../hooks/useFeedback';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type BatchInfo = {
@@ -72,6 +73,7 @@ export type TrainerOption = {
   label: string;
 };
 
+export type ReportResponseSource = 'student' | 'preview';
 export type ReportFiltersState = ReturnType<typeof useReportFilters>;
 
 const roleNameOf = (u: any) =>
@@ -83,9 +85,11 @@ const roleNameOf = (u: any) =>
 export function useReportFilters(
   courseId: string,
   feedbackId: string,
-  feedback: Feedback | undefined
+  feedback: Feedback | undefined,
+  initialSource: ReportResponseSource = 'student',
 ) {
   const { data: allFeedbacks } = useGetAllFeedback(courseId);
+  const previews = useGetFeedbackPreviewResponses(courseId || feedback?.courseId || '');
 
   // ── Course doc: batches (populated users), type, sections, semester ──
   // Derived from the shared roster entry (queries/courseRoster.ts) — this used
@@ -120,6 +124,14 @@ export function useReportFilters(
   const [semSel, setSemSel] = useState<string>('all');
   const [secSel, setSecSel] = useState<string>('all');
   const [trainerSel, setTrainerSel] = useState<string>('all');
+  const [responseSource, setResponseSource] = useState<ReportResponseSource>(initialSource);
+  const changeResponseSource = (source: ReportResponseSource) => {
+    setResponseSource(source);
+    if (source === 'preview') {
+      setSecSel('all');
+      setSemSel('all');
+    }
+  };
 
   // Default batch = the batch of the form the page was opened with: its
   // phase and batch, else (older forms without a phase) the first batch of
@@ -264,21 +276,24 @@ export function useReportFilters(
   }, [trainerOptions, feedbackId]);
 
   // ── The filtered feedback document every report computation runs on ──
-  const { activeFeedback, anonymousExcluded } = useMemo(() => {
-    if (!feedback) return { activeFeedback: feedback, anonymousExcluded: 0 };
+  const { activeFeedback, anonymousExcluded, previewCount } = useMemo(() => {
+    if (!feedback) return { activeFeedback: feedback, anonymousExcluded: 0, previewCount: 0 };
 
     // 1) Which forms feed the report.
     let base: Feedback;
+    let selectedFormIds: string[];
     if (trainerSel !== 'all') {
       const doc = ((allFeedbacks as any[]) || []).find(
         (fb) => String(fb._id) === trainerSel
       );
       base = ((doc as any) || feedback) as Feedback;
+      selectedFormIds = [String(base._id)];
     } else {
       const ids = new Set(trainerOptions.map((o) => o.feedbackId));
       const forms = ((allFeedbacks as any[]) || []).filter((fb) =>
         ids.has(String(fb._id))
       );
+      selectedFormIds = forms.length ? forms.map((f) => String(f._id)) : [String(feedback._id)];
       if (forms.length <= 1) {
         base = (forms[0] as any) || feedback;
       } else {
@@ -306,10 +321,33 @@ export function useReportFilters(
       }
     }
 
+    // Preview responses are fetched separately and fed through the same
+    // report formulas only when the staff member selects the preview source.
+    const selectedIds = new Set(selectedFormIds);
+    const previewRows = (previews.data || [])
+      .filter((group) => selectedIds.has(group.feedbackId))
+      .flatMap((group) => group.responses);
+    const previewCount = previewRows.length;
+    if (responseSource === 'preview') {
+      if (!previews.isSuccess) {
+        return { activeFeedback: undefined, anonymousExcluded: 0, previewCount };
+      }
+      return {
+        activeFeedback: {
+          ...base,
+          feedbackTitle: `${base.feedbackTitle} — Preview responses`,
+          reportSource: 'preview' as const,
+          studentResponses: previewRows,
+        },
+        anonymousExcluded: 0,
+        previewCount,
+      };
+    }
+
     // 2) Section / semester response filtering (degree courses).
     const secActive = isDegree && secSel !== 'all';
     const semActive = isDegree && semSel !== 'all';
-    if (!secActive && !semActive) return { activeFeedback: base, anonymousExcluded: 0 };
+    if (!secActive && !semActive) return { activeFeedback: base, anonymousExcluded: 0, previewCount };
 
     let anon = 0;
     const filtered = ((base.studentResponses || []) as any[]).filter((r) => {
@@ -325,6 +363,7 @@ export function useReportFilters(
     return {
       activeFeedback: { ...base, studentResponses: filtered } as Feedback,
       anonymousExcluded: anon,
+      previewCount,
     };
   }, [
     feedback,
@@ -335,12 +374,15 @@ export function useReportFilters(
     secSel,
     semSel,
     studentInfoById,
+    previews.data,
+    previews.isSuccess,
+    responseSource,
   ]);
 
   // ── Audience: students of the selected batch passing the filters ──
   const audience = useMemo(() => {
     const out: { id: string; name: string }[] = [];
-    if (!selectedBatch) return out;
+    if (!selectedBatch || responseSource === 'preview') return out;
     selectedBatch.users.forEach((entry: any) => {
       const u = entry?.user;
       if (!u?._id) return;
@@ -357,7 +399,7 @@ export function useReportFilters(
       });
     });
     return out;
-  }, [selectedBatch, isDegree, secSel, semSel]);
+  }, [selectedBatch, isDegree, secSel, semSel, responseSource]);
 
   const respondedIds = useMemo(
     () =>
@@ -400,6 +442,11 @@ export function useReportFilters(
     notSubmitted,
     batchNameByStudent,
     anonymousExcluded,
+    responseSource,
+    changeResponseSource,
+    previewCount,
+    previewLoading: previews.isLoading,
+    previewError: previews.isError,
   };
 }
 
@@ -415,6 +462,20 @@ const selectCls =
   'h-8 px-2 text-[12px] border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 transition-colors';
 const filterLabelCls =
   'text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider';
+
+export function ReportSourceSelect({ rf, className = selectCls }: { rf: ReportFiltersState; className?: string }) {
+  return (
+    <select
+      aria-label="Response source"
+      value={rf.responseSource}
+      onChange={(event) => rf.changeResponseSource(event.target.value as ReportResponseSource)}
+      className={cn(className, rf.responseSource === 'preview' && 'border-violet-300 bg-violet-50 text-violet-800')}
+    >
+      <option value="student">Student responses</option>
+      <option value="preview">Preview responses{rf.previewLoading ? '' : ` (${rf.previewCount})`}</option>
+    </select>
+  );
+}
 
 export const ReportFilterBar: React.FC<{ rf: ReportFiltersState }> = ({ rf }) => {
   const {
@@ -482,6 +543,7 @@ export const ReportFilterBar: React.FC<{ rf: ReportFiltersState }> = ({ rf }) =>
           <select
             value={secSel}
             onChange={(e) => setSecSel(e.target.value)}
+            disabled={rf.responseSource === 'preview'}
             className={selectCls}
           >
             <option value="all">All sections</option>
@@ -501,6 +563,7 @@ export const ReportFilterBar: React.FC<{ rf: ReportFiltersState }> = ({ rf }) =>
           <select
             value={semSel}
             onChange={(e) => setSemSel(e.target.value)}
+            disabled={rf.responseSource === 'preview'}
             className={selectCls}
           >
             <option value="all">All semesters</option>
@@ -529,6 +592,14 @@ export const ReportFilterBar: React.FC<{ rf: ReportFiltersState }> = ({ rf }) =>
           ))}
         </select>
       </div>
+
+      <div className="flex flex-col gap-0.5">
+        <label className={filterLabelCls}>Response source {rf.previewCount > 0 && <span className="text-violet-600">· {rf.previewCount} previews</span>}</label>
+        <ReportSourceSelect rf={rf} />
+      </div>
+      {rf.responseSource === 'preview' && rf.previewError && (
+        <span role="alert" className="pb-1.5 text-xs text-red-600">Could not load preview responses.</span>
+      )}
 
       {/* Anonymous exclusion note */}
       {anonymousExcluded > 0 && (

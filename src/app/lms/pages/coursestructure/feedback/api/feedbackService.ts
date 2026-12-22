@@ -7,7 +7,9 @@ import {
   UpdateFeedbackPayload,
   ToggleStatusPayload,
   FeedbackStatistics,
-  RemindResult
+  RemindResult,
+  FeedbackPreviewGroup,
+  FeedbackPreviewResponse
 } from '../types/feedback';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://lmsserver-yeve.onrender.com';
@@ -280,6 +282,26 @@ export const feedbackService = {
       },
       text: response.data?.message?.[0]?.value || '',
     };
+  },
+
+  submitPreviewResponse: async (
+    feedbackId: string,
+    data: { answers: any[]; overallReason?: string },
+  ): Promise<FeedbackPreviewResponse> => {
+    const response = await axios.post(
+      `${API_BASE_URL}/feedback/${feedbackId}/preview-response`,
+      data,
+      { headers: getHeaders() },
+    );
+    return response.data.data;
+  },
+
+  getPreviewResponses: async (courseId: string): Promise<FeedbackPreviewGroup[]> => {
+    const response = await axios.get(`${API_BASE_URL}/feedback/preview-responses`, {
+      params: { courseId },
+      headers: getHeaders(),
+    });
+    return response.data.data || [];
   },
 
   submitStudentResponse: async (feedbackId: string, data: { answers: any[]; overallReason?: string }, token?: string): Promise<any> => {

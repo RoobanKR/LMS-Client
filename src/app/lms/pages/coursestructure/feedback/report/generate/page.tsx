@@ -93,7 +93,7 @@ function GenerateReportContent() {
   // selected batch, merges forms for "All trainers" and filters responses by
   // the responding student's section/semester. Same module as the Report
   // Analysis page, so both pages slice reports identically.
-  const rf = useReportFilters(courseId, feedbackId, feedback);
+  const rf = useReportFilters(courseId, feedbackId, feedback, searchParams.get('source') === 'preview' ? 'preview' : 'student');
   const { activeFeedback, audience, notSubmitted, batchNameByStudent, trainerOptions, trainerSel } = rf;
 
   const wb: Workbook | null = useMemo(
@@ -261,7 +261,7 @@ function GenerateReportContent() {
               router.push(
                 `/lms/pages/coursestructure/feedback/report?feedbackId=${
                   trainerSel === 'all' ? feedbackId : trainerSel
-                }${courseId ? `&courseId=${courseId}` : ''}${batchSuffix}`
+                }${courseId ? `&courseId=${courseId}` : ''}${batchSuffix}${rf.responseSource === 'preview' ? '&source=preview' : ''}`
               )
             }
             disabled={!feedback}
@@ -345,7 +345,7 @@ function GenerateReportContent() {
 
       {/* Body */}
       <div className="flex-1 min-h-0 overflow-auto px-3 sm:px-4 py-4 bg-gray-50/40 dark:bg-gray-950">
-        {isLoading ? (
+        {isLoading || (rf.responseSource === 'preview' && rf.previewLoading) ? (
           <div className="flex items-center justify-center h-40">
             <div className="animate-spin rounded-full h-6 w-6 border-2 border-indigo-600 border-t-transparent" />
           </div>
@@ -356,7 +356,7 @@ function GenerateReportContent() {
             </div>
             <h3 className="text-[14px] font-semibold text-gray-900 mb-1">Couldn't load report</h3>
             <p className="text-[12px] text-gray-500">
-              {(error as any)?.message || 'Feedback document not found.'}
+              {rf.responseSource === 'preview' && rf.previewError ? 'Could not load preview responses.' : (error as any)?.message || 'Feedback document not found.'}
             </p>
           </div>
         ) : (

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BookOpen, GraduationCap, Layers, Rows3, UserRound, CalendarRange, type LucideIcon } from "lucide-react";
+import { BookOpen, GraduationCap, Layers, Rows3, UserRound, CalendarRange, FlaskConical, type LucideIcon } from "lucide-react";
 import type { Feedback } from "@/app/lms/pages/coursestructure/feedback/types/feedback";
 import { useGetAllFeedback } from "@/app/lms/pages/coursestructure/feedback/hooks/useFeedback";
-import { useReportFilters } from "@/app/lms/pages/coursestructure/feedback/report/ReportFilters";
+import { useReportFilters, ReportSourceSelect } from "@/app/lms/pages/coursestructure/feedback/report/ReportFilters";
 import { buildWorkbook } from "@/app/lms/pages/coursestructure/feedback/report/workbookShared";
 import { GeneratedReportBody } from "@/app/lms/pages/coursestructure/feedback/report/feedbackReportShared";
 import {
@@ -39,7 +39,7 @@ type Snapshot = {
     generated: string;
 };
 
-type ChipKey = "batch" | "trainer" | "section" | "semester";
+type ChipKey = "batch" | "trainer" | "section" | "semester" | "source";
 
 const SELECT = "h-9 w-full rounded-[10px] border border-[#e7ddd1] bg-surface px-3 text-xs text-heading shadow-xs outline-none transition-colors hover:border-brand-300 focus:border-brand-400 focus:ring-2 focus:ring-brand/15";
 const READ_ONLY = "flex h-9 w-full items-center truncate rounded-[10px] border border-[#e7ddd1] bg-ink-50 px-3 text-xs text-subtle";
@@ -78,8 +78,8 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
     }, [defaults, rf, feedbackId, courseForms.isLoading]);
 
     const draft = useMemo(
-        () => ({ batch: rf.batchSel, trainer: rf.trainerSel, section: rf.secSel, semester: rf.semSel }),
-        [rf.batchSel, rf.trainerSel, rf.secSel, rf.semSel],
+        () => ({ batch: rf.batchSel, trainer: rf.trainerSel, section: rf.secSel, semester: rf.semSel, source: rf.responseSource }),
+        [rf.batchSel, rf.trainerSel, rf.secSel, rf.semSel, rf.responseSource],
     );
     const { isFresh, seen, markGenerated, markSeen, clear } = useNextStepNudge(draft);
     const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -118,6 +118,7 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
         if (key === "trainer") rf.setTrainerSel("all");
         else if (key === "section") rf.setSecSel("all");
         else if (key === "semester") rf.setSemSel("all");
+        else if (key === "source") rf.changeResponseSource("student");
         else return;
         setRegen((n) => n + 1);
     };
@@ -127,11 +128,12 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
             rf.changeBatch(defaults.batch); // also returns trainer / section / semester to "all"
             if (defaults.trainer !== "all") rf.setTrainerSel(defaults.trainer);
         }
+        rf.changeResponseSource("student");
         setSnapshot(null);
         clear();
     };
     const isDefault = !defaults || (rf.batchSel === defaults.batch && rf.trainerSel === defaults.trainer
-        && rf.secSel === "all" && rf.semSel === "all");
+        && rf.secSel === "all" && rf.semSel === "all" && rf.responseSource === "student");
 
     const wb = useMemo(
         () => (snapshot ? buildWorkbook(snapshot.feedback, snapshot.batchNameByStudent) : null),
@@ -144,7 +146,8 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
             { key: "batch", title: "Batch", narrowed: false, label: snapshot.batch || "No batch" },
             { key: "trainer", title: "Trainer", narrowed: snapshot.trainer !== "all", label: snapshot.trainerLabel },
         ];
-        if (snapshot.isDegree) {
+        if (snapshot.feedback.reportSource === "preview") out.push({ key: "source", title: "Response source", narrowed: true, label: "Preview responses" });
+        if (snapshot.isDegree && snapshot.feedback.reportSource !== "preview") {
             out.push({ key: "section", title: "Section", narrowed: snapshot.section !== "all", label: snapshot.section === "all" ? "All Sections" : `Section ${snapshot.section}` });
             out.push({ key: "semester", title: "Semester", narrowed: snapshot.semester !== "all", label: snapshot.semester === "all" ? "All Semesters" : `Sem ${snapshot.semester}` });
         }
@@ -155,6 +158,7 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
         ? [
             snapshot.batch && `Batch ${snapshot.batch}`,
             `Trainer: ${snapshot.trainerLabel}`,
+            snapshot.feedback.reportSource === "preview" && "Preview responses",
             snapshot.isDegree && snapshot.section !== "all" && `Section ${snapshot.section}`,
             snapshot.isDegree && snapshot.semester !== "all" && `Sem ${snapshot.semester}`,
             `Generated ${snapshot.generated}`,
@@ -162,7 +166,7 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
         : "";
 
     const nudge = isFresh && Boolean(snapshot?.feedback.studentResponses?.length) && !seen;
-    const fields = rf.isDegree ? 6 : 2;
+    const fields = rf.isDegree ? 7 : 3;
 
     return (
         <>
@@ -172,7 +176,7 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
                     <ReportHeading />
                     {/* Fixed order — Degree, Batch, Department, Section,
                         Semester, Trainer (the Feedback Report's own order). */}
-                    <div className={`mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 ${fields === 6 ? "lg:grid-cols-6" : "lg:grid-cols-4"}`}>
+                    <div className={`mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 ${fields === 7 ? "lg:grid-cols-7" : "lg:grid-cols-4"}`}>
                         {rf.isDegree && (
                             <Field icon={GraduationCap} tone="text-violet-500" label="Degree">
                                 <div className={READ_ONLY} title={rf.degree || "No degree on this course"}>{rf.degree || "—"}</div>
@@ -191,7 +195,7 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
                         )}
                         {rf.isDegree && (
                             <Field icon={Rows3} tone="text-sky-500" label="Section">
-                                <select aria-label="Section" value={rf.secSel} onChange={(e) => rf.setSecSel(e.target.value)} className={SELECT}>
+                                <select aria-label="Section" value={rf.secSel} onChange={(e) => rf.setSecSel(e.target.value)} disabled={rf.responseSource === "preview"} className={SELECT}>
                                     <option value="all">All sections</option>
                                     {rf.sectionOptions.map((s) => <option key={s} value={s}>Section {s}</option>)}
                                 </select>
@@ -199,7 +203,7 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
                         )}
                         {rf.isDegree && (
                             <Field icon={CalendarRange} tone="text-sky-500" label="Semester">
-                                <select aria-label="Semester" value={rf.semSel} onChange={(e) => rf.setSemSel(e.target.value)} className={SELECT}>
+                                <select aria-label="Semester" value={rf.semSel} onChange={(e) => rf.setSemSel(e.target.value)} disabled={rf.responseSource === "preview"} className={SELECT}>
                                     <option value="all">All semesters</option>
                                     {rf.semesterOptions.map((s) => <option key={s} value={s}>Sem {s}</option>)}
                                 </select>
@@ -211,7 +215,13 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
                                 {rf.trainerOptions.map((o) => <option key={o.feedbackId} value={o.feedbackId}>{o.label}</option>)}
                             </select>
                         </Field>
+                        <Field icon={FlaskConical} tone="text-violet-500" label={rf.previewCount ? `Response source · ${rf.previewCount} previews` : "Response source"}>
+                            <ReportSourceSelect rf={rf} className={SELECT} />
+                        </Field>
                     </div>
+                    {rf.responseSource === "preview" && rf.previewError && (
+                        <p role="alert" className="mt-2 text-xs text-red-600">Could not load preview responses.</p>
+                    )}
                     {rf.anonymousExcluded > 0 && (
                         <p className="mt-2 text-[11px] text-amber-600">
                             {rf.anonymousExcluded} anonymous / unmatched response{rf.anonymousExcluded === 1 ? "" : "s"} not included in this filter.
@@ -237,8 +247,12 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
                             <div className="flex flex-wrap items-start justify-between gap-x-4">
                                 <ReportShowingRow chips={chips} onRemove={clearChip} loading={false} />
                                 <p className="mb-3 text-xs text-subtle">
-                                    <b className="font-semibold tabular-nums text-heading">{wb.responses.length}</b> of{" "}
-                                    <b className="font-semibold tabular-nums text-heading">{snapshot.audienceCount}</b> students responded
+                                    {wb.isPreview ? (
+                                        <b className="font-semibold text-violet-700">{wb.responses.length} preview submissions</b>
+                                    ) : (
+                                        <><b className="font-semibold tabular-nums text-heading">{wb.responses.length}</b> of{" "}
+                                        <b className="font-semibold tabular-nums text-heading">{snapshot.audienceCount}</b> students responded</>
+                                    )}
                                 </p>
                             </div>
                             {snapshot.anonymousExcluded > 0 && (

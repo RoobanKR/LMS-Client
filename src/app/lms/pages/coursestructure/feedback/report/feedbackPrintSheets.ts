@@ -54,7 +54,7 @@ export function buildFormSheetSpec(kind: FormSheetKind, ctx: FormSheetContext): 
     scope: [
       ctx.batchLabel && `Batch ${ctx.batchLabel}`,
       `Trainer: ${ctx.trainerLabel}`,
-      `${wb.responses.length} of ${ctx.audience.length} responded`,
+      wb.isPreview ? `${wb.responses.length} preview submissions` : `${wb.responses.length} of ${ctx.audience.length} responded`,
     ].filter(Boolean).join('  ·  '),
     filters: ctx.filtersText,
     filenameBase: sheetFileBase(title, kind),
@@ -64,7 +64,7 @@ export function buildFormSheetSpec(kind: FormSheetKind, ctx: FormSheetContext): 
     const fields: FieldRow[] = [
       field('code', 'Question No.', 'Q. No.'),
       field('parameter', 'Parameter', 'Parameter', true),
-      ...wb.grades.map((g) => field(`g${g}`, `Grade ${g} — no. of trainees`, String(g))),
+      ...wb.grades.map((g) => field(`g${g}`, `Grade ${g} — no. of ${wb.isPreview ? 'preview responses' : 'trainees'}`, String(g))),
       field('total', 'Total responses', 'Total'),
       field('percentage', 'Percentage'),
     ];
@@ -89,7 +89,7 @@ export function buildFormSheetSpec(kind: FormSheetKind, ctx: FormSheetContext): 
     const questionFields = wb.ratingQuestions.map((q, i) => field(`q${i}`, `Q${i + 1} · ${q.questionText}`, `Q${i + 1}`));
     const fields: FieldRow[] = [
       field('completion', 'Completion Time', 'Completed On'),
-      field('name', 'Trainee Name', 'Trainee Name', true),
+      field('name', wb.isPreview ? 'Previewed by' : 'Trainee Name', wb.isPreview ? 'Previewed by' : 'Trainee Name', true),
       field('email', 'Email'),
       field('track', 'Track / Batch', 'Batch'),
       ...questionFields,
@@ -124,12 +124,14 @@ export function buildFormSheetSpec(kind: FormSheetKind, ctx: FormSheetContext): 
     if (r?.studentId != null) submittedAt.set(String(r.studentId), r.submittedAt || '');
   });
   const fields: FieldRow[] = [
-    field('name', 'Student Name', 'Student Name', true),
+    field('name', wb.isPreview ? 'Previewed by' : 'Student Name', wb.isPreview ? 'Previewed by' : 'Student Name', true),
     field('batch', 'Batch'),
     field('status', 'Status'),
     field('submitted', 'Submitted On'),
   ];
-  const rows = [...ctx.audience]
+  const rows = wb.isPreview ? wb.masterRows.map((row) => ({
+    name: row.name, batch: row.track, status: 'Preview submitted', submitted: stamp(row.submittedAt),
+  })) : [...ctx.audience]
     .sort((a, b) => Number(!pending.has(a.id)) - Number(!pending.has(b.id)) || a.name.localeCompare(b.name))
     .map((s) => ({
       name: s.name,

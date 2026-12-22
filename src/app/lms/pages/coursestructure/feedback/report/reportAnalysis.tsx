@@ -270,8 +270,8 @@ export const ReportAnalysisBody: React.FC<{
 }> = ({ feedback, stats, enrolledStudents, wb }) => {
   const cards = [
     {
-      label: 'Total Students Enrolled',
-      value: enrolledStudents ?? '—',
+      label: wb?.isPreview ? 'Preview submissions' : 'Total Students Enrolled',
+      value: wb?.isPreview ? wb.responses.length : enrolledStudents ?? '—',
       tone: STAT_TONES[0],
     },
     {
@@ -281,7 +281,7 @@ export const ReportAnalysisBody: React.FC<{
     },
     { label: 'Positive Feedback', value: `${stats.positivePct}%`, tone: STAT_TONES[2] },
     { label: 'Suggestions', value: stats.suggestionsCount, tone: STAT_TONES[3] },
-    { label: 'Students Responded', value: stats.distinctStudents, tone: STAT_TONES[4] },
+    { label: wb?.isPreview ? 'Staff reviewers' : 'Students Responded', value: stats.distinctStudents, tone: STAT_TONES[4] },
   ];
 
   // Flat input for the single FeedbackQuestionsChart. Questions are pre-sorted
@@ -351,6 +351,11 @@ export const ReportAnalysisBody: React.FC<{
 
   return (
     <div className="space-y-4 max-w-7xl mx-auto">
+      {wb?.isPreview && (
+        <div className="rounded-lg border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
+          <strong>Preview analysis</strong> · Staff trial responses only. Student results are excluded.
+        </div>
+      )}
       {/* Stat cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {cards.map((c, i) => (
