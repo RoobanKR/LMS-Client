@@ -21,10 +21,11 @@ import {
   Clock,
 } from 'lucide-react';
 import { Poppins } from 'next/font/google';
-import { Feedback, QuestionType } from '../types/feedback';
+import { Feedback, QuestionType, ReminderChannels } from '../types/feedback';
 import { format } from 'date-fns';
 import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 import { Modal } from '@/app/lms/shared/ui/Modal';
+import { Switch } from '@/components/ui/switch';
 import { useCourseRosterQuery, isStudentUser } from '@/queries/courseRoster';
 import { useRemindFeedbackStudents } from '../hooks/useFeedback';
 
@@ -148,6 +149,9 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
   // Ticked students (not submitted), and the ones the confirmation is about.
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
+  const [reminderTitle, setReminderTitle] = useState('');
+  const [reminderMessage, setReminderMessage] = useState('');
+  const [channels, setChannels] = useState<ReminderChannels>({ dashboard: true, email: false });
   // Re-read now and then, so "Reminded" turns back into "Remind".
   const [now, setNow] = useState(() => Date.now());
   const remindMutation = useRemindFeedbackStudents();
@@ -302,13 +306,33 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
   };
 
   const remindBlocked = remindBlocker(feedback, now);
+  const eligibleIds = (pendingStudents || [])
+    .filter((student) => !student.inactive && !isCooling(student))
+    .map((student) => student.id);
+  const openReminder = (ids: string[]) => {
+    if (remindBlocked || remindMutation.isPending) return;
+    const eligible = new Set(eligibleIds);
+    const recipients = [...new Set(ids)].filter((id) => eligible.has(id));
+    if (!recipients.length) return;
+    const title = feedback.feedbackTitle || 'Course feedback';
+    setReminderTitle(`Feedback pending: ${title}`.slice(0, 160));
+    setReminderMessage(`Please complete your feedback for "${title}" in the LMS. Your feedback helps us improve the course. Thank you!`.slice(0, 2000));
+    setChannels({ dashboard: true, email: false });
+    setConfirmIds(recipients);
+  };
+  const canSendReminder = !!confirmIds?.length && !!reminderTitle.trim() && !!reminderMessage.trim() &&
+    (channels.dashboard || channels.email) && !remindMutation.isPending && !remindBlocked;
   const confirmNames = (confirmIds || []).map(
     (id) => pendingStudents?.find((st) => st.id === id)?.name || 'Student'
   );
   const sendReminder = () => {
-    if (!confirmIds?.length || remindMutation.isPending) return;
+    if (!confirmIds || !canSendReminder) return;
     remindMutation.mutate(
-      { feedbackId: feedback._id, studentIds: confirmIds },
+      { feedbackId: feedback._id, studentIds: confirmIds, options: {
+        title: reminderTitle.trim(),
+        message: reminderMessage.trim(),
+        channels,
+      } },
       {
         onSuccess: () => {
           setConfirmIds(null);
@@ -433,8 +457,9 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
             picked={picked}
             setPicked={setPicked}
             remindBlocked={remindBlocked}
+            eligibleIds={eligibleIds}
             isCooling={isCooling}
-            onRemind={(ids) => setConfirmIds(ids)}
+            onRemind={openReminder}
             onView={(s) => {
               setSelectedStudent(s);
               setView('detail');
@@ -492,7 +517,8 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
           if (!remindMutation.isPending) setConfirmIds(null);
         }}
         title="Send a reminder?"
-        size="sm"
+        size="md"
+        hideClose={remindMutation.isPending}
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -506,7 +532,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
             <button
               type="button"
               onClick={sendReminder}
-              disabled={remindMutation.isPending}
+              disabled={!canSendReminder}
               className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-md bg-brand-700 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
             >
               <BellRing className="w-3.5 h-3.5" />
@@ -515,23 +541,84 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
           </div>
         }
       >
-        <p className="text-sm text-gray-700">
-          A &ldquo;feedback pending&rdquo; notification for{' '}
-          <span className="font-semibold">{feedback.feedbackTitle}</span> goes to{' '}
-          <span className="font-semibold">
-            {confirmNames.length === 1
-              ? confirmNames[0]
-              : `${confirmNames.length} students`}
-          </span>
-          .
-        </p>
-        {confirmNames.length > 1 && (
-          <p className="mt-1.5 text-xs text-gray-500">
-            {confirmNames.slice(0, 5).join(', ')}
-            {confirmNames.length > 5 ? ` and ${confirmNames.length - 5} more` : ''}
-          </p>
-        )}
-        <p className="mt-1.5 text-xs text-gray-500">They see it in their notifications, and live if they are online.</p>
+        <div className="space-y-4">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3">
+            <p className="text-xs font-medium text-slate-500">Recipients · {feedback.feedbackTitle}</p>
+            <p className="mt-1 text-sm font-semibold text-slate-900">
+              {confirmNames.length === 1 ? confirmNames[0] : `${confirmNames.length} students`}
+            </p>
+            {confirmNames.length > 1 && (
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                {confirmNames.slice(0, 5).join(', ')}
+                {confirmNames.length > 5 ? ` and ${confirmNames.length - 5} more` : ''}
+              </p>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="feedback-reminder-title" className="text-sm font-medium text-slate-800">Title</label>
+            <input
+              id="feedback-reminder-title"
+              value={reminderTitle}
+              onChange={(event) => setReminderTitle(event.target.value)}
+              maxLength={160}
+              disabled={remindMutation.isPending}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="feedback-reminder-message" className="text-sm font-medium text-slate-800">Message</label>
+            <textarea
+              id="feedback-reminder-message"
+              value={reminderMessage}
+              onChange={(event) => setReminderMessage(event.target.value)}
+              rows={3}
+              maxLength={2000}
+              disabled={remindMutation.isPending}
+              className="w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
+            />
+            <p className="text-xs text-slate-500">Edit the default message before sending.</p>
+          </div>
+          <div>
+            <p className="mb-2 text-sm font-medium text-slate-800">Delivery methods</p>
+            <div className="divide-y divide-slate-200 rounded-lg border border-slate-200">
+              <label htmlFor="feedback-reminder-dashboard" className="flex cursor-pointer items-center justify-between gap-4 px-3 py-3">
+                <span className="flex min-w-0 items-start gap-2.5">
+                  <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+                  <span>
+                    <span className="block text-sm font-medium text-slate-900">Dashboard notification</span>
+                    <span className="block text-xs text-slate-500">Shown in student notifications, including live alerts.</span>
+                  </span>
+                </span>
+                <Switch
+                  id="feedback-reminder-dashboard"
+                  checked={channels.dashboard}
+                  disabled={remindMutation.isPending}
+                  onCheckedChange={(dashboard) => setChannels((current) => ({ ...current, dashboard }))}
+                  className="data-[state=checked]:bg-brand-700 data-[state=unchecked]:bg-slate-300"
+                />
+              </label>
+              <label htmlFor="feedback-reminder-email" className="flex cursor-pointer items-center justify-between gap-4 px-3 py-3">
+                <span className="flex min-w-0 items-start gap-2.5">
+                  <Mail className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+                  <span>
+                    <span className="block text-sm font-medium text-slate-900">Email notification</span>
+                    <span className="block text-xs text-slate-500">Sent to each student's registered email address.</span>
+                  </span>
+                </span>
+                <Switch
+                  id="feedback-reminder-email"
+                  checked={channels.email}
+                  disabled={remindMutation.isPending}
+                  onCheckedChange={(email) => setChannels((current) => ({ ...current, email }))}
+                  className="data-[state=checked]:bg-brand-700 data-[state=unchecked]:bg-slate-300"
+                />
+              </label>
+            </div>
+            {!channels.dashboard && !channels.email && (
+              <p className="mt-2 text-xs text-red-600">Choose at least one delivery method.</p>
+            )}
+          </div>
+        </div>
       </Modal>
     </div>
   );
@@ -562,6 +649,7 @@ interface ListBodyProps {
   setPicked: (next: Set<string>) => void;
   /** Why reminders can't go for this form now, or null. */
   remindBlocked: string | null;
+  eligibleIds: string[];
   /** Reminded so recently that the server would skip them. */
   isCooling: (s: PendingStudent) => boolean;
   onRemind: (ids: string[]) => void;
@@ -594,14 +682,21 @@ const ListBody: React.FC<ListBodyProps> = ({
   picked,
   setPicked,
   remindBlocked,
+  eligibleIds,
   isCooling,
   onRemind,
   onView,
 }) => {
-  // The rows a tick can take: shown, not answered, not just reminded.
-  const pickable = rows.flatMap((r) => (r.kind === 'pending' && !r.s.inactive && !isCooling(r.s) ? [r.s.id] : []));
-  const allPicked = pickable.length > 0 && pickable.every((id) => picked.has(id));
-  const somePicked = pickable.some((id) => picked.has(id));
+  // Selection follows eligible pending students, even when a search hides
+  // some of the selected rows. The toolbar shows both counts.
+  const eligible = new Set(eligibleIds);
+  const selectedIds = [...picked].filter((id) => eligible.has(id));
+  const selectedSet = new Set(selectedIds);
+  const pickable = rows.flatMap((row) => row.kind === 'pending' && eligible.has(row.s.id) ? [row.s.id] : []);
+  const allPicked = pickable.length > 0 && pickable.every((id) => selectedSet.has(id));
+  const somePicked = pickable.some((id) => selectedSet.has(id));
+  const hiddenSelected = selectedIds.length - pickable.filter((id) => selectedSet.has(id)).length;
+  const allEligiblePicked = eligibleIds.length > 0 && selectedIds.length === eligibleIds.length;
   const toggleAll = () => {
     const next = new Set(picked);
     if (allPicked) pickable.forEach((id) => next.delete(id));
@@ -723,29 +818,51 @@ const ListBody: React.FC<ListBodyProps> = ({
         </div>
       </div>
 
-      {/* Ticked students: send them a reminder */}
-      {picked.size > 0 && (
-        <div className="flex-shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2 border-b border-amber-100 bg-amber-50/70 dark:border-amber-900/40 dark:bg-amber-900/20">
-          <span className="text-[12px] font-medium text-amber-900 dark:text-amber-200">
-            {picked.size} student{picked.size === 1 ? '' : 's'} selected
-          </span>
-          <div className="flex items-center gap-2">
+      {/* Always visible while the form has pending students. */}
+      {showTicks && !remindBlocked && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-amber-100 bg-amber-50/70 px-3 py-2.5 sm:px-5">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" />
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Send reminders</p>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Select students using the checkboxes or select all eligible pending students.
+              </p>
+              {selectedIds.length > 0 && (
+                <p className="mt-1 text-xs font-semibold text-brand-700">
+                  {selectedIds.length} selected
+                  {hiddenSelected > 0 ? ` · ${hiddenSelected} outside the current view` : ''}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPicked(new Set())}
+                className="rounded-md px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-white"
+              >
+                Clear selection
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setPicked(new Set())}
-              className="h-7 px-2.5 text-[11.5px] font-medium text-gray-700 dark:text-gray-200 rounded-md hover:bg-white/70 dark:hover:bg-gray-800"
+              onClick={() => setPicked(new Set(eligibleIds))}
+              disabled={!eligibleIds.length || allEligiblePicked}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-brand-500/40 bg-white px-3 text-xs font-semibold text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Clear
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Select all pending ({eligibleIds.length})
             </button>
             <button
               type="button"
-              onClick={() => onRemind([...picked])}
-              disabled={!!remindBlocked}
-              title={blockedTip || 'Send a "feedback pending" notification to the selected students'}
-              className="inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-semibold rounded-md bg-brand-700 text-white hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={() => onRemind(selectedIds)}
+              disabled={!selectedIds.length}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand-700 px-3 text-xs font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <BellRing className="h-3.5 w-3.5" />
-              Send reminder
+              Send to selected ({selectedIds.length})
             </button>
           </div>
         </div>
@@ -797,14 +914,14 @@ const ListBody: React.FC<ListBodyProps> = ({
                     <th className="pl-3 pr-1 py-2 w-8 border-r border-gray-200 dark:border-gray-800">
                       <input
                         type="checkbox"
-                        aria-label="Select all not submitted"
+                        aria-label="Select all shown pending students"
                         title="Select everyone shown who hasn't submitted"
                         className={boxCls}
                         checked={allPicked}
                         ref={(el) => {
                           if (el) el.indeterminate = somePicked && !allPicked;
                         }}
-                        disabled={pickable.length === 0}
+                        disabled={!!remindBlocked || pickable.length === 0}
                         onChange={toggleAll}
                       />
                     </th>
@@ -833,7 +950,7 @@ const ListBody: React.FC<ListBodyProps> = ({
                     return (
                       <tr
                         key={row.key}
-                        className={`transition-colors ${picked.has(st.id) ? 'bg-amber-50/60 dark:bg-amber-900/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800/30'}`}
+                        className={`transition-colors ${selectedSet.has(st.id) ? 'bg-amber-50/60 dark:bg-amber-900/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800/30'}`}
                       >
                         {showTicks && (
                           <td className="pl-3 pr-1 py-2.5 border-r border-gray-100 dark:border-gray-800">
@@ -841,8 +958,8 @@ const ListBody: React.FC<ListBodyProps> = ({
                               type="checkbox"
                               aria-label={`Select ${st.name}`}
                               className={boxCls}
-                              checked={picked.has(st.id)}
-                              disabled={cooling || off}
+                              checked={selectedSet.has(st.id)}
+                              disabled={!!remindBlocked || cooling || off}
                               title={off ? `Enrolment ${st.inactive}: no reminder` : cooling ? 'Reminded in the last 2 minutes' : undefined}
                               onChange={() => toggleOne(st.id)}
                             />

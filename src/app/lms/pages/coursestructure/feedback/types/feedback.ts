@@ -108,15 +108,31 @@ export interface Feedback {
 
 export interface FeedbackReminder {
   studentId: string;
-  lastAt: string;
+  lastAt?: string | null;
   count: number;
 }
 
-/** POST /remind/feedback/:id — what the server sent and skipped. */
+export type ReminderChannels = { dashboard: boolean; email: boolean };
+
+export interface ReminderOptions {
+  title: string;
+  message: string;
+  channels: ReminderChannels;
+}
+
+/** Reminder delivery result, counting successful channels separately. */
 export interface RemindResult {
   asked: number;
   sent: number;
   delivered: number;
+  channels: ReminderChannels;
+  delivery: {
+    dashboard: number;
+    email: number;
+    dashboardFailed: number;
+    emailFailed: number;
+    missingEmail: number;
+  };
   skipped: { answered: number; notInBatch: number; justReminded: number };
   /** The server's message, e.g. "Reminder sent to 3 students". */
   text: string;

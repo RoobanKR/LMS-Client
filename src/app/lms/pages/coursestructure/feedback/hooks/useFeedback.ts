@@ -1,7 +1,7 @@
 // hooks/useFeedback.ts
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { CreateFeedbackPayload, UpdateFeedbackPayload, ToggleStatusPayload, Feedback } from '../types/feedback';
+import { CreateFeedbackPayload, UpdateFeedbackPayload, ToggleStatusPayload, Feedback, ReminderOptions } from '../types/feedback';
 import toast from 'react-hot-toast';
 import { feedbackService } from '@/app/lms/pages/coursestructure/feedback/api/feedbackService';
 import { feedbackIdOf, hasStudentSubmitted, notifyFeedbackSubmitted } from '../../../feedback/components/submissionStatus';
@@ -214,8 +214,8 @@ export const useRemindFeedbackStudents = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ feedbackId, studentIds }: { feedbackId: string; studentIds: string[] }) =>
-      feedbackService.remindStudents(feedbackId, studentIds),
+    mutationFn: ({ feedbackId, studentIds, options }: { feedbackId: string; studentIds: string[]; options: ReminderOptions }) =>
+      feedbackService.remindStudents(feedbackId, studentIds, options),
     onSuccess: (res, variables) => {
       queryClient.invalidateQueries({ queryKey: feedbackKeys.lists() });
       queryClient.invalidateQueries({ queryKey: feedbackKeys.detail(variables.feedbackId) });
@@ -225,11 +225,26 @@ export const useRemindFeedbackStudents = () => {
         n(res.skipped.answered, 'already answered'),
         n(res.skipped.notInBatch, 'not in this batch'),
       ].filter(Boolean).join(', ');
-      if (res.sent > 0) {
-        toast.success(notes ? `${res.text}. Skipped: ${notes}.` : res.text || 'Reminder sent');
-      } else {
-        toast(notes ? `No reminder sent. Skipped: ${notes}.` : 'No reminder sent');
-      }
+      const delivered = [
+        res.channels.dashboard ? `Dashboard: ${res.delivery.dashboard} sent` : '',
+        res.channels.email ? `Email: ${res.delivery.email} sent` : '',
+      ].filter(Boolean).join(' · ');
+      const failures = [
+        n(res.delivery.dashboardFailed, 'dashboard notifications failed'),
+        n(res.delivery.emailFailed, 'emails failed'),
+        n(res.delivery.missingEmail, 'students without a valid email'),
+      ].filter(Boolean).join(', ');
+      const summary = [
+        res.text || (res.sent > 0 ? 'Reminder sent' : 'No reminder sent'),
+        delivered,
+        notes ? `Skipped: ${notes}` : '',
+        failures ? `Not delivered: ${failures}` : '',
+      ].filter(Boolean).join('. ');
+      if (failures) {
+        if (res.sent > 0) toast(summary, { icon: '⚠️' });
+        else toast.error(summary);
+      } else if (res.sent > 0) toast.success(summary);
+      else toast(summary);
     },
     onError: (error: { response?: { data?: { message?: { value?: string }[] } }; message?: string }) => {
       const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to send reminders';
