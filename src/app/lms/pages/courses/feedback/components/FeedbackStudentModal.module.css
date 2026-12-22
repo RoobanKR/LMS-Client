@@ -16,7 +16,7 @@
 }
 
 .slider {
-  --thumb: 30px;
+  --thumb: 34px;
   /* Inset so the thumb's centre lands on the middle of each number's column. */
   --inset: max(0px, calc(50% / var(--count) - var(--thumb) / 2));
   display: block;
@@ -61,7 +61,7 @@
   box-sizing: border-box;
   width: var(--thumb);
   height: var(--thumb);
-  margin-top: -10px;
+  margin-top: -12px;
   border: 3px solid var(--rate);
   border-radius: 50%;
   background: #fff;
@@ -157,7 +157,7 @@
 /* One column per rating, five to a row until there is room for them all. */
 .options {
   display: grid;
-  grid-template-columns: repeat(var(--row), minmax(0, 6.5rem));
+  grid-template-columns: repeat(var(--row), minmax(0, 7.5rem));
   gap: 12px 4px;
   margin-top: 1.25rem;
 }
@@ -208,7 +208,7 @@
 
 @media (min-width: 900px) {
   .options {
-    grid-template-columns: repeat(var(--count), minmax(0, 6.5rem));
+    grid-template-columns: repeat(var(--count), minmax(0, 7.5rem));
   }
 
   .sliderBlock[data-many='true'] .sliderLabel {

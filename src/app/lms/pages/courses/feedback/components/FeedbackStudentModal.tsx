@@ -219,7 +219,7 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
               style={ratingColorVars(filledStar ? selectedAnswer : val, min, max)}
             >
               <span
-                className={`relative flex size-[clamp(2.75rem,min(12vw,9vh),4.25rem)] items-center justify-center rounded-xl border font-semibold
+                className={`relative flex aspect-square w-[clamp(3rem,min(14vw,11vh),5.25rem)] max-w-[92%] items-center justify-center rounded-xl border font-semibold
                   transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-95 motion-reduce:transition-none
                   group-focus-visible:outline-2 group-focus-visible:outline-offset-4 group-focus-visible:outline-violet-600
                   ${filledStar
@@ -232,12 +232,12 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
                 {style === 'star' ? (
                   <Star
                     aria-hidden="true"
-                    className={`h-6 w-6 sm:h-8 sm:w-8 ${filledStar ? 'fill-[color:var(--rate)] text-[color:var(--rate)]' : 'text-slate-400 group-hover:text-[color:var(--rate)]'}`}
+                    className={`h-7 w-7 sm:h-10 sm:w-10 ${filledStar ? 'fill-[color:var(--rate)] text-[color:var(--rate)]' : 'text-slate-400 group-hover:text-[color:var(--rate)]'}`}
                   />
                 ) : style === 'emoji' ? (
-                  <span aria-hidden="true" className="text-2xl leading-none sm:text-3xl">{pickEmoji(i)}</span>
+                  <span aria-hidden="true" className="text-[28px] leading-none sm:text-[40px]">{pickEmoji(i)}</span>
                 ) : (
-                  <span className="text-[22px] tabular-nums sm:text-[30px]">{val}</span>
+                  <span className="text-[24px] tabular-nums sm:text-[34px]">{val}</span>
                 )}
                 {active && click > 0 && (
                   <span key={click} aria-hidden="true" className={styles.ratingRipple} />
@@ -328,9 +328,9 @@ const QuestionCard: React.FC<QuestionCardProps> = ({
 
   return (
     <section>
-      <h3 className="text-[clamp(1.15rem,2.5vw,1.5rem)] font-semibold leading-snug text-slate-900">
+      <h3 className="border-b border-slate-200 pb-3 text-[clamp(1.15rem,2.5vw,1.5rem)] font-semibold leading-snug text-slate-900">
         {question.questionText.trimEnd()}
-        {question.isRequired && <span className="text-red-600" aria-label="required">{'\u2060\u00a0*'}</span>}
+        {question.isRequired && <span className="ml-1 whitespace-nowrap text-sm font-medium text-red-600"> (required)</span>}
       </h3>
       {isRating ? (
         <RatingInput question={question} selectedAnswer={answer} onAnswer={onAnswer} />
