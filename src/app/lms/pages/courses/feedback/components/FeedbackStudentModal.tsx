@@ -8,7 +8,7 @@ import {
   Star,
 } from 'lucide-react';
 import { Poppins } from 'next/font/google';
-import { Feedback } from '@/app/lms/pages/coursestructure/feedback/types/feedback';
+import { Feedback, RatingStyle } from '@/app/lms/pages/coursestructure/feedback/types/feedback';
 import toast from 'react-hot-toast';
 import { useSubmitPreviewResponse, useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
@@ -70,11 +70,78 @@ interface RatingInputProps {
 // range so a 1–3 scale uses the first three and 1–5 uses all five.
 const EMOJI_LADDER = ['😞', '🙁', '😐', '🙂', '😀', '🤩'];
 
+interface RatingSliderProps {
+  min: number;
+  max: number;
+  /** Undefined until the student picks a rating. */
+  value: number | undefined;
+  labelFor: (value: number) => string;
+  onSelect: (value: number) => void;
+}
+
+// The thumb rests at the lowest rating, hollow, until the student acts, so an
+// untouched slider is never mistaken for an answer.
+const RatingSlider: React.FC<RatingSliderProps> = ({ min, max, value, labelFor, onSelect }) => {
+  const answered = value !== undefined;
+  const current = value ?? min;
+  const percent = (v: number) => (max > min ? ((v - min) / (max - min)) * 100 : 0);
+  const values = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+  const label = labelFor(current);
+  // Choosing the value the thumb already rests on fires no change event.
+  const confirmResting = (v: number) => {
+    if (!answered) onSelect(v);
+  };
+
+  return (
+    <div className="mt-5 max-w-2xl">
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={1}
+        value={current}
+        onChange={(e) => onSelect(Number(e.target.value))}
+        onClick={(e) => confirmResting(Number(e.currentTarget.value))}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            confirmResting(current);
+          }
+        }}
+        aria-label="Rating"
+        aria-valuetext={answered ? `${current} of ${max}${label ? `: ${label}` : ''}` : 'No rating selected'}
+        data-answered={answered}
+        className={styles.slider}
+        style={{ '--slider-ratio': answered ? percent(current) / 100 : 0 } as React.CSSProperties}
+      />
+      {/* Tapping a number works too; keyboard and screen readers use the slider. */}
+      <div aria-hidden="true" className={styles.sliderScale}>
+        {values.map((v) => (
+          <button
+            key={v}
+            type="button"
+            tabIndex={-1}
+            onClick={() => onSelect(v)}
+            style={{ left: `${percent(v)}%` }}
+            className={`${styles.sliderTick} ${value === v ? styles.sliderTickActive : ''}`}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+      <div aria-hidden="true" className="mt-1 flex justify-between gap-4 text-sm text-slate-600">
+        <span>{labelFor(min)}</span>
+        <span className="text-right">{labelFor(max)}</span>
+      </div>
+    </div>
+  );
+};
+
 const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onAnswer }) => {
   const min = question.ratingConfig?.minRating ?? 1;
   const max = question.ratingConfig?.maxRating ?? 5;
   const labels = question.ratingConfig?.ratingLabels ?? [];
-  const style: 'number' | 'star' | 'emoji' = question.ratingStyle || 'number';
+  const style: RatingStyle = question.ratingStyle || 'number';
   const count = max - min + 1;
   const values = Array.from({ length: count }, (_, i) => min + i);
 
@@ -102,6 +169,15 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
           Choose a rating from {min}{minLabel ? ` (${minLabel})` : ''} to {max}{maxLabel ? ` (${maxLabel})` : ''}.
         </p>
       )}
+      {style === 'slider' ? (
+        <RatingSlider
+          min={min}
+          max={max}
+          value={hasSelection ? selectedAnswer : undefined}
+          labelFor={labelFor}
+          onSelect={selectRating}
+        />
+      ) : (
       <div
         role="group"
         aria-label="Rating options"
@@ -145,8 +221,12 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
           );
         })}
       </div>
+      )}
 
       <div aria-live="polite" className="mt-3 min-h-7 sm:mt-4">
+        {style === 'slider' && !hasSelection && (
+          <p className="text-sm text-slate-600">Drag the slider or tap a number to rate.</p>
+        )}
         {hasSelection && (
           <div key={selectedAnswer} className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${styles.selectionFeedback}`}>
             {selectedLabel && (

@@ -71,6 +71,7 @@ const STYLE_OPTIONS: { style: RatingStyle; label: string }[] = [
   { style: 'number', label: 'Number (1, 2, 3…)' },
   { style: 'star', label: 'Star (★ ★ ★ ★ ★)' },
   { style: 'emoji', label: 'Emoji (😞 😐 🙂 😀 🤩)' },
+  { style: 'slider', label: 'Slider (drag to rate)' },
 ];
 
 const styleLabel = (s: RatingStyle) =>
@@ -370,7 +371,7 @@ function ManageQuestionsContent() {
       ? [scale.ratingStyle || 'number']
       : scale.allowedRatingStyles?.length
       ? scale.allowedRatingStyles
-      : ['number', 'star', 'emoji'];
+      : ['number', 'star', 'emoji', 'slider'];
 
   // Index of the question being edited in the modal, or null.
   const [editIndex, setEditIndex] = useState<number | null>(null);
