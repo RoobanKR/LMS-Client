@@ -16,6 +16,8 @@ import { isStudentUser, type CourseRoster } from '@/queries/courseRoster';
 import type { StatusPillTone } from '@/app/lms/shared/ui';
 import type { FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
 import { sheetFileBase, type FeedbackPrintSpec } from '../report/FeedbackPrintPreview';
+import { formsDetails } from '../report/feedbackReportDetails';
+import { buildFeedbackWorkbook } from '../report/feedbackReportExcel';
 
 /** URL key of the trailing "No batch" group (forms with no batch or trainer batch). */
 export const NO_BATCH_KEY = '__none__';
@@ -263,6 +265,36 @@ export const BATCH_PRINT_FIELDS: FieldRow[] = [
 ];
 export const BATCH_PRINT_DEFAULT = new Set(['batch', 'students', 'forms', 'published', 'responses', 'rate', 'avg']);
 
+/** The course, trainers, batches and dates of the listed forms head the sheet,
+ *  on the print and in its Excel. */
+const withDetails = (
+  spec: FeedbackPrintSpec,
+  sheetName: string,
+  course: string,
+  listed: { batch: string; forms: Feedback[] }[]
+): FeedbackPrintSpec => {
+  const details = formsDetails(
+    listed.flatMap(({ batch, forms }) =>
+      forms.map((fb) => ({
+        course,
+        feedback: fb.feedbackTitle || 'Untitled',
+        trainer: fb.trainerName || '',
+        batch,
+        start: fb.startDate,
+        end: fb.endDate,
+      }))
+    )
+  );
+  // A batch with no forms still belongs to this course.
+  details[0] = { ...details[0], value: course };
+  const sheet = { name: sheetName, fields: spec.fields, defaultEnabled: spec.defaultEnabled, rows: spec.rows };
+  return {
+    ...spec,
+    details,
+    buildExcel: (keys) => buildFeedbackWorkbook([{ sheet, keys }], { details, filters: spec.filters || '' }),
+  };
+};
+
 const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
 
 /** One batch's forms (the listed or selected ones) as a print sheet. */
@@ -287,7 +319,7 @@ export function buildFormsPrintSpec(
       created: fmtDay(fb.createdAt) || '—',
     };
   });
-  return {
+  return withDetails({
     title: `Feedback Forms — ${batch.label}`,
     scope: `${ctx.courseLabel}  ·  ${forms.length} form${forms.length === 1 ? '' : 's'}`,
     filters: ctx.filtersText,
@@ -295,7 +327,7 @@ export function buildFormsPrintSpec(
     defaultEnabled: FORM_PRINT_DEFAULT,
     rows,
     filenameBase: sheetFileBase('Feedback-Forms', batch.label),
-  };
+  }, 'Feedback Forms', ctx.courseLabel, [{ batch: batch.label, forms }]);
 }
 
 /** The batches table (the listed ones) as a print sheet. */
@@ -303,7 +335,7 @@ export function buildBatchesPrintSpec(
   rows: BatchRow[],
   ctx: { courseLabel: string; filtersText: string }
 ): FeedbackPrintSpec {
-  return {
+  return withDetails({
     title: 'Feedback Summary by Batch',
     scope: `${ctx.courseLabel}  ·  ${rows.length} batch${rows.length === 1 ? '' : 'es'}`,
     filters: ctx.filtersText,
@@ -322,5 +354,5 @@ export function buildBatchesPrintSpec(
       trainers: r.trainers.join(', ') || '—',
     })),
     filenameBase: sheetFileBase('Feedback-Batches', ctx.courseLabel),
-  };
+  }, 'Feedback Summary by Batch', ctx.courseLabel, rows.map((r) => ({ batch: r.label, forms: r.forms })));
 }

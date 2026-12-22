@@ -26,6 +26,7 @@
 import { useCourseRosterQuery } from '@/queries/courseRoster';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Feedback } from '../types/feedback';
+import { dateEdge } from './feedbackReportDetails';
 import { useGetAllFeedback } from '../hooks/useFeedback';
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -302,6 +303,9 @@ export function useReportFilters(
           trainerName: '',
           questions,
           studentResponses: forms.flatMap((fb: any) => fb.studentResponses || []),
+          // Combined: from the first form's start to the last one's end.
+          startDate: dateEdge(forms.map((fb: any) => fb.startDate), 'first') || feedback.startDate,
+          endDate: dateEdge(forms.map((fb: any) => fb.endDate), 'last'),
         } as Feedback;
       }
     }
@@ -374,8 +378,16 @@ export function useReportFilters(
     [audience, respondedIds]
   );
 
+  const combined = trainerSel === 'all' && trainerOptions.length > 1;
+
   return {
     loading: !courseMeta,
+    courseName: String(roster?.courseName || '').trim(),
+    // What a report's heading calls the selection.
+    feedbackName: combined ? `All forms (${trainerOptions.length})` : String(activeFeedback?.feedbackTitle || ''),
+    trainerNames: combined
+      ? [...new Set(trainerOptions.map((o) => o.trainerName).filter(Boolean))].join(', ')
+      : activeFeedback?.trainerName || 'Course-level',
     isDegree,
     // Fixed course context shown read-only in the bar
     degree: courseMeta?.degree || '',

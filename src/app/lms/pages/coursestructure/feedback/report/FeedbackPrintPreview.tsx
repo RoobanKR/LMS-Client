@@ -28,6 +28,7 @@ import { fetchInstitutionById } from '@/app/lms/pages/instutionmanagement/api/in
 import { PrintPreviewModal, type FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
 import type { ServiceMapping } from '@/app/lms/pages/servicemapping/api/serviceMappingService';
 import type { ReportAppendix, ReportClientBlock } from '@/app/lms/pages/servicemapping/components/serviceReport';
+import { withReportDetails, type ReportDetail } from './feedbackReportDetails';
 import { workbookGrids } from '@/app/lms/pages/businessreports/excelGrid';
 import { saveAs } from 'file-saver';
 import type { Workbook } from 'exceljs';
@@ -45,6 +46,9 @@ export type FeedbackPrintSpec = {
   /** Keyed by FieldRow.dataKey; '' / '—' for empty. */
   rows: Record<string, string>[];
   filenameBase: string;
+  /** Course, feedback, trainer, batch, start and end — printed under the
+   *  title in place of the scope and generated line. */
+  details?: ReportDetail[];
   /** Tables printed after the rows (the Overall report's other two). */
   appendix?: ReportAppendix[];
   /** The sheet's own workbook, with the ticked columns: the Excel View draws
@@ -104,10 +108,12 @@ export default function FeedbackPrintPreview({
       .catch(() => { /* fallback wording */ });
   }, [open]);
 
-  const initialFormat: ReportFormat = useMemo(
-    () => activeFormat(reportSettings) ?? newFormat('Report layout', false),
-    [reportSettings]
-  );
+  const details = spec?.details;
+  const title = spec?.title ?? '';
+  const initialFormat: ReportFormat = useMemo(() => {
+    const design = activeFormat(reportSettings) ?? newFormat('Report layout', false);
+    return details ? withReportDetails(design, details, title) : design;
+  }, [reportSettings, details, title]);
 
   const generated = useMemo(() => (spec ? new Date().toLocaleString() : ''), [spec]);
 

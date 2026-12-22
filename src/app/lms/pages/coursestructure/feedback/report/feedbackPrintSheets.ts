@@ -10,12 +10,12 @@
 // has a sheet for each. The Excel View and the Excel download are the same
 // workbook (feedbackReportExcel.ts).
 
-import { format } from 'date-fns';
 import type { Feedback } from '../types/feedback';
 import type { ReportAppendix } from '@/app/lms/pages/servicemapping/components/serviceReport';
 import type { FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
 import type { Workbook } from './workbookShared';
 import { sheetFileBase, type FeedbackPrintSpec } from './FeedbackPrintPreview';
+import { dateTimeOf, feedbackDetails } from './feedbackReportDetails';
 import { buildFeedbackWorkbook, type FeedbackSheet } from './feedbackReportExcel';
 
 type SheetKind = 'consolidated' | 'responses' | 'submission';
@@ -33,6 +33,9 @@ export type FormSheetContext = {
   wb: Workbook;
   audience: { id: string; name: string }[];
   notSubmitted: { id: string; name: string }[];
+  courseName: string;
+  /** The form's title, or "All forms (3)" for a combined report. */
+  feedbackName: string;
   batchLabel: string;
   trainerLabel: string;
   filtersText: string;
@@ -46,9 +49,6 @@ const field = (key: string, label: string, column = label, required = false): Fi
   column,
   dataKey: key,
 });
-
-const stamp = (iso?: string | null) =>
-  iso && !Number.isNaN(Date.parse(iso)) ? format(new Date(iso), 'dd MMM yyyy, h:mm a') : '—';
 
 /** One of the three tables, before it becomes a printed sheet. */
 function buildSheet(kind: SheetKind, ctx: FormSheetContext): FeedbackSheet {
@@ -96,7 +96,7 @@ function buildSheet(kind: SheetKind, ctx: FormSheetContext): FeedbackSheet {
       rows: wb.masterRows.map((m) => {
         const rated = m.ratings.filter((v): v is number => v !== null);
         return {
-          completion: stamp(m.submittedAt),
+          completion: dateTimeOf(m.submittedAt),
           name: m.name,
           email: m.email || '—',
           track: m.track,
@@ -130,7 +130,7 @@ function buildSheet(kind: SheetKind, ctx: FormSheetContext): FeedbackSheet {
         name: s.name,
         batch: ctx.batchLabel || '—',
         status: pending.has(s.id) ? 'Not submitted' : 'Submitted',
-        submitted: pending.has(s.id) ? '—' : stamp(submittedAt.get(s.id)),
+        submitted: pending.has(s.id) ? '—' : dateTimeOf(submittedAt.get(s.id)),
       })),
   };
 }
@@ -163,13 +163,16 @@ const TITLES: Record<FormSheetKind, string> = {
 // Fields / defaults are built per call; the caller keeps the spec in state,
 // so their identity is stable for as long as the sheet is open.
 export function buildFormSheetSpec(kind: FormSheetKind, ctx: FormSheetContext): FeedbackPrintSpec {
-  const formTitle = ctx.feedback.feedbackTitle || 'Feedback';
-  const title = `${TITLES[kind]} — ${formTitle}`;
-  const scope = [
-    ctx.batchLabel && `Batch ${ctx.batchLabel}`,
-    `Trainer: ${ctx.trainerLabel}`,
-    `${ctx.wb.responses.length} of ${ctx.audience.length} responded`,
-  ].filter(Boolean).join('  ·  ');
+  const title = [ctx.courseName, TITLES[kind]].filter(Boolean).join(' — ');
+  const details = feedbackDetails({
+    course: ctx.courseName,
+    feedback: ctx.feedbackName,
+    trainer: ctx.trainerLabel,
+    batch: ctx.batchLabel,
+    responses: `${ctx.wb.responses.length} of ${ctx.audience.length} responded`,
+    start: ctx.feedback.startDate,
+    end: ctx.feedback.endDate,
+  });
 
   const kinds: SheetKind[] = kind === 'overall' ? ['consolidated', 'responses', 'submission'] : [kind];
   const sheets = kinds.map((k) => buildSheet(k, ctx));
@@ -180,9 +183,10 @@ export function buildFormSheetSpec(kind: FormSheetKind, ctx: FormSheetContext): 
 
   return {
     title,
-    scope,
+    scope: ctx.courseName,
+    details,
     filters: ctx.filtersText,
-    filenameBase: sheetFileBase(formTitle, kind),
+    filenameBase: sheetFileBase(ctx.courseName, ctx.feedbackName, kind),
     fields: lead.fields,
     defaultEnabled: lead.defaultEnabled,
     rows: lead.rows,
@@ -191,7 +195,7 @@ export function buildFormSheetSpec(kind: FormSheetKind, ctx: FormSheetContext): 
     buildExcel: (fieldKeys) =>
       buildFeedbackWorkbook(
         sheets.map((sheet) => ({ sheet, keys: sheet === lead ? fieldKeys : sheet.fields.map((f) => f.key) })),
-        { form: formTitle, scope, filters: ctx.filtersText },
+        { details, filters: ctx.filtersText },
       ),
   };
 }

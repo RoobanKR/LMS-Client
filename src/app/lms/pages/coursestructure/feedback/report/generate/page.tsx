@@ -102,12 +102,6 @@ function GenerateReportContent() {
   const [printMenuOpen, setPrintMenuOpen] = useState(false);
   const [printSpec, setPrintSpec] = useState<FeedbackPrintSpec | null>(null);
 
-  const trainerLabel =
-    rf.trainerSel === 'all'
-      ? rf.trainerOptions.length > 1
-        ? `All forms (${rf.trainerOptions.length})`
-        : activeFeedback?.trainerName || 'All forms'
-      : rf.trainerOptions.find((o) => o.feedbackId === rf.trainerSel)?.trainerName || 'Trainer';
   const filtersText = filtersLine(
     [
       rf.isDegree && rf.secSel !== 'all' ? `Section ${rf.secSel}` : '',
@@ -124,8 +118,10 @@ function GenerateReportContent() {
         wb,
         audience,
         notSubmitted,
+        courseName: rf.courseName,
+        feedbackName: rf.feedbackName,
         batchLabel: rf.batchSel,
-        trainerLabel,
+        trainerLabel: rf.trainerNames,
         filtersText,
       })
     );
