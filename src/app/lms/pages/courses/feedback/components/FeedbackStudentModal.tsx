@@ -42,6 +42,8 @@ interface FeedbackStudentModalProps {
   isOpen: boolean;
   onClose: () => void;
   courseId: string;
+  /** Shown above the form's title, e.g. "Java feedback". */
+  courseName?: string;
   studentId: string;
   alreadySubmitted?: boolean;
   preview?: boolean;
@@ -255,7 +257,7 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
       </div>
       )}
 
-      <div aria-live="polite" className="mt-3 min-h-7 sm:mt-4">
+      <div aria-live="polite" className="mt-5 min-h-7 sm:mt-8">
         {style === 'slider' && !hasSelection && (
           <p className="text-sm text-slate-600">Drag the slider or tap a number to rate.</p>
         )}
@@ -391,6 +393,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   isOpen,
   onClose,
   courseId,
+  courseName,
   studentId,
   alreadySubmitted = false,
   preview = false,
@@ -644,11 +647,6 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const currentAnswer = currentQuestion ? answers[currentQuestion.questionText]?.answer : undefined;
   const hasCurrentAnswer = currentAnswer !== undefined && currentAnswer !== '';
   const canContinue = preview || !currentQuestion?.isRequired || hasCurrentAnswer;
-  const nextLabel = step === questions.length - 1 && allowOverall
-    ? 'Continue'
-    : !preview && !currentQuestion?.isRequired && !hasCurrentAnswer
-      ? 'Skip'
-      : 'Next feedback';
   const category = currentQuestion?.category?.trim();
   const navigationButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 sm:px-6 text-sm sm:text-[15px] font-semibold transition-[background-color,box-shadow,transform] duration-200 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-600 disabled:cursor-not-allowed disabled:opacity-50';
   const primaryButton = 'bg-[#172143] text-white shadow-sm hover:bg-[#25335a] hover:shadow-md disabled:hover:bg-[#172143] disabled:hover:shadow-sm';
@@ -661,7 +659,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           <div className="flex min-h-0 items-start justify-between gap-4 border-b border-slate-200 pb-[clamp(0.5rem,1.8vh,1.25rem)]">
             <div className={`min-h-0 min-w-0 flex-1 self-stretch overflow-y-auto overscroll-contain ${thinScroll}`}>
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold text-violet-700 sm:text-[15px]">Course feedback</p>
+                <p className="text-sm font-semibold text-violet-700 sm:text-[15px]">{courseName ? `${courseName} feedback` : 'Course feedback'}</p>
                 {preview && (
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                     Preview
@@ -678,7 +676,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 />
               ) : (
                 <p className="mt-2 text-sm text-slate-600 sm:text-base">
-                  Your feedback helps us improve the course.
+                  Your feedback helps us improve {courseName || 'the course'}.
                 </p>
               )}
             </div>
@@ -785,7 +783,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
               disabled={step === 0 || isSubmitting}
               className={`${navigationButton} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
             >
-              <ChevronLeft className="h-4 w-4" /> Previous<span className="-ml-1 hidden sm:inline">{' '}feedback</span>
+              <ChevronLeft className="h-4 w-4" /> Previous
             </button>
             {!isLastStep ? (
               <button
@@ -794,7 +792,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 disabled={!canContinue}
                 className={`group ml-auto ${navigationButton} ${primaryButton}`}
               >
-                {nextLabel}
+                Next
                 <ChevronRight className="h-5 w-5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
               </button>
             ) : preview && !hasAnyAnswer ? (

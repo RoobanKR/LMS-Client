@@ -7,12 +7,13 @@ import { FeedbackStudentModal } from '../../../courses/feedback/components/Feedb
 
 interface FeedbackViewModalProps {
   feedback: Feedback | null;
+  courseName?: string;
   isOpen: boolean;
   onClose: () => void;
 }
 
 /** Review the student form and optionally submit a separate staff preview. */
-export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({ feedback, isOpen, onClose }) => (
+export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({ feedback, courseName, isOpen, onClose }) => (
   <Dialog.Root open={isOpen && !!feedback} onOpenChange={(open) => { if (!open) onClose(); }}>
     {feedback && isOpen && (
       <Dialog.Portal>
@@ -31,6 +32,7 @@ export const FeedbackViewModal: React.FC<FeedbackViewModalProps> = ({ feedback, 
             isOpen={isOpen}
             onClose={onClose}
             courseId={feedback.courseId}
+            courseName={courseName}
             studentId=""
             preview
             variant="embedded"
