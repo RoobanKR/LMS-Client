@@ -216,7 +216,7 @@ export default function SubscriptionsPage() {
               </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button data-modal-dismiss type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={saveMutation.isPending}>
                 {saveMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />} {isNew ? 'Add Subscription' : 'Save'}
               </Button>

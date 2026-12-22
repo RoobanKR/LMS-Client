@@ -1702,7 +1702,7 @@ function MCQQuestionForm({
           {isLinkMode && <span className="ml-1 text-amber-600 font-semibold">· saves to DB & generates live link</span>}
         </span>
         <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
-          <button onClick={onClose} className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition-all">Cancel</button>
+          <button data-modal-dismiss onClick={onClose} className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition-all">Cancel</button>
           <button onClick={handleSave} disabled={isSaving} className={`px-5 py-2 rounded-lg text-xs font-bold text-white flex items-center gap-1.5 disabled:opacity-50 shadow-sm transition-all ${isLinkMode ? "bg-amber-500 hover:bg-amber-600" : "bg-emerald-600 hover:bg-emerald-700"}`}>
             {isSaving ? <><Loader className="h-3.5 w-3.5 animate-spin" />Saving…</> : isLinkMode ? <><Share2 className="h-3.5 w-3.5" />Save & Generate Link</> : <><Save className="h-3.5 w-3.5" />Save Questions</>}
           </button>
@@ -2068,7 +2068,7 @@ const handleBreadcrumbClick = (crumb: BreadcrumbItem) => {
         </div>
 
         {/* Close button - RIGHT CORNER of breadcrumb */}
-        <button 
+        <button data-modal-dismiss 
           onClick={onClose} 
           style={{ 
             display: "flex",

@@ -1121,7 +1121,7 @@ const QuestionBankSelector: React.FC<QuestionBankSelectorProps> = ({
             Cancel is offered; the selection footer needs a questions list. */}
         {!scopeReady ? (
           <div className="flex h-[52px] shrink-0 items-center justify-end border-t border-[#E8EAF2] bg-white px-4">
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               className="h-9 rounded-[10px] border border-[#D7DCE5] bg-white px-4 text-[12.5px] font-semibold text-body transition-colors hover:bg-row-hover"
             >
@@ -1147,7 +1147,7 @@ const QuestionBankSelector: React.FC<QuestionBankSelectorProps> = ({
             )}
           </div>
           <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               className="h-9 rounded-[10px] border border-[#D7DCE5] bg-white px-4 text-[12.5px] font-semibold text-body transition-colors hover:bg-row-hover"
             >

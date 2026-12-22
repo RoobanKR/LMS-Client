@@ -972,7 +972,7 @@ function StartExercisePopup({
             {statusConfig.text}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               style={{
                 flex: 1, padding: '9px 0', borderRadius: 8, fontSize: 12, fontWeight: 600,
@@ -1108,7 +1108,7 @@ function ResumeModal({ exercise, onResume, onStartFresh, onClose }: ResumeModalP
               <Star style={{ width: 14, height: 14 }} />
               Start Fresh (Clear Saved Code)
             </button>
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               style={{
                 width: '100%', padding: '9px 0', borderRadius: 12, fontSize: 12, fontWeight: 600,

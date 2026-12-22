@@ -528,7 +528,7 @@ function AddParticipantForm({
         </div>
 
         <footer className="flex items-center justify-end gap-2 px-5 py-3 border-t border-hairline">
-          <button
+          <button data-modal-dismiss
             type="button" onClick={() => !mutation.isPending && onClose()}
             className="h-8 px-3 rounded-control border border-hairline-strong bg-surface text-xs font-medium text-body hover:bg-row-hover transition-colors"
           >
@@ -703,7 +703,7 @@ function BulkUploadDialog({
         </div>
 
         <footer className="flex items-center justify-end gap-2 px-5 py-3 border-t border-hairline shrink-0">
-          <button
+          <button data-modal-dismiss
             type="button" onClick={() => !busy && onClose()}
             className="h-8 px-3 rounded-control border border-hairline-strong bg-surface text-xs font-medium text-body hover:bg-row-hover transition-colors"
           >

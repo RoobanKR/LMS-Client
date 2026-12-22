@@ -1783,7 +1783,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={onCancel}
             className="h-7 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md transition-colors"

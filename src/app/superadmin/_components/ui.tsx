@@ -564,7 +564,7 @@ export function useConfirm() {
           <DialogDescription>{state?.description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" onClick={() => handle(false)}>{state?.cancelLabel || 'Cancel'}</Button>
+          <Button data-modal-dismiss variant="outline" onClick={() => handle(false)}>{state?.cancelLabel || 'Cancel'}</Button>
           <Button variant={state?.destructive ? 'destructive' : 'default'} onClick={() => handle(true)}>
             {state?.confirmLabel || 'Confirm'}
           </Button>

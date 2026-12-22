@@ -54,7 +54,7 @@ export const DeleteConfirmationModal: React.FC<BaseModalProps> = ({
                             </div>
 
                             <DialogFooter className="mt-4 gap-2 flex-col sm:flex-row">
-                                <Button
+                                <Button data-modal-dismiss
                                     variant="outline"
                                     onClick={() => setShowDeleteModal(false)}
                                     className="flex-1 text-sm h-9 font-medium font-sans w-full sm:w-auto border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"

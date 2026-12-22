@@ -2261,7 +2261,7 @@ if (formData.exerciseType === 'MCQ') {
         )}
 
         <header className={assignmentStyles.header}>
-          <button type="button" onClick={onClose} aria-label="Back to assessments" className={assignmentStyles.backButton}>
+          <button data-modal-dismiss type="button" onClick={onClose} aria-label="Back to assessments" className={assignmentStyles.backButton}>
             <ArrowLeft size={16} strokeWidth={2.25} />
             <span>Back</span>
           </button>

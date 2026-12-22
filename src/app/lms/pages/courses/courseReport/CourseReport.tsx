@@ -1902,7 +1902,7 @@ function StudentDrawer({
               <QuestionTable rows={questionsOf(exercise, student)} graded={exercise.graded} />
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-hairline bg-canvas px-4 py-3 sm:px-5">
-              <button type="button" onClick={onClose} className="inline-flex h-9 items-center rounded-control border border-hairline-strong bg-surface px-3.5 text-xs font-medium text-body hover:bg-row-hover">
+              <button data-modal-dismiss type="button" onClick={onClose} className="inline-flex h-9 items-center rounded-control border border-hairline-strong bg-surface px-3.5 text-xs font-medium text-body hover:bg-row-hover">
                 Close
               </button>
               <PrintMenu

@@ -486,7 +486,7 @@ export default function AssessmentDetailsModal({
               {fmtDuration(a.durationMinutes)} · {p.total} question{p.total === 1 ? '' : 's'} · {p.marks.total} marks
             </span>
             <div className="ml-auto flex items-center gap-2">
-              <button
+              <button data-modal-dismiss
                 type="button"
                 onClick={onClose}
                 className="h-8 px-3.5 rounded-lg border text-[12.5px] font-semibold transition-colors hover:bg-white"

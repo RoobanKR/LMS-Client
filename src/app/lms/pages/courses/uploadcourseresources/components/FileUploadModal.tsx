@@ -780,7 +780,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
           over={cover}
           foot={
             <>
-              <button type="button" className="rw-btn" disabled={busy} onClick={handleClose}>Cancel</button>
+              <button data-modal-dismiss type="button" className="rw-btn" disabled={busy} onClick={handleClose}>Cancel</button>
               <button type="submit" className="rw-btn rw-primary" disabled={!editChanged || busy}>Save</button>
             </>
           }
@@ -956,7 +956,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
         foot={
           <>
             {note && <span className="rw-note"><i className="rw-dot" /> {note}</span>}
-            <button type="button" className="rw-btn" onClick={handleClose} disabled={busy}>{note ? "Cancel" : "Close"}</button>
+            <button data-modal-dismiss type="button" className="rw-btn" onClick={handleClose} disabled={busy}>{note ? "Cancel" : "Close"}</button>
             <button type="button" className="rw-btn rw-primary" onClick={() => { void handleSubmit(); }} disabled={busy || (editMode ? !editChanged : !hasWork)}>{action}</button>
           </>
         }

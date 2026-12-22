@@ -724,7 +724,7 @@ export default function CreateBackupCard({ canCreate }: { canCreate: boolean }) 
       }
       footer={
         <>
-          <Button variant="outline" onClick={closeReview} disabled={isRunning}>
+          <Button data-modal-dismiss={result ? undefined : ""} variant="outline" onClick={closeReview} disabled={isRunning}>
             {result ? "Close" : "Cancel"}
           </Button>
           {!result ? (

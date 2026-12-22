@@ -282,7 +282,7 @@ export default function EnrollUsersModal({
                 <div className="flex items-center justify-between px-5 py-3 border-t border-hairline">
                     <span className="text-[12.5px] text-subtle">{selected.size} selected</span>
                     <div className="flex items-center gap-2">
-                        <button type="button" onClick={onClose} className="h-9 px-3.5 rounded-lg text-[12.5px] font-medium text-ink-600 hover:bg-ink-100 transition-colors">Cancel</button>
+                        <button data-modal-dismiss type="button" onClick={onClose} className="h-9 px-3.5 rounded-lg text-[12.5px] font-medium text-ink-600 hover:bg-ink-100 transition-colors">Cancel</button>
                         <button type="button" onClick={enroll} disabled={enrolling || selected.size === 0} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-brand-700 text-white text-[12.5px] font-semibold hover:bg-brand-800 disabled:opacity-50 transition-colors">
                             {enrolling ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />}
                             Enroll {selected.size > 0 ? selected.size : ''} to course

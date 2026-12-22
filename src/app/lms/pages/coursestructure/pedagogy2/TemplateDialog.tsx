@@ -182,7 +182,7 @@ export default function TemplateDialog({
                 </div>
 
                 <div className="flex items-center justify-end gap-2 border-t border-gray-200 bg-gray-50 px-4 py-3">
-                    <button type="button" onClick={onClose} className="h-8 rounded-md border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-100">Cancel</button>
+                    <button data-modal-dismiss type="button" onClick={onClose} className="h-8 rounded-md border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-100">Cancel</button>
                     <button
                         type="button"
                         onClick={() => onApply({ modules })}

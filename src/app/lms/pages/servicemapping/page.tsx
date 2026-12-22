@@ -4314,7 +4314,7 @@ function DeleteConfirmModal({
                         </div>
                         <div className="h-px bg-hairline mx-6" />
                         <div className="px-6 py-4 flex gap-2">
-                            <button
+                            <button data-modal-dismiss
                                 type="button"
                                 onClick={onCancel}
                                 disabled={isLoading}
@@ -4481,7 +4481,7 @@ function DeleteMappingsModal({
                         <div className="px-5 py-3.5 border-t border-hairline flex items-center justify-between gap-2 flex-shrink-0">
                             <span className="text-2xs text-subtle tabular-nums">{selected.size} selected</span>
                             <div className="flex gap-2">
-                                <button
+                                <button data-modal-dismiss
                                     type="button"
                                     onClick={onCancel}
                                     disabled={isLoading}
@@ -6282,7 +6282,7 @@ function ServiceMappingView({ embedded = false }: { embedded?: boolean }) {
                             </ul>
 
                             <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-hairline px-4 py-3 sm:px-5">
-                                <button
+                                <button data-modal-dismiss
                                     type="button"
                                     onClick={closePicker}
                                     disabled={pickerBusy}

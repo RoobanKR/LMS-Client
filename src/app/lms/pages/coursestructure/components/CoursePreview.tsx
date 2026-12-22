@@ -188,7 +188,7 @@ export default function CoursePreview({ courseId, fallbackName, onEdit, onClose 
                                 Edit
                             </button>
                         )}
-                        <button
+                        <button data-modal-dismiss
                             type="button"
                             onClick={onClose}
                             aria-label="Close preview"

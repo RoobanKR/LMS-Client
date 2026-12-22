@@ -1667,7 +1667,7 @@ const PreviewModal: React.FC<{
       hint={`${category} · ${f.label} · ${draft.difficulty}`}
       onClose={onClose}
       footer={
-        <button
+        <button data-modal-dismiss
           type="button"
           onClick={onClose}
           className="rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white hover:bg-violet-700"

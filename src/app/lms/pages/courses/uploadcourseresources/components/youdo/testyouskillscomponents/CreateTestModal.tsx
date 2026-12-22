@@ -2334,7 +2334,7 @@ const handleSubmitQuiz = () => {
         <div className="fixed inset-0 z-[9999] flex items-center justify-center" style={{ background: 'rgba(26,26,46,0.55)' }}>
           <div className="bg-white rounded-2xl p-8 text-center" style={{ border: '1px solid var(--lms-border)' }}>
             <p className="text-sm font-semibold" style={{ color: 'var(--lms-text-sec)' }}>No option-based questions to preview.</p>
-            <button onClick={onClose} className="mt-4 px-4 py-1.5 rounded-lg text-sm font-semibold bg-orange-500 text-white">Close</button>
+            <button data-modal-dismiss onClick={onClose} className="mt-4 px-4 py-1.5 rounded-lg text-sm font-semibold bg-orange-500 text-white">Close</button>
           </div>
         </div>
       );

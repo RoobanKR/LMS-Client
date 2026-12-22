@@ -556,7 +556,7 @@ export default function ReportModal({ open, onClose, totalKnown }: ReportModalPr
       footer={
         step === "columns" ? (
           <>
-            <Button variant="outline" onClick={onClose}>
+            <Button data-modal-dismiss variant="outline" onClick={onClose}>
               Cancel
             </Button>
             <Button

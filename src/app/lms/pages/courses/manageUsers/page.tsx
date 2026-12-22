@@ -971,7 +971,7 @@ const SendMessageModal: React.FC<SendMessageModalProps> = ({ name, email, onClos
         </div>
 
         <div className="flex items-center justify-end gap-2.5 px-5 py-4 border-t border-hairline">
-          <button
+          <button data-modal-dismiss
             onClick={() => !sending && onClose()}
             className="h-9 px-3.5 rounded-control border border-hairline-strong bg-surface text-sm font-medium text-body hover:bg-row-hover hover:text-heading disabled:opacity-50 transition-colors duration-150"
             disabled={sending}
@@ -1078,7 +1078,7 @@ const BroadcastMessageModal: React.FC<BroadcastModalProps> = ({ open, onClose, o
           </div>
         </div>
         <div className="flex items-center justify-end gap-2.5 px-5 py-4 border-t border-hairline">
-          <button
+          <button data-modal-dismiss
             onClick={() => !sending && onClose()}
             className="h-9 px-3.5 rounded-control border border-hairline-strong bg-surface text-sm font-medium text-body hover:bg-row-hover hover:text-heading disabled:opacity-50 transition-colors duration-150"
             disabled={sending}

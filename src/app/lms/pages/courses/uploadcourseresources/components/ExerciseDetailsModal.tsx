@@ -187,7 +187,7 @@ export function ExerciseDetailsModal({ exercise, onClose, noun = "exercise", sta
         </span>
       }
       description={[Noun, content?.id].filter(Boolean).join(" · ") + " · Read only"}
-      footer={<Button variant="outline" onClick={onClose}>Close</Button>}
+      footer={<Button data-modal-dismiss variant="outline" onClick={onClose}>Close</Button>}
     >
       {content && (
         <div className="flex flex-col gap-3">

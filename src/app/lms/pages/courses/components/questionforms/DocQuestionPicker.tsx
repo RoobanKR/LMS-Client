@@ -315,7 +315,7 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
               style={{ border: '1px solid #e4e4ed', color: '#6b6b7e', background: '#fff', cursor: 'pointer' }}>
               Select all
             </button>
-            <button onClick={onClose}
+            <button data-modal-dismiss onClick={onClose}
               className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg transition-all"
               style={{ border: '1px solid #e4e4ed', color: '#6b6b7e', background: '#fff', cursor: 'pointer' }}>
               Cancel

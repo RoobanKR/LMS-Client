@@ -4964,7 +4964,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
             </div>
 
             <div className="flex justify-end gap-3 p-4 flex-shrink-0" style={{ borderTop: `1px solid ${T.border}`, background: T.pageBg }}>
-              <button onClick={() => { setShowCreateFolderModal(false); setEditingFolder(null); setNewFolderName(""); setFolderTags([]); }} className="px-4 py-2 rounded-xl text-[12px] font-bold transition-all" style={{ background: T.bg, color: T.textSub, border: `1.5px solid ${T.border}` }}>Cancel</button>
+              <button data-modal-dismiss onClick={() => { setShowCreateFolderModal(false); setEditingFolder(null); setNewFolderName(""); setFolderTags([]); }} className="px-4 py-2 rounded-xl text-[12px] font-bold transition-all" style={{ background: T.bg, color: T.textSub, border: `1.5px solid ${T.border}` }}>Cancel</button>
               <button onClick={async () => { setIsButtonLoading(true); editingFolder ? await saveEditFolder() : await createFolder(); setIsButtonLoading(false); }} disabled={(editingFolder ? !editFolderName.trim() : !newFolderName.trim()) || isButtonLoading}
                 className="flex items-center gap-2 px-4 py-2 rounded-xl text-[12px] font-bold text-white transition-all"
                 style={{ background: T.orange, boxShadow: `0 4px 12px ${T.orangeGlow}` }}

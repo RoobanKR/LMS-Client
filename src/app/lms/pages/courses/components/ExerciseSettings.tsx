@@ -5837,7 +5837,7 @@ const renderNotifications = useCallback(() => (
               </label>
             </div>
             <div className="flex items-center justify-end gap-2 px-4 py-3 border-t" style={{ borderColor: D.border }}>
-              <button type="button" onClick={() => setSaveDecisionOpen(false)}
+              <button data-modal-dismiss type="button" onClick={() => setSaveDecisionOpen(false)}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-semibold"
                 style={{ background: 'transparent', color: D.textMuted, border: `1px solid ${D.border}` }}>Cancel</button>
               <button type="button" onClick={() => {

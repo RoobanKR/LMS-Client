@@ -186,7 +186,7 @@ const ImageToolbar: React.FC<ImageToolbarProps> = ({
                         <Trash2 className="h-3.5 w-3.5" />
                         <span className="text-[9px] font-semibold">Remove</span>
                     </button>
-                    <button
+                    <button data-modal-dismiss
                         onClick={onClose}
                         className="flex flex-col items-center gap-0.5 p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 transition-all"
                         title="Close"

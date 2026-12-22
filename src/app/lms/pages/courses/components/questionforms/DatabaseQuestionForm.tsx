@@ -3475,7 +3475,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
               <div className="lms-detail-row" style={{ padding: '8px 16px' }}><span className="lms-detail-label">Assessment Type</span><span className="lms-detail-value" style={{ fontSize: 11, fontWeight: 700, color: exerciseIsGraded ? 'var(--lms-success)' : 'var(--lms-warning)' }}>{exerciseIsGraded ? 'Graded' : 'Non-Graded'}</span></div>
             </div>
             <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-              <button type="button" onClick={() => setShowDetailsModal(false)} className="lms-cancel-btn">Close</button>
+              <button data-modal-dismiss type="button" onClick={() => setShowDetailsModal(false)} className="lms-cancel-btn">Close</button>
             </div>
           </div>
         </div>
@@ -3535,7 +3535,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
               )}
             </div>
             <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-              <button type="button" onClick={() => setShowOverviewModal(false)} className="lms-cancel-btn">Close</button>
+              <button data-modal-dismiss type="button" onClick={() => setShowOverviewModal(false)} className="lms-cancel-btn">Close</button>
             </div>
           </div>
         </div>
@@ -3573,7 +3573,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
               )}
             </div>
             <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-              <button type="button" onClick={() => setShowSectionModal(false)} className="lms-cancel-btn">Close</button>
+              <button data-modal-dismiss type="button" onClick={() => setShowSectionModal(false)} className="lms-cancel-btn">Close</button>
             </div>
           </div>
         </div>

@@ -307,7 +307,7 @@ export function RerunDialog(props: RerunDialogProps) {
         <div style={{ padding: '14px 22px', borderTop: '1px solid #eef0f4', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           {mode === 'choose' && (
             <>
-              <button onClick={onClose} style={ghostBtn}>Cancel</button>
+              <button data-modal-dismiss onClick={onClose} style={ghostBtn}>Cancel</button>
               <button onClick={startRerun} disabled={!canRun} style={primaryBtn(!canRun)}>
                 <Zap size={13} /> Run
               </button>
@@ -317,7 +317,7 @@ export function RerunDialog(props: RerunDialogProps) {
             <button onClick={cancelRunning} style={ghostBtn}>Cancel</button>
           )}
           {mode === 'done' && (
-            <button onClick={onClose} style={primaryBtn(false)}>Close</button>
+            <button data-modal-dismiss onClick={onClose} style={primaryBtn(false)}>Close</button>
           )}
         </div>
       </div>

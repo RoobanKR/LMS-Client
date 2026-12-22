@@ -485,7 +485,7 @@ export function SectionStartPopup({
             {statusConfig.text}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={onClose} style={{ flex: 1, padding: "9px 0", borderRadius: 8, fontSize: 12, fontWeight: 600, color: "#64748b", border: "1px solid #e2e8f0", background: "white", cursor: "pointer" }}>Cancel</button>
+            <button data-modal-dismiss onClick={onClose} style={{ flex: 1, padding: "9px 0", borderRadius: 8, fontSize: 12, fontWeight: 600, color: "#64748b", border: "1px solid #e2e8f0", background: "white", cursor: "pointer" }}>Cancel</button>
             <button
               onClick={onConfirm}
               disabled={!canProceed}

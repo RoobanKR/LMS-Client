@@ -792,7 +792,7 @@ export default function ProgramCalendarReportTab({
                             </div>
                             <div className="flex items-center justify-end gap-2 border-t border-hairline bg-canvas px-5 py-3">
                                 <span className="mr-auto text-[12px] text-subtle">{chosen.length} sheet{chosen.length === 1 ? '' : 's'}</span>
-                                <Button type="button" variant="outline" size="sm" onClick={() => setExcelChooser(null)} disabled={excelBusy}>Cancel</Button>
+                                <Button data-modal-dismiss type="button" variant="outline" size="sm" onClick={() => setExcelChooser(null)} disabled={excelBusy}>Cancel</Button>
                                 <Button type="button" size="sm" onClick={runExport} disabled={!chosen.length || excelBusy} className="bg-success-700 text-white hover:bg-success-700/90">
                                     {excelBusy ? <Loader2 size={14} className="animate-spin" /> : <FileSpreadsheet size={14} />} Export
                                 </Button>

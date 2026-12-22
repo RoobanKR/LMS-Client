@@ -533,7 +533,7 @@ const TestCaseModal: React.FC<{
             </label>
             
             <div className="flex gap-2">
-              <button
+              <button data-modal-dismiss
                 type="button"
                 onClick={onClose}
                 className="px-4 py-2 text-sm text-gray-700 hover:text-gray-900 transition-colors duration-150"

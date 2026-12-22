@@ -156,7 +156,7 @@ const generateId = () => {
                     </div>
 
                     <div className="flex flex-wrap justify-end gap-3 pt-4 border-t">
-                        <Button
+                        <Button data-modal-dismiss
                             type="button"
                             variant="outline"
                             onClick={handleClose}

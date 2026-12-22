@@ -535,7 +535,7 @@ export default function QuestionDetailDrawer({
         width="lg"
         footer={
           <>
-            <Button variant="outline" onClick={onClose}>
+            <Button data-modal-dismiss variant="outline" onClick={onClose}>
               Close
             </Button>
             {canEdit && (

@@ -1038,7 +1038,7 @@ export function PrintPreviewModal({
                         {/* ── Sticky footer, aligned right ─────────────── */}
                         <footer className="shrink-0 border-t border-hairline bg-white px-4 py-2">
                             <div className="flex flex-wrap items-center justify-end gap-2">
-                                <Button
+                                <Button data-modal-dismiss
                                     type="button"
                                     size="sm"
                                     variant="outline"

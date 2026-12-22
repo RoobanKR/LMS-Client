@@ -2318,7 +2318,7 @@ const formatPayload = () => {
         {/* Footer */}
         <div className="flex items-center justify-end px-6 py-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex-shrink-0">
           <div className="flex items-center gap-2">
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               className="px-5 py-2 border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 hover:border-gray-300 dark:hover:border-gray-600 rounded-xl text-xs font-bold transition-all"
             >

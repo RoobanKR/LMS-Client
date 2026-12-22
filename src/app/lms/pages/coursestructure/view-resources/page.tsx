@@ -465,7 +465,7 @@ export default function ViewResourcesPage() {
               </div>
             </div>
             <DialogFooter className="gap-2">
-              <Button variant="outline" size="sm" className="h-7 px-3 text-xs"
+              <Button data-modal-dismiss variant="outline" size="sm" className="h-7 px-3 text-xs"
                 onClick={() => { setRejectTarget(null); setRejectMessage('') }}
                 disabled={rejectMutation.isPending}>
                 Cancel
@@ -501,7 +501,7 @@ export default function ViewResourcesPage() {
               )}
             </div>
             <DialogFooter className="shrink-0 border-t px-5 py-3 bg-white">
-              <Button variant="outline" size="sm" className="h-7 px-3 text-xs" onClick={() => setDetail(null)}>
+              <Button data-modal-dismiss variant="outline" size="sm" className="h-7 px-3 text-xs" onClick={() => setDetail(null)}>
                 Close
               </Button>
               {detail?.canApprove && (
@@ -1496,7 +1496,7 @@ function QuestionsTab({
             {viewing && <QuestionDetail q={viewing} />}
           </div>
           <DialogFooter className="shrink-0 border-t px-5 py-3 bg-white">
-            <Button variant="outline" size="sm" className="h-7 px-3 text-xs" onClick={() => setViewing(null)}>
+            <Button data-modal-dismiss variant="outline" size="sm" className="h-7 px-3 text-xs" onClick={() => setViewing(null)}>
               Close
             </Button>
           </DialogFooter>

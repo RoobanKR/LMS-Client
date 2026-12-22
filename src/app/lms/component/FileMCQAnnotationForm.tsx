@@ -884,7 +884,7 @@ export default function FileMCQAnnotationForm({
             {/* Close button (bottom of right panel) */}
             <div className="flex-shrink-0 px-3 py-2.5 flex items-center gap-2"
               style={{ borderTop: "1.5px solid var(--lms-border)", background: "var(--lms-bg-white)" }}>
-              <button type="button" onClick={onClose}
+              <button data-modal-dismiss type="button" onClick={onClose}
                 className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
                 style={{ background: "var(--lms-bg-surface2)", color: "var(--lms-text-sec)", border: "1.5px solid var(--lms-border)", fontFamily: "var(--lms-font)", height: 36 }}>
                 <X className="h-3.5 w-3.5" />Close

@@ -862,7 +862,7 @@ function PedagogyScreen(
                                 Duplicating to: <span className="font-medium">{selectedCourse?.courseName}</span>
                             </div>
                             <div className="flex gap-3">
-                                <motion.button
+                                <motion.button data-modal-dismiss
                                     whileHover={{ scale: 1.02 }}
                                     whileTap={{ scale: 0.98 }}
                                     onClick={handleClosePopup}
@@ -1127,7 +1127,7 @@ function PedagogyScreen(
                                 Showing all hierarchy levels for {selectedCourse?.courseName}
                             </div>
                             <div className="flex gap-2">
-                                <button
+                                <button data-modal-dismiss
                                     onClick={() => setShowMainFullPreviewDialog(false)}
                                     className="px-4 py-2 cursor-pointer text-sm bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors"
                                 >

@@ -1285,7 +1285,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
         <div style={{flexShrink:0,height:56,background:T.bg,borderBottom:`1px solid ${T.border}`,display:'flex',flexDirection:'column',zIndex:50}}>
           <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0 24px',gap:12}}>
             <div style={{display:'flex',alignItems:'center',gap:0,minWidth:0,flex:1}}>
-              <button onClick={onClose} className="mock-btn-prev" style={{display:'flex',alignItems:'center',gap:6,padding:'6px 12px',borderRadius:8,border:`1.5px solid ${T.border}`,background:'transparent',color:T.textSub,fontSize:12,fontWeight:600,cursor:'pointer',fontFamily:MCQ_FONT,transition:'all 0.13s',flexShrink:0,marginRight:14}}>
+              <button data-modal-dismiss onClick={onClose} className="mock-btn-prev" style={{display:'flex',alignItems:'center',gap:6,padding:'6px 12px',borderRadius:8,border:`1.5px solid ${T.border}`,background:'transparent',color:T.textSub,fontSize:12,fontWeight:600,cursor:'pointer',fontFamily:MCQ_FONT,transition:'all 0.13s',flexShrink:0,marginRight:14}}>
                 <ArrowLeft size={13}/> Back
               </button>
               <div style={{display:'flex',alignItems:'center',gap:7,flexShrink:0,marginRight:14}}>
@@ -4394,7 +4394,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
 
             {/* Cancel */}
             <div className="px-4 pb-4">
-              <button
+              <button data-modal-dismiss
                 onClick={closeOpts}
                 className="w-full py-2.5 rounded-xl text-[12px] font-medium transition-all"
                 style={{
@@ -5196,7 +5196,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                 </p>
               </div>
               <div className="flex items-center justify-end gap-3 p-4" style={{ borderTop: '1px solid #e4e4ed', background: '#fafafa' }}>
-                <button
+                <button data-modal-dismiss
                   onClick={() => setRejectionViewer(null)}
                   className="px-4 py-2 rounded-lg text-sm font-semibold transition-all"
                   style={{ color: '#6b6b7e', background: '#fff', border: '1px solid #e4e4ed' }}

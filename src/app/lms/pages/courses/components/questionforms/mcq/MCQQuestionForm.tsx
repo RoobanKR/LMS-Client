@@ -723,7 +723,7 @@ const MockModal: React.FC<{
         style={{ background: 'rgba(26,26,46,0.55)', fontFamily: 'var(--lms-font)' }}>
         <div className="bg-white rounded-2xl p-8 text-center" style={{ border: '1px solid var(--lms-border)' }}>
           <p className="text-sm font-semibold" style={{ color: 'var(--lms-text-sec)' }}>No option-based questions to preview.</p>
-          <button onClick={onClose} className="mt-4 px-4 py-1.5 rounded-lg text-sm font-semibold"
+          <button data-modal-dismiss onClick={onClose} className="mt-4 px-4 py-1.5 rounded-lg text-sm font-semibold"
             style={{ background: 'var(--lms-orange)', color: '#fff' }}>Close</button>
         </div>
       </div>
@@ -2560,7 +2560,7 @@ const PreviewModal: React.FC<{
                 style={{ color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
                 <Edit2 className="h-3 w-3" />Click the edit icon on any question to load it in the editor
               </span>
-              <button onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
+              <button data-modal-dismiss onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
             </div>
           </div>
 

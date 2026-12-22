@@ -1110,7 +1110,7 @@ const handleSave = async (e) => {
           {blocks.length} question{blocks.length !== 1 ? "s" : ""} ready
         </span>
         <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
-          <button onClick={onClose} className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition-all">
+          <button data-modal-dismiss onClick={onClose} className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition-all">
             Cancel
           </button>
           <button onClick={handleSave} disabled={isSaving}
@@ -1520,7 +1520,7 @@ const openMcqForm = () => {
               <div className="text-red-400 text-5xl mb-4">⚠️</div>
               <p className="text-white font-semibold mb-1">Could not load video</p>
               <p className="text-white/50 text-sm mb-5">{videoError}</p>
-              {onClose && <button onClick={onClose} className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white text-sm rounded-xl transition-colors">Close</button>}
+              {onClose && <button data-modal-dismiss onClick={onClose} className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white text-sm rounded-xl transition-colors">Close</button>}
             </div>
           </div>
         )}

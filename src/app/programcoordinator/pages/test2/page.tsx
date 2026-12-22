@@ -987,7 +987,7 @@ const QuestionsModal: React.FC<QuestionsModalProps> = ({
               <span className={darkMode ? 'text-slate-300' : 'text-slate-700'}>Not Started</span>
             </div>
           </div>
-          <button
+          <button data-modal-dismiss
             onClick={onClose}
             className={`px-4 py-2 rounded-lg font-medium transition-colors ${
               darkMode 
@@ -1080,7 +1080,7 @@ const NotesModal: React.FC<NotesModalProps> = ({
         <div className={`shrink-0 px-4 sm:px-6 py-4 border-t ${
           darkMode ? 'border-slate-700 bg-slate-800/80' : 'border-slate-200 bg-slate-50'
         } flex justify-end gap-3`}>
-          <button
+          <button data-modal-dismiss
             onClick={onClose}
             className={`px-4 py-2 rounded-lg font-medium transition-colors ${
               darkMode 

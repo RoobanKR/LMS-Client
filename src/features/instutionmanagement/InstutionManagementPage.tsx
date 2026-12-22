@@ -468,7 +468,7 @@ const FullDetailsOverlay: React.FC<FullDetailsOverlayProps> = ({
                   </code>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                  <Button
+                  <Button data-modal-dismiss
                     variant="outline"
                     onClick={onClose}
                     className="text-sm h-10 font-medium"
@@ -1206,7 +1206,7 @@ export default function InstitutionManagementPage() {
                   </div>
 
                   <DialogFooter className="mt-4 gap-2 flex-col sm:flex-row">
-                    <Button
+                    <Button data-modal-dismiss
                       variant="outline"
                       onClick={() => setShowDeleteModal(false)}
                       className="flex-1 text-sm h-9 font-medium w-full sm:w-auto"

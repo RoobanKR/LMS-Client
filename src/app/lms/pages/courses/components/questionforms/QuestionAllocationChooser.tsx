@@ -26,7 +26,7 @@ export default function QuestionAllocationChooser({ exercise, questions, part = 
   const canContinue = !!selectedRoute && !!row?.buckets.find(bucket => bucket.key === selectedRoute.bucket)?.remaining;
   return <AddQuestionModalShell title="Add Questions" subtitle="Choose difficulty and source" maxWidth={640}
     contextName={exercise.exerciseInformation?.exerciseName} onClose={onClose}
-    footer={<div className={styles.chooserFooter}><button onClick={onClose}>Cancel</button><button disabled={!canContinue} onClick={() => source && onChoose(source, selected)} className={styles.continue}>Continue <ArrowRight size={15} /></button></div>}>
+    footer={<div className={styles.chooserFooter}><button data-modal-dismiss onClick={onClose}>Cancel</button><button disabled={!canContinue} onClick={() => source && onChoose(source, selected)} className={styles.continue}>Continue <ArrowRight size={15} /></button></div>}>
     <div className={styles.summary}><span>Configured <strong>{total}</strong></span><span>Added <strong>{added}</strong></span><span>Remaining <strong>{Math.max(0, total - added)}</strong></span></div>
     {allocation.levelBased && <><h3 className={styles.heading}>Choose difficulty</h3><div className={styles.difficultyGrid}>
       {allocation.rows.map(item => <button key={item.level} type="button" aria-pressed={selected === item.level}

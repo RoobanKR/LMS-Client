@@ -504,7 +504,7 @@ export const CreateQuestionOptionModal: React.FC<CreateQuestionOptionModalProps>
             <kbd className="cqm-kbd">Esc</kbd>
             <span>to close</span>
           </div>
-          <button className="cqm-cancel" type="button" onClick={onClose}>Cancel</button>
+          <button data-modal-dismiss className="cqm-cancel" type="button" onClick={onClose}>Cancel</button>
         </footer>
       </div>
     </div>

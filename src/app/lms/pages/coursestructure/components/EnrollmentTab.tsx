@@ -1863,7 +1863,7 @@ function calculateDuration(startDate: string, endDate: string): string {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
-            <Button
+            <Button data-modal-dismiss
               variant="outline"
               onClick={() => setShowBulkRemoveConfirm(false)}
               disabled={removeParticipantsMutation.isPending}
@@ -2169,7 +2169,7 @@ function calculateDuration(startDate: string, endDate: string): string {
 
     <DialogFooter className="pt-4 border-t">
       <div className="flex gap-2 w-full">
-        <Button
+        <Button data-modal-dismiss
           variant="outline"
           onClick={handleCloseSettingsModal}
           disabled={updateEnrollmentMutation.isPending}

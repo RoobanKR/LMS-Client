@@ -77,7 +77,7 @@ const CreateQuestion: React.FC<CreateQuestionProps> = ({
               
               {/* Close button */}
               <div className="mt-6 pt-4 border-t border-gray-200">
-                <button
+                <button data-modal-dismiss
                   onClick={onClose}
                   className="w-full px-4 py-2.5 border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-lg font-medium transition-colors"
                 >
@@ -127,7 +127,7 @@ const CreateQuestion: React.FC<CreateQuestionProps> = ({
           <p className="text-gray-600 mb-6">
             Unknown exercise type: {exerciseType}. Please check the exercise configuration.
           </p>
-          <button
+          <button data-modal-dismiss
             onClick={onClose}
             className="w-full px-4 py-2.5 bg-red-600 text-white hover:bg-red-700 rounded-lg font-medium transition-colors"
           >

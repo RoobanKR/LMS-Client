@@ -279,7 +279,7 @@ export function PermissionModal({ isOpen, onClose, userId, userName, userEmail, 
                 )}
               </div>
               <div className="ml-auto flex gap-2">
-                <Button
+                <Button data-modal-dismiss
                   variant="outline"
                   onClick={onClose}
                   disabled={updateMutation.isPending || customSaving}

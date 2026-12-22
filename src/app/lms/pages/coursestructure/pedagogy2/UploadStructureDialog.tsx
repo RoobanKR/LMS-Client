@@ -340,7 +340,7 @@ export default function UploadStructureDialog({
                         </button>
                     ) : (
                         <>
-                            <button type="button" onClick={close} disabled={busy} className="h-8 rounded-md border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-50">Cancel</button>
+                            <button data-modal-dismiss type="button" onClick={close} disabled={busy} className="h-8 rounded-md border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-50">Cancel</button>
                             <button
                                 type="button"
                                 onClick={runImport}

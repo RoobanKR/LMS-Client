@@ -354,7 +354,7 @@ export const AddQuestionModalShell: React.FC<{
               }}>Esc</kbd>
               <span>to close</span>
             </div>
-            <button onClick={onClose}
+            <button data-modal-dismiss onClick={onClose}
               style={{
                 minHeight: 38, padding: '0 18px',
                 fontSize: 13.5, fontWeight: 600, color: AQ.textCancel,

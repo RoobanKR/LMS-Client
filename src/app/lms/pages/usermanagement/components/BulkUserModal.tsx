@@ -725,7 +725,7 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
                     Existing users <span className="tabular-nums">{counts.existing}</span>
                   </span>
                 </div>
-                <DialogClose
+                <DialogClose data-modal-dismiss
                   aria-label="Close preview"
                   className="inline-flex items-center gap-1.5 h-8 px-3 rounded-control border border-danger-500 bg-danger-500 text-xs font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40"
                 >
@@ -786,7 +786,7 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
 
           <DialogFooter className="bg-surface px-4 sm:px-6 pb-4 pt-3 border-t border-hairline">
             <div className="flex w-full justify-between items-center">
-              <Button
+              <Button data-modal-dismiss
                 variant="outline"
                 onClick={() => { if (!busy) setPreviewOpen(false); }}
                 disabled={busy}

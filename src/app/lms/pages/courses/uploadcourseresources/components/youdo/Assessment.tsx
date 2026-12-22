@@ -570,7 +570,7 @@ const DeleteConfirmModal: React.FC<{
           </p>
         </div>
         <div className="flex items-center justify-end gap-3 p-4 border-t" style={{ borderColor: T.border, background: T.pageBg }}>
-          <button
+          <button data-modal-dismiss
             onClick={onClose}
             disabled={isDeleting}
             className="px-4 py-2 rounded-lg text-sm font-semibold transition-all"
@@ -2141,7 +2141,7 @@ export default function Assessment({
               </p>
             </div>
             <div className="flex items-center justify-end gap-3 p-4 border-t" style={{ borderColor: T.border, background: T.pageBg }}>
-              <button
+              <button data-modal-dismiss
                 onClick={() => setRejectionViewer(null)}
                 className="px-4 py-2 rounded-lg text-sm font-semibold transition-all"
                 style={{ color: T.textSub, background: T.bg, border: `1px solid ${T.border}` }}

@@ -1633,7 +1633,7 @@ const QuestionsTest: React.FC<QuestionsTestProps> = ({
           <p className="text-xs mt-2" style={{ color: T.textMuted }}>This action cannot be undone.</p>
         </div>
         <div className="flex items-center justify-end gap-3 p-4 border-t" style={{ borderColor: T.border, background: T.pageBg }}>
-          <button onClick={() => setShowDeleteModal(false)} disabled={deleting}
+          <button data-modal-dismiss onClick={() => setShowDeleteModal(false)} disabled={deleting}
             className="px-4 py-2 rounded-lg text-sm font-semibold" style={{ color: T.textSub, background: T.bg, border: `1px solid ${T.border}` }}>
             Cancel
           </button>
@@ -2978,7 +2978,7 @@ const QuestionsTest: React.FC<QuestionsTestProps> = ({
                     style={{ background: T.bg, color: T.textSub, border: `1px solid ${T.border}`, cursor: 'pointer' }}>
                     <Edit2 size={11} /> Edit
                   </button>
-                  <button onClick={() => setPreviewQuestion(null)}
+                  <button data-modal-dismiss onClick={() => setPreviewQuestion(null)}
                     className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-white"
                     style={{ background: T.blue, cursor: 'pointer' }}>
                     Close

@@ -4838,7 +4838,7 @@ function PerfBuilderModal({ open, onOpenChange, cfg, onChange, onGenerate }: {
           </div>
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-hairline-strong px-5 py-3">
-          <button type="button" className="rounded-lg border border-hairline-strong px-4 py-2 text-xs font-semibold text-body" onClick={() => onOpenChange(false)}>Cancel</button>
+          <button data-modal-dismiss type="button" className="rounded-lg border border-hairline-strong px-4 py-2 text-xs font-semibold text-body" onClick={() => onOpenChange(false)}>Cancel</button>
           <button type="button" className="rounded-lg bg-brand-500 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50" disabled={none} onClick={onGenerate}>Generate report</button>
         </div>
       </DialogContent>
@@ -4875,7 +4875,7 @@ function PerfDocView({ cfg, model, genAt, onRemove, onCustomize, onClose }: {
         <button className="ldc-btn" type="button" disabled={!!busy} onClick={() => run("xlsx")}><FileSpreadsheet size={13} style={ICO} />{busy === "xlsx" ? "Preparing…" : "Download Excel"}</button>
         <button className="ldc-btn" type="button" disabled={!!busy} onClick={() => run("pdf")}><Download size={13} style={ICO} />{busy === "pdf" ? "Preparing…" : "Download PDF"}</button>
         <span className="grow" />
-        <button className="ldc-btn" type="button" onClick={onClose}><X size={13} style={ICO} />Close preview</button>
+        <button data-modal-dismiss className="ldc-btn" type="button" onClick={onClose}><X size={13} style={ICO} />Close preview</button>
       </div>
       <div className="ldr-doc">
         <div className="ldr-doc-h">

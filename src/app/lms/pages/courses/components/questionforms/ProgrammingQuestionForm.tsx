@@ -4296,7 +4296,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
 
                 {/* Footer */}
                 <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                  <button type="button" onClick={() => setShowDetailsModal(false)}
+                  <button data-modal-dismiss type="button" onClick={() => setShowDetailsModal(false)}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 'var(--lms-radius-md)', fontFamily: 'var(--lms-font)', fontSize: 12, fontWeight: 600, border: '1.5px solid var(--lms-border)', background: 'var(--lms-bg-surface)', color: 'var(--lms-text-sec)', cursor: 'pointer' }}>
                     Close
                   </button>
@@ -4526,7 +4526,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
 
                   {/* Footer */}
                   <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                    <button type="button" onClick={() => setShowOverviewModal(false)}
+                    <button data-modal-dismiss type="button" onClick={() => setShowOverviewModal(false)}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 'var(--lms-radius-md)', fontFamily: 'var(--lms-font)', fontSize: 12, fontWeight: 600, border: '1.5px solid var(--lms-border)', background: 'var(--lms-bg-surface)', color: 'var(--lms-text-sec)', cursor: 'pointer' }}>
                       Close
                     </button>
@@ -4626,7 +4626,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                   )}
                 </div>
                 <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                  <button type="button" onClick={() => setShowSectionModal(false)}
+                  <button data-modal-dismiss type="button" onClick={() => setShowSectionModal(false)}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 'var(--lms-radius-md)', fontFamily: 'var(--lms-font)', fontSize: 12, fontWeight: 600, border: '1.5px solid var(--lms-border)', background: 'var(--lms-bg-surface)', color: 'var(--lms-text-sec)', cursor: 'pointer' }}>
                     Close
                   </button>

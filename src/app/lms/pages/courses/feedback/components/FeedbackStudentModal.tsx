@@ -784,7 +784,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 <ChevronRight className="h-5 w-5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
               </button>
             ) : preview ? (
-              <button type="button" onClick={onClose} className={`ml-auto ${navigationButton} ${primaryButton}`}>
+              <button data-modal-dismiss type="button" onClick={onClose} className={`ml-auto ${navigationButton} ${primaryButton}`}>
                 Close preview
               </button>
             ) : (

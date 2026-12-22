@@ -1137,7 +1137,7 @@ const saveNoteToPanel = async () => {
             </div>
 
             <div className="flex gap-3 justify-end mt-6 pt-4 border-t border-gray-200">
-              <button 
+              <button data-modal-dismiss 
                 onClick={() => setShowSaveToNotesModal(false)} 
                 className="px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-all border border-gray-300"
               >

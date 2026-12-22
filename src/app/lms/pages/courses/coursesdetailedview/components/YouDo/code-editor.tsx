@@ -5741,7 +5741,7 @@ else:
                             )}
                         </div>
                         <div style={{ padding: '10px 16px', borderTop: '1.5px solid #e4e4ed', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                            <button type="button" onClick={() => setShowDetailsModal(false)}
+                            <button data-modal-dismiss type="button" onClick={() => setShowDetailsModal(false)}
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 10, fontFamily: FONT, fontSize: 12, fontWeight: 600, border: '1.5px solid #e4e4ed', background: '#f7f7fb', color: '#3a3a52', cursor: 'pointer' }}>
                                 Close
                             </button>
@@ -5869,7 +5869,7 @@ else:
                                 )}
                             </div>
                             <div style={{ padding: '10px 16px', borderTop: '1.5px solid #e4e4ed', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                                <button type="button" onClick={() => setShowOverviewModal(false)}
+                                <button data-modal-dismiss type="button" onClick={() => setShowOverviewModal(false)}
                                     style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 10, fontFamily: FONT, fontSize: 12, fontWeight: 600, border: '1.5px solid #e4e4ed', background: '#f7f7fb', color: '#3a3a52', cursor: 'pointer' }}>
                                     Close
                                 </button>

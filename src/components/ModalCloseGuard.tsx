@@ -20,12 +20,15 @@ function modalOf(element: Element | null): Element | null {
 }
 
 /**
- * Asks before a modal's X throws work away. A modal nobody touched closes at
- * once; after any typing, choosing or pressing inside it, its X asks first.
+ * Asks before closing a modal throws work away. A modal nobody touched closes
+ * at once; after any typing, choosing or pressing inside it, its X and its
+ * Close / Cancel / Back buttons ask first.
  *
  * One listener serves every modal: a close button only needs the
  * `data-modal-close` mark (its red look comes from globals.css). A modal that
- * already asks about its own changes uses `data-modal-close="own"`.
+ * already asks about its own changes uses `data-modal-close="own"`. A Close,
+ * Cancel or Back button that closes the modal takes `data-modal-dismiss`,
+ * which keeps its own look.
  *
  * Mount once, near the root.
  */
@@ -45,7 +48,7 @@ export function ModalCloseGuard() {
     const onClick = (event: MouseEvent) => {
       // Clicks made by code, the confirmed close below included, pass through.
       if (!event.isTrusted || !(event.target instanceof Element)) return;
-      const close = event.target.closest<HTMLElement>("[data-modal-close]");
+      const close = event.target.closest<HTMLElement>("[data-modal-close], [data-modal-dismiss]");
       if (!close) {
         if (event.target.closest(CONTROL)) touch(event.target);
         return;

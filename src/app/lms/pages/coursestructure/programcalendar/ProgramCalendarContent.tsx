@@ -3410,7 +3410,7 @@ function ProgramCalendarScreen(
                             <div className="px-5 py-4 space-y-4">
                                 <p className="text-sm text-ink-600">Are you sure you want to delete this {slot.kind}? This will also update the saved schedule in the database.</p>
                                 <div className="flex gap-2">
-                                    <button onClick={()=>setDeleteSlotId(null)}
+                                    <button data-modal-dismiss onClick={()=>setDeleteSlotId(null)}
                                         className="flex-1 h-9 rounded-lg border border-ink-200 text-sm font-medium text-ink-600 hover:bg-ink-50 transition-all">
                                         Cancel
                                     </button>
@@ -3445,7 +3445,7 @@ function ProgramCalendarScreen(
                         <div className="px-5 py-4 space-y-4">
                             <p className="text-sm text-ink-600">This will remove all sessions and breaks from both the schedule and the database. This cannot be undone.</p>
                             <div className="flex gap-2">
-                                <button onClick={()=>setClearSessionsConfirm(false)}
+                                <button data-modal-dismiss onClick={()=>setClearSessionsConfirm(false)}
                                     className="flex-1 h-9 rounded-lg border border-ink-200 text-sm font-medium text-ink-600 hover:bg-ink-50 transition-all">
                                     Cancel
                                 </button>
@@ -3570,7 +3570,7 @@ function ProgramCalendarScreen(
 
                             {/* Footer */}
                             <div className="px-4 py-3 border-t border-ink-100 bg-ink-50/60 flex justify-end shrink-0">
-                                <button onClick={()=>setCalDayModal(null)}
+                                <button data-modal-dismiss onClick={()=>setCalDayModal(null)}
                                     className="px-5 py-2 rounded-lg bg-ink-800 hover:bg-ink-900 text-white text-[12px] font-semibold transition-all active:scale-95">
                                     Close
                                 </button>
@@ -3636,7 +3636,7 @@ function ProgramCalendarScreen(
                                         <p className="text-sm text-ink-600">Removing this holiday will reschedule the program, shifting content back onto this day.</p>
                                         <div className="flex gap-2">
                                             <Button onClick={()=>{ removeHolidayOnDate(iso); close() }} className="flex-1 h-9 bg-danger-500 hover:bg-danger-700 text-white">Remove Holiday</Button>
-                                            <Button onClick={close} variant="outline" className="h-9">Cancel</Button>
+                                            <Button data-modal-dismiss onClick={close} variant="outline" className="h-9">Cancel</Button>
                                         </div>
                                     </>
                                 ) : (
@@ -3662,7 +3662,7 @@ function ProgramCalendarScreen(
                                         </div>
                                         <div className="flex gap-2">
                                             <Button onClick={()=>{ addHolidayOnDate(iso, holidayPromptName, holidayPromptDuration); close() }} className="flex-1 h-9 bg-danger-500 hover:bg-danger-700 text-white gap-1.5"><Plus className="h-4 w-4"/>Add Holiday</Button>
-                                            <Button onClick={close} variant="outline" className="h-9">Cancel</Button>
+                                            <Button data-modal-dismiss onClick={close} variant="outline" className="h-9">Cancel</Button>
                                         </div>
                                     </>
                                 )}
@@ -3711,7 +3711,7 @@ function ProgramCalendarScreen(
                                 <div className={`rounded-lg border px-3 py-2 text-center text-[12px] font-semibold ${isSession?'bg-brand-50 border-brand-100 text-brand-700':'bg-warn-50 border-warn-50 text-warn-700'}`}>
                                     {isSession ? 'Teaching Session' : 'Break / Recess'}
                                 </div>
-                                <Button onClick={()=>setTimetablePopup(null)} variant="outline" className="w-full h-9">Close</Button>
+                                <Button data-modal-dismiss onClick={()=>setTimetablePopup(null)} variant="outline" className="w-full h-9">Close</Button>
                             </div>
                         </motion.div>
                     </motion.div>
@@ -3846,7 +3846,7 @@ function ProgramCalendarScreen(
                                     className="flex-1 h-9 bg-danger-500 hover:bg-danger-700 text-white gap-1.5 disabled:opacity-50">
                                     <Plus className="h-4 w-4"/> Add Holiday
                                 </Button>
-                                <Button onClick={()=>setShowAddNameModal(false)} variant="outline" className="h-9">Cancel</Button>
+                                <Button data-modal-dismiss onClick={()=>setShowAddNameModal(false)} variant="outline" className="h-9">Cancel</Button>
                             </div>
                         </div>
                     </motion.div>
@@ -4032,7 +4032,7 @@ function ProgramCalendarScreen(
                                     )
                                 })()}
                                 <div className="flex gap-2">
-                                    <button onClick={()=>setDeviationModal(null)}
+                                    <button data-modal-dismiss onClick={()=>setDeviationModal(null)}
                                         className="flex-1 h-9 rounded-lg border border-ink-200 text-sm font-medium text-ink-600 hover:bg-ink-50 transition-all">
                                         Cancel
                                     </button>
@@ -4165,7 +4165,7 @@ function ProgramCalendarScreen(
                                     The rows after this one take the postponed hours first, so no time is lost; then it runs, on a later working day (the next one at the earliest). More hours than it has push it further{dayHours > 0 ? `: with ${fmtHours(dayHours)} h a day, ${fmtHours(dayHours * 2)} h = 2 days` : ''}. Rows keep their order; only the dates change. This changes the Planned Calendar itself; it is not a deviation.
                                 </div>
                                 <div className="flex gap-2">
-                                    <button onClick={()=>setPostponeModal(null)}
+                                    <button data-modal-dismiss onClick={()=>setPostponeModal(null)}
                                         className="flex-1 h-9 rounded-lg border border-ink-200 text-sm font-medium text-ink-600 hover:bg-ink-50 transition-all">
                                         Cancel
                                     </button>

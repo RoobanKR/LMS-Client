@@ -839,7 +839,7 @@ export default function ZipViewer({ fileUrl, fileName, onClose, isOpen, allowDow
                   <RefreshCw size={16} />
                   Try Again {retryCount > 0 && `(${retryCount})`}
                 </button>
-                <button
+                <button data-modal-dismiss
                   onClick={onClose}
                   className="px-4 py-2 bg-gray-500 text-white rounded hover:bg-gray-600"
                 >

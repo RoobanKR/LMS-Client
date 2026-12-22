@@ -562,7 +562,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
                 Back to list
               </button>
             )}
-            <button
+            <button data-modal-dismiss
               onClick={closeAndReset}
               className="h-7 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-md transition-colors"
             >
@@ -584,7 +584,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
         hideClose={remindMutation.isPending}
         footer={
           <div className="flex justify-end gap-2">
-            <button
+            <button data-modal-dismiss
               type="button"
               onClick={() => setConfirmIds(null)}
               disabled={remindMutation.isPending}

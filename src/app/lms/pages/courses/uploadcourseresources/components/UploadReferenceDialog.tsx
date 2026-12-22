@@ -112,7 +112,7 @@ export default function UploadReferenceDialog({ place, onUpload, onClose }: {
       }
       foot={
         <>
-          <button type="button" className="rw-btn" disabled={saving} onClick={close}>Cancel</button>
+          <button data-modal-dismiss type="button" className="rw-btn" disabled={saving} onClick={close}>Cancel</button>
           <button type="button" className="rw-btn rw-primary" disabled={saving || !rows.length} onClick={() => { void upload() }}>{action}</button>
         </>
       }

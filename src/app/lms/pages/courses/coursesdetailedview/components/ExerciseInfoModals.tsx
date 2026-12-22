@@ -85,7 +85,7 @@ const Row: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value
 
 const ModalFooter: React.FC<{ onClose: () => void }> = ({ onClose }) => (
   <div style={{ padding: "10px 18px", borderTop: `1px solid ${T.border}`, display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
-    <button onClick={onClose} style={{ padding: "6px 18px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1.5px solid ${T.border}`, background: T.pageBg, color: T.textSub, cursor: "pointer", fontFamily: FONT }}>
+    <button data-modal-dismiss onClick={onClose} style={{ padding: "6px 18px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1.5px solid ${T.border}`, background: T.pageBg, color: T.textSub, cursor: "pointer", fontFamily: FONT }}>
       Close
     </button>
   </div>

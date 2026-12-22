@@ -120,7 +120,7 @@ const ReasonsModal: React.FC<{
             {filledCount} / {items.length} reason{items.length === 1 ? "" : "s"} filled
           </span>
           <div className="flex items-center gap-2">
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               disabled={saving}
               className="h-8 px-3 rounded-md border border-ink-200 text-[12px] font-medium text-ink-700 hover:bg-ink-50 disabled:opacity-50"

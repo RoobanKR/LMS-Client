@@ -959,7 +959,7 @@ const DeleteDialog: React.FC<{ isOpen: boolean; title: string; onConfirm: () => 
         Are you sure you want to delete <strong>"{title || 'Untitled question'}"</strong>? This cannot be undone.
       </p>
       <div className="flex gap-2">
-        <button onClick={onCancel} disabled={isDeleting} className="flex-1 lms-btn lms-btn-slate justify-center">Cancel</button>
+        <button data-modal-dismiss onClick={onCancel} disabled={isDeleting} className="flex-1 lms-btn lms-btn-slate justify-center">Cancel</button>
         <button onClick={onConfirm} disabled={isDeleting}
           className="flex-1 lms-btn justify-center"
           style={{ background: 'var(--lms-danger)', color: '#fff', borderColor: 'transparent' }}>
@@ -1085,7 +1085,7 @@ const DifficultyPickerModal: React.FC<{
         {/* Only show Cancel when not mandatory */}
         {onClose && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-            <button onClick={onClose} className="lms-btn lms-btn-slate">Cancel</button>
+            <button data-modal-dismiss onClick={onClose} className="lms-btn lms-btn-slate">Cancel</button>
           </div>
         )}
         {/* Mandatory hint */}
@@ -2435,7 +2435,7 @@ const OthersPreviewModal: React.FC<{
               style={{ color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
               <Edit2 className="h-3 w-3" />Click the edit icon on any question to load it in the editor
             </span>
-            <button onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
+            <button data-modal-dismiss onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
           </div>
         </div>
 

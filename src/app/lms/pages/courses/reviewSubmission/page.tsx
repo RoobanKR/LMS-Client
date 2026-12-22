@@ -1237,7 +1237,7 @@ const OthersReviewPanel = ({
           </ScrollArea>
 
           <div className="px-6 py-3 bg-slate-50 border-t border-slate-100 flex justify-end">
-            <Button onClick={() => setShowDetailModal(false)}
+            <Button data-modal-dismiss onClick={() => setShowDetailModal(false)}
               className={`bg-slate-900 text-white font-bold text-[10px] uppercase tracking-wide px-5 rounded-lg h-9 hover:bg-indigo-600 transition-colors ${inter.className}`}>
               Close
             </Button>
@@ -4877,7 +4877,7 @@ builtins.input = _async_input
               );
             })() : null}
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end">
-              <Button onClick={() => setShowQuestionModal(false)} className={`bg-slate-900 text-white font-bold text-[10px] uppercase tracking-wide px-6 rounded-md h-9 ${inter.className}`}>Close</Button>
+              <Button data-modal-dismiss onClick={() => setShowQuestionModal(false)} className={`bg-slate-900 text-white font-bold text-[10px] uppercase tracking-wide px-6 rounded-md h-9 ${inter.className}`}>Close</Button>
             </div>
           </div>
         </DialogContent>
@@ -5101,7 +5101,7 @@ builtins.input = _async_input
                     </svg>
                     Open in new tab
                   </a>
-                  <Button
+                  <Button data-modal-dismiss
                     onClick={() => { setShowVideoModal(false); setAssessmentVideoUrl(null); setIsLoadingVideo(false); }}
                     className={`bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs uppercase tracking-wide px-5 rounded-md h-8 ${inter.className}`}
                   >
@@ -5113,7 +5113,7 @@ builtins.input = _async_input
             {!assessmentVideoUrl && !isLoadingVideo && (
               <div className="px-5 py-3 border-t border-white/10 flex justify-end"
                 style={{ background: 'rgba(255,255,255,0.03)' }}>
-                <Button
+                <Button data-modal-dismiss
                   onClick={() => { setShowVideoModal(false); setAssessmentVideoUrl(null); setIsLoadingVideo(false); }}
                   className={`bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs uppercase tracking-wide px-5 rounded-md h-8 ${inter.className}`}
                 >

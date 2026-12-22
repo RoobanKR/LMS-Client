@@ -814,7 +814,7 @@ export default function BulkEditModal({ isOpen, onClose, roles, existingUsers, o
             </div>
 
             <div className="ml-auto flex flex-wrap justify-end items-center gap-2">
-              <Button
+              <Button data-modal-dismiss={stage === "results" ? undefined : ""}
                 variant="outline"
                 onClick={() => onClose()}
                 disabled={busy}

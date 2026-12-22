@@ -297,7 +297,7 @@ const QuestionModal: React.FC<QuestionModalProps> = ({
 
         {/* Footer */}
         <div className="flex-shrink-0 flex items-center justify-end gap-2 px-5 py-3 border-t border-gray-200 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-900/40">
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={onClose}
             className="h-8 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-md transition-colors"
@@ -1017,7 +1017,7 @@ function ManageQuestionsContent() {
 
             {/* Footer */}
             <div className="flex-shrink-0 flex items-center justify-end gap-2 px-5 py-3 border-t border-gray-200 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-900/40">
-              <button
+              <button data-modal-dismiss
                 type="button"
                 onClick={() => setDrafts([])}
                 className="h-8 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-md transition-colors"

@@ -54,7 +54,7 @@ const QuestionTypeChooserModal = ({ recommended, onPick, onClose }: {
         ))}
       </div>
       <div className="px-4 pb-4">
-        <button onClick={onClose}
+        <button data-modal-dismiss onClick={onClose}
           className="h-9 w-full rounded-control border border-hairline-strong bg-surface text-[12.5px] font-medium text-subtle transition-colors hover:bg-row-hover">
           Cancel
         </button>

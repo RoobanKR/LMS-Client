@@ -678,7 +678,7 @@ export default function CourseBatchesPage() {
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" size="sm" className="text-xs" onClick={() => setIsFormOpen(false)} disabled={saving}>
+              <Button data-modal-dismiss variant="outline" size="sm" className="text-xs" onClick={() => setIsFormOpen(false)} disabled={saving}>
                 Cancel
               </Button>
               <Button
@@ -730,7 +730,7 @@ export default function CourseBatchesPage() {
               </div>
             )}
             <DialogFooter>
-              <Button variant="outline" size="sm" className="text-xs" onClick={() => setViewBatch(null)}>
+              <Button data-modal-dismiss variant="outline" size="sm" className="text-xs" onClick={() => setViewBatch(null)}>
                 Close
               </Button>
               <Button

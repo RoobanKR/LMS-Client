@@ -971,7 +971,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
                 )}
               </div>
               <div className="ml-auto flex items-center gap-2">
-                <Button
+                <Button data-modal-dismiss
                   variant="outline"
                   onClick={() => setShowAddUserModal(false)}
                   disabled={isSubmitting}
@@ -1039,7 +1039,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
             {!successIsUpdate && <p className="text-xs text-faint pt-1">The user will receive login credentials via email.</p>}
           </div>
           <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <Button variant="outline" onClick={() => setShowSuccessModal(false)} className="w-full sm:w-auto">Close</Button>
+            <Button data-modal-dismiss variant="outline" onClick={() => setShowSuccessModal(false)} className="w-full sm:w-auto">Close</Button>
             {showConfigurePermissions && <Button onClick={onConfigurePermissions} className="w-full sm:w-auto">Configure Permissions</Button>}
           </DialogFooter>
         </DialogContent>
@@ -1066,7 +1066,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
             <p className="text-xs text-subtle mt-1">Email: {userToDelete?.email}</p>
           </div>
           <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <Button variant="outline" onClick={() => setShowDeleteModal(false)} disabled={isDeleting}>Cancel</Button>
+            <Button data-modal-dismiss variant="outline" onClick={() => setShowDeleteModal(false)} disabled={isDeleting}>Cancel</Button>
             <Button variant="destructive" onClick={onConfirmDelete} disabled={isDeleting}>
               {isDeleting ? <><Loader2 className="h-4 w-4 animate-spin" />Deleting...</> : "Delete User"}
             </Button>
@@ -1150,7 +1150,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowViewDetailsModal(false)} className="w-full sm:w-auto">Close</Button>
+            <Button data-modal-dismiss variant="outline" onClick={() => setShowViewDetailsModal(false)} className="w-full sm:w-auto">Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

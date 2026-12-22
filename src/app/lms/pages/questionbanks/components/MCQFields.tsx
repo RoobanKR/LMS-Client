@@ -2764,7 +2764,7 @@ const renderQuestionContent = (block: QuestionBlock) => {
             </div>
           </div>
           <div className="flex flex-shrink-0 items-center gap-2 sm:gap-2.5">
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               className="rounded-xl border-2 border-gray-200 bg-white px-3.5 py-2.5 text-sm font-bold sm:px-6 text-gray-700 transition-all hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:bg-gray-700"
             >

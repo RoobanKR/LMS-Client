@@ -52,7 +52,7 @@ export const CustomInputModal: React.FC<{
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', borderBottom: '1px solid #E2E8F0' }}>
           <div style={{ fontWeight: 700, fontSize: 15, color: '#0F172A' }}>Custom Input — Terminal</div>
-          <button className="lms-cancel-btn" onClick={onClose}>Close</button>
+          <button data-modal-dismiss className="lms-cancel-btn" onClick={onClose}>Close</button>
         </div>
         <div className="max-sm:!grid-cols-1 max-sm:!px-3" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: '14px 18px', overflowY: 'auto' }}>
           <div>

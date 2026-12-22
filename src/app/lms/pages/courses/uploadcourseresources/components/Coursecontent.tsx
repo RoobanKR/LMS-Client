@@ -1082,7 +1082,7 @@ const GroupEditModal: React.FC<{
           borderTop: `1px solid ${T.border}`,
           background: T.pageBg,
         }}>
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={onClose}
             disabled={saving}
