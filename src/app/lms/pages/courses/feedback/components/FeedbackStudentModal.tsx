@@ -219,28 +219,31 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
               style={ratingColorVars(filledStar ? selectedAnswer : val, min, max)}
             >
               <span
-                className={`relative flex aspect-square w-[clamp(3rem,min(14vw,11vh),5.25rem)] max-w-[92%] items-center justify-center rounded-xl border font-semibold
-                  transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-95 motion-reduce:transition-none
+                data-state={filledStar || (active && style === 'emoji') ? 'soft' : active ? 'solid' : 'idle'}
+                data-active={active}
+                className={`${styles.key} relative flex aspect-square w-[clamp(3rem,min(14vw,11vh),5.25rem)] max-w-[92%] items-center justify-center rounded-xl border font-semibold
                   group-focus-visible:outline-2 group-focus-visible:outline-offset-4 group-focus-visible:outline-violet-600
                   ${filledStar
                     ? 'border-[color:var(--rate)] bg-[color:var(--rate-soft)] text-[color:var(--rate)]'
                     : active && style !== 'star'
-                      ? `border-[color:var(--rate)] ring-4 ring-[color:var(--rate-ring)] shadow-sm ${style === 'emoji' ? 'bg-[color:var(--rate-soft)]' : 'bg-[color:var(--rate)] text-white'}`
+                      ? `border-[color:var(--rate)] ${style === 'emoji' ? 'bg-[color:var(--rate-soft)]' : 'bg-[color:var(--rate)] text-white'}`
                       : 'border-slate-300 bg-white text-slate-800 group-hover:border-[color:var(--rate)] group-hover:bg-[color:var(--rate-soft)]'
                   }`}
               >
-                {style === 'star' ? (
-                  <Star
-                    aria-hidden="true"
-                    className={`h-7 w-7 sm:h-10 sm:w-10 ${filledStar ? 'fill-[color:var(--rate)] text-[color:var(--rate)]' : 'text-slate-400 group-hover:text-[color:var(--rate)]'}`}
-                  />
-                ) : style === 'emoji' ? (
-                  <span aria-hidden="true" className="text-[28px] leading-none sm:text-[40px]">{pickEmoji(i)}</span>
-                ) : (
-                  <span className="text-[24px] tabular-nums sm:text-[34px]">{val}</span>
-                )}
+                <span key={`icon-${active ? click : 0}`} className={active && click > 0 ? styles.spin : undefined}>
+                  {style === 'star' ? (
+                    <Star
+                      aria-hidden="true"
+                      className={`h-7 w-7 sm:h-10 sm:w-10 ${filledStar ? 'fill-[color:var(--rate)] text-[color:var(--rate)]' : 'text-slate-400 group-hover:text-[color:var(--rate)]'}`}
+                    />
+                  ) : style === 'emoji' ? (
+                    <span aria-hidden="true" className="text-[28px] leading-none sm:text-[40px]">{pickEmoji(i)}</span>
+                  ) : (
+                    <span className="text-[24px] tabular-nums sm:text-[34px]">{val}</span>
+                  )}
+                </span>
                 {active && click > 0 && (
-                  <span key={click} aria-hidden="true" className={styles.ratingRipple} />
+                  <span key={`ripple-${click}`} aria-hidden="true" className={styles.ratingRipple} />
                 )}
               </span>
               {label && (

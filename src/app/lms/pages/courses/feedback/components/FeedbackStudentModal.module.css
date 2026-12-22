@@ -7,6 +7,51 @@
   animation: rating-ripple 420ms ease-out both;
 }
 
+.key {
+  /* A raised key: a solid lower edge that disappears as the key is pressed. */
+  --edge: #cbd5e1;
+  --halo: 0 0 0 0 transparent;
+  background-image: linear-gradient(rgb(255 255 255 / 0.4), transparent 55%);
+  box-shadow: 0 6px 0 var(--edge), var(--halo), 0 10px 14px rgb(15 23 42 / 0.14);
+  perspective: 300px;
+  transition: transform 130ms ease-out, box-shadow 130ms ease-out, background-color 200ms ease-out,
+    border-color 200ms ease-out;
+}
+
+.key[data-state='soft'] {
+  --edge: var(--rate);
+}
+
+.key[data-state='solid'] {
+  --edge: color-mix(in srgb, var(--rate) 65%, black);
+  background-image: linear-gradient(rgb(255 255 255 / 0.22), transparent 55%);
+}
+
+/* The chosen key stays partly down. */
+.key[data-active='true'] {
+  --halo: 0 3px 0 4px var(--rate-ring);
+  transform: translateY(3px);
+  box-shadow: 0 3px 0 var(--edge), var(--halo), 0 5px 8px rgb(15 23 42 / 0.14);
+}
+
+@media (hover: hover) {
+  .option:hover .key[data-active='false'] {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 0 var(--edge), 0 14px 18px rgb(15 23 42 / 0.16);
+  }
+}
+
+.option:active .key[data-active] {
+  transform: translateY(6px);
+  box-shadow: 0 0 0 var(--edge), var(--halo), 0 1px 2px rgb(15 23 42 / 0.2);
+  transition-duration: 50ms;
+}
+
+.spin {
+  display: block;
+  animation: key-spin 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+
 .selectionFeedback {
   animation: feedback-enter 180ms ease-out both;
 }
@@ -16,6 +61,8 @@
 }
 
 .slider {
+  --edge: color-mix(in srgb, var(--rate) 65%, black);
+  --shine: radial-gradient(circle at 34% 28%, rgb(255 255 255 / 0.7), transparent 48%);
   --thumb: 34px;
   /* Inset so the thumb's centre lands on the middle of each number's column. */
   --inset: max(0px, calc(50% / var(--count) - var(--thumb) / 2));
@@ -38,6 +85,7 @@
   height: 10px;
   border-radius: 999px;
   background: linear-gradient(var(--rate), var(--rate)) left / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--slider-ratio, 0)) 100% no-repeat #e2e8f0;
+  box-shadow: inset 0 2px 3px rgb(15 23 42 / 0.25);
 }
 
 .slider[data-answered='false']::-webkit-slider-runnable-track {
@@ -65,7 +113,8 @@
   border: 3px solid var(--rate);
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 4px rgb(15 23 42 / 0.25);
+  box-shadow: 0 4px 0 var(--edge), 0 7px 10px rgb(15 23 42 / 0.25);
+  transition: transform 130ms ease-out, box-shadow 130ms ease-out;
 }
 
 .slider::-moz-range-thumb {
@@ -75,15 +124,26 @@
   border: 3px solid var(--rate);
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 4px rgb(15 23 42 / 0.25);
+  box-shadow: 0 4px 0 var(--edge), 0 7px 10px rgb(15 23 42 / 0.25);
+  transition: transform 130ms ease-out, box-shadow 130ms ease-out;
 }
 
 .slider[data-answered='true']::-webkit-slider-thumb {
-  background: var(--rate);
+  background: var(--shine), var(--rate);
+}
+
+.slider:active::-webkit-slider-thumb {
+  transform: translateY(3px) scale(1.1);
+  box-shadow: 0 1px 0 var(--edge), 0 0 0 7px var(--rate-ring, #e2e8f0);
+}
+
+.slider:active::-moz-range-thumb {
+  transform: translateY(3px) scale(1.1);
+  box-shadow: 0 1px 0 var(--edge), 0 0 0 7px var(--rate-ring, #e2e8f0);
 }
 
 .slider[data-answered='true']::-moz-range-thumb {
-  background: var(--rate);
+  background: var(--shine), var(--rate);
 }
 
 .slider:focus-visible::-webkit-slider-thumb {
@@ -122,6 +182,10 @@
   border-radius: 8px;
   color: #334155;
   cursor: pointer;
+}
+
+.sliderTick:active {
+  transform: translateY(3px);
 }
 
 .sliderTick:hover {
@@ -166,7 +230,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 14px;
   cursor: pointer;
 }
 
@@ -221,6 +285,15 @@
   }
 }
 
+@keyframes key-spin {
+  from {
+    transform: rotateY(-180deg) scale(0.7);
+  }
+  to {
+    transform: none;
+  }
+}
+
 @keyframes rating-ripple {
   from {
     opacity: 0.85;
@@ -248,6 +321,11 @@
     display: none;
   }
 
+  .key {
+    transition: none;
+  }
+
+  .spin,
   .selectionFeedback,
   .questionEnter {
     animation: none;
