@@ -805,7 +805,7 @@ export default function ZipViewer({ fileUrl, fileName, onClose }: ZipViewerProps
               <Download size={16} />
               Download All
             </button>
-            <button
+            <button data-modal-close
               onClick={onClose}
               className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
             >
@@ -829,7 +829,7 @@ export default function ZipViewer({ fileUrl, fileName, onClose }: ZipViewerProps
                   <RefreshCw size={16} />
                   Try Again {retryCount > 0 && `(${retryCount})`}
                 </button>
-                <button
+                <button data-modal-dismiss
                   onClick={onClose}
                   className="px-4 py-2 bg-gray-500 text-white rounded hover:bg-gray-600"
                 >

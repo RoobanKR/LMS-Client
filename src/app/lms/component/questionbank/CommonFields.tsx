@@ -142,7 +142,7 @@ const CommonFields: React.FC<CommonFieldsProps> = ({
                     <h3 className="font-semibold text-gray-900 text-sm">Select Category</h3>
                     <p className="text-xs text-gray-500 mt-0.5">Choose from existing</p>
                   </div>
-                  <button
+                  <button data-modal-close
                     onClick={closeCategoryModal}
                     className="p-1 hover:bg-gray-100/50 rounded-full transition-colors"
                   >

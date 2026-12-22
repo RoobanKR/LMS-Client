@@ -128,7 +128,7 @@ export const FullCourseDetailsModal: React.FC<BaseModalProps> = ({
 
                             <DialogFooter className="pt-4 border-t border-gray-200 dark:border-gray-800 p-6">
                                 <div className="flex gap-2 w-full justify-end">
-                                    <Button
+                                    <Button data-modal-dismiss
                                         variant="outline"
                                         onClick={() => setShowFullDetails(false)}
                                         className="text-sm h-9 font-medium border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"

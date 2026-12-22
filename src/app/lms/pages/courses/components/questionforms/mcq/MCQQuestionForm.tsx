@@ -723,7 +723,7 @@ const MockModal: React.FC<{
         style={{ background: 'rgba(26,26,46,0.55)', fontFamily: 'var(--lms-font)' }}>
         <div className="bg-white rounded-2xl p-8 text-center" style={{ border: '1px solid var(--lms-border)' }}>
           <p className="text-sm font-semibold" style={{ color: 'var(--lms-text-sec)' }}>No option-based questions to preview.</p>
-          <button onClick={onClose} className="mt-4 px-4 py-1.5 rounded-lg text-sm font-semibold"
+          <button data-modal-dismiss onClick={onClose} className="mt-4 px-4 py-1.5 rounded-lg text-sm font-semibold"
             style={{ background: 'var(--lms-orange)', color: '#fff' }}>Close</button>
         </div>
       </div>
@@ -939,7 +939,7 @@ const MockModal: React.FC<{
               <div className="h-full rounded-full transition-all" style={{ width: `${progressPct}%`, background: T.orange }} />
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: T.textMuted }} />
           </button>
         </div>
@@ -1434,7 +1434,7 @@ const ImageUploadModal: React.FC<{
         {/* Header */}
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-sm font-bold" style={{ color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -1814,7 +1814,7 @@ const ImageToolbar: React.FC<{
       <button onClick={onRemove} className="p-1.5 rounded-lg transition-colors hover:bg-red-50" style={{ color: 'var(--lms-text-hint)' }}>
         <Trash2 className="h-3.5 w-3.5" />
       </button>
-      <button onClick={onClose} className="p-1.5 rounded-lg transition-colors" style={{ color: 'var(--lms-text-hint)' }}>
+      <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg transition-colors" style={{ color: 'var(--lms-text-hint)' }}>
         <X className="h-3.5 w-3.5" />
       </button>
     </div>
@@ -2404,7 +2404,7 @@ const PreviewModal: React.FC<{
               </div>
 
               <div className="flex items-center gap-2.5 flex-shrink-0 ml-2 sm:ml-4">
-                <button onClick={onClose}
+                <button data-modal-close onClick={onClose}
                   className="p-2 rounded-lg transition-colors"
                   style={{ background: 'var(--lms-danger-bg)', border: '1.5px solid var(--lms-danger-bdr)' }}>
                   <X className="h-4 w-4" style={{ color: 'var(--lms-danger)' }} />
@@ -2560,7 +2560,7 @@ const PreviewModal: React.FC<{
                 style={{ color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
                 <Edit2 className="h-3 w-3" />Click the edit icon on any question to load it in the editor
               </span>
-              <button onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
+              <button data-modal-dismiss onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
             </div>
           </div>
 
@@ -6041,7 +6041,7 @@ if (block.type === 'short-answer') {
           <button onClick={handleEditExercise} className="lms-btn lms-btn-ghost-orange mr-2">
             <Settings2 className="h-3.5 w-3.5" />Edit Exercise
           </button>
-          <button
+          <button data-modal-close="own"
             onClick={handleCloseClick}
             className="p-2 rounded-lg transition-colors cursor-pointer bg-red-100 hover:bg-red-200"
             style={{ color: 'var(--lms-text-muted)' }}

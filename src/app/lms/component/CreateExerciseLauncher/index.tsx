@@ -564,7 +564,7 @@ export default function CreateExerciseLauncher({
                     <div className="xcl-bar">
                         <span className="xcl-mark">✦</span>
                         <span className="xcl-crumb">Exercises / <b>New exercise</b></span>
-                        <button className="xcl-x" onClick={onClose} aria-label="Close">✕</button>
+                        <button data-modal-close className="xcl-x" onClick={onClose} aria-label="Close">✕</button>
                     </div>
 
                     <div className="xcl-body">

@@ -65,7 +65,7 @@ export default function AddHolidayModal({ date, existing, onClose, onSave, onDel
                         </button>
                     ) : <span />}
                     <div className="ml-auto flex items-center gap-2">
-                        <button type="button" onClick={onClose} className={BTN_SECONDARY}>
+                        <button data-modal-dismiss type="button" onClick={onClose} className={BTN_SECONDARY}>
                             Cancel
                         </button>
                         <button

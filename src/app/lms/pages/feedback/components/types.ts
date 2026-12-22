@@ -19,4 +19,6 @@ export type FeedbackRow = {
   active: boolean;
   /** This student already has a response document on the form. */
   submitted: boolean;
+  attemptsUsed: number;
+  maxAttempts: number;
 };

@@ -916,7 +916,7 @@ function StartExercisePopup({
               )}
             </div>
           </div>
-          <button
+          <button data-modal-close
             type="button"
             onClick={onClose}
             aria-label={`Close ${activityNoun} details`}
@@ -1058,7 +1058,7 @@ function StartExercisePopup({
           gap: 10, padding: '10px 20px', background: '#fff',
           borderTop: '1px solid #E4E7EC', flexShrink: 0,
         }}>
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={onClose}
             className="sap-btn-cancel"
@@ -1220,7 +1220,7 @@ function ResumeModal({ exercise, onResume, onStartFresh, onClose }: ResumeModalP
               <Star style={{ width: 14, height: 14 }} />
               Start Fresh (Clear Saved Code)
             </button>
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               style={{
                 width: '100%', padding: '9px 0', borderRadius: 12, fontSize: 12, fontWeight: 600,

@@ -548,7 +548,7 @@ export default function StudentSubmissionReview({
           </React.Fragment>
         ))}
         {onClose && (
-          <button className="sr-btn" style={{ marginLeft: "auto", height: 30 }} onClick={onClose}>
+          <button data-modal-dismiss className="sr-btn" style={{ marginLeft: "auto", height: 30 }} onClick={onClose}>
             <X size={14} /> Close
           </button>
         )}

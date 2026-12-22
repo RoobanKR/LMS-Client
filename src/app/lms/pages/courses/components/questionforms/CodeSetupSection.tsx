@@ -244,7 +244,7 @@ const ExpandModal: React.FC<{
           padding: '12px 16px', borderBottom: '1px solid #E2E8F0',
         }}>
           <span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: '#0F172A' }}>{title}</span>
-          <button
+          <button data-modal-close
             type="button"
             onClick={onClose}
             aria-label="Close"

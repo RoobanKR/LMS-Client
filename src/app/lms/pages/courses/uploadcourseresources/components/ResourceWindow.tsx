@@ -464,7 +464,7 @@ export function NameBox({ title, action, start, tail = "", picture, problem, err
         </div>
         <p id="rw-name-why" className="rw-why" role="alert">{why || error}</p>
         <div className="rw-ask-foot">
-          <button type="button" className="rw-btn" disabled={busy} onClick={onCancel}>Cancel</button>
+          <button data-modal-dismiss type="button" className="rw-btn" disabled={busy} onClick={onCancel}>Cancel</button>
           <button type="submit" className="rw-btn rw-primary" disabled={!name || !!why || busy}>{busy ? <><Spinner /> Saving…</> : action}</button>
         </div>
       </form>
@@ -546,7 +546,7 @@ export function DescriptionBox({ value, onChange, onDone, onCancel }: {
         <h3 id="rw-desc-title" style={{ marginBottom: 12 }}>Description</h3>
         <TipTapEditor value={value} onChange={onChange} placeholder="What is it about?" minHeight="150px" maxHeight="min(300px, 38dvh)" />
         <div className="rw-ask-foot" style={{ marginTop: 16 }}>
-          <button type="button" className="rw-btn" onClick={onCancel}>Cancel</button>
+          <button data-modal-dismiss type="button" className="rw-btn" onClick={onCancel}>Cancel</button>
           <button type="button" className="rw-btn rw-primary" onClick={onDone}>Done</button>
         </div>
       </div>
@@ -641,7 +641,7 @@ export function SmallWindow({ title, place, kind, picture, busy = false, box, on
           <div className="rw-head">
             <span className="rw-tile" data-kind={kind} aria-hidden="true">{picture}</span>
             <h2 id={id} className="rw-titles">{title}</h2>
-            <button type="button" className="rw-x" aria-label="Close" title="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
+            <button data-modal-close type="button" className="rw-x" aria-label="Close" title="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
           </div>
           <PlacePath place={place} />
           <div className="rw-body">{children}</div>

@@ -52,6 +52,7 @@ function DialogContent({
   children,
   showCloseButton = true,
   dismissOnOutsideClick = false,
+  confirmClose = true,
   onPointerDownOutside,
   onInteractOutside,
   ...props
@@ -60,6 +61,9 @@ function DialogContent({
   /** By default a click outside blinks the dialog instead of closing it, so a
    *  stray click never throws away typing. Pass true for a search palette. */
   dismissOnOutsideClick?: boolean
+  /** Ask before the X closes a dialog the user has worked in. Pass false when
+   *  the caller already asks about its own unsaved changes. */
+  confirmClose?: boolean
 }) {
   return (
     <DialogPortal data-slot="dialog-portal">
@@ -99,6 +103,7 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
+            data-modal-close={confirmClose ? "" : "own"}
             className="absolute top-4 right-4 cursor-pointer rounded-chip p-1 text-subtle transition-colors duration-150 hover:bg-row-hover hover:text-heading focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />

@@ -462,7 +462,7 @@ export function ProblemListDrawer({ open, onClose, questions, currentIndex, stat
               {total} {total === 1 ? 'question' : 'questions'} · {done} of {total} submitted
             </div>
           </div>
-          <button type="button" className="fw-icon-sm fw-tip fw-tip-end" data-tip="Close" aria-label="Close problem list" onClick={onClose}>
+          <button data-modal-close type="button" className="fw-icon-sm fw-tip fw-tip-end" data-tip="Close" aria-label="Close problem list" onClick={onClose}>
             <X size={17} />
           </button>
         </div>
@@ -641,7 +641,7 @@ export function ImageZoom({ src, onClose }: { src: string; onClose: () => void }
     <div className="fw-overlay" onClick={blinkOutside}>
       <div className="fw-zoom" onClick={(e) => e.stopPropagation()}>
         <img src={src} alt="Question image, enlarged" />
-        <button type="button" className="fw-icon" aria-label="Close image" onClick={onClose}><X size={16} /></button>
+        <button data-modal-close type="button" className="fw-icon" aria-label="Close image" onClick={onClose}><X size={16} /></button>
       </div>
     </div>,
     document.body,

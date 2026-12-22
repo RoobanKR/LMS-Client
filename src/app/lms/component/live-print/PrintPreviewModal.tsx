@@ -153,7 +153,7 @@ export default function PrintPreviewModal({
                                 {step === "pick" ? "Choose a print layout" : "Preview & print"}
                             </h3>
                         </div>
-                        <button
+                        <button data-modal-close
                             type="button"
                             onClick={onClose}
                             aria-label="Close"

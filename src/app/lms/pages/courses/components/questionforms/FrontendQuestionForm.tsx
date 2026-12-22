@@ -654,7 +654,7 @@ const ProgImageUploadModal: React.FC<{
         style={{ border: '1px solid var(--lms-border)' }}>
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-sm font-bold" style={{ color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -2105,7 +2105,7 @@ const DiffSwitchDialog: React.FC<{
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-            <button onClick={() => onCancel()} className="lms-cancel-btn" style={{ flex: 1 }}>Cancel</button>
+            <button data-modal-dismiss onClick={() => onCancel()} className="lms-cancel-btn" style={{ flex: 1 }}>Cancel</button>
             <button onClick={() => onConfirm(toDiff)} className="lms-btn" style={{ flex: 1, justifyContent: 'center', ...toDS.solid, border: 'none', boxShadow: 'none' }}>
               <Check size={13} /> Switch to <span style={{ textTransform: 'capitalize', marginLeft: 2 }}>{toDiff}</span>
             </button>
@@ -2196,7 +2196,7 @@ const DifficultyPopup: React.FC<{
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-            <button onClick={onClose} className="lms-cancel-btn">{availableNext.length === 0 ? 'Close' : 'Cancel'}</button>
+            <button data-modal-dismiss onClick={onClose} className="lms-cancel-btn">{availableNext.length === 0 ? 'Close' : 'Cancel'}</button>
             {availableNext.length === 0 && (
               <button onClick={onClose} className="lms-btn lms-btn-orange">
                 <Check size={13} /> Done
@@ -2504,7 +2504,7 @@ const PreviewModal: React.FC<{
                     </svg>
                   </div>
                 )}
-                <button onClick={onClose} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer' }}>
+                <button data-modal-close onClick={onClose} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer' }}>
                   <X size={15} style={{ color: 'var(--lms-danger)' }} />
                 </button>
               </div>
@@ -4591,7 +4591,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
               </button>
             )}
             {/* Close */}
-            <button onClick={handleCloseRequest} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer', color: 'var(--lms-danger)', transition: 'all 0.15s' }}>
+            <button data-modal-close="own" onClick={handleCloseRequest} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer', color: 'var(--lms-danger)', transition: 'all 0.15s' }}>
               <X size={15} />
             </button>
           </div>

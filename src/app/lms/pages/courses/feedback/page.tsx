@@ -13,9 +13,10 @@ import { Poppins } from 'next/font/google';
 import { FeedbackStudentModal } from './components/FeedbackStudentModal';
 import { feedbackKeys, useGetAllFeedback } from '../../coursestructure/feedback/hooks/useFeedback';
 import { useQueryClient } from '@tanstack/react-query';
+import { useCoursesListQuery } from '@/queries/courses';
 import { Loading } from '@/components/loading-ui/loading';
 import { getCurrentUserIdFromAuth } from '@/apiServices/studentcoursepage';
-import { feedbackIdOf, hasStudentSubmitted, readFeedbackSubmission } from '../../feedback/components/submissionStatus';
+import { feedbackAttempts, feedbackIdOf, readFeedbackSubmission } from '../../feedback/components/submissionStatus';
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -47,6 +48,9 @@ function StudentFeedbackContent() {
 
   const { data: feedbacks, isLoading, isFetching, isFetchedAfterMount, isError } = useGetAllFeedback(courseId || undefined, { fresh: true });
   const [studentId, setStudentId] = useState<string | null>(null);
+  // The student's own course list (shared with My Courses) names the course.
+  const { data: courses } = useCoursesListQuery(studentId || null);
+  const courseName = courses?.find((course) => course._id === courseId)?.courseName;
   const [verifiedCourseId, setVerifiedCourseId] = useState<string | null>(null);
   const [remoteSubmittedId, setRemoteSubmittedId] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -133,6 +137,11 @@ function StudentFeedbackContent() {
     );
   }
 
+  const attempts = feedbackAttempts(feedback, studentId);
+  // A submission in another tab uses up a one-attempt form at once; with more
+  // attempts the refetch it triggers brings the new count.
+  const usedElsewhere = attempts.max === 1 && remoteSubmittedId === feedbackIdOf(feedback._id);
+
   return (
     <FeedbackStudentModal
       key={`${studentId}:${feedbackIdOf(feedback._id)}`}
@@ -141,7 +150,9 @@ function StudentFeedbackContent() {
       isOpen={true}
       onClose={handleClose}
       courseId={courseId}
-      alreadySubmitted={hasStudentSubmitted(feedback, studentId) || remoteSubmittedId === feedbackIdOf(feedback._id)}
+      courseName={courseName}
+      alreadySubmitted={attempts.used >= attempts.max || usedElsewhere}
+      attemptsUsed={attempts.used}
       variant="page"
     />
   );

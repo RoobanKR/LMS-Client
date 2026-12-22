@@ -239,7 +239,7 @@ export default function PDFViewer({ fileUrl, fileName, onClose }: PDFViewerProps
             <Download size={16} />
           </button>
 
-          <button
+          <button data-modal-close
             onClick={onClose}
             style={{
               padding: "6px",
@@ -324,7 +324,7 @@ export default function PDFViewer({ fileUrl, fileName, onClose }: PDFViewerProps
               <br />
               File URL: {JSON.stringify(fileUrl)}
             </div>
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               style={{
                 padding: "8px 16px",

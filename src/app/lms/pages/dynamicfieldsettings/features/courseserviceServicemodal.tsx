@@ -655,7 +655,7 @@ export default function ServiceManagementComponent() {
         size="md"
         footer={
           <>
-            <Button
+            <Button data-modal-dismiss
               type="button"
               variant="outline"
               onClick={() => setShowServiceForm(false)}
@@ -717,7 +717,7 @@ export default function ServiceManagementComponent() {
         size="md"
         footer={
           <>
-            <Button
+            <Button data-modal-dismiss
               type="button"
               variant="outline"
               onClick={() => setShowModelForm(false)}

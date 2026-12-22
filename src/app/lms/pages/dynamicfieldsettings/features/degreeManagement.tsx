@@ -138,7 +138,7 @@ const DepartmentModal = ({
       size="sm"
       footer={
         <>
-          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
+          <Button data-modal-dismiss type="button" variant="outline" onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
           <Button type="submit" form="department-form" disabled={isLoading}>
@@ -322,7 +322,7 @@ const DegreeFormModal = ({
       size="lg"
       footer={
         <>
-          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
+          <Button data-modal-dismiss type="button" variant="outline" onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
           <Button type="submit" form="degree-form" disabled={isLoading}>

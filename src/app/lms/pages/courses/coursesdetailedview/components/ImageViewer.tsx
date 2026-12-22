@@ -343,7 +343,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
             )}
 
             {/* Close Button — last in the crumbs' row */}
-            <button
+            <button data-modal-close="own"
               onClick={requestClose}
               className="iv-toolbar-btn danger icon-only"
               title="Close"

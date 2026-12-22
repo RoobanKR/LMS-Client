@@ -94,7 +94,7 @@ export function AiReviewPrompt({
     <div style={{ position: "fixed", inset: 0, zIndex: 1160, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: FONT }} role="dialog" aria-modal="true" aria-labelledby="ai-review-prompt-title">
       <div onClick={blinkOutside} style={{ position: "absolute", inset: 0, background: "rgba(16,24,40,0.45)" }} />
       <div className="animate-in fade-in zoom-in-95 duration-150" style={{ position: "relative", width: "min(440px, 100%)", background: "#fff", borderRadius: 16, boxShadow: "0 24px 48px rgba(16,24,40,0.24)", padding: 22 }}>
-        <button type="button" onClick={onClose} aria-label="Cancel" className="hover:bg-[#F2F4F7]" style={{ position: "absolute", top: 12, right: 12, width: 30, height: 30, borderRadius: 8, border: 0, background: "transparent", color: "#667085", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+        <button data-modal-close type="button" onClick={onClose} aria-label="Cancel" className="hover:bg-[#F2F4F7]" style={{ position: "absolute", top: 12, right: 12, width: 30, height: 30, borderRadius: 8, border: 0, background: "transparent", color: "#667085", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
           <X size={16} />
         </button>
         <span style={{ width: 44, height: 44, borderRadius: 12, background: "#F4F3FF", color: VIOLET, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>

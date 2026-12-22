@@ -160,7 +160,7 @@ const QuestionDetailModal: React.FC<{
               <p className="text-xs text-gray-500">View complete question information</p>
             </div>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             className="p-2 hover:bg-white/50 rounded-lg transition-colors"
           >
@@ -342,7 +342,7 @@ const QuestionDetailModal: React.FC<{
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-3 p-5 border-t border-gray-200 bg-gray-50">
-          <button
+          <button data-modal-dismiss
             onClick={onClose}
             className="px-5 py-2 border-2 border-gray-300 bg-white text-gray-700 hover:bg-gray-50 rounded-xl text-sm font-semibold transition-all"
           >
@@ -639,7 +639,7 @@ const TestYourSKillsQuestionBanklist: React.FC<QuestionBankSelectorProps> = ({
                 </p>
               </div>
             </div>
-            <button
+            <button data-modal-close
               onClick={onClose}
               className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
             >
@@ -806,7 +806,7 @@ const TestYourSKillsQuestionBanklist: React.FC<QuestionBankSelectorProps> = ({
               {selectedQuestions.size} question{selectedQuestions.size !== 1 ? 's' : ''} selected
             </div>
             <div className="flex items-center gap-3">
-              <button
+              <button data-modal-dismiss
                 onClick={onClose}
                 className="px-4 py-2 border-2 border-gray-200 bg-white text-gray-700 hover:bg-gray-50 rounded-xl text-xs font-bold transition-all"
               >

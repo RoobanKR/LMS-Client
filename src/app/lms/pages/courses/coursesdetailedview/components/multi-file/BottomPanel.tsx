@@ -749,7 +749,7 @@ export function TestResultsDrawer({
             <div style={{ fontSize: 15, fontWeight: 700, color: '#101828' }}>{showAi ? 'AI Code Review' : 'Test Results'}</div>
             <div style={{ fontSize: 12, color: '#667085' }}>{showAi ? 'Complexity, parameters and suggestions for your code' : 'Click a test case to see its details'}</div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" title="Close" className="hover:bg-[#F2F4F7]" style={{ width: 32, height: 32, borderRadius: 8, border: '1px solid #EAECF0', background: '#fff', color: '#475467', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+          <button data-modal-close type="button" onClick={onClose} aria-label="Close" title="Close" className="hover:bg-[#F2F4F7]" style={{ width: 32, height: 32, borderRadius: 8, border: '1px solid #EAECF0', background: '#fff', color: '#475467', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <X size={16} />
           </button>
         </div>

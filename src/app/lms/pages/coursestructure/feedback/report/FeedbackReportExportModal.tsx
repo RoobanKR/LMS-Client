@@ -34,6 +34,8 @@ import { format } from "date-fns";
 import { Feedback, FeedbackQuestion } from "../types/feedback";
 import type { FieldRow } from "@/app/lms/pages/businessreports/components/PrintPreviewModal";
 import FeedbackPrintPreview, { sheetFileBase, type FeedbackPrintSpec } from "./FeedbackPrintPreview";
+import { drawReportDetails, feedbackDetails, REPORT_ACCENT, type ReportDetail } from "./feedbackReportDetails";
+import { writeReportHead } from "./feedbackReportExcel";
 import { filtersLine } from "../feedbackComponts/feedbackListModel";
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
@@ -82,6 +84,7 @@ export interface FeedbackReportExportModalProps {
   open: boolean;
   onClose: () => void;
   feedback: Feedback | null;
+  courseName?: string;
 }
 
 // ─── Per-response summary column registry ───────────────────────────────────
@@ -213,6 +216,7 @@ export default function FeedbackReportExportModal({
   open,
   onClose,
   feedback,
+  courseName = "",
 }: FeedbackReportExportModalProps) {
   // Hooks ALWAYS first (no early-return before them).
   const questions: FeedbackQuestion[] = feedback?.questions || [];
@@ -453,17 +457,22 @@ export default function FeedbackReportExportModal({
     [selectedDetail]
   );
 
-  // Meta strip items
-  const metaItems: { label: string; value: string }[] = useMemo(() => {
-    const out: { label: string; value: string }[] = [];
-    if (feedback?.feedbackTitle) out.push({ label: "Feedback", value: feedback.feedbackTitle });
-    if ((feedback as any)?.trainerName)
-      out.push({ label: "Trainer", value: (feedback as any).trainerName });
-    out.push({ label: "Total Responses", value: String(filteredResponses.length) });
-    out.push({ label: "Rating Scale", value: `1–${ratingScale}` });
-    out.push({ label: "Generated", value: format(new Date(), "d MMM yyyy, h:mm a") });
-    return out;
-  }, [feedback, filteredResponses.length, ratingScale]);
+  // Meta strip items — the same lines head the Excel, the PDF and the print.
+  const metaItems: ReportDetail[] = useMemo(
+    () => [
+      ...feedbackDetails({
+        course: courseName,
+        feedback: feedback?.feedbackTitle || "",
+        trainer: feedback?.trainerName || "",
+        batch: [feedback?.phase, feedback?.batchName].filter(Boolean).join(" · "),
+        responses: String(filteredResponses.length),
+        start: feedback?.startDate,
+        end: feedback?.endDate,
+      }),
+      { label: "Rating Scale", value: `1–${ratingScale}`, color: "#344054" },
+    ],
+    [courseName, feedback, filteredResponses.length, ratingScale]
+  );
 
   // ── Toggle helpers ─────────────────────────────────────────────────────
   const toggleColumn = (which: "summary" | "detail", key: string) => {
@@ -595,14 +604,6 @@ export default function FeedbackReportExportModal({
   // Same filtered responses / question stats the preview, Excel and PDF use.
   // Every column is offered in the print modal's picker; the ones ticked here
   // (Summary columns, or name + questions + comment in Detailed) start on.
-  const printScope = () =>
-    [
-      feedback?.trainerName && `Trainer: ${feedback.trainerName}`,
-      `${filteredResponses.length} responses`,
-      `Rating scale 1–${ratingScale}`,
-    ]
-      .filter(Boolean)
-      .join("  ·  ");
   const printFilters = () =>
     filtersLine(
       [
@@ -650,7 +651,8 @@ export default function FeedbackReportExportModal({
       title: `${reportMode === "summary" ? "Response Summary" : "Detailed Responses"} — ${
         feedback.feedbackTitle || "Feedback"
       }`,
-      scope: printScope(),
+      scope: courseName,
+      details: metaItems,
       filters: printFilters(),
       fields,
       defaultEnabled,
@@ -680,7 +682,8 @@ export default function FeedbackReportExportModal({
     );
     return {
       title: `Question Statistics — ${feedback.feedbackTitle || "Feedback"}`,
-      scope: printScope(),
+      scope: courseName,
+      details: metaItems,
       filters: printFilters(),
       fields,
       defaultEnabled: new Set(selectedDetail),
@@ -706,42 +709,9 @@ export default function FeedbackReportExportModal({
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(16);
-    doc.setTextColor(17, 17, 17);
-    doc.text(feedback.feedbackTitle || "Feedback Report", margin, margin + 10);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-    doc.setTextColor(110, 110, 110);
-    doc.text(
-      `${
-        reportMode === "summary" ? "Summary Report" : "Detailed Report"
-      } · Generated ${new Date().toLocaleString("en-GB")}`,
-      margin,
-      margin + 26
-    );
-
-    let nextY = margin + 40;
-    if (metaItems.length > 0) {
-      autoTable(doc, {
-        startY: nextY,
-        margin: { left: margin, right: margin },
-        head: [metaItems.map((m) => m.label)],
-        body: [metaItems.map((m) => m.value)],
-        styles: {
-          fontSize: 8.5,
-          cellPadding: 5,
-          lineColor: [229, 231, 235],
-          lineWidth: 0.5,
-        },
-        headStyles: { fillColor: [79, 70, 229], textColor: [255, 255, 255], fontStyle: "bold" },
-        bodyStyles: {
-          fillColor: [238, 242, 255],
-          fontStyle: "bold",
-          textColor: [17, 17, 17],
-        },
-        theme: "grid",
-      });
-      nextY = (doc as any).lastAutoTable.finalY + 14;
-    }
+    doc.setTextColor(REPORT_ACCENT);
+    doc.text(reportMode === "summary" ? "Summary Report" : "Detailed Report", margin, margin + 10);
+    const nextY = drawReportDetails(doc, metaItems, margin, margin + 30, pageWidth - margin * 2) + 8;
 
     if (reportMode === "summary") {
       autoTable(doc, {
@@ -938,29 +908,9 @@ export default function FeedbackReportExportModal({
     };
     const applyBorder = (c: ExcelJS.Cell) => (c.border = THIN_BORDER);
 
-    const writeMetaHeader = (sheet: ExcelJS.Worksheet) => {
-      if (metaItems.length === 0) return;
-      const labelRow = sheet.addRow(metaItems.map((m) => m.label));
-      labelRow.eachCell((cell, n) => {
-        if (n > metaItems.length) return;
-        cell.font = { bold: true, color: { argb: PALETTE.white } };
-        applyFill(cell, PALETTE.indigoFill);
-        applyBorder(cell);
-        cell.alignment = { vertical: "middle", horizontal: "left" };
-      });
-      const valueRow = sheet.addRow(metaItems.map((m) => m.value));
-      valueRow.eachCell((cell, n) => {
-        if (n > metaItems.length) return;
-        cell.font = { bold: true, color: { argb: PALETTE.black } };
-        applyFill(cell, PALETTE.indigoSoft);
-        applyBorder(cell);
-      });
-      sheet.addRow([]);
-    };
-
     if (reportMode === "summary") {
       const sheet = wb.addWorksheet("Responses");
-      writeMetaHeader(sheet);
+      writeReportHead(sheet, { title: "Response Summary", details: metaItems, widths: activeSummaryCols.map((c) => c.width ?? 18) });
 
       const hdr = sheet.addRow(activeSummaryCols.map((c) => c.label));
       activeSummaryCols.forEach((c, i) => {
@@ -993,11 +943,10 @@ export default function FeedbackReportExportModal({
         from: { row: hdr.number, column: 1 },
         to: { row: lastDataRow, column: activeSummaryCols.length },
       };
-      sheet.views = [{ state: "frozen", ySplit: hdr.number }];
 
       // Question stats sheet
       const qSheet = wb.addWorksheet("Question Stats");
-      writeMetaHeader(qSheet);
+      writeReportHead(qSheet, { title: "Question Statistics", details: metaItems, widths: activeDetailCols.map((c) => c.width ?? 14) });
       const qHdr = qSheet.addRow(activeDetailCols.map((c) => c.label));
       activeDetailCols.forEach((c, i) => {
         const col = qSheet.getColumn(i + 1);
@@ -1025,7 +974,6 @@ export default function FeedbackReportExportModal({
         from: { row: qHdr.number, column: 1 },
         to: { row: qSheet.lastRow!.number, column: activeDetailCols.length },
       };
-      qSheet.views = [{ state: "frozen", ySplit: qHdr.number }];
     } else if (useColumnMatrix) {
       // ── Detailed · Column matrix ─────────────────────────────────────
       // One sheet: category header row (merged spans) · question header
@@ -1039,7 +987,11 @@ export default function FeedbackReportExportModal({
       for (let i = 0; i < totalCols; i++)
         sheet.getColumn(i + 1).width = i < staticCols.length ? 22 : 20;
 
-      writeMetaHeader(sheet);
+      writeReportHead(sheet, {
+        title: "Response Matrix",
+        details: metaItems,
+        widths: Array.from({ length: totalCols }, (_, i) => (i < staticCols.length ? 22 : 20)),
+      });
 
       // Row 1: Category grouping band.
       const catBand: any[] = ["", "", ""]; // static columns spacer
@@ -1116,21 +1068,14 @@ export default function FeedbackReportExportModal({
         from: { row: header.number, column: 1 },
         to: { row: lastRow, column: totalCols },
       };
-      // Freeze both header rows + the # and Student Name columns.
-      sheet.views = [{ state: "frozen", xSplit: 3, ySplit: header.number }];
+      // Keep the #, name and email columns in view.
+      sheet.views = [{ state: "frozen", xSplit: 3 }];
     } else {
       // Detailed: one sheet, per-response block layout.
       const sheet = wb.addWorksheet("Detailed Report");
       const span = Math.max(activeSummaryCols.length, 5);
       for (let i = 0; i < span; i++) sheet.getColumn(i + 1).width = 18;
-      writeMetaHeader(sheet);
-
-      const title = sheet.addRow([`Detailed Report — ${feedback.feedbackTitle}`]);
-      sheet.mergeCells(title.number, 1, title.number, span);
-      const tCell = title.getCell(1);
-      tCell.font = { bold: true, size: 14, color: { argb: PALETTE.indigoFill } };
-      title.height = 24;
-      sheet.addRow([]);
+      writeReportHead(sheet, { title: "Detailed Report", details: metaItems, widths: Array.from({ length: span }, () => 18) });
 
       filteredResponses.forEach((r, i) => {
         const banner = sheet.addRow([
@@ -1251,7 +1196,7 @@ export default function FeedbackReportExportModal({
                 </span>
               )}
             </button>
-            <button
+            <button data-modal-close
               type="button"
               onClick={onClose}
               aria-label="Close"
@@ -1746,7 +1691,7 @@ export default function FeedbackReportExportModal({
                     Clear all
                   </button>
                 )}
-                <button
+                <button data-modal-close
                   type="button"
                   onClick={() => setFiltersOpen(false)}
                   aria-label="Close filters"

@@ -521,7 +521,7 @@ const ImageUploadModal: React.FC<{
         style={{ border: '1px solid var(--lms-border)' }}>
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-sm font-bold" style={{ color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -1189,7 +1189,7 @@ const PreviewModal: React.FC<{
                   </svg>
                 </div>
               )}
-              <button onClick={onClose} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer' }}><X size={15} style={{ color: 'var(--lms-danger)' }} /></button>
+              <button data-modal-close onClick={onClose} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer' }}><X size={15} style={{ color: 'var(--lms-danger)' }} /></button>
             </div>
           </div>
 
@@ -1600,7 +1600,7 @@ const SqlMockModal: React.FC<{
             );
           })}
         </div>
-        <button onClick={onClose} style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid #e5e5e5', background: '#f8f8f8', color: '#666', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={13} /></button>
+        <button data-modal-close onClick={onClose} style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid #e5e5e5', background: '#f8f8f8', color: '#666', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={13} /></button>
       </div>
 
       {/* Body */}
@@ -2934,7 +2934,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
             {onEditExercise && (
               <button onClick={handleEditExerciseClick} className="lms-btn lms-btn-ghost-orange"><Settings size={12} /> Edit Exercise</button>
             )}
-            <button onClick={handleCloseRequest} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer', color: 'var(--lms-danger)' }}><X size={15} /></button>
+            <button data-modal-close="own" onClick={handleCloseRequest} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer', color: 'var(--lms-danger)' }}><X size={15} /></button>
           </div>
         </div>
 
@@ -3465,7 +3465,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: '80dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-bg-surface)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}><FileText size={14} style={{ color: 'var(--lms-text-sec)' }} /><span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: 'var(--lms-text-main)' }}>Exercise Details</span></div>
-              <button type="button" onClick={() => setShowDetailsModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}><X size={15} /></button>
+              <button data-modal-close type="button" onClick={() => setShowDetailsModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}><X size={15} /></button>
             </div>
             <div className="lms-sidebar-scroll" style={{ flex: 1, overflowY: 'auto', padding: '4px 0' }}>
               {exerciseData.fullExerciseData?.exerciseInformation?.exerciseId && (<div className="lms-detail-row" style={{ padding: '8px 16px' }}><span className="lms-detail-label">Exercise ID</span><span className="lms-detail-value" style={{ fontFamily: 'ui-monospace, monospace', color: 'var(--lms-violet)', fontSize: 11 }}>{exerciseData.fullExerciseData.exerciseInformation.exerciseId}</span></div>)}
@@ -3475,7 +3475,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
               <div className="lms-detail-row" style={{ padding: '8px 16px' }}><span className="lms-detail-label">Assessment Type</span><span className="lms-detail-value" style={{ fontSize: 11, fontWeight: 700, color: exerciseIsGraded ? 'var(--lms-success)' : 'var(--lms-warning)' }}>{exerciseIsGraded ? 'Graded' : 'Non-Graded'}</span></div>
             </div>
             <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-              <button type="button" onClick={() => setShowDetailsModal(false)} className="lms-cancel-btn">Close</button>
+              <button data-modal-dismiss type="button" onClick={() => setShowDetailsModal(false)} className="lms-cancel-btn">Close</button>
             </div>
           </div>
         </div>
@@ -3487,7 +3487,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-info-bg)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}><BarChart3 size={14} style={{ color: 'var(--lms-info)' }} /><span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: 'var(--lms-text-main)' }}>Exercise Overview</span></div>
-              <button type="button" onClick={() => setShowOverviewModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}><X size={15} /></button>
+              <button data-modal-close type="button" onClick={() => setShowOverviewModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}><X size={15} /></button>
             </div>
             <div className="lms-sidebar-scroll" style={{ flex: 1, overflowY: 'auto' }}>
               <div style={{ padding: '12px 16px', borderBottom: '1.5px solid var(--lms-border)' }}>
@@ -3535,7 +3535,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
               )}
             </div>
             <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-              <button type="button" onClick={() => setShowOverviewModal(false)} className="lms-cancel-btn">Close</button>
+              <button data-modal-dismiss type="button" onClick={() => setShowOverviewModal(false)} className="lms-cancel-btn">Close</button>
             </div>
           </div>
         </div>
@@ -3547,7 +3547,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 420, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-violet-bg)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Layers size={14} style={{ color: 'var(--lms-violet)' }} /><span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: 'var(--lms-text-main)' }}>Section Details</span></div>
-              <button type="button" onClick={() => setShowSectionModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}><X size={15} /></button>
+              <button data-modal-close type="button" onClick={() => setShowSectionModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}><X size={15} /></button>
             </div>
             <div className="lms-sidebar-scroll" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px' }}>
               <div style={{ marginBottom: 14 }}>
@@ -3573,7 +3573,7 @@ const remainingMarksIncludingUnsaved = useMemo((): number => {
               )}
             </div>
             <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-              <button type="button" onClick={() => setShowSectionModal(false)} className="lms-cancel-btn">Close</button>
+              <button data-modal-dismiss type="button" onClick={() => setShowSectionModal(false)} className="lms-cancel-btn">Close</button>
             </div>
           </div>
         </div>

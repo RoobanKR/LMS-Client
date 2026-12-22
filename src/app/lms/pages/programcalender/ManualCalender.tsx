@@ -1257,7 +1257,7 @@ const ManualCalendarSetup: React.FC<ManualCalendarSetupProps> = ({ course, onBac
                     Save Calendar ({sessions.length} Sessions)
                   </button>
                 )}
-                <button
+                <button data-modal-dismiss
                   onClick={() => setShowScheduleModal(false)}
                   className="px-4 py-2 border border-gray-300 text-gray-700 text-sm rounded-lg hover:bg-gray-50 transition-all duration-200 font-medium"
                 >

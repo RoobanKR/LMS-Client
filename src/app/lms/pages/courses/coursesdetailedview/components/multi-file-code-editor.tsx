@@ -2973,7 +2973,7 @@ export default function MultiFileCodeEditor({
           style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "rgba(15,23,42,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, cursor: "zoom-out" }}
         >
           <img src={zoomImg} alt="Question image" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", background: "#fff", borderRadius: 8, boxShadow: "0 10px 40px rgba(0,0,0,0.4)" }} />
-          <button
+          <button data-modal-close
             type="button"
             aria-label="Close image"
             onClick={() => setZoomImg(null)}
@@ -3561,7 +3561,7 @@ export default function MultiFileCodeEditor({
                 <h2 id="finish-modal-title" style={{ fontSize: 17, fontWeight: 700, color: "#101828", margin: 0, flex: 1 }}>
                   {isSubmitting ? "Finishing…" : `Finish ${finishNoun}?`}
                 </h2>
-                <button
+                <button data-modal-close
                   type="button"
                   onClick={() => setShowSubmitConfirm(false)}
                   disabled={isSubmitting}

@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CreateFeedbackPayload, UpdateFeedbackPayload, ToggleStatusPayload, Feedback, ReminderOptions } from '../types/feedback';
 import toast from 'react-hot-toast';
 import { feedbackService } from '@/app/lms/pages/coursestructure/feedback/api/feedbackService';
-import { feedbackIdOf, hasStudentSubmitted, notifyFeedbackSubmitted } from '../../../feedback/components/submissionStatus';
+import { feedbackIdOf, notifyFeedbackSubmitted } from '../../../feedback/components/submissionStatus';
 
 // Query Keys
 export const feedbackKeys = {
@@ -15,7 +15,6 @@ export const feedbackKeys = {
   detail: (id: string) => [...feedbackKeys.details(), id] as const,
   statistics: (id: string) => [...feedbackKeys.all, 'statistics', id] as const,
   courseStatistics: (courseId: string) => [...feedbackKeys.all, 'course-statistics', courseId] as const,
-  previewResponses: (courseId: string) => [...feedbackKeys.all, 'preview-responses', courseId] as const,
   // `?summary=1` — the same list minus studentResponses/questions/statistics.
   // Its own entry (the payload shape differs from list()) but under the same
   // 'feedback' root, so the mutations below still invalidate it.
@@ -272,8 +271,15 @@ export const useSubmitStudentResponse = () => {
       if (studentId) {
         queryClient.setQueryData<Feedback[]>(feedbackKeys.list(courseId), (forms) =>
           forms?.map((form) =>
-            feedbackIdOf(form._id) === feedbackId && !hasStudentSubmitted(form, studentId)
-              ? { ...form, studentResponses: [...(form.studentResponses || []), response] }
+            feedbackIdOf(form._id) === feedbackId
+              ? {
+                  ...form,
+                  // One response per student: a repeat attempt replaces it.
+                  studentResponses: [
+                    ...(form.studentResponses || []).filter((r) => feedbackIdOf(r?.studentId) !== studentId),
+                    response,
+                  ],
+                }
               : form,
           ),
         );
@@ -284,37 +290,9 @@ export const useSubmitStudentResponse = () => {
     },
     onError: (error: any, { courseId }) => {
       const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to submit feedback';
-      if (typeof message === 'string' && message.toLowerCase().includes('already submitted')) {
+      if (typeof message === 'string' && /already submitted|used all \d+ attempts/i.test(message)) {
         queryClient.invalidateQueries({ queryKey: feedbackKeys.list(courseId) });
       }
-      toast.error(message);
-    },
-  });
-};
-// Staff preview data is kept in a separate query from student responses.
-export const useGetFeedbackPreviewResponses = (courseId: string) =>
-  useQuery({
-    queryKey: feedbackKeys.previewResponses(courseId),
-    queryFn: () => feedbackService.getPreviewResponses(courseId),
-    enabled: !!courseId,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    retry: 1,
-  });
-
-export const useSubmitPreviewResponse = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ feedbackId, data }: {
-      feedbackId: string; courseId: string;
-      data: { answers: any[]; overallReason?: string };
-    }) => feedbackService.submitPreviewResponse(feedbackId, data),
-    onSuccess: (_response, { courseId }) => {
-      queryClient.invalidateQueries({ queryKey: feedbackKeys.previewResponses(courseId) });
-      toast.success('Preview feedback saved.');
-    },
-    onError: (error: any) => {
-      const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Could not save preview feedback';
       toast.error(message);
     },
   });

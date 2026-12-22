@@ -80,7 +80,7 @@ export const EditExerciseConfirmDialog: React.FC<{
           <span style={{ display: 'block', marginTop: 8, color: 'var(--lms-text-muted)' }}>The question form will be closed and you'll be taken to the exercise settings. Any unsaved question changes will be lost.</span>
         </p>
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-          <button onClick={onCancel} className="lms-cancel-btn" style={{ flex: 1 }}>Cancel</button>
+          <button data-modal-dismiss onClick={onCancel} className="lms-cancel-btn" style={{ flex: 1 }}>Cancel</button>
           <button onClick={onConfirm} className="lms-btn lms-btn-ghost-orange" style={{ flex: 1, justifyContent: 'center' }}>
             <Settings size={13} /> Yes, Edit Exercise
           </button>
@@ -129,7 +129,7 @@ export const DiffSwitchDialog: React.FC<{
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-            <button onClick={() => onCancel()} className="lms-cancel-btn" style={{ flex: 1 }}>Cancel</button>
+            <button data-modal-dismiss onClick={() => onCancel()} className="lms-cancel-btn" style={{ flex: 1 }}>Cancel</button>
             <button onClick={() => onConfirm(toDiff)} className="lms-btn" style={{ flex: 1, justifyContent: 'center', ...toDS.solid, border: 'none', boxShadow: 'none' }}>
               <Check size={13} /> Switch to <span style={{ textTransform: 'capitalize', marginLeft: 2 }}>{toDiff}</span>
             </button>
@@ -160,7 +160,7 @@ export const DeleteConfirmDialog: React.FC<{
         </p>
         <p style={{ fontFamily: 'var(--lms-font)', fontSize: 11, color: 'var(--lms-danger)', fontWeight: 600 }}>This will permanently remove it.</p>
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-          <button onClick={onCancel} className="lms-cancel-btn" style={{ flex: 1 }}>Cancel</button>
+          <button data-modal-dismiss onClick={onCancel} className="lms-cancel-btn" style={{ flex: 1 }}>Cancel</button>
           <button onClick={onConfirm} className="lms-btn" style={{ flex: 1, justifyContent: 'center', background: 'var(--lms-danger)', color: 'white', border: 'none', boxShadow: 'none' }}>
             <Trash2 size={13} /> Yes, Delete
           </button>
@@ -220,7 +220,7 @@ export const DifficultyPopup: React.FC<{
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-            <button onClick={onClose} className="lms-cancel-btn">{availableNext.length === 0 ? 'Close' : 'Cancel'}</button>
+            <button data-modal-dismiss onClick={onClose} className="lms-cancel-btn">{availableNext.length === 0 ? 'Close' : 'Cancel'}</button>
             {availableNext.length === 0 && (
               <button onClick={onClose} className="lms-btn lms-btn-orange">
                 <Check size={13} /> Done

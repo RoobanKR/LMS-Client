@@ -389,7 +389,7 @@ export default function AttendanceAnalyticsPage() {
                                         <Download className="h-4 w-4 text-indigo-600" />
                                         <h3 className="text-[14px] font-semibold text-gray-900">Download Analytics</h3>
                                     </div>
-                                    <button
+                                    <button data-modal-close
                                         onClick={() => setDownloadOpen(false)}
                                         className="p-1 rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-600"
                                     >

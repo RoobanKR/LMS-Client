@@ -382,7 +382,7 @@ export default function AttendanceTab({ courseId }: AttendanceTabProps) {
               </button>
             </div>
             <div className="mt-4 flex justify-end">
-              <button
+              <button data-modal-dismiss
                 onClick={() => setReportPicker(null)}
                 className="h-8 px-3 rounded-md border border-ink-200 text-[12px] font-medium text-ink-700 hover:bg-ink-50"
               >

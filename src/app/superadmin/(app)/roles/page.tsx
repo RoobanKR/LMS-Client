@@ -189,7 +189,7 @@ function RolesPageInner() {
               <Input id="renameRole" value={form.renameRole} onChange={(e) => setForm({ ...form, renameRole: e.target.value })} />
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+              <Button data-modal-dismiss type="button" variant="outline" onClick={close}>Cancel</Button>
               <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
                 {(createMutation.isPending || updateMutation.isPending) && <Loader2 className="h-4 w-4 animate-spin" />}
                 {editing ? 'Save Changes' : 'Create Role'}

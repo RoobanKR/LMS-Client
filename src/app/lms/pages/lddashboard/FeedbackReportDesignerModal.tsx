@@ -65,6 +65,8 @@ import {
     XAxis,
     YAxis,
 } from "recharts";
+import { drawReportDetails, formsDetails, REPORT_ACCENT } from "@/app/lms/pages/coursestructure/feedback/report/feedbackReportDetails";
+import { writeReportHead } from "@/app/lms/pages/coursestructure/feedback/report/feedbackReportExcel";
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Public props ────────────────────────────────────────────────────────
@@ -590,6 +592,12 @@ export default function FeedbackReportDesignerModal({
         });
     }, [forms, formSel, trainerSel, batchSel, statusSel, bandSel]);
 
+    // Course, forms, trainers, batches and dates — head the Excel and the PDF.
+    const reportDetails = () => formsDetails(workingForms.map((f) => ({
+        course: f.course, feedback: f.title, trainer: f.trainer, batch: f.batch,
+        start: f.raw?.startDate, end: f.raw?.endDate,
+    })));
+
     // Pool responses across the surviving forms.
     const pooledAll = useMemo(() => poolResponses(workingForms), [workingForms]);
 
@@ -1045,7 +1053,7 @@ export default function FeedbackReportDesignerModal({
             // Summary sheet
             const ws = wb.addWorksheet("Summary");
             ws.columns = [{ width: 34 }, { width: 40 }];
-            ws.addRow(["Feedback Report"]).getCell(1).style = { font: { bold: true, size: 13 } };
+            writeReportHead(ws, { title: "Feedback Report", details: reportDetails(), widths: [34, 40] });
             ws.addRow(["Scope", scopeLabel || "All clients · all courses"]);
             ws.addRow(["Forms", stats.totalForms]);
             ws.addRow(["Total responses", stats.totalResponses]);
@@ -1053,7 +1061,6 @@ export default function FeedbackReportDesignerModal({
             ws.addRow(["Avg rating", stats.avgRating === null ? "—" : `${stats.avgRating}/5`]);
             ws.addRow(["Positive %", `${stats.positivePct}%`]);
             ws.addRow(["Comments / suggestions", stats.suggestions]);
-            ws.addRow(["Generated", new Date().toLocaleString("en-GB")]);
 
             if (shouldShow("distPie") && distribution.some((d) => d.value > 0)) {
                 ws.addRow([]);
@@ -1243,15 +1250,13 @@ export default function FeedbackReportDesignerModal({
 
             doc.setFont("helvetica", "bold");
             doc.setFontSize(16);
-            doc.setTextColor(17, 24, 39);
+            doc.setTextColor(REPORT_ACCENT);
             doc.text("Feedback Report", M, y);
-            y += 18;
+            y = drawReportDetails(doc, reportDetails(), M, y + 20, pageW - M * 2) + 6;
             doc.setFont("helvetica", "normal");
             doc.setFontSize(9);
             doc.setTextColor(107, 114, 128);
             doc.text(`${scopeLabel || "All clients · all courses"} · ${stats.totalForms} form${stats.totalForms === 1 ? "" : "s"} · ${stats.totalResponses} response${stats.totalResponses === 1 ? "" : "s"}`, M, y);
-            y += 12;
-            doc.text(`Generated ${new Date().toLocaleString("en-GB")}`, M, y);
             y += 12;
             rule();
 
@@ -1707,7 +1712,7 @@ export default function FeedbackReportDesignerModal({
                                     </div>
                                 )}
                             </div>
-                            <button
+                            <button data-modal-close
                                 type="button"
                                 onClick={onClose}
                                 aria-label="Close"

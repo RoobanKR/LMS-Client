@@ -932,7 +932,7 @@ const SendMessageModal: React.FC<SendMessageModalProps> = ({ name, email, onClos
       <div className="w-full max-w-md max-h-[90dvh] rounded-2xl bg-surface shadow-xl border border-hairline overflow-y-auto">
         <div className="flex items-center justify-between px-5 py-4 border-b border-hairline">
           <h2 className="text-md font-semibold text-heading">Send Message to Student</h2>
-          <button
+          <button data-modal-close
             onClick={() => !sending && onClose()}
             aria-label="Close"
             className="inline-flex size-8 items-center justify-center rounded-control text-faint hover:bg-row-hover hover:text-heading transition-colors duration-150 disabled:opacity-50"
@@ -971,7 +971,7 @@ const SendMessageModal: React.FC<SendMessageModalProps> = ({ name, email, onClos
         </div>
 
         <div className="flex items-center justify-end gap-2.5 px-5 py-4 border-t border-hairline">
-          <button
+          <button data-modal-dismiss
             onClick={() => !sending && onClose()}
             className="h-9 px-3.5 rounded-control border border-hairline-strong bg-surface text-sm font-medium text-body hover:bg-row-hover hover:text-heading disabled:opacity-50 transition-colors duration-150"
             disabled={sending}
@@ -1044,7 +1044,7 @@ const BroadcastMessageModal: React.FC<BroadcastModalProps> = ({ open, onClose, o
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-hairline">
           <h2 className="text-md font-semibold text-heading">Send Message to All Students</h2>
-          <button
+          <button data-modal-close
             onClick={() => !sending && onClose()}
             aria-label="Close"
             className="inline-flex size-8 items-center justify-center rounded-control text-faint hover:bg-row-hover hover:text-heading transition-colors duration-150 disabled:opacity-50"
@@ -1078,7 +1078,7 @@ const BroadcastMessageModal: React.FC<BroadcastModalProps> = ({ open, onClose, o
           </div>
         </div>
         <div className="flex items-center justify-end gap-2.5 px-5 py-4 border-t border-hairline">
-          <button
+          <button data-modal-dismiss
             onClick={() => !sending && onClose()}
             className="h-9 px-3.5 rounded-control border border-hairline-strong bg-surface text-sm font-medium text-body hover:bg-row-hover hover:text-heading disabled:opacity-50 transition-colors duration-150"
             disabled={sending}

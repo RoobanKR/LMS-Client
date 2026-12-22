@@ -88,7 +88,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({ name, plural, requireS
         className="relative w-full max-w-md max-h-[90dvh] rounded-2xl overflow-y-auto bg-surface shadow-xl border border-hairline"
         onClick={e => e.stopPropagation()}
       >
-        <button
+        <button data-modal-close
           onClick={onClose}
           aria-label="Close"
           className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-control text-faint hover:bg-row-hover hover:text-heading transition-colors duration-150"

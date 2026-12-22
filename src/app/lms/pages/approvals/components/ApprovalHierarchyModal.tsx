@@ -264,7 +264,7 @@ export default function ApprovalHierarchyModal({
             </div>
             {/* Solid red tile with a white glyph — a plain button, not the
                 ghost Button variant, whose hover background would fight it. */}
-            <button
+            <button data-modal-close="own"
               type="button"
               onClick={requestClose}
               title="Close"

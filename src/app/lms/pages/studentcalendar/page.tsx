@@ -424,7 +424,7 @@ export default function StudentCalendarPage() {
                                 <p className="text-sm font-bold text-heading truncate">{preview.name}</p>
                                 <p className="mt-0.5 text-2xs text-subtle">{fmtLong(preview.date)}</p>
                             </div>
-                            <button
+                            <button data-modal-close
                                 type="button"
                                 onClick={() => setPreview(null)}
                                 aria-label="Close"

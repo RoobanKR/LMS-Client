@@ -234,6 +234,7 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
       {/* View Modal */}
       <FeedbackViewModal
         feedback={selectedFeedback}
+        courseName={roster?.courseName}
         isOpen={showViewModal}
         onClose={() => {
           setShowViewModal(false);

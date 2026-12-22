@@ -21,11 +21,12 @@ import {
 } from 'recharts';
 import { format } from 'date-fns';
 import { Feedback } from '../types/feedback';
+import { drawReportDetails, REPORT_ACCENT, type ReportDetail } from './feedbackReportDetails';
+import { writeReportHead } from './feedbackReportExcel';
 import {
   GRADE_COLORS,
   PARAM_COLORS,
   Workbook,
-  MasterDataTable,
   thCls,
   tdCls,
   numCls,
@@ -52,7 +53,8 @@ export async function exportReportExcel(
   feedback: Feedback,
   wb: Workbook,
   audienceCount: number,
-  notSubmitted: { id: string; name: string }[]
+  notSubmitted: { id: string; name: string }[],
+  details: ReportDetail[]
 ) {
   const ExcelJSMod: any = await import('exceljs');
   const ExcelJS = ExcelJSMod.default ?? ExcelJSMod;
@@ -83,11 +85,13 @@ export async function exportReportExcel(
     'ID',
     'Completion Time',
     'Email',
-    wb.isPreview ? 'Previewed by' : 'Trainee Name',
+    'Trainee Name',
     'Track / Batch',
     ...qHeaders,
     'Feedback / Comments',
   ];
+  const mdWidths = [6, 20, 28, 22, 18, ...qHeaders.map(() => 24), 50];
+  const mdRow = writeReportHead(ws1, { title: 'Master Data', details, widths: mdWidths });
   styleHeaderRow(ws1.addRow(mdHeader));
   masterRows.forEach((r) =>
     ws1.addRow([
@@ -100,42 +104,19 @@ export async function exportReportExcel(
       r.comments,
     ])
   );
-  ws1.columns = [
-    { width: 6 },
-    { width: 20 },
-    { width: 28 },
-    { width: 22 },
-    { width: 18 },
-    ...qHeaders.map(() => ({ width: 24 })),
-    { width: 50 },
-  ] as any;
+  mdWidths.forEach((width, i) => { ws1.getColumn(i + 1).width = width; });
   // Column filters on by default when the file opens
-  ws1.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: mdHeader.length } };
+  ws1.autoFilter = { from: { row: mdRow, column: 1 }, to: { row: mdRow, column: mdHeader.length } };
 
   // ── Sheet 2: Feedback ──
   const ws2 = book.addWorksheet('Feedback');
   const fbHeader = ['ID', 'Trainees Name', ...qHeaders, 'Feedback'];
-  ws2.mergeCells(1, 1, 1, fbHeader.length);
-  const title = ws2.getCell(1, 1);
-  title.value = [
-    feedback.feedbackTitle,
-    feedback.trainerName ? `Trainer : ${feedback.trainerName}` : '',
-    'TRAINEES FEEDBACK FORM',
-  ]
-    .filter(Boolean)
-    .join('\n');
-  title.font = { bold: true, size: 11 };
-  title.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-  ws2.getRow(1).height = 46;
+  const fbWidths = [6, 22, ...qHeaders.map(() => 24), 50];
+  const fbRow = writeReportHead(ws2, { title: 'Trainees Feedback Form', details, widths: fbWidths });
   styleHeaderRow(ws2.addRow(fbHeader));
   masterRows.forEach((r) => ws2.addRow([r.id, r.name, ...r.ratings.map((v) => v ?? ''), r.comments]));
-  ws2.columns = [
-    { width: 6 },
-    { width: 22 },
-    ...qHeaders.map(() => ({ width: 24 })),
-    { width: 50 },
-  ] as any;
-  ws2.autoFilter = { from: { row: 2, column: 1 }, to: { row: 2, column: fbHeader.length } };
+  fbWidths.forEach((width, i) => { ws2.getColumn(i + 1).width = width; });
+  ws2.autoFilter = { from: { row: fbRow, column: 1 }, to: { row: fbRow, column: fbHeader.length } };
 
   // Grade-count matrix below the responses (blank row ends the filter range)
   ws2.addRow([]);
@@ -149,12 +130,14 @@ export async function exportReportExcel(
   // ── Sheet 3: Consolidated Report ──
   const ws3 = book.addWorksheet('Consolidated Report');
   const csHeader = ['S.No', 'Parameter', ...grades.map((g) => String(g)), 'Percentage'];
+  const csWidths = [6, 60, ...grades.map(() => 8), 12];
+  const csRow = writeReportHead(ws3, { title: 'Consolidated Report', details, widths: csWidths });
   styleHeaderRow(ws3.addRow(csHeader));
   const denominator = responses.length * scale;
   consolidated.forEach((row, i) => {
     const r = ws3.addRow([row.sno, row.parameter, ...row.counts, 0]);
     const pctCell = r.getCell(csHeader.length);
-    const excelRow = i + 2;
+    const excelRow = csRow + 1 + i;
     const weighted = grades.map((g, gi) => `(${colLetter(3 + gi)}${excelRow}*${g})`).join('+');
     pctCell.value =
       denominator > 0
@@ -163,20 +146,13 @@ export async function exportReportExcel(
     pctCell.numFmt = '0.00';
     r.getCell(2).alignment = { wrapText: true, vertical: 'middle' };
   });
-  ws3.columns = [
-    { width: 6 },
-    { width: 60 },
-    ...grades.map(() => ({ width: 8 })),
-    { width: 12 },
-  ] as any;
-  ws3.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: csHeader.length } };
+  csWidths.forEach((width, i) => { ws3.getColumn(i + 1).width = width; });
+  ws3.autoFilter = { from: { row: csRow, column: 1 }, to: { row: csRow, column: csHeader.length } };
 
   // Submission summary
   ws3.addRow([]);
   const s1 = ws3.addRow([
-    wb.isPreview
-      ? `${responses.length} preview submissions — excluded from student results.`
-      : `Out of ${audienceCount || '—'} students — ${responses.length} submitted feedback, ${notSubmitted.length} not submitted.`,
+    `Out of ${audienceCount || '—'} students — ${responses.length} submitted feedback, ${notSubmitted.length} not submitted.`,
   ]);
   s1.font = { bold: true, size: 10 };
   if (notSubmitted.length > 0) {
@@ -197,7 +173,8 @@ export async function exportReportPdf(
   feedback: Feedback,
   wb: Workbook,
   audienceCount: number,
-  notSubmitted: { id: string; name: string }[]
+  notSubmitted: { id: string; name: string }[],
+  details: ReportDetail[]
 ) {
   const { jsPDF } = await import('jspdf');
   const autoTableMod: any = await import('jspdf-autotable');
@@ -212,19 +189,10 @@ export async function exportReportPdf(
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
+  doc.setTextColor(REPORT_ACCENT);
   doc.text(feedback.feedbackTitle || 'Feedback Report', margin, margin);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(110);
-  const sub = [
-    feedback.trainerName ? `Trainer: ${feedback.trainerName}` : '',
-    `Generated: ${format(new Date(), 'dd MMM yyyy, h:mm a')}`,
-  ]
-    .filter(Boolean)
-    .join('   ·   ');
-  doc.text(sub, margin, margin + 16);
 
-  let y = margin + 36;
+  let y = drawReportDetails(doc, details, margin, margin + 20, doc.internal.pageSize.getWidth() - margin * 2) + 14;
   const section = (titleText: string) => {
     if (y > pageH - 140) {
       doc.addPage();
@@ -249,7 +217,7 @@ export async function exportReportPdf(
   autoTable(doc, {
     ...tableTheme,
     startY: y,
-    head: [['ID', 'Completion Time', 'Email', wb.isPreview ? 'Previewed by' : 'Trainee Name', 'Track / Batch', ...qHeaders, 'Feedback / Comments']],
+    head: [['ID', 'Completion Time', 'Email', 'Trainee Name', 'Track / Batch', ...qHeaders, 'Feedback / Comments']],
     body: masterRows.map((r) => [
       String(r.id),
       r.submittedAt ? format(new Date(r.submittedAt), 'dd MMM yyyy, h:mm a') : '—',
@@ -295,9 +263,7 @@ export async function exportReportPdf(
   doc.setFontSize(9);
   doc.setTextColor(0);
   doc.text(
-    wb.isPreview
-      ? `${responses.length} preview submissions — excluded from student results.`
-      : `Out of ${audienceCount || '—'} students — ${responses.length} submitted feedback, ${notSubmitted.length} not submitted.`,
+    `Out of ${audienceCount || '—'} students — ${responses.length} submitted feedback, ${notSubmitted.length} not submitted.`,
     margin,
     y
   );
@@ -379,11 +345,6 @@ export const ConsolidatedReportTable: React.FC<{
 
             {/* Submission summary + not-submitted list (Excel bottom block) */}
             <div className="border border-gray-100 dark:border-gray-800 rounded-md p-3">
-              {wb.isPreview ? (
-                <p className="text-xs font-semibold text-violet-700">
-                  {responses.length} preview submission{responses.length === 1 ? '' : 's'} · Excluded from student results
-                </p>
-              ) : (
               <p className="text-[11.5px] text-gray-700 dark:text-gray-300">
                 Out of <span className="font-semibold">{audienceCount || '—'}</span> student
                 {audienceCount === 1 ? '' : 's'} —{' '}
@@ -396,7 +357,6 @@ export const ConsolidatedReportTable: React.FC<{
                 </span>{' '}
                 not submitted.
               </p>
-              )}
               {notSubmitted.length > 0 && (
                 <div className="mt-2">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
@@ -445,11 +405,6 @@ export const GeneratedReportBody: React.FC<{
 
   return (
     <div className="space-y-4 max-w-7xl mx-auto">
-      {wb.isPreview && (
-        <div className="rounded-lg border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
-          <span className="font-semibold">Preview report</span> · {wb.responses.length} staff preview submission{wb.responses.length === 1 ? '' : 's'}. Student results are excluded.
-        </div>
-      )}
       {/* ── Parameter performance — chart half, captions half ──────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-md p-4">
@@ -561,12 +516,6 @@ export const GeneratedReportBody: React.FC<{
           <Layers className="h-3.5 w-3.5" /> Consolidated Report
         </h4>
         <ConsolidatedReportTable wb={wb} audienceCount={audienceCount} notSubmitted={notSubmitted} />
-        {wb.isPreview && (
-          <section className="mt-4 space-y-2">
-            <h3 className="text-sm font-semibold text-violet-800">Preview responses</h3>
-            <MasterDataTable wb={wb} />
-          </section>
-        )}
       </div>
     </div>
   );

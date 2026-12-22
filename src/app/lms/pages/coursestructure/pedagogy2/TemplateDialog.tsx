@@ -111,7 +111,7 @@ export default function TemplateDialog({
                             <p className="text-[11px] text-gray-500">Draw a blank grid, then fill each cell with its Add button.</p>
                         </div>
                     </div>
-                    <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-gray-500 hover:bg-gray-100"><X className="h-4 w-4" /></button>
+                    <button data-modal-close type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-gray-500 hover:bg-gray-100"><X className="h-4 w-4" /></button>
                 </div>
 
                 <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
@@ -182,7 +182,7 @@ export default function TemplateDialog({
                 </div>
 
                 <div className="flex items-center justify-end gap-2 border-t border-gray-200 bg-gray-50 px-4 py-3">
-                    <button type="button" onClick={onClose} className="h-8 rounded-md border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-100">Cancel</button>
+                    <button data-modal-dismiss type="button" onClick={onClose} className="h-8 rounded-md border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-100">Cancel</button>
                     <button
                         type="button"
                         onClick={() => onApply({ modules })}

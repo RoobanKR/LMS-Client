@@ -6,8 +6,9 @@
 // button offers (see useStudentFeedbackForms). The action opens the existing student attend route
 //   /lms/pages/courses/feedback?courseId=<id>
 // in a NEW TAB (matches how the course-list Feedback button already works)
-// so the list stays open behind the form. Once the student has already
-// submitted a response for a form, the action flips to a green "Submitted" chip.
+// so the list stays open behind the form. After a submission the action offers
+// another attempt while the form's Max Attempts allow one, then flips to a
+// green "Submitted" chip.
 //
 // The LISTING is a mirror of User Management (/lms/pages/usermanagement):
 // same slim heading, same compact search + Filter toolbar, same inline filter
@@ -153,26 +154,55 @@ function StudentFeedbackList() {
         window.open(url, "_blank", "noopener,noreferrer");
     };
 
-    // Submitted forms are a status, so students cannot open another attempt.
-    const renderActions = (r: FeedbackRow) =>
-        r.submitted ? (
+    // A submitted form can be answered again until its Max Attempts run out or
+    // it ends. After that the action is only a status.
+    const canAttemptAgain = (r: FeedbackRow) => {
+        const end = Date.parse(r.endISO);
+        return r.attemptsUsed < r.maxAttempts && (Number.isNaN(end) || end > Date.now());
+    };
+    const renderActions = (r: FeedbackRow) => {
+        const count = r.maxAttempts > 1 && (
+            <span className="tabular-nums opacity-80">{r.attemptsUsed}/{r.maxAttempts}</span>
+        );
+        if (!r.submitted) {
+            return (
+                <button
+                    type="button"
+                    onClick={() => openInNewTab(r.courseId, r.id)}
+                    title={r.maxAttempts > 1 ? `You can submit this feedback ${r.maxAttempts} times` : "Open the feedback form in a new tab"}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 whitespace-nowrap rounded-control bg-brand-strong text-xs font-semibold text-white shadow-sm hover:bg-brand-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                >
+                    Give feedback
+                    {count}
+                    <ExternalLink size={13} strokeWidth={2.2} />
+                </button>
+            );
+        }
+        if (canAttemptAgain(r)) {
+            return (
+                <button
+                    type="button"
+                    onClick={() => openInNewTab(r.courseId, r.id)}
+                    title={`Submitted ${r.attemptsUsed} of ${r.maxAttempts} times. A new attempt replaces your previous answers.`}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 whitespace-nowrap rounded-control border border-brand-500/40 bg-brand-wash text-xs font-semibold text-brand-strong hover:border-brand transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                >
+                    <RotateCcw size={13} strokeWidth={2.2} />
+                    Attempt again
+                    {count}
+                </button>
+            );
+        }
+        return (
             <span
-                className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-control border border-success-500/20 bg-success-50 text-xs font-semibold text-success-700"
+                title={r.maxAttempts > 1 ? `You used ${r.attemptsUsed} of ${r.maxAttempts} attempts` : undefined}
+                className="inline-flex items-center gap-1.5 h-7 px-2.5 whitespace-nowrap rounded-control border border-success-500/20 bg-success-50 text-xs font-semibold text-success-700"
             >
                 <CheckCircle2 size={13} strokeWidth={2.2} />
                 Submitted
+                {count}
             </span>
-        ) : (
-            <button
-                type="button"
-                onClick={() => openInNewTab(r.courseId, r.id)}
-                title="Open the feedback form in a new tab"
-                className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-control bg-brand-strong text-xs font-semibold text-white shadow-sm hover:bg-brand-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-            >
-                Give feedback
-                <ExternalLink size={13} strokeWidth={2.2} />
-            </button>
         );
+    };
 
     const feedbackEmptyState = isError ? (
         <EmptyState

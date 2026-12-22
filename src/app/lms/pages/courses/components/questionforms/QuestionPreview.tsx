@@ -1102,7 +1102,7 @@ const QuestionPreview: React.FC<QuestionPreviewProps> = ({
                 </button>
               </>
             )}
-            <button onClick={onClose} className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-all">
+            <button data-modal-close onClick={onClose} className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-all">
               <X size={15} />
             </button>
           </div>
@@ -1175,7 +1175,7 @@ const QuestionPreview: React.FC<QuestionPreviewProps> = ({
               <span>Use <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded text-[9px]">←</kbd> <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded text-[9px]">→</kbd> to navigate · <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded text-[9px]">Esc</kbd> to close</span>
             )}
           </div>
-          <button
+          <button data-modal-dismiss
             onClick={onClose}
             className="px-4 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 rounded-lg transition-all"
           >

@@ -1291,7 +1291,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
         <div style={{flexShrink:0,height:56,background:T.bg,borderBottom:`1px solid ${T.border}`,display:'flex',flexDirection:'column',zIndex:50}}>
           <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0 24px',gap:12}}>
             <div style={{display:'flex',alignItems:'center',gap:0,minWidth:0,flex:1}}>
-              <button onClick={onClose} className="mock-btn-prev" style={{display:'flex',alignItems:'center',gap:6,padding:'6px 12px',borderRadius:8,border:`1.5px solid ${T.border}`,background:'transparent',color:T.textSub,fontSize:12,fontWeight:600,cursor:'pointer',fontFamily:MCQ_FONT,transition:'all 0.13s',flexShrink:0,marginRight:14}}>
+              <button data-modal-dismiss onClick={onClose} className="mock-btn-prev" style={{display:'flex',alignItems:'center',gap:6,padding:'6px 12px',borderRadius:8,border:`1.5px solid ${T.border}`,background:'transparent',color:T.textSub,fontSize:12,fontWeight:600,cursor:'pointer',fontFamily:MCQ_FONT,transition:'all 0.13s',flexShrink:0,marginRight:14}}>
                 <ArrowLeft size={13}/> Back
               </button>
               <div style={{display:'flex',alignItems:'center',gap:7,flexShrink:0,marginRight:14}}>
@@ -1758,7 +1758,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
               style={{ fontFamily: FONT, fontSize: 11, fontWeight: 600, border: `1px solid ${T2.border}`, borderRadius: 6, padding: '4px 8px', background: T2.bg, color: T2.textMain, cursor: 'pointer', outline: 'none' }}>
               {availableLanguages.map(l => <option key={l} value={l.toLowerCase()}>{skillLabel(l)}</option>)}
             </select>
-            <button onClick={onClose} title="Close"
+            <button data-modal-close onClick={onClose} title="Close"
               style={{ width: 28, height: 28, borderRadius: 6, border: `1px solid ${T2.border}`, background: '#f8f8f8', color: T2.textSub, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <X size={13}/>
             </button>
@@ -2114,7 +2114,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
               style={{ width: 440, maxWidth: '90vw', background: T2.bg, borderRadius: 10, boxShadow: '0 20px 50px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
               <div style={{ padding: '14px 18px', borderBottom: `1px solid ${T2.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: 14, fontWeight: 700, color: T2.textMain }}>Exercise Information</span>
-                <button onClick={() => setShowProgInfoModal(false)}
+                <button data-modal-close onClick={() => setShowProgInfoModal(false)}
                   style={{ width: 26, height: 26, borderRadius: 5, border: 'none', background: T2.pageBg, color: T2.textSub, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <X size={13}/>
                 </button>
@@ -2137,7 +2137,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
               style={{ width: 440, maxWidth: '90vw', background: T2.bg, borderRadius: 10, boxShadow: '0 20px 50px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
               <div style={{ padding: '14px 18px', borderBottom: `1px solid ${T2.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: 14, fontWeight: 700, color: T2.textMain }}>Score Overview</span>
-                <button onClick={() => setShowProgScoreModal(false)}
+                <button data-modal-close onClick={() => setShowProgScoreModal(false)}
                   style={{ width: 26, height: 26, borderRadius: 5, border: 'none', background: T2.pageBg, color: T2.textSub, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <X size={13}/>
                 </button>
@@ -2187,7 +2187,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {langSelector}
           <span className="hidden sm:inline" style={{ padding: '4px 10px', borderRadius: 99, background: '#eef2ff', color: '#4338ca', fontSize: 11, fontWeight: 600 }}>{typeLabel}</span>
-          <button onClick={onClose} title="Close"
+          <button data-modal-close onClick={onClose} title="Close"
             style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid #e5e7eb', background: '#f8f8f8', color: '#6b7280', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <X size={13}/>
           </button>
@@ -2983,7 +2983,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
               {availableLanguages.map(l => <option key={l} value={l.toLowerCase()}>{skillLabel(l)}</option>)}
             </select>
           )}
-          <button onClick={onClose}
+          <button data-modal-close onClick={onClose}
             style={{
               width: 28, height: 28, borderRadius: 6, border: '1px solid #e5e5e5',
               background: '#f8f8f8', color: '#666', cursor: 'pointer',
@@ -4387,7 +4387,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                     Choose how to add MCQ questions
                   </p>
                 </div>
-                <button
+                <button data-modal-close
                   onClick={closeOpts}
                   style={{
                     cursor: "pointer",
@@ -4459,7 +4459,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
 
             {/* Cancel */}
             <div className="px-4 pb-4">
-              <button
+              <button data-modal-dismiss
                 onClick={closeOpts}
                 className="w-full py-2.5 rounded-xl text-[12px] font-medium transition-all"
                 style={{
@@ -5250,7 +5250,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                   </div>
                   <h3 className="text-base font-bold" style={{ color: '#1a1a2e' }}>Rejection message</h3>
                 </div>
-                <button onClick={() => setRejectionViewer(null)} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+                <button data-modal-close onClick={() => setRejectionViewer(null)} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
                   <X size={16} style={{ color: '#8b8b9e' }} />
                 </button>
               </div>
@@ -5269,7 +5269,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                 </p>
               </div>
               <div className="flex items-center justify-end gap-3 p-4" style={{ borderTop: '1px solid #e4e4ed', background: '#fafafa' }}>
-                <button
+                <button data-modal-dismiss
                   onClick={() => setRejectionViewer(null)}
                   className="px-4 py-2 rounded-lg text-sm font-semibold transition-all"
                   style={{ color: '#6b6b7e', background: '#fff', border: '1px solid #e4e4ed' }}

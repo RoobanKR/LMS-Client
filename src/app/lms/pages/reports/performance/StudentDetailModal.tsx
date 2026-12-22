@@ -130,7 +130,7 @@ export function StudentDetailModal({
                         <HeaderStat label="Overall Score" value={student.overallPct} />
                         <HeaderStat label="Progress" value={student.progressPct} />
                     </div>
-                    <button
+                    <button data-modal-close
                         type="button"
                         onClick={onClose}
                         aria-label="Close"

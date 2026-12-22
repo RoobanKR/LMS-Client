@@ -419,7 +419,7 @@ const QuizQuestions: React.FC = () => {
                   <Save size={16} />
                   Save
                 </button>
-                <button
+                <button data-modal-close
                   onClick={() => setShowModal(false)}
                   className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
                 >

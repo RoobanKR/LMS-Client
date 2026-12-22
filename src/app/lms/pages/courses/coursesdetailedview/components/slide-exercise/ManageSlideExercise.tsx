@@ -171,7 +171,7 @@ export default function ManageSlideExercise({
               <div style={{ fontSize: 15, fontWeight: 700, color: "#17181b" }}>{questions.length ? "Manage Exercise" : "Add Exercise"} · {place}</div>
               <div style={{ fontSize: 12, color: "#6b6f76" }}>Students get it in a small window {placeWhere(word, position)}: they write code and press Run. No submit, no marks — only who attended is counted.</div>
             </div>
-            <button type="button" onClick={onClose} disabled={saving} aria-label="Close"
+            <button data-modal-close type="button" onClick={onClose} disabled={saving} aria-label="Close"
               style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "#f5f5f4", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <X size={16} />
             </button>

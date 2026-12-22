@@ -64,7 +64,7 @@ export default function BroadcastMessageModal({ open, onClose, onSend }: Props) 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <h2 className="text-[15px] font-bold text-gray-900">Send Message to All Students</h2>
-          <button
+          <button data-modal-close
             type="button"
             onClick={() => !sending && onClose()}
             className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
@@ -105,7 +105,7 @@ export default function BroadcastMessageModal({ open, onClose, onSend }: Props) 
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-2.5 px-5 py-4 border-t border-gray-100">
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={() => !sending && onClose()}
             className="px-4 py-2 rounded-lg text-[13px] font-semibold text-gray-600 border border-gray-200 hover:bg-gray-50 transition-colors"

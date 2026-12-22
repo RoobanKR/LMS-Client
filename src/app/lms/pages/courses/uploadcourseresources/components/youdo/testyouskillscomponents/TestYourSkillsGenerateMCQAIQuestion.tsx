@@ -1215,7 +1215,7 @@ useEffect(() => {
                   style={{ padding: 8, borderRadius: 8, border: 'none', cursor: 'pointer', transition: 'all 0.15s', background: showRightSidebar ? 'var(--lms-orange-50)' : 'none', color: showRightSidebar ? 'var(--lms-orange)' : 'var(--lms-text-muted)' }}>
                   <SlidersHorizontal size={14} />
                 </button>
-                <button onClick={handleCloseWithConfirm} disabled={loading}
+                <button data-modal-close="own" onClick={handleCloseWithConfirm} disabled={loading}
                   style={{ padding: 8, borderRadius: 8, border: 'none', background: 'none', cursor: loading ? 'not-allowed' : 'pointer', color: 'var(--lms-text-muted)', opacity: loading ? 0.5 : 1 }}>
                   <X size={15} />
                 </button>

@@ -1165,7 +1165,7 @@ export default function MappingList({
                                         Each selected client renders on its own page (client name · service · service model · year · courses).
                                     </p>
                                 </div>
-                                <button
+                                <button data-modal-close
                                     type="button"
                                     onClick={closePicker}
                                     disabled={pickerBusy}
@@ -1241,7 +1241,7 @@ export default function MappingList({
                             </ul>
 
                             <footer className="flex items-center justify-end gap-2 border-t border-hairline px-5 py-3">
-                                <button
+                                <button data-modal-dismiss
                                     type="button"
                                     onClick={closePicker}
                                     disabled={pickerBusy}

@@ -71,6 +71,7 @@ const STYLE_OPTIONS: { style: RatingStyle; label: string }[] = [
   { style: 'number', label: 'Number (1, 2, 3…)' },
   { style: 'star', label: 'Star (★ ★ ★ ★ ★)' },
   { style: 'emoji', label: 'Emoji (😞 😐 🙂 😀 🤩)' },
+  { style: 'slider', label: 'Slider (drag to rate)' },
 ];
 
 const styleLabel = (s: RatingStyle) =>
@@ -184,7 +185,7 @@ const QuestionModal: React.FC<QuestionModalProps> = ({
               {question.questionText}
             </h2>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             aria-label="Close"
             className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-800 transition-colors"
@@ -296,7 +297,7 @@ const QuestionModal: React.FC<QuestionModalProps> = ({
 
         {/* Footer */}
         <div className="flex-shrink-0 flex items-center justify-end gap-2 px-5 py-3 border-t border-gray-200 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-900/40">
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={onClose}
             className="h-8 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-md transition-colors"
@@ -370,7 +371,7 @@ function ManageQuestionsContent() {
       ? [scale.ratingStyle || 'number']
       : scale.allowedRatingStyles?.length
       ? scale.allowedRatingStyles
-      : ['number', 'star', 'emoji'];
+      : ['number', 'star', 'emoji', 'slider'];
 
   // Index of the question being edited in the modal, or null.
   const [editIndex, setEditIndex] = useState<number | null>(null);
@@ -870,7 +871,7 @@ function ManageQuestionsContent() {
                   </span>
                 </p>
               </div>
-              <button
+              <button data-modal-close
                 type="button"
                 onClick={() => setDrafts([])}
                 aria-label="Close"
@@ -1016,7 +1017,7 @@ function ManageQuestionsContent() {
 
             {/* Footer */}
             <div className="flex-shrink-0 flex items-center justify-end gap-2 px-5 py-3 border-t border-gray-200 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-900/40">
-              <button
+              <button data-modal-dismiss
                 type="button"
                 onClick={() => setDrafts([])}
                 className="h-8 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-md transition-colors"

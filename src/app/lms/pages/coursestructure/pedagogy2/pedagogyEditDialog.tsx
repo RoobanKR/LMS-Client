@@ -2246,7 +2246,7 @@ export function renderMainEditDialog(deps: PedagogyDialogsDeps) {
                                     {/* Action buttons - span all columns */}
                                     <div className="absolute bottom-0 right-0 left-0 bg-white border-t border-slate-100 px-6 py-3 rounded-b-xl">
                                         <div className="flex justify-end gap-2">
-                                            <Button
+                                            <Button data-modal-dismiss
                                                 type="button"
                                                 variant="outline"
                                                 size="sm"

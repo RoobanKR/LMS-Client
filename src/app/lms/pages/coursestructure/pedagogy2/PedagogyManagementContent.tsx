@@ -540,7 +540,7 @@ function PedagogyScreen(
                                 <Copy className="w-5 h-5" />
                                 <h2 className="text-lg font-semibold">Duplicate Course</h2>
                             </div>
-                            <button
+                            <button data-modal-close
                                 onClick={handleClosePopup}
                                 className="p-2 cursor-pointer hover:bg-red-600/80 bg-red-500 rounded-lg transition"
                             >
@@ -862,7 +862,7 @@ function PedagogyScreen(
                                 Duplicating to: <span className="font-medium">{selectedCourse?.courseName}</span>
                             </div>
                             <div className="flex gap-3">
-                                <motion.button
+                                <motion.button data-modal-dismiss
                                     whileHover={{ scale: 1.02 }}
                                     whileTap={{ scale: 0.98 }}
                                     onClick={handleClosePopup}
@@ -1072,7 +1072,7 @@ function PedagogyScreen(
                                     {selectedCourse?.courseName} - Complete hierarchy view
                                 </p>
                             </div>
-                            <button
+                            <button data-modal-close
                                 onClick={() => setShowMainFullPreviewDialog(false)}
                                 className="p-2 bg-red-500 hover:bg-red-600 rounded-md cursor-pointer transition-colors"
                                 title="Close preview"
@@ -1127,7 +1127,7 @@ function PedagogyScreen(
                                 Showing all hierarchy levels for {selectedCourse?.courseName}
                             </div>
                             <div className="flex gap-2">
-                                <button
+                                <button data-modal-dismiss
                                     onClick={() => setShowMainFullPreviewDialog(false)}
                                     className="px-4 py-2 cursor-pointer text-sm bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors"
                                 >

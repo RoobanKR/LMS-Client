@@ -98,7 +98,8 @@ export function Drawer({
                     <button
                       type="button"
                       aria-label="Close"
-                      className="-mr-1 -mt-0.5 shrink-0 rounded-control p-1.5 text-subtle transition-colors hover:bg-ink-50 hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/15"
+                      data-modal-close
+                      className="shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40"
                     >
                       <X className="size-4.5" />
                     </button>

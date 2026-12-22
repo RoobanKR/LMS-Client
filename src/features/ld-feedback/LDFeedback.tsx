@@ -93,6 +93,7 @@ export function LDFeedback({ forms, loading, error, onRetry, scope, header }: {
                     open
                     onClose={() => setExportDoc(null)}
                     feedback={exportDoc}
+                    courseName={rows?.find((r) => r.id === String(exportDoc._id))?.course}
                 />
             )}
         </div>

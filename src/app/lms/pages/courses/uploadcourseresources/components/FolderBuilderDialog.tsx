@@ -155,7 +155,7 @@ export default function FolderBuilderDialog({
       foot={
         <>
           {added > 0 && <span className="rw-note"><i className="rw-dot" /> {workText(totals)} not saved yet</span>}
-          <button type="button" className="rw-btn" onClick={onClose} disabled={saving}>{added ? "Cancel" : "Close"}</button>
+          <button data-modal-dismiss type="button" className="rw-btn" onClick={onClose} disabled={saving}>{added ? "Cancel" : "Close"}</button>
           <button type="button" className="rw-btn rw-primary" onClick={onCreate} disabled={!added || saving}>Save</button>
         </>
       }

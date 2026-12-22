@@ -626,7 +626,7 @@ export default function CategoryManagementPage() {
         size="md"
         footer={
           <>
-            <Button type="button" variant="outline" onClick={closeAddModal}>
+            <Button data-modal-dismiss type="button" variant="outline" onClick={closeAddModal}>
               Cancel
             </Button>
             <Button type="submit" form="category-form" disabled={savePending}>
@@ -715,7 +715,7 @@ export default function CategoryManagementPage() {
         size="sm"
         hideClose
         footer={
-          <Button onClick={() => setShowSuccessModal(false)}>Close</Button>
+          <Button data-modal-dismiss onClick={() => setShowSuccessModal(false)}>Close</Button>
         }
       >
         <div className="flex flex-col items-center px-1 py-2 text-center">

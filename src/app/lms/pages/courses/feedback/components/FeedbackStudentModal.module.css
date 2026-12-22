@@ -1,10 +1,55 @@
 .ratingRipple {
   position: absolute;
   inset: -4px;
-  border: 2px solid #a78bfa;
+  border: 2px solid var(--rate);
   border-radius: inherit;
   pointer-events: none;
   animation: rating-ripple 420ms ease-out both;
+}
+
+.key {
+  /* A raised key: a solid lower edge that disappears as the key is pressed. */
+  --edge: #cbd5e1;
+  --halo: 0 0 0 0 transparent;
+  background-image: linear-gradient(rgb(255 255 255 / 0.4), transparent 55%);
+  box-shadow: 0 6px 0 var(--edge), var(--halo), 0 10px 14px rgb(15 23 42 / 0.14);
+  perspective: 300px;
+  transition: transform 130ms ease-out, box-shadow 130ms ease-out, background-color 200ms ease-out,
+    border-color 200ms ease-out;
+}
+
+.key[data-state='soft'] {
+  --edge: var(--rate);
+}
+
+.key[data-state='solid'] {
+  --edge: color-mix(in srgb, var(--rate) 65%, black);
+  background-image: linear-gradient(rgb(255 255 255 / 0.22), transparent 55%);
+}
+
+/* The chosen key stays partly down. */
+.key[data-active='true'] {
+  --halo: 0 3px 0 4px var(--rate-ring);
+  transform: translateY(3px);
+  box-shadow: 0 3px 0 var(--edge), var(--halo), 0 5px 8px rgb(15 23 42 / 0.14);
+}
+
+@media (hover: hover) {
+  .option:hover .key[data-active='false'] {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 0 var(--edge), 0 14px 18px rgb(15 23 42 / 0.16);
+  }
+}
+
+.option:active .key[data-active] {
+  transform: translateY(6px);
+  box-shadow: 0 0 0 var(--edge), var(--halo), 0 1px 2px rgb(15 23 42 / 0.2);
+  transition-duration: 50ms;
+}
+
+.spin {
+  display: block;
+  animation: key-spin 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
 }
 
 .selectionFeedback {
@@ -13,6 +58,240 @@
 
 .questionEnter {
   animation: feedback-enter 220ms ease-out both;
+}
+
+.slider {
+  --edge: color-mix(in srgb, var(--rate) 65%, black);
+  --shine: radial-gradient(circle at 34% 28%, rgb(255 255 255 / 0.7), transparent 48%);
+  --thumb: 34px;
+  /* Inset so the thumb's centre lands on the middle of each number's column. */
+  --inset: max(0px, calc(50% / var(--count) - var(--thumb) / 2));
+  display: block;
+  width: calc(100% - 2 * var(--inset));
+  height: 44px;
+  margin: 0 var(--inset);
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.slider:focus {
+  outline: none;
+}
+
+/* The fill stops at the thumb's centre, which travels from half a thumb in. */
+.slider::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(var(--rate), var(--rate)) left / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--slider-ratio, 0)) 100% no-repeat #e2e8f0;
+  box-shadow: inset 0 2px 3px rgb(15 23 42 / 0.25);
+}
+
+.slider[data-answered='false']::-webkit-slider-runnable-track {
+  background: #e2e8f0;
+}
+
+.slider::-moz-range-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.slider[data-answered='true']::-moz-range-progress {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--rate);
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: -12px;
+  border: 3px solid var(--rate);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 4px 0 var(--edge), 0 7px 10px rgb(15 23 42 / 0.25);
+  transition: transform 130ms ease-out, box-shadow 130ms ease-out;
+}
+
+.slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 3px solid var(--rate);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 4px 0 var(--edge), 0 7px 10px rgb(15 23 42 / 0.25);
+  transition: transform 130ms ease-out, box-shadow 130ms ease-out;
+}
+
+.slider[data-answered='true']::-webkit-slider-thumb {
+  background: var(--shine), var(--rate);
+}
+
+.slider:active::-webkit-slider-thumb {
+  transform: translateY(3px) scale(1.1);
+  box-shadow: 0 1px 0 var(--edge), 0 0 0 7px var(--rate-ring, #e2e8f0);
+}
+
+.slider:active::-moz-range-thumb {
+  transform: translateY(3px) scale(1.1);
+  box-shadow: 0 1px 0 var(--edge), 0 0 0 7px var(--rate-ring, #e2e8f0);
+}
+
+.slider[data-answered='true']::-moz-range-thumb {
+  background: var(--shine), var(--rate);
+}
+
+.slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid #7c3aed;
+  outline-offset: 4px;
+}
+
+.slider:focus-visible::-moz-range-thumb {
+  outline: 2px solid #7c3aed;
+  outline-offset: 4px;
+}
+
+.sliderBlock {
+  /* Neutral until a rating is chosen; then the rating's own colour. */
+  --rate: #64748b;
+  max-width: 42rem;
+  margin-top: 1.25rem;
+}
+
+.sliderBlock[data-many='true'] {
+  max-width: none;
+}
+
+.sliderScale {
+  display: grid;
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+}
+
+.sliderTick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 4px 2px;
+  border-radius: 8px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.sliderTick:active {
+  transform: translateY(3px);
+}
+
+.sliderTick:hover {
+  background: #f5f3ff;
+}
+
+.sliderNumber {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sliderTickActive,
+.sliderTickActive .optionLabel {
+  color: var(--rate);
+  font-weight: 700;
+}
+
+.sliderLegend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin-top: 8px;
+  color: #334155;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.sliderBlock[data-many='true'] .sliderLabel {
+  display: none;
+}
+
+/* One column per rating, five to a row until there is room for them all. */
+.options {
+  display: grid;
+  grid-template-columns: repeat(var(--row), minmax(0, 7.5rem));
+  gap: 12px 4px;
+  margin-top: 1.25rem;
+}
+
+.option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+}
+
+.option:focus-visible {
+  outline: none;
+}
+
+.optionLabel {
+  max-width: 100%;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.optionLabelActive {
+  color: var(--rate);
+  font-weight: 700;
+}
+
+/* Keeps "Excellent" on one line on the narrowest phones. */
+@media (max-width: 359px) {
+  .optionLabel {
+    font-size: 10px;
+  }
+
+  .sliderTick {
+    padding-inline: 0;
+  }
+}
+
+@media (min-width: 640px) {
+  .optionLabel {
+    font-size: 15px;
+  }
+}
+
+@media (min-width: 900px) {
+  .options {
+    grid-template-columns: repeat(var(--count), minmax(0, 7.5rem));
+  }
+
+  .sliderBlock[data-many='true'] .sliderLabel {
+    display: block;
+    font-size: 13px;
+  }
+
+  .sliderLegend {
+    display: none;
+  }
+}
+
+@keyframes key-spin {
+  from {
+    transform: rotateY(-180deg) scale(0.7);
+  }
+  to {
+    transform: none;
+  }
 }
 
 @keyframes rating-ripple {
@@ -42,6 +321,11 @@
     display: none;
   }
 
+  .key {
+    transition: none;
+  }
+
+  .spin,
   .selectionFeedback,
   .questionEnter {
     animation: none;

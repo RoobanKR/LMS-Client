@@ -759,7 +759,7 @@ const ProgrammingWorkspace: React.FC<ProgrammingWorkspaceProps> = ({
               <Save className="h-4 w-4" /> Save as Draft
             </button>
           )}
-          <button
+          <button data-modal-close="own"
             type="button"
             onClick={requestClose}
             title="Close"
@@ -1512,7 +1512,7 @@ const ModalShell: React.FC<{
           <h3 className="text-base font-bold text-gray-900 dark:text-gray-100">{title}</h3>
           {hint && <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{hint}</p>}
         </div>
-        <button
+        <button data-modal-close
           type="button"
           onClick={onClose}
           className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
@@ -1667,7 +1667,7 @@ const PreviewModal: React.FC<{
       hint={`${category} · ${f.label} · ${draft.difficulty}`}
       onClose={onClose}
       footer={
-        <button
+        <button data-modal-dismiss
           type="button"
           onClick={onClose}
           className="rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white hover:bg-violet-700"

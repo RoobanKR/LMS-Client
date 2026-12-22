@@ -629,7 +629,7 @@ Constraints: ${generatedContent.constraints?.join(', ')}
                             </p>
                         </div>
                     </div>
-                    <Button
+                    <Button data-modal-close
                         variant="ghost"
                         size="icon"
                         onClick={onClose}
@@ -753,7 +753,7 @@ Constraints: ${generatedContent.constraints?.join(', ')}
                             </div>
 
                             <div className="flex flex-wrap gap-2 items-center justify-between pt-4 border-t border-slate-100">
-                                <Button
+                                <Button data-modal-dismiss
                                     variant="outline"
                                     onClick={onClose}
                                     disabled={loading}
@@ -892,7 +892,7 @@ Constraints: ${generatedContent.constraints?.join(', ')}
                                             </Button>
                                         </div>
                                         <div className="flex flex-wrap items-center gap-3">
-                                            <Button
+                                            <Button data-modal-dismiss
                                                 variant="outline"
                                                 onClick={onClose}
                                                 className="text-slate-600 hover:text-slate-900"

@@ -144,7 +144,7 @@ export function VideoSummarizer({ isOpen, onClose, videoTitle, videoUrl, videoDu
               <p className="text-sm text-gray-500 truncate max-w-md">{videoTitle}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
+          <button data-modal-close onClick={onClose} className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>

@@ -125,7 +125,7 @@ export default function AddUrlDialog({ place, onAdd, onClose }: {
       over={notice}
       foot={
         <>
-          <button type="button" className="rw-btn" disabled={saving} onClick={close}>Cancel</button>
+          <button data-modal-dismiss type="button" className="rw-btn" disabled={saving} onClick={close}>Cancel</button>
           <button type="submit" className="rw-btn rw-primary" disabled={saving || !url.trim()}>{saving ? <><Spinner /> Adding…</> : "Add URL"}</button>
         </>
       }

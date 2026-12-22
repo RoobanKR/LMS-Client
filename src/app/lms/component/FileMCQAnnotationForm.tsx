@@ -194,7 +194,7 @@ const ImageUploadModal: React.FC<{ onUpload: (url: string) => void; onClose: () 
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4 overflow-hidden" style={{ border: "1px solid var(--lms-border)" }}>
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-sm font-bold" style={{ color: "var(--lms-text-main)", fontFamily: "var(--lms-font)" }}>Insert Image</span>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: "var(--lms-text-muted)" }} />
           </button>
         </div>
@@ -467,7 +467,7 @@ export default function FileMCQAnnotationForm({
             </div>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0 ml-3">
-            <button onClick={onClose}
+            <button data-modal-close onClick={onClose}
               className="p-2 rounded-lg transition-colors cursor-pointer bg-red-100 hover:bg-red-200"
               style={{ color: "var(--lms-text-muted)" }}>
               <X className="h-4 w-4 text-red-600" />
@@ -884,7 +884,7 @@ export default function FileMCQAnnotationForm({
             {/* Close button (bottom of right panel) */}
             <div className="flex-shrink-0 px-3 py-2.5 flex items-center gap-2"
               style={{ borderTop: "1.5px solid var(--lms-border)", background: "var(--lms-bg-white)" }}>
-              <button type="button" onClick={onClose}
+              <button data-modal-dismiss type="button" onClick={onClose}
                 className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
                 style={{ background: "var(--lms-bg-surface2)", color: "var(--lms-text-sec)", border: "1.5px solid var(--lms-border)", fontFamily: "var(--lms-font)", height: 36 }}>
                 <X className="h-3.5 w-3.5" />Close

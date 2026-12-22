@@ -119,7 +119,7 @@ export function BulkDeleteModal({
       title={`Delete ${count} user${count > 1 ? 's' : ''}?`}
       footer={
         <>
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={onClose}
             disabled={busy}

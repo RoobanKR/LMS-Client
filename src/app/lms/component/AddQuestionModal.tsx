@@ -469,7 +469,7 @@ const TestCaseModal: React.FC<{
           <h3 className="font-semibold text-gray-900 text-sm">
             {testCase ? 'Edit Test Case' : 'Add Test Case'}
           </h3>
-          <button
+          <button data-modal-close
             onClick={onClose}
             className="p-1 text-gray-500 hover:text-gray-700 transition-colors duration-150"
           >
@@ -533,7 +533,7 @@ const TestCaseModal: React.FC<{
             </label>
             
             <div className="flex gap-2">
-              <button
+              <button data-modal-dismiss
                 type="button"
                 onClick={onClose}
                 className="px-4 py-2 text-sm text-gray-700 hover:text-gray-900 transition-colors duration-150"
@@ -1017,7 +1017,7 @@ const AddQuestionModal: React.FC<AddQuestionModalProps> = ({
                 <Save size={12} />
                 Save
               </button>
-              <button
+              <button data-modal-close
                 onClick={onClose}
                 className="p-1.5 text-gray-900 opacity-70 hover:opacity-100 hover:bg-white rounded transition-colors"
               >

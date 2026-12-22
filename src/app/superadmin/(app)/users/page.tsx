@@ -364,7 +364,7 @@ function UsersPageInner() {
             </div>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={closeAdd}>Cancel</Button>
+              <Button data-modal-dismiss type="button" variant="outline" onClick={closeAdd}>Cancel</Button>
               <Button type="submit" disabled={createMutation.isPending}>
                 {createMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
                 Create User
@@ -408,7 +408,7 @@ function UsersPageInner() {
               </FieldSelect>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEditUser(null)}>Cancel</Button>
+              <Button data-modal-dismiss type="button" variant="outline" onClick={() => setEditUser(null)}>Cancel</Button>
               <Button type="submit" disabled={updateMutation.isPending}>
                 {updateMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
                 Save Changes

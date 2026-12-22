@@ -5802,7 +5802,7 @@ const renderNotifications = useCallback(() => (
           <div className="bg-white rounded-xl w-full max-w-md overflow-hidden" style={{ boxShadow: '0 24px 48px rgba(0,0,0,0.25)', fontFamily: FONT }}>
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: D.border }}>
               <span className="text-[13px] font-bold" style={{ color: D.textMain }}>What do you want to do with these questions?</span>
-              <button type="button" onClick={() => setSaveDecisionOpen(false)} className="p-1 rounded hover:bg-gray-100">
+              <button data-modal-close type="button" onClick={() => setSaveDecisionOpen(false)} className="p-1 rounded hover:bg-gray-100">
                 <X size={14} style={{ color: D.textMuted }} />
               </button>
             </div>
@@ -5837,7 +5837,7 @@ const renderNotifications = useCallback(() => (
               </label>
             </div>
             <div className="flex items-center justify-end gap-2 px-4 py-3 border-t" style={{ borderColor: D.border }}>
-              <button type="button" onClick={() => setSaveDecisionOpen(false)}
+              <button data-modal-dismiss type="button" onClick={() => setSaveDecisionOpen(false)}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-semibold"
                 style={{ background: 'transparent', color: D.textMuted, border: `1px solid ${D.border}` }}>Cancel</button>
               <button type="button" onClick={() => {

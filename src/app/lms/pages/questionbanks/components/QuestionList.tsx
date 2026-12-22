@@ -244,7 +244,7 @@ const QuestionList: React.FC<QuestionListProps> = ({
         exit={{ scale: 0.9 }}
         className="relative max-w-4xl max-h-[90vh]"
       >
-        <button
+        <button data-modal-close
           onClick={onClose}
           className="absolute -top-10 right-0 text-white hover:text-gray-300 p-2"
         >

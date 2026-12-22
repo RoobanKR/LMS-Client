@@ -502,7 +502,7 @@ function DetailsPopover({ details }: { details: AssessmentDetails }) {
                 Configuration and grading information
               </div>
             </div>
-            <button
+            <button data-modal-close
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Close details"

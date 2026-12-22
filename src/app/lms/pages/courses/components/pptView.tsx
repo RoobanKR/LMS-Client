@@ -76,7 +76,7 @@ function GeneratedLinkPopup({
               </p>
             </div> */}
           </div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#475569", padding: 4 }}>
+          <button data-modal-close onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#475569", padding: 4 }}>
             <X size={18} />
           </button>
         </div>
@@ -248,7 +248,7 @@ function ImageToolbar({ alignment, sizePercent, onAlignmentChange, onSizeChange,
       </div>
       <div className="flex items-center gap-0.5 px-2 py-2">
         <button onClick={onRemove} className="p-1.5 hover:bg-red-50 rounded-lg text-slate-400 hover:text-red-500 transition-colors"><Trash2 className="h-3.5 w-3.5" /></button>
-        <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 transition-colors"><X className="h-3.5 w-3.5" /></button>
+        <button data-modal-close onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 transition-colors"><X className="h-3.5 w-3.5" /></button>
       </div>
     </div>
   )
@@ -503,7 +503,7 @@ function MCQQuestionForm({
             <button onClick={() => setShowSettings(s => !s)} className="p-2 hover:bg-slate-100 rounded-lg transition-colors"><SlidersHorizontal className="h-4 w-4 text-slate-500" /></button>
             <SettingsMenu isOpen={showSettings} onClose={() => setShowSettings(false)} onCollapseAll={collapseAll} onExpandAll={expandAll} />
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-lg transition-colors"><X className="h-4 w-4 text-slate-400" /></button>
+          <button data-modal-close onClick={onClose} className="p-2 hover:bg-slate-100 rounded-lg transition-colors"><X className="h-4 w-4 text-slate-400" /></button>
         </div>
       </div>
 
@@ -624,7 +624,7 @@ function MCQQuestionForm({
           {isLinkMode && <span className="ml-1 text-amber-600 font-semibold">· will generate shareable link</span>}
         </span>
         <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
-          <button onClick={onClose} className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition-all">Cancel</button>
+          <button data-modal-dismiss onClick={onClose} className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition-all">Cancel</button>
           <button onClick={handleSave} disabled={isSaving} className={`px-5 py-2 rounded-lg text-xs font-bold text-white flex items-center gap-1.5 disabled:opacity-50 shadow-sm transition-all ${isLinkMode ? "bg-amber-500 hover:bg-amber-600" : "bg-emerald-600 hover:bg-emerald-700"}`}>
             {isSaving ? <><Loader className="h-3.5 w-3.5 animate-spin" />Saving…</> : isLinkMode ? <><Share2 className="h-3.5 w-3.5" />Save & Generate Link</> : <><Save className="h-3.5 w-3.5" />Save Questions</>}
           </button>
@@ -1225,7 +1225,7 @@ export default function PPTViewer({
       )}
 
       {/* Close button - RIGHT CORNER of breadcrumb */}
-      <button
+      <button data-modal-dismiss
         onClick={onClose}
         style={{ 
           display: "flex",

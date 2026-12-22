@@ -4,13 +4,13 @@ export type QuestionType = 'text' | 'rating';
 // Visual style of a rating answer — chosen by the admin per question,
 // rendered identically by the student-facing modal so what's picked here is
 // what students see. Stored value is still 1..maxRating regardless of style.
-export type RatingStyle = 'number' | 'star' | 'emoji';
+export type RatingStyle = 'number' | 'star' | 'emoji' | 'slider';
 
 export interface RatingConfig {
   minRating: number;
   maxRating: number;
   ratingLabels?: string[];
-  // Form-level rating type — number / star / emoji. Rating questions default
+  // Form-level rating type — number / star / emoji / slider. Rating questions default
   // to this style.
   ratingStyle?: RatingStyle;
   // 'single': every rating question uses ratingStyle. 'custom': each question
@@ -38,22 +38,6 @@ export interface FeedbackTrainer {
   trainerEmail?: string;
 }
 
-export interface FeedbackPreviewResponse {
-  _id: string;
-  studentId: string;
-  studentName: string;
-  studentEmail: string;
-  answers: { questionText: string; questionType: QuestionType; answer: string | number; reason?: string }[];
-  overallReason?: string;
-  overallRating?: number;
-  submittedAt: string;
-}
-
-export interface FeedbackPreviewGroup {
-  feedbackId: string;
-  responses: FeedbackPreviewResponse[];
-}
-
 export interface Feedback {
   _id: string;
   courseId: string;
@@ -77,8 +61,6 @@ export interface Feedback {
   // Form-level rating scale set at creation; rating questions inherit it.
   ratingScale?: RatingConfig;
   studentResponses: any[];
-  /** Only set on a report view built from staff preview responses. */
-  reportSource?: 'preview';
   statistics: {
     totalStudents: number;
     averageRating: number;

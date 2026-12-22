@@ -1007,7 +1007,7 @@ const DeleteDialog: React.FC<{ isOpen: boolean; title: string; onConfirm: () => 
         Are you sure you want to delete <strong>"{title || 'Untitled question'}"</strong>? This cannot be undone.
       </p>
       <div className="flex gap-2">
-        <button onClick={onCancel} disabled={isDeleting} className="flex-1 lms-btn lms-btn-slate justify-center">Cancel</button>
+        <button data-modal-dismiss onClick={onCancel} disabled={isDeleting} className="flex-1 lms-btn lms-btn-slate justify-center">Cancel</button>
         <button onClick={onConfirm} disabled={isDeleting}
           className="flex-1 lms-btn justify-center"
           style={{ background: 'var(--lms-danger)', color: '#fff', borderColor: 'transparent' }}>
@@ -1133,7 +1133,7 @@ const DifficultyPickerModal: React.FC<{
         {/* Only show Cancel when not mandatory */}
         {onClose && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-            <button onClick={onClose} className="lms-btn lms-btn-slate">Cancel</button>
+            <button data-modal-dismiss onClick={onClose} className="lms-btn lms-btn-slate">Cancel</button>
           </div>
         )}
         {/* Mandatory hint */}
@@ -1196,7 +1196,7 @@ const OthersImageUploadModal: React.FC<{
       <div style={{ background: 'var(--lms-bg-white)', borderRadius: 14, boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 380, margin: '0 16px', overflow: 'hidden', border: '1.5px solid var(--lms-border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px 0' }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
+          <button data-modal-close type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
             <X style={{ width: 16, height: 16, color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -1304,7 +1304,7 @@ const OthersFileUploadModal: React.FC<{
       <div style={{ background: 'var(--lms-bg-white)', borderRadius: 14, boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 380, margin: '0 16px', overflow: 'hidden', border: '1.5px solid var(--lms-border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px 12px' }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Attach File</span>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
+          <button data-modal-close type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
             <X style={{ width: 16, height: 16, color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -2148,7 +2148,7 @@ const OthersPreviewModal: React.FC<{
             </div>
 
             <div className="flex items-center gap-2.5 flex-shrink-0 ml-2 sm:ml-4">
-              <button
+              <button data-modal-close
                 onClick={onClose}
                 className="p-2 rounded-lg transition-colors"
                 style={{ background: 'var(--lms-danger-bg)', border: '1.5px solid var(--lms-danger-bdr)' }}
@@ -2483,7 +2483,7 @@ const OthersPreviewModal: React.FC<{
               style={{ color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
               <Edit2 className="h-3 w-3" />Click the edit icon on any question to load it in the editor
             </span>
-            <button onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
+            <button data-modal-dismiss onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
           </div>
         </div>
 
@@ -3558,7 +3558,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
           >
             <Eye className="h-3.5 w-3.5" />Preview
           </button>
-          <button onClick={handleCloseClick}
+          <button data-modal-close="own" onClick={handleCloseClick}
             className="p-2 rounded-lg transition-colors cursor-pointer bg-red-100 hover:bg-red-200">
             <X className="h-4 w-4 text-red-600" />
           </button>

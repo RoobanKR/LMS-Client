@@ -607,7 +607,7 @@ export default function ReportSettingsPage() {
                             </div>
                         </div>
                         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-hairline px-5 py-3">
-                            <Button type="button" variant="outline" size="sm" className="text-xs" onClick={() => setDraft(null)}>Cancel</Button>
+                            <Button data-modal-dismiss type="button" variant="outline" size="sm" className="text-xs" onClick={() => setDraft(null)}>Cancel</Button>
                             <Button type="button" size="sm" className="text-xs" onClick={createSetting}>
                                 <Plus className="size-3.5" />Create &amp; design
                             </Button>
@@ -629,7 +629,7 @@ export default function ReportSettingsPage() {
                             </DialogDescription>
                         </DialogHeader>
                         <div className="mt-3 flex items-center justify-end gap-2">
-                            <Button type="button" variant="outline" size="sm" className="text-xs" onClick={() => setConfirmLetterhead(false)}>Cancel</Button>
+                            <Button data-modal-dismiss type="button" variant="outline" size="sm" className="text-xs" onClick={() => setConfirmLetterhead(false)}>Cancel</Button>
                             <Button type="button" size="sm" className="text-xs" onClick={resetToLetterhead}>
                                 <Stamp className="size-3.5" />Apply
                             </Button>
@@ -650,7 +650,7 @@ export default function ReportSettingsPage() {
                             </DialogDescription>
                         </DialogHeader>
                         <div className="mt-3 flex items-center justify-end gap-2">
-                            <Button type="button" variant="outline" size="sm" className="text-xs" onClick={() => setConfirmDelete(null)}>Cancel</Button>
+                            <Button data-modal-dismiss type="button" variant="outline" size="sm" className="text-xs" onClick={() => setConfirmDelete(null)}>Cancel</Button>
                             <Button type="button" size="sm" className="bg-danger-600 text-xs hover:bg-danger-700" onClick={() => deleteSetting(confirmDelete)}>
                                 <Trash2 className="size-3.5" />Delete
                             </Button>

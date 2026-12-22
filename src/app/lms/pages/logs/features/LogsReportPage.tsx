@@ -743,7 +743,7 @@ export default function CourseLogReportPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: T.textMain }}>
                 <Printer size={17} style={{ color: T.orange }} /> Print Report
               </div>
-              <button onClick={() => setShowPrint(false)} style={{ width: 30, height: 30, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', color: T.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={15} /></button>
+              <button data-modal-close onClick={() => setShowPrint(false)} style={{ width: 30, height: 30, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', color: T.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={15} /></button>
             </div>
 
             {/* Body: left paper · right controls */}

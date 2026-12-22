@@ -252,7 +252,7 @@ export default function TxtViewerTeacher({
             </div>
 
             {/* Close button - RIGHT CORNER of breadcrumb */}
-            <button 
+            <button data-modal-dismiss 
               onClick={onClose} 
               style={{ 
                 display: "flex",

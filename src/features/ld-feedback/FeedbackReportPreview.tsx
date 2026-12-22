@@ -11,6 +11,7 @@ import {
     exportReportExcel,
     exportReportPdf,
 } from "@/app/lms/pages/coursestructure/feedback/report/feedbackReportShared";
+import type { ReportDetail } from "@/app/lms/pages/coursestructure/feedback/report/feedbackReportDetails";
 
 /* Preview Report — the workbook exactly as it downloads. The three sheets
  * of the Excel file (Master Data · Feedback · Consolidated Report) sit as
@@ -24,14 +25,16 @@ const SHEETS: Array<{ key: Sheet; label: string }> = [
     { key: "consolidated", label: "Consolidated Report" },
 ];
 
-export default function FeedbackReportPreview({ open, onClose, feedback, wb, audienceCount, notSubmitted, scopeLine }: {
+export default function FeedbackReportPreview({ open, onClose, feedback, wb, audienceCount, notSubmitted, details, scopeLine }: {
     open: boolean;
     onClose: () => void;
     feedback: Feedback;
     wb: Workbook;
     audienceCount: number;
     notSubmitted: { id: string; name: string }[];
-    /** "Batch A · Trainer: … · Generated …" under the title. */
+    /** Course, trainer, batch, start and end — head both downloads. */
+    details: ReportDetail[];
+    /** "Java · Batch A · Trainer: … · start – end" under the title. */
     scopeLine: string;
 }) {
     const [sheet, setSheet] = useState<Sheet>("consolidated");
@@ -40,8 +43,8 @@ export default function FeedbackReportPreview({ open, onClose, feedback, wb, aud
     const download = async (kind: "excel" | "pdf") => {
         setBusy(kind);
         try {
-            if (kind === "excel") await exportReportExcel(feedback, wb, audienceCount, notSubmitted);
-            else await exportReportPdf(feedback, wb, audienceCount, notSubmitted);
+            if (kind === "excel") await exportReportExcel(feedback, wb, audienceCount, notSubmitted, details);
+            else await exportReportPdf(feedback, wb, audienceCount, notSubmitted, details);
         } catch (err) {
             console.error(err);
             toast.error(kind === "excel" ? "Could not download the Excel file" : "Could not download the PDF");

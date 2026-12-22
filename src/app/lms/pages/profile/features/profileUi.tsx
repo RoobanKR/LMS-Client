@@ -210,7 +210,7 @@ export function DialogFrame({
 }) {
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onRequestClose() }}>
-      <DialogContent className={cn("gap-0 overflow-hidden rounded-xl p-0", width)}>
+      <DialogContent confirmClose={false} className={cn("gap-0 overflow-hidden rounded-xl p-0", width)}>
         <DialogHeader className="border-b border-hairline px-6 py-4 text-left">
           <DialogTitle className="text-base font-semibold text-heading">{title}</DialogTitle>
           {description && <DialogDescription className="text-[13px] leading-relaxed text-subtle">{description}</DialogDescription>}

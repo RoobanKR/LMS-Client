@@ -95,7 +95,7 @@ export default function ClientDetailsDrawer({
                 </span>
             }
             footer={
-                <Button type="button" variant="outline" size="sm" onClick={onClose}>Close</Button>
+                <Button data-modal-dismiss type="button" variant="outline" size="sm" onClick={onClose}>Close</Button>
             }
         >
             {shown && (

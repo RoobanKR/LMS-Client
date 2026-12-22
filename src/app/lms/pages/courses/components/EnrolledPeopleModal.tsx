@@ -126,7 +126,7 @@ export default function EnrolledPeopleModal({ courseId, courseName, onClose }: {
             </p>
             <p className="mt-0.5 truncate text-xs text-subtle" title={courseName}>{courseName}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-lg text-subtle transition-colors hover:bg-row-hover hover:text-body">
+          <button data-modal-close type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-lg text-subtle transition-colors hover:bg-row-hover hover:text-body">
             <X size={17} />
           </button>
         </div>

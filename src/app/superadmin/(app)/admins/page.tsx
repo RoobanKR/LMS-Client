@@ -236,7 +236,7 @@ export default function SuperAdminsPage() {
               </FieldSelect>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+              <Button data-modal-dismiss type="button" variant="outline" onClick={close}>Cancel</Button>
               <Button type="submit" disabled={saveMutation.isPending}>
                 {saveMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
                 {editing ? 'Save Changes' : 'Create Super Admin'}

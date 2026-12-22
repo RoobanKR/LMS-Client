@@ -120,7 +120,7 @@ const CreateQuestionModal = ({
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1 text-faint transition-colors hover:bg-row-hover hover:text-subtle" aria-label="Close">
+          <button data-modal-close onClick={onClose} className="rounded-lg p-1 text-faint transition-colors hover:bg-row-hover hover:text-subtle" aria-label="Close">
             <X size={16} />
           </button>
         </div>
@@ -140,7 +140,7 @@ const CreateQuestionModal = ({
             Add another question after saving
           </label>
           <div className="flex items-center gap-2">
-            <button onClick={onClose} disabled={saving}
+            <button data-modal-dismiss onClick={onClose} disabled={saving}
               className="h-8 rounded-[8px] border border-[#D7DCE5] bg-white px-3.5 text-[12.5px] font-semibold text-body transition-colors hover:bg-row-hover disabled:opacity-50">
               Cancel
             </button>

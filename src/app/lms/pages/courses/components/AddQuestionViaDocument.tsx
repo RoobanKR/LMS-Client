@@ -1429,7 +1429,7 @@ const selectAllValid = () => {
             </div>
 
             {stage !== "inserting" && (
-              <button
+              <button data-modal-close
                 onClick={onClose}
                 style={{
                   background: "none",

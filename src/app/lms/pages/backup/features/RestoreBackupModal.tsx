@@ -85,7 +85,7 @@ export default function RestoreBackupModal({
       }
       footer={
         <>
-          <Button variant="outline" onClick={onClose} disabled={isPending}>
+          <Button data-modal-dismiss={report && !report.dryRun ? undefined : ""} variant="outline" onClick={onClose} disabled={isPending}>
             {report && !report.dryRun ? "Close" : "Cancel"}
           </Button>
           <Button

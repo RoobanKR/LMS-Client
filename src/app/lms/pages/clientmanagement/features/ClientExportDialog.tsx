@@ -117,7 +117,7 @@ export default function ClientExportDialog({ filters, initialFormat, onClose }: 
                     </>}
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline px-4 py-4 sm:px-6">
-                    <Button variant="outline" disabled={busy} onClick={() => step === 1 ? onClose() : setStep(step - 1)}>{step === 1 ? 'Cancel' : 'Back'}</Button>
+                    <Button data-modal-dismiss={step === 1 ? "" : undefined} variant="outline" disabled={busy} onClick={() => step === 1 ? onClose() : setStep(step - 1)}>{step === 1 ? 'Cancel' : 'Back'}</Button>
                     {step === 1 ? <Button disabled={!fields.length} onClick={() => setStep(2)}>Next: select data</Button> : <div className="flex flex-wrap gap-2">
                         {format !== 'print' && <Button variant="outline" disabled={busy || !selected.size} onClick={() => finish('print')}><Printer className="size-4" />Print selected</Button>}
                         <Button disabled={busy || !selected.size} onClick={() => finish(format)}>{format === 'print' ? <Printer className="size-4" /> : <Download className="size-4" />}{busy ? 'Preparing…' : format === 'print' ? 'Print selected' : `Export ${format.toUpperCase()}`}</Button>

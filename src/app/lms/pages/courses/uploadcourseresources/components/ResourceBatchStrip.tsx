@@ -618,7 +618,7 @@ export const BatchScopeBar: React.FC<ResourceBatchStripProps & { courseId: strin
               <div style={{ fontSize: 14.5, fontWeight: 700, color: T.textMain }}>
                 {(activeTab && LABELS[activeTab]) || "This section"} keeps separate resources per batch
               </div>
-              <button
+              <button data-modal-close
                 type="button"
                 aria-label="Close"
                 onClick={() => { markConfirmed(); setPopupOpen(false); }}

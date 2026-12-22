@@ -441,7 +441,7 @@ export function renderEditingMergeDialog(deps: PedagogyDialogsDeps) {
                                     )}
                                 </div>
                                 <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-3 pt-2">
-                                    <Button
+                                    <Button data-modal-dismiss
                                         variant="outline"
                                         onClick={() => {
                                             setEditingMerge(null);
@@ -682,7 +682,7 @@ export function renderLevelDialog(deps: PedagogyDialogsDeps) {
                                     Delete
                                 </Button>
                             )}
-                            <Button
+                            <Button data-modal-dismiss
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
@@ -758,7 +758,7 @@ export function renderLevelDeleteDialog(deps: PedagogyDialogsDeps) {
                             )}
 
                             <div className="flex justify-end gap-2">
-                                <Button
+                                <Button data-modal-dismiss
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => setShowLevelDeleteConfirmation(false)}
@@ -856,7 +856,7 @@ export function renderMergeLevelDialog(deps: PedagogyDialogsDeps) {
                             />
                         </div>
                         <div className="flex justify-end gap-2 pt-4">
-                            <Button
+                            <Button data-modal-dismiss
                                 variant="outline"
                                 onClick={() => {
                                     setShowMergeLevelDialog(false);
@@ -943,7 +943,7 @@ export function renderMultipleDeleteDialog(deps: PedagogyDialogsDeps) {
 
                                 {/* Action Buttons */}
                                 <div className="flex justify-end pt-2">
-                                    <Button
+                                    <Button data-modal-dismiss
                                         variant="ghost"
                                         onClick={() => setShowMultipleDeleteDialog(false)}
                                         className="text-sm"
@@ -999,7 +999,7 @@ export function renderPedagogyDialog(deps: PedagogyDialogsDeps) {
 
                         <div className="flex justify-between items-center">
                             <div className="flex justify-end gap-2 ml-auto">
-                                <Button
+                                <Button data-modal-dismiss
                                     variant="outline"
                                     onClick={() => {
                                         setShowPedagogyDialog(false);
@@ -1106,7 +1106,7 @@ export function renderDeleteConfirmationDialog(deps: PedagogyDialogsDeps) {
 
                                 {/* Action Buttons */}
                                 <div className="flex gap-3 pt-2">
-                                    <Button
+                                    <Button data-modal-dismiss
                                         variant="outline"
                                         onClick={() => setShowDeleteConfirmation(false)}
                                         className="flex-1 text-sm border-gray-300 hover:bg-gray-50"

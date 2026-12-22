@@ -11,10 +11,16 @@ export function feedbackIdOf(value: unknown): string {
     return '';
 }
 
-export function hasStudentSubmitted(feedback: Feedback, studentId: string | null): boolean {
-    return !!studentId && Array.isArray(feedback.studentResponses) && feedback.studentResponses.some(
-        (response) => feedbackIdOf(response?.studentId) === studentId,
-    );
+/** How many times this student has submitted the form, and how many the form
+ *  allows. The server counts the same way (submitStudentResponse). */
+export function feedbackAttempts(feedback: Feedback, studentId: string | null): { used: number; max: number } {
+    const response = studentId && Array.isArray(feedback.studentResponses)
+        ? feedback.studentResponses.find((r) => feedbackIdOf(r?.studentId) === studentId)
+        : null;
+    return {
+        used: response ? Math.max(1, Number(response.attemptCount) || 1) : 0,
+        max: Math.max(1, Number(feedback.maxAttempts) || 1),
+    };
 }
 
 export function readFeedbackSubmission(event: StorageEvent): { feedbackId: string; courseId: string; studentId: string } | null {

@@ -453,7 +453,7 @@ const CalendarPopup: React.FC<{
       <div className="flex items-center justify-between flex-wrap px-3.5 pb-3" style={{ gap: 10 }}>
         <button type="button" onClick={setNow} className="sch-link text-xs font-semibold" style={{ color: D.orange }}>Now</button>
         <div className="flex items-center" style={{ gap: 10 }}>
-          <button type="button" onClick={onClose} className="sch-link text-xs font-semibold" style={{ color: D.textMuted }}>Cancel</button>
+          <button data-modal-dismiss type="button" onClick={onClose} className="sch-link text-xs font-semibold" style={{ color: D.textMuted }}>Cancel</button>
           <button type="button" onClick={confirm} disabled={!selDay}
             className="inline-flex items-center justify-center text-white transition-all"
             style={{ height: 29, padding: '0 12px', borderRadius: 8, fontSize: 11.5, fontWeight: 600, background: '#0F172A', opacity: selDay ? 1 : 0.45, cursor: selDay ? 'pointer' : 'not-allowed' }}>

@@ -152,7 +152,7 @@ export default function ScreenZoomModal({ assessmentId, student, stream, onClose
               {statusLabel}
             </span>
           </div>
-          <button onClick={onClose} className="flex-shrink-0 p-1.5 rounded-lg hover:bg-gray-100">
+          <button data-modal-close onClick={onClose} className="flex-shrink-0 p-1.5 rounded-lg hover:bg-gray-100">
             <X size={18} className="text-gray-500" />
           </button>
         </div>

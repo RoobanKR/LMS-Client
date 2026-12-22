@@ -150,7 +150,7 @@ export default function ShareReportDialog({
               {studentName} · {assessmentName}
             </p>
           </div>
-          <button
+          <button data-modal-close
             ref={closeRef}
             type="button"
             onClick={onClose}
@@ -279,7 +279,7 @@ export default function ShareReportDialog({
         </div>
 
         <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-gray-100 bg-gray-50/60">
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={onClose}
             className="px-3 py-1.5 rounded-md text-[12.5px] font-medium text-gray-600 hover:bg-gray-100"

@@ -140,7 +140,7 @@ export default function ScheduleModal({
       description="Run a backup automatically, on a cadence you choose."
       footer={
         <>
-          <Button variant="outline" onClick={onClose} disabled={save.isPending}>
+          <Button data-modal-dismiss variant="outline" onClick={onClose} disabled={save.isPending}>
             Cancel
           </Button>
           <Button

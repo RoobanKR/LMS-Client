@@ -102,7 +102,7 @@ export const RatingScalePreview: React.FC<{
 
   return (
     <p className="text-[10px] text-gray-400 dark:text-gray-500">
-      Students will rate from{' '}
+      {style === 'slider' ? 'Students will drag a slider from' : 'Students will rate from'}{' '}
       {style === 'star' ? (
         <>
           <span className="text-amber-500 tracking-tight">{stars(min)}</span>{' '}
@@ -173,7 +173,7 @@ export const RatingLabelsEditor: React.FC<{
           <div key={v} className="flex items-center gap-2">
             <span
               className={`h-9 shrink-0 inline-flex items-center justify-center px-2 text-[12px] font-semibold rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 ${
-                style === 'number' ? 'w-9 px-0' : 'min-w-[36px]'
+                style === 'number' || style === 'slider' ? 'w-9 px-0' : 'min-w-[36px]'
               }`}
               title={`Rating value ${v}`}
             >
@@ -359,11 +359,13 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     number: 'Number (1, 2, 3…)',
     star: 'Star (★ ★ ★ ★ ★)',
     emoji: 'Emoji (😞 😐 🙂 😀 🤩)',
+    slider: 'Slider (drag to rate)',
   };
   const STYLE_SHORT: Record<RatingStyle, string> = {
     number: 'Number',
     star: 'Star',
     emoji: 'Emoji',
+    slider: 'Slider',
   };
 
   // ── Batches of this course (and each batch's trainers) ────────────────────
@@ -1288,7 +1290,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
 
       {/* Rating scale */}
       <section className="border-t border-gray-100 dark:border-gray-800 pt-5">
-        {/* Feedback type — Number / Star / Emoji apply to every question;
+        {/* Feedback type — Number / Star / Emoji / Slider apply to every question;
             Custom re-opens the per-question type picker below. */}
         <div className="mb-4">
           <label className={labelCls}>
@@ -1310,6 +1312,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             <option value="number">Number (1, 2, 3…)</option>
             <option value="star">Star (★ ★ ★ ★ ★)</option>
             <option value="emoji">Emoji (😞 😐 🙂 😀 🤩)</option>
+            <option value="slider">Slider (drag to rate)</option>
             <option value="custom">Custom — pick per question from selected types</option>
           </select>
         </div>
@@ -1324,6 +1327,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
                     { style: 'number' as RatingStyle, label: 'Number (1, 2, 3…)' },
                     { style: 'star' as RatingStyle, label: 'Star (★ ★ ★ ★ ★)' },
                     { style: 'emoji' as RatingStyle, label: 'Emoji (😞 😐 🙂 😀 🤩)' },
+                    { style: 'slider' as RatingStyle, label: 'Slider (drag to rate)' },
                   ]
                 ).map(({ style, label }) => (
                   <label
@@ -1779,7 +1783,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={onCancel}
             className="h-7 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md transition-colors"

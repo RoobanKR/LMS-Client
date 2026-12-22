@@ -28,6 +28,13 @@ import { Modal } from '@/app/lms/shared/ui/Modal';
 import { Switch } from '@/components/ui/switch';
 import { useCourseRosterQuery, isStudentUser } from '@/queries/courseRoster';
 import { useRemindFeedbackStudents } from '../hooks/useFeedback';
+import { saveAs } from 'file-saver';
+import toast from 'react-hot-toast';
+import type { FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
+import { sheetFileBase } from '../report/FeedbackPrintPreview';
+import RatingAnswer, { RATING_STYLE_LABEL } from './RatingAnswer';
+import { dateTimeOf, feedbackDetails } from '../report/feedbackReportDetails';
+import { buildFeedbackWorkbook } from '../report/feedbackReportExcel';
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -146,6 +153,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
   const [sortBy, setSortBy] = useState<'name' | 'rating' | 'date'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [status, setStatus] = useState<StatusFilter>('all');
+  const [exporting, setExporting] = useState(false);
   // Ticked students (not submitted), and the ones the confirmation is about.
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
@@ -299,6 +307,8 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
     return groups;
   };
 
+  const courseName = String(roster?.courseName || '').trim();
+
   const closeAndReset = () => {
     setView('list');
     setSelectedStudent(null);
@@ -343,24 +353,84 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
     );
   };
 
-  const exportCsv = () => {
-    const csv = [
-      ['Student Name', 'Email', 'Rating', 'Submitted At', ...questions.map((q) => q.questionText)],
-      ...studentResponses.map((s) => [
-        s.isAnonymous ? 'Anonymous' : s.studentName,
-        s.isAnonymous ? '' : s.studentEmail,
-        s.overallRating || '',
-        s.submittedAt ? format(new Date(s.submittedAt), 'MMM d, yyyy') : '',
-        ...s.answers.map((a) => stripHtml(a.answer?.toString() || '').replace(/,/g, ' ')),
-      ]),
-    ];
-    const csvContent = csv.map((row) => row.join(',')).join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `feedback_responses_${feedback.feedbackTitle}.csv`;
-    a.click();
+  // The students the list shows now — status filter, search and sort included.
+  const exportRows = async () => {
+    if (!rows.length || exporting) return;
+    setExporting(true);
+    try {
+      const pendingOnly = status === 'pending';
+      const sheetName = status === 'all' ? 'Student Responses' : pendingOnly ? 'Not Submitted Students' : 'Submitted Responses';
+      const reminded = rows.some((row) => row.kind === 'pending' && row.s.remindedAt);
+      const field = (key: string, label: string): FieldRow => ({ key, label, scope: 'service', column: label, dataKey: key });
+      const fields = [
+        field('name', 'Student Name'),
+        field('email', 'Email'),
+        field('status', 'Status'),
+        ...(pendingOnly
+          ? []
+          : [
+              field('completion', 'Submitted On'),
+              field('avg', 'Rating'),
+              ...questions.map((q, i) => field(`q${i}`, `Q${i + 1} · ${stripHtml(q.questionText)}`)),
+              field('comments', 'Overall Comment'),
+            ]),
+        ...(reminded ? [field('submitted', 'Last Reminder')] : []),
+      ];
+      const records = rows.map((row): Record<string, string> => {
+        if (row.kind === 'pending') {
+          return {
+            name: row.s.name,
+            email: row.s.email || '—',
+            status: 'Not submitted',
+            submitted: row.s.remindedAt ? dateTimeOf(row.s.remindedAt) : '',
+          };
+        }
+        const r = row.r;
+        return {
+          name: r.isAnonymous ? 'Anonymous' : r.studentName || '—',
+          email: r.isAnonymous ? '—' : r.studentEmail || '—',
+          status: 'Submitted',
+          completion: dateTimeOf(r.submittedAt),
+          avg: r.overallRating ? String(r.overallRating) : '',
+          comments: stripHtml(r.overallReason || ''),
+          ...Object.fromEntries(
+            questions.map((q, i) => [
+              `q${i}`,
+              stripHtml(r.answers.find((a) => a.questionText === q.questionText)?.answer?.toString() || ''),
+            ])
+          ),
+        };
+      });
+      const everyone = totalResponses + (pendingStudents?.length || 0);
+      const book = await buildFeedbackWorkbook(
+        [{ sheet: { name: sheetName, fields, defaultEnabled: new Set<string>(), rows: records }, keys: fields.map((f) => f.key) }],
+        {
+          details: [
+            ...feedbackDetails({
+              course: courseName,
+              feedback: feedback.feedbackTitle || '',
+              trainer: feedback.trainerName || '',
+              batch: [feedback.phase, feedback.batchName].filter(Boolean).join(' · '),
+              start: feedback.startDate,
+              end: feedback.endDate,
+            }),
+            { label: 'Students', value: `${rows.length} of ${everyone}`, color: '#344054' },
+          ],
+          filters: searchTerm.trim() ? `Search: "${searchTerm.trim()}"` : '',
+        }
+      );
+      saveAs(
+        new Blob([await book.xlsx.writeBuffer()], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        }),
+        `${sheetFileBase(courseName, feedback.feedbackTitle, sheetName)}.xlsx`
+      );
+    } catch (err) {
+      console.error(err);
+      toast.error('Could not download the Excel file');
+    } finally {
+      setExporting(false);
+    }
   };
 
   // ── Shared modal shell — both views render inside this so width/height
@@ -382,10 +452,10 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
                 Student Responses
               </h2>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
-                {feedback.feedbackTitle}
+                {[courseName, feedback.feedbackTitle].filter(Boolean).join(' · ')}
               </p>
             </div>
-            <button
+            <button data-modal-close
               onClick={closeAndReset}
               aria-label="Close"
               className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-800 transition-colors"
@@ -407,24 +477,16 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
-                <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-900/40 flex items-center justify-center text-[12px] font-semibold text-indigo-700 dark:text-indigo-300">
-                  {selectedStudent.isAnonymous
-                    ? 'A'
-                    : (selectedStudent.studentName || '?').charAt(0).toUpperCase()}
-                </div>
                 <div className="min-w-0">
                   <h2 className="text-[14px] font-semibold text-gray-900 dark:text-white tracking-tight truncate">
-                    {selectedStudent.isAnonymous ? 'Anonymous Student' : selectedStudent.studentName}
+                    {courseName || 'Student Response'}
                   </h2>
-                  {!selectedStudent.isAnonymous && selectedStudent.studentEmail && (
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate flex items-center gap-1 mt-0.5">
-                      <Mail className="h-3 w-3" />
-                      {selectedStudent.studentEmail}
-                    </p>
-                  )}
+                  <p className="text-[12px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
+                    {feedback.feedbackTitle}
+                  </p>
                 </div>
               </div>
-              <button
+              <button data-modal-close
                 onClick={closeAndReset}
                 aria-label="Close"
                 className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-800 transition-colors"
@@ -451,7 +513,8 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
             setSortBy={setSortBy}
             sortOrder={sortOrder}
             setSortOrder={setSortOrder}
-            exportCsv={exportCsv}
+            onExport={exportRows}
+            exporting={exporting}
             rows={rows}
             rosterLoading={rosterLoading}
             picked={picked}
@@ -499,7 +562,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
                 Back to list
               </button>
             )}
-            <button
+            <button data-modal-dismiss
               onClick={closeAndReset}
               className="h-7 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-md transition-colors"
             >
@@ -521,7 +584,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
         hideClose={remindMutation.isPending}
         footer={
           <div className="flex justify-end gap-2">
-            <button
+            <button data-modal-dismiss
               type="button"
               onClick={() => setConfirmIds(null)}
               disabled={remindMutation.isPending}
@@ -642,7 +705,8 @@ interface ListBodyProps {
   setSortBy: (v: 'name' | 'rating' | 'date') => void;
   sortOrder: 'asc' | 'desc';
   setSortOrder: (v: 'asc' | 'desc') => void;
-  exportCsv: () => void;
+  onExport: () => void;
+  exporting: boolean;
   rows: Row[];
   rosterLoading: boolean;
   picked: Set<string>;
@@ -676,7 +740,8 @@ const ListBody: React.FC<ListBodyProps> = ({
   setSortBy,
   sortOrder,
   setSortOrder,
-  exportCsv,
+  onExport,
+  exporting,
   rows,
   rosterLoading,
   picked,
@@ -750,11 +815,15 @@ const ListBody: React.FC<ListBodyProps> = ({
           </span>
         </div>
         <button
-          onClick={exportCsv}
-          className="inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors"
+          type="button"
+          onClick={onExport}
+          // Not before the students are in, or the file would miss them.
+          disabled={exporting || rows.length === 0 || (rosterLoading && status !== 'submitted')}
+          title="Download the students listed below, with the filter and search applied"
+          className="disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors"
         >
           <Download className="h-3.5 w-3.5" />
-          Export CSV
+          {exporting ? 'Exporting…' : 'Export Excel'}
         </button>
       </div>
 
@@ -1102,27 +1171,17 @@ const DetailBody: React.FC<DetailBodyProps> = ({
   ratingScale,
   questions,
 }) => {
+  const questionOf = (a: StudentResponse['answers'][number]) =>
+    questions.find((q) => q.questionText === a.questionText);
   const renderAnswer = (a: StudentResponse['answers'][number]) => {
     if (a.questionType === 'rating') {
-      const v = Number(a.answer) || 0;
-      // Per-question max so a 1–5 question doesn't get colored against a 1–10 scale.
-      const q = questions.find((qq) => qq.questionText === a.questionText);
-      const perQMax = q?.ratingConfig?.maxRating ?? ratingScale;
       return (
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-gray-900 dark:text-white">
-            <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-500" />
-            {v} <span className="font-normal text-gray-400">/ {perQMax}</span>
-          </span>
-          <span
-            className={`text-[10px] font-medium px-1.5 py-0.5 rounded uppercase tracking-wide ${ratingTone(
-              v,
-              perQMax
-            )}`}
-          >
-            {ratingLabel(v, perQMax)}
-          </span>
-        </div>
+        <RatingAnswer
+          question={questionOf(a)}
+          answer={a.answer}
+          fallbackMax={ratingScale}
+          fallbackLabel={ratingLabel}
+        />
       );
     }
     const html = a.answer?.toString() || '';
@@ -1154,6 +1213,16 @@ const DetailBody: React.FC<DetailBodyProps> = ({
     <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-gray-900">
       {/* Quick stats strip */}
       <div className="flex-shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 px-3 sm:px-5 py-2.5 border-b border-gray-100 dark:border-gray-800 text-[11px] text-gray-500 dark:text-gray-400">
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+            {student.isAnonymous ? 'A' : (student.studentName || '?').charAt(0).toUpperCase()}
+          </span>
+          <span className="truncate text-[12px] font-semibold text-gray-900 dark:text-white">
+            {student.isAnonymous ? 'Anonymous student' : student.studentName}
+          </span>
+          {!student.isAnonymous && student.studentEmail && <span className="truncate">{student.studentEmail}</span>}
+        </span>
+        <span className="h-3 w-px bg-gray-200 dark:bg-gray-700" />
         <span className="inline-flex items-center gap-1">
           <Calendar className="h-3 w-3" />
           {student.submittedAt
@@ -1170,14 +1239,6 @@ const DetailBody: React.FC<DetailBodyProps> = ({
             </span>
           ) : (
             <span className="font-semibold text-gray-400">N/A</span>
-          )}
-        </span>
-        <span className="h-3 w-px bg-gray-200 dark:bg-gray-700" />
-        <span>
-          {student.isAnonymous ? (
-            <span className="text-gray-500">Anonymous</span>
-          ) : (
-            <span className="text-emerald-600 dark:text-emerald-400 font-medium">Identified</span>
           )}
         </span>
       </div>
@@ -1221,7 +1282,9 @@ const DetailBody: React.FC<DetailBodyProps> = ({
                             ) : (
                               <FileText className="h-3 w-3" />
                             )}
-                            {a.questionType === 'rating' ? 'Rating' : 'Text'}
+                            {a.questionType === 'rating'
+                              ? `${RATING_STYLE_LABEL[questionOf(a)?.ratingStyle || 'number']} rating`
+                              : 'Text'}
                           </span>
                         </div>
                         {renderAnswer(a)}
