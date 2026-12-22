@@ -1406,6 +1406,7 @@ if (isCombined && !isEditing && !selectedType && !isInSaveAndContinueFlow.curren
         initialData={initialData}  // ← ADD THIS LINE
         isEditing={isEditing}       // ← ADD THIS LINE
         {...formProps}
+        initialDifficulty={initialDifficulty}
         onEditExercise={() => setShowExerciseSettings(true)}
       />
     );

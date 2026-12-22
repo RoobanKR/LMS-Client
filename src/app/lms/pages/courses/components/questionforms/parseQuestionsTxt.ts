@@ -786,7 +786,7 @@ const isSubHeading = (line: string): boolean => {
 };
 
 /** "| a | b |" rows → an HTML table, the first row as its header. */
-function tableHtml(rows: string[]): string {
+export function tableHtml(rows: string[]): string {
   const cells = (row: string) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => escapeHtml(c.trim()));
   const [head, ...body] = rows.map(cells);
   const width = Math.max(...[head, ...body].map(r => r.length));
@@ -1389,7 +1389,7 @@ function isHeadingLike(s: string): boolean {
   return words.every((w, i) => !/[a-z]/i.test(w) || /^[A-Z0-9("']/.test(w) || (i > 0 && SHEET_SMALL_WORD.test(w)));
 }
 
-function shortTitle(s: string, max = 90): string {
+export function shortTitle(s: string, max = 90): string {
   const t = s.replace(/\s+/g, ' ').replace(/\s*:\s*$/, '').trim();
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
@@ -1488,7 +1488,7 @@ interface SheetQuestion {
  * instead of the description: group 1 is the label, group 2 the value written
  * on the same line; "Difficulty:" / "Level:" set the question's level.
  */
-function splitNumberedSheet(raw: string, fieldRe: RegExp): SheetQuestion[] {
+export function splitNumberedSheet(raw: string, fieldRe: RegExp): SheetQuestion[] {
   const lines = toSheetLines(raw);
   const { starts, qLevel } = findSheetQuestionStarts(lines);
   if (!starts.size) return [];
@@ -1580,7 +1580,7 @@ function splitNumberedSheet(raw: string, fieldRe: RegExp): SheetQuestion[] {
 }
 
 /** A sheet question's title: its section heading, else its own first line. */
-const sheetTitle = (q: SheetQuestion): string =>
+export const sheetTitle = (q: SheetQuestion): string =>
   q.heading || shortTitle(q.first.replace(SHEET_MARKS, '')) || `Question ${q.label}`;
 
 /** The text of every field whose label matches `keys`, in sheet order. */

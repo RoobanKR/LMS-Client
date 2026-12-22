@@ -46,6 +46,7 @@ import {
   type QuotaBucket, type Difficulty,
 } from '../uploadcourseresources/components/youdo/assessments/questionsource/quotaModel';
 import QuestionBankSelector from "./questionforms/mcq/QuestionBankSelector";
+import { readOthersDocument } from './questionforms/others/OthersAddQuestionForm';
 import DocQuestionPicker from "./questionforms/DocQuestionPicker";
 
 // ─── Design tokens (Login page parity) ────────────────────────────────────────
@@ -350,6 +351,7 @@ const [showDocumentUpload, setShowDocumentUpload] = useState(false);
   const [docPickerQuestions, setDocPickerQuestions] = useState<any[] | null>(null);
   const progDocInputRef = useRef<HTMLInputElement>(null);
   const mcqDocInputRef = useRef<HTMLInputElement>(null);
+  const othersDocInputRef = useRef<HTMLInputElement>(null);
   const [docUploadFile, setDocUploadFile] = useState<File | null>(null);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
@@ -1408,6 +1410,8 @@ const addBtnDisabled = isAddingQuestions || (() => {
     } else if (isPureMCQ) {
       setBankSourceTag('scratch-manual');
       mcqDocInputRef.current?.click();
+    } else if (isPureOthers) {
+      othersDocInputRef.current?.click();
     } else {
       setShowDocumentUpload(true);
     }
@@ -1478,6 +1482,19 @@ const addBtnDisabled = isAddingQuestions || (() => {
     } catch (err: any) {
       toast.error(err?.message || 'Could not read the document');
     }
+  };
+
+  // Others (file-upload work): the Others form picks from the questions read
+  // here and queues them itself, so its slots are counted in one place.
+  const handleOthersDocSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-picking the same file
+    if (!file) return;
+    const found = await readOthersDocument(file);
+    if (!found) return;
+    setNextFormAutoOpen('manual');
+    setBankReviewQuestions(found as any);
+    setShowAddQuestion(true);
   };
 
   /** Hand a file to the server-backed import (JSON / CSV and the .txt layouts only the server reads). */
@@ -1555,7 +1572,7 @@ const addBtnDisabled = isAddingQuestions || (() => {
   const AddQuestionOptions = () => <QuestionAllocationChooser
     exercise={{ ...exercise, ...(fullExData || {}) }} questions={questions}
     part={isPureMCQ ? 'mcq' : 'programming'} initialLevel={addFlowDiff}
-    allowDocument={isPureMCQ || docProgEligible}
+    allowDocument={isPureMCQ || docProgEligible || isPureOthers}
     onClose={() => setShowAddOption(false)}
     onChoose={(source, level) => {
       setAddFlowDiff(level);
@@ -2566,6 +2583,13 @@ const addBtnDisabled = isAddingQuestions || (() => {
         accept={`${DOC_ACCEPT},.json,.csv,application/json,text/csv`}
         className="hidden"
         onChange={handleMcqDocSelected}
+      />
+      <input
+        ref={othersDocInputRef}
+        type="file"
+        accept={DOC_ACCEPT}
+        className="hidden"
+        onChange={handleOthersDocSelected}
       />
       {docPickerQuestions && (
         <DocQuestionPicker
