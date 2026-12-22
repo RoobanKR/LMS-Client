@@ -28,6 +28,12 @@ import { Modal } from '@/app/lms/shared/ui/Modal';
 import { Switch } from '@/components/ui/switch';
 import { useCourseRosterQuery, isStudentUser } from '@/queries/courseRoster';
 import { useRemindFeedbackStudents } from '../hooks/useFeedback';
+import { saveAs } from 'file-saver';
+import toast from 'react-hot-toast';
+import type { FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
+import { sheetFileBase } from '../report/FeedbackPrintPreview';
+import { dateTimeOf, feedbackDetails } from '../report/feedbackReportDetails';
+import { buildFeedbackWorkbook } from '../report/feedbackReportExcel';
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -146,6 +152,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
   const [sortBy, setSortBy] = useState<'name' | 'rating' | 'date'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [status, setStatus] = useState<StatusFilter>('all');
+  const [exporting, setExporting] = useState(false);
   // Ticked students (not submitted), and the ones the confirmation is about.
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
@@ -343,24 +350,85 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
     );
   };
 
-  const exportCsv = () => {
-    const csv = [
-      ['Student Name', 'Email', 'Rating', 'Submitted At', ...questions.map((q) => q.questionText)],
-      ...studentResponses.map((s) => [
-        s.isAnonymous ? 'Anonymous' : s.studentName,
-        s.isAnonymous ? '' : s.studentEmail,
-        s.overallRating || '',
-        s.submittedAt ? format(new Date(s.submittedAt), 'MMM d, yyyy') : '',
-        ...s.answers.map((a) => stripHtml(a.answer?.toString() || '').replace(/,/g, ' ')),
-      ]),
-    ];
-    const csvContent = csv.map((row) => row.join(',')).join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `feedback_responses_${feedback.feedbackTitle}.csv`;
-    a.click();
+  // The students the list shows now — status filter, search and sort included.
+  const exportRows = async () => {
+    if (!rows.length || exporting) return;
+    setExporting(true);
+    try {
+      const pendingOnly = status === 'pending';
+      const sheetName = status === 'all' ? 'Student Responses' : pendingOnly ? 'Not Submitted Students' : 'Submitted Responses';
+      const reminded = rows.some((row) => row.kind === 'pending' && row.s.remindedAt);
+      const field = (key: string, label: string): FieldRow => ({ key, label, scope: 'service', column: label, dataKey: key });
+      const fields = [
+        field('name', 'Student Name'),
+        field('email', 'Email'),
+        field('status', 'Status'),
+        ...(pendingOnly
+          ? []
+          : [
+              field('completion', 'Submitted On'),
+              field('avg', 'Rating'),
+              ...questions.map((q, i) => field(`q${i}`, `Q${i + 1} · ${stripHtml(q.questionText)}`)),
+              field('comments', 'Overall Comment'),
+            ]),
+        ...(reminded ? [field('submitted', 'Last Reminder')] : []),
+      ];
+      const records = rows.map((row): Record<string, string> => {
+        if (row.kind === 'pending') {
+          return {
+            name: row.s.name,
+            email: row.s.email || '—',
+            status: 'Not submitted',
+            submitted: row.s.remindedAt ? dateTimeOf(row.s.remindedAt) : '',
+          };
+        }
+        const r = row.r;
+        return {
+          name: r.isAnonymous ? 'Anonymous' : r.studentName || '—',
+          email: r.isAnonymous ? '—' : r.studentEmail || '—',
+          status: 'Submitted',
+          completion: dateTimeOf(r.submittedAt),
+          avg: r.overallRating ? String(r.overallRating) : '',
+          comments: stripHtml(r.overallReason || ''),
+          ...Object.fromEntries(
+            questions.map((q, i) => [
+              `q${i}`,
+              stripHtml(r.answers.find((a) => a.questionText === q.questionText)?.answer?.toString() || ''),
+            ])
+          ),
+        };
+      });
+      const course = String(roster?.courseName || '').trim();
+      const everyone = totalResponses + (pendingStudents?.length || 0);
+      const book = await buildFeedbackWorkbook(
+        [{ sheet: { name: sheetName, fields, defaultEnabled: new Set<string>(), rows: records }, keys: fields.map((f) => f.key) }],
+        {
+          details: [
+            ...feedbackDetails({
+              course,
+              feedback: feedback.feedbackTitle || '',
+              trainer: feedback.trainerName || '',
+              batch: [feedback.phase, feedback.batchName].filter(Boolean).join(' · '),
+              start: feedback.startDate,
+              end: feedback.endDate,
+            }),
+            { label: 'Students', value: `${rows.length} of ${everyone}`, color: '#344054' },
+          ],
+          filters: searchTerm.trim() ? `Search: "${searchTerm.trim()}"` : '',
+        }
+      );
+      saveAs(
+        new Blob([await book.xlsx.writeBuffer()], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        }),
+        `${sheetFileBase(course, feedback.feedbackTitle, sheetName)}.xlsx`
+      );
+    } catch (err) {
+      console.error(err);
+      toast.error('Could not download the Excel file');
+    } finally {
+      setExporting(false);
+    }
   };
 
   // ── Shared modal shell — both views render inside this so width/height
@@ -451,7 +519,8 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
             setSortBy={setSortBy}
             sortOrder={sortOrder}
             setSortOrder={setSortOrder}
-            exportCsv={exportCsv}
+            onExport={exportRows}
+            exporting={exporting}
             rows={rows}
             rosterLoading={rosterLoading}
             picked={picked}
@@ -642,7 +711,8 @@ interface ListBodyProps {
   setSortBy: (v: 'name' | 'rating' | 'date') => void;
   sortOrder: 'asc' | 'desc';
   setSortOrder: (v: 'asc' | 'desc') => void;
-  exportCsv: () => void;
+  onExport: () => void;
+  exporting: boolean;
   rows: Row[];
   rosterLoading: boolean;
   picked: Set<string>;
@@ -676,7 +746,8 @@ const ListBody: React.FC<ListBodyProps> = ({
   setSortBy,
   sortOrder,
   setSortOrder,
-  exportCsv,
+  onExport,
+  exporting,
   rows,
   rosterLoading,
   picked,
@@ -750,11 +821,15 @@ const ListBody: React.FC<ListBodyProps> = ({
           </span>
         </div>
         <button
-          onClick={exportCsv}
-          className="inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors"
+          type="button"
+          onClick={onExport}
+          // Not before the students are in, or the file would miss them.
+          disabled={exporting || rows.length === 0 || (rosterLoading && status !== 'submitted')}
+          title="Download the students listed below, with the filter and search applied"
+          className="disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors"
         >
           <Download className="h-3.5 w-3.5" />
-          Export CSV
+          {exporting ? 'Exporting…' : 'Export Excel'}
         </button>
       </div>
 

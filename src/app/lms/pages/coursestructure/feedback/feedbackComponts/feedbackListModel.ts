@@ -16,7 +16,7 @@ import { isStudentUser, type CourseRoster } from '@/queries/courseRoster';
 import type { StatusPillTone } from '@/app/lms/shared/ui';
 import type { FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
 import { sheetFileBase, type FeedbackPrintSpec } from '../report/FeedbackPrintPreview';
-import { formsDetails } from '../report/feedbackReportDetails';
+import { dateTimeOf, formsDetails } from '../report/feedbackReportDetails';
 import { buildFeedbackWorkbook } from '../report/feedbackReportExcel';
 
 /** URL key of the trailing "No batch" group (forms with no batch or trainer batch). */
@@ -61,8 +61,8 @@ export const fmtDay = (iso?: string | null) =>
   iso && !Number.isNaN(Date.parse(iso)) ? format(new Date(iso), 'd MMM yyyy') : '';
 
 export const windowOf = (fb: Feedback) => {
-  const s = fmtDay(fb.startDate);
-  const e = fmtDay(fb.endDate);
+  const s = fb.startDate ? dateTimeOf(fb.startDate) : '';
+  const e = fb.endDate ? dateTimeOf(fb.endDate) : '';
   return s && e ? `${s} – ${e}` : s ? `From ${s}` : '—';
 };
 
@@ -239,17 +239,17 @@ const field = (key: string, label: string, column = label, required = false): Fi
 
 export const FORM_PRINT_FIELDS: FieldRow[] = [
   field('title', 'Feedback Title', 'Feedback Title', true),
+  field('questions', 'Questions'),
+  field('window', 'Start & End Date'),
+  field('responses', 'Responses'),
+  field('status', 'Status'),
   field('trainer', 'Trainer'),
   field('batch', 'Batch'),
-  field('questions', 'Questions'),
-  field('responses', 'Responses'),
   field('rate', 'Response Rate'),
   field('avg', 'Avg Rating'),
-  field('status', 'Status'),
-  field('window', 'Feedback Window'),
   field('created', 'Created On'),
 ];
-export const FORM_PRINT_DEFAULT = new Set(['title', 'trainer', 'questions', 'responses', 'rate', 'avg', 'status', 'created']);
+export const FORM_PRINT_DEFAULT = new Set(['title', 'questions', 'window', 'responses', 'status', 'trainer', 'rate', 'avg']);
 
 export const BATCH_PRINT_FIELDS: FieldRow[] = [
   field('batch', 'Batch', 'Batch', true),

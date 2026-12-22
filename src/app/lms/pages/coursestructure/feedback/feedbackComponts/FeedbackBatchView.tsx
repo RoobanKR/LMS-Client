@@ -29,8 +29,9 @@ import { useAutoFitPageSize } from '@/app/lms/shared/listing/useAutoFitPageSize'
 import { StatusPill } from '@/app/lms/shared/ui';
 import { MappingMultiFilter } from '@/app/lms/pages/servicemapping/components/MappingReportFilters';
 import type { Feedback } from '../types/feedback';
+import { dateTimeOf } from '../report/feedbackReportDetails';
 import {
-  FORM_STATUS_META, avgOf, filtersLine, formStatus, rateOf, responsesOf, statusOf, trainerNamesOf, windowOf,
+  FORM_STATUS_META, avgOf, filtersLine, formStatus, rateOf, responsesOf, statusOf, trainerNamesOf,
   type BatchRow, type FormStatusKey,
 } from './feedbackListModel';
 
@@ -45,16 +46,16 @@ const ICON_BUTTON_CLASS =
 const ACTION_ITEM_CLASS = 'min-h-9 gap-3 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer [&_svg]:size-4 [&_svg]:stroke-[1.6]';
 const MENU_CLASS = 'rounded-2xl border border-hairline bg-surface p-1.5 shadow-[0_12px_40px_-12px_rgba(15,23,42,0.25),0_2px_8px_rgba(15,23,42,0.06)]';
 // The inline action icons keep the old table's icons, titles and hover hues.
-const DEFAULT_COLUMNS = ['title', 'responses', 'status', 'created', 'actions'];
+const DEFAULT_COLUMNS = ['title', 'questions', 'window', 'responses', 'status', 'actions'];
 const ALL_COLUMNS: Array<{ key: string; label: string; alwaysOn?: boolean }> = [
   { key: 'title', label: 'Feedback Title', alwaysOn: true },
-  { key: 'trainer', label: 'Trainer' },
   { key: 'questions', label: 'Questions' },
+  { key: 'window', label: 'Start & End Date' },
   { key: 'responses', label: 'Responses', alwaysOn: true },
+  { key: 'status', label: 'Status', alwaysOn: true },
+  { key: 'trainer', label: 'Trainer' },
   { key: 'rate', label: 'Response Rate' },
   { key: 'avg', label: 'Avg Rating' },
-  { key: 'window', label: 'Feedback Window' },
-  { key: 'status', label: 'Status', alwaysOn: true },
   { key: 'created', label: 'Created' },
   { key: 'actions', label: 'Actions', alwaysOn: true },
 ];
@@ -183,7 +184,7 @@ export default function FeedbackBatchView({
   const columns: Column<Feedback>[] = [
     {
       key: 'title', label: 'Feedback Title', sortKey: 'title',
-      className: 'w-[36%] pl-5 pr-3 text-left align-middle',
+      className: 'w-[30%] pl-5 pr-3 text-left align-middle',
       skeletonWidth: '80%',
       render: (f) => (
         <span className="block truncate font-medium text-heading" title={f.feedbackTitle || 'Untitled'}>
@@ -192,23 +193,28 @@ export default function FeedbackBatchView({
       ),
     },
     {
-      key: 'trainer', label: 'Trainer', sortKey: 'trainer',
-      className: 'w-[13%] px-3 text-left align-middle',
-      render: (f) => (f.trainerName
-        ? <span className="block truncate text-subtle" title={f.trainerName}>{f.trainerName}</span>
-        : <span className="text-faint">—</span>),
-    },
-    {
       key: 'questions', label: 'Questions', sortKey: 'questions',
-      className: 'w-[7%] px-3 text-left align-middle tabular-nums',
+      className: 'w-[11%] px-3 text-left align-middle tabular-nums',
       render: (f) => {
         const n = f.questions?.length || 0;
         return <span className={n ? 'text-body' : 'text-faint'}>{n}</span>;
       },
     },
     {
+      key: 'window', label: 'Start & End Date', sortKey: 'start',
+      className: 'w-[23%] px-3 text-left align-middle whitespace-nowrap',
+      render: (f) => (
+        <span className="grid grid-cols-[2rem_auto] justify-start text-[11px] leading-4 tabular-nums">
+          <span className="text-faint">Start</span>
+          <span className="text-body">{dateTimeOf(f.startDate)}</span>
+          <span className="text-faint">End</span>
+          <span className="text-body">{f.endDate ? dateTimeOf(f.endDate) : 'No end date'}</span>
+        </span>
+      ),
+    },
+    {
       key: 'responses', label: 'Responses', sortKey: 'responses',
-      className: 'w-[18%] px-3 text-left align-middle tabular-nums whitespace-nowrap',
+      className: 'w-[13%] px-3 text-left align-middle tabular-nums whitespace-nowrap',
       render: (f) => {
         const n = responsesOf(f);
         return (
@@ -217,6 +223,25 @@ export default function FeedbackBatchView({
           </span>
         );
       },
+    },
+    {
+      key: 'status', label: 'Status', sortKey: 'status',
+      className: 'w-[14%] px-3 text-left align-middle',
+      render: (f) => {
+        const s = statusOf(f);
+        return (
+          <span title={f.isDraft ? 'Saved, not finished. Students get it only after you open Edit and click Create Feedback.' : undefined}>
+            <StatusPill tone={s.tone} dot>{s.label}</StatusPill>
+          </span>
+        );
+      },
+    },
+    {
+      key: 'trainer', label: 'Trainer', sortKey: 'trainer',
+      className: 'w-[13%] px-3 text-left align-middle',
+      render: (f) => (f.trainerName
+        ? <span className="block truncate text-subtle" title={f.trainerName}>{f.trainerName}</span>
+        : <span className="text-faint">—</span>),
     },
     {
       key: 'rate', label: 'Response Rate', sortKey: 'rate',
@@ -235,23 +260,6 @@ export default function FeedbackBatchView({
       },
     },
     {
-      key: 'window', label: 'Feedback Window', sortKey: 'start',
-      className: 'w-[14%] px-3 text-left align-middle',
-      render: (f) => <span className="block truncate text-xs tabular-nums text-subtle" title={windowOf(f)}>{windowOf(f)}</span>,
-    },
-    {
-      key: 'status', label: 'Status', sortKey: 'status',
-      className: 'w-[16%] px-3 text-left align-middle',
-      render: (f) => {
-        const s = statusOf(f);
-        return (
-          <span title={f.isDraft ? 'Saved, not finished. Students get it only after you open Edit and click Create Feedback.' : undefined}>
-            <StatusPill tone={s.tone} dot>{s.label}</StatusPill>
-          </span>
-        );
-      },
-    },
-    {
       key: 'created', label: 'Created', sortKey: 'created',
       className: 'w-[17%] px-3 text-left align-middle whitespace-nowrap',
       render: (f) => (
@@ -262,7 +270,7 @@ export default function FeedbackBatchView({
     },
     {
       key: 'actions', label: 'Actions',
-      className: 'no-print w-[13%] pl-2 pr-4 text-right align-middle whitespace-nowrap',
+      className: 'no-print w-[9%] pl-2 pr-4 text-right align-middle whitespace-nowrap',
       skeletonWidth: '60px',
       render: (f) => {
         const toggling = togglingId === f._id;
