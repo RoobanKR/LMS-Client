@@ -54,6 +54,12 @@ type Props = {
     nextTitle?: string;
     // Keep the arrows for a single problem (section-based tests).
     showWhenSingle?: boolean;
+    // What one item is called ("problem"; Other exercises say "question"), and
+    // what a finished one is ("solved" / "answered").
+    noun?: string;
+    doneWord?: string;
+    doneTitle?: string;
+    notDoneTitle?: string;
     theme?: "light" | "dark" | string;
     font?: string;
 };
@@ -83,7 +89,9 @@ const label = (d?: string) => {
 export default function ProblemNavigator({
     title, problems, currentIndex, solved, skipped, freeFlow, onSelect, onPrev, onNext, onSkip, theme = "light", font,
     prevDisabled: prevOff, nextDisabled: nextOff, nextTitle, showWhenSingle = false,
+    noun = "problem", doneWord = "solved", doneTitle = "Submitted", notDoneTitle = "Not submitted",
 }: Props) {
+    const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
     const dark = theme === "dark";
     const C = dark ? PALETTE.dark : PALETTE.light;
     const D = dark ? DIFF_TEXT.dark : DIFF_TEXT.light;
@@ -171,12 +179,12 @@ export default function ProblemNavigator({
     };
 
     const drawer = open ? (
-        <div style={{ position: "fixed", inset: 0, zIndex: 9000, fontFamily: font }} role="presentation">
+        <div style={{ position: "fixed", inset: 0, zIndex: 10050, fontFamily: font }} role="presentation">
             <div onClick={blinkOutside} style={{ position: "absolute", inset: 0, background: "rgba(16,27,59,0.35)" }} />
             <aside
                 role="dialog"
                 aria-modal="true"
-                aria-label="Problems"
+                aria-label={`${Noun}s`}
                 style={{
                     position: "absolute", top: 0, right: 0, bottom: 0, width: "min(780px, 100vw)", background: C.page,
                     boxShadow: "-12px 0 40px rgba(0,0,0,0.18)", display: "flex", flexDirection: "column",
@@ -186,7 +194,7 @@ export default function ProblemNavigator({
                     <button
                         type="button"
                         onClick={() => setOpen(false)}
-                        aria-label="Close problems"
+                        aria-label={`Close ${noun}s`}
                         title="Close (Esc)"
                         style={{
                             height: 30, padding: "0 10px", borderRadius: 6, border: `1px solid ${C.border}`, background: C.panel,
@@ -195,7 +203,7 @@ export default function ProblemNavigator({
                     >
                         ESC
                     </button>
-                    <span style={{ fontSize: 13, color: C.muted }}>Pick a problem to open it</span>
+                    <span style={{ fontSize: 13, color: C.muted }}>Pick a {noun} to open it</span>
                     <button type="button" onClick={() => setOpen(false)} aria-label="Close" style={{ ...iconBtn(false), marginLeft: "auto", border: "none", background: "transparent" }}>
                         <X size={18} />
                     </button>
@@ -209,7 +217,7 @@ export default function ProblemNavigator({
                                 {title}
                             </h2>
                             <span style={{ fontSize: 13, fontWeight: 600, color: C.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                                {solvedCount} / {problems.length} solved
+                                {solvedCount} / {problems.length} {doneWord}
                             </span>
                         </div>
                         <div style={{ height: 6, borderRadius: 999, background: C.soft, marginTop: 10, overflow: "hidden" }} aria-hidden="true">
@@ -226,13 +234,13 @@ export default function ProblemNavigator({
                             ))}
                             <label style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, height: 32, minWidth: 170, flex: "0 1 230px", padding: "0 10px", borderRadius: 8, border: `1px solid ${C.border}`, background: C.panel, color: C.muted }}>
                                 <Search size={14} />
-                                <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Search problems</span>
+                                <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Search {noun}s</span>
                                 <input
                                     autoFocus
                                     type="search"
                                     value={query}
                                     onChange={(e) => setQuery(e.target.value)}
-                                    placeholder="Search problems"
+                                    placeholder={`Search ${noun}s`}
                                     style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", color: C.navy, fontSize: 13, fontFamily: font }}
                                 />
                             </label>
@@ -241,7 +249,7 @@ export default function ProblemNavigator({
                                 <select
                                     value={sortBy}
                                     onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                                    aria-label="Sort problems"
+                                    aria-label={`Sort ${noun}s`}
                                     style={{ border: "none", outline: "none", background: "transparent", color: C.navy, fontSize: 12.5, fontFamily: font, cursor: "pointer" }}
                                 >
                                     <option value="default">Order</option>
@@ -258,7 +266,7 @@ export default function ProblemNavigator({
                             <thead>
                                 <tr style={{ position: "sticky", top: 0, background: C.panel, zIndex: 1 }}>
                                     <th style={{ width: "clamp(76px, 18vw, 88px)", padding: "10px 0 10px 18px", textAlign: "left", fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: C.text, borderBottom: `1px solid ${C.hairline}` }}>STATUS</th>
-                                    <th style={{ padding: "10px 12px", textAlign: "left", fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: C.text, borderBottom: `1px solid ${C.hairline}` }}>PROBLEM</th>
+                                    <th style={{ padding: "10px 12px", textAlign: "left", fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: C.text, borderBottom: `1px solid ${C.hairline}` }}>{noun.toUpperCase()}</th>
                                     <th style={{ width: "clamp(84px, 20vw, 110px)", padding: "10px 18px 10px 0", textAlign: "right", fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: C.text, borderBottom: `1px solid ${C.hairline}` }}>DIFFICULTY</th>
                                 </tr>
                             </thead>
@@ -274,7 +282,7 @@ export default function ProblemNavigator({
                                             key={`${p.id}-${p.index}`}
                                             aria-current={current ? "true" : undefined}
                                             onClick={() => pick(p.index)}
-                                            title={locked ? `Submit problem ${frontier + 1} first` : current ? "You are here" : `Open problem ${p.index + 1}`}
+                                            title={locked ? `Submit problem ${frontier + 1} first` : current ? "You are here" : `Open ${noun} ${p.index + 1}`}
                                             style={{
                                                 cursor: locked ? "not-allowed" : "pointer",
                                                 background: current ? C.current : undefined,
@@ -285,7 +293,7 @@ export default function ProblemNavigator({
                                         >
                                             <td style={{ padding: "12px 0 12px 18px" }}>
                                                 {isSolved ? (
-                                                    <span title="Submitted" style={{ width: 24, height: 24, borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: "#12A765", color: "#fff" }}>
+                                                    <span title={doneTitle} style={{ width: 24, height: 24, borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: "#12A765", color: "#fff" }}>
                                                         <Check size={14} strokeWidth={3} />
                                                     </span>
                                                 ) : isSkipped ? (
@@ -293,7 +301,7 @@ export default function ProblemNavigator({
                                                         <SkipForward size={11} />
                                                     </span>
                                                 ) : (
-                                                    <span title={current ? "Open now" : "Not submitted"} style={{ width: 24, height: 24, borderRadius: 999, display: "inline-block", border: `1.5px solid ${current ? C.currentBorder : C.border}`, opacity: locked ? 0.6 : 1 }} />
+                                                    <span title={current ? "Open now" : notDoneTitle} style={{ width: 24, height: 24, borderRadius: 999, display: "inline-block", border: `1.5px solid ${current ? C.currentBorder : C.border}`, opacity: locked ? 0.6 : 1 }} />
                                                 )}
                                             </td>
                                             <td style={{ padding: "12px 12px", minWidth: 0 }}>
@@ -314,7 +322,7 @@ export default function ProblemNavigator({
                         </table>
                         {!rows.length && (
                             <div style={{ padding: "40px 18px", textAlign: "center", fontSize: 13, color: C.muted }}>
-                                No problems match{query.trim() ? ` “${query.trim()}”` : ""}{difficulty !== "all" ? ` in ${label(difficulty)}` : ""}.
+                                No {noun}s match{query.trim() ? ` “${query.trim()}”` : ""}{difficulty !== "all" ? ` in ${label(difficulty)}` : ""}.
                             </div>
                         )}
                     </div>
@@ -337,7 +345,7 @@ export default function ProblemNavigator({
                     onClick={() => setOpen(true)}
                     aria-haspopup="dialog"
                     aria-expanded={open}
-                    title="All problems"
+                    title={`All ${noun}s`}
                     style={{
                         display: "inline-flex", alignItems: "center", gap: 7, height: 32, padding: "0 12px", borderRadius: 6,
                         border: `1px solid ${C.border}`, background: C.panel, color: C.navy, fontSize: 12.5, fontWeight: 600,
@@ -345,12 +353,12 @@ export default function ProblemNavigator({
                     }}
                 >
                     <ListOrdered size={15} />
-                    Problems
+                    {Noun}s
                     <span style={{ color: C.muted, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
                         {currentIndex + 1}/{problems.length}
                     </span>
                 </button>}
-                <button type="button" onClick={onPrev} disabled={prevDisabled} title="Previous problem" style={textBtn(prevDisabled)}>
+                <button type="button" onClick={onPrev} disabled={prevDisabled} title={`Previous ${noun}`} style={textBtn(prevDisabled)}>
                     <ChevronLeft size={16} /> Previous
                 </button>
                 <span
@@ -372,7 +380,7 @@ export default function ProblemNavigator({
                         disabled={nextDisabled && !flowLocked}
                         aria-disabled={nextDisabled}
                         aria-describedby={flowLocked ? "pn-next-tip" : undefined}
-                        title={flowLocked ? undefined : nextTitle || "Next problem"}
+                        title={flowLocked ? undefined : nextTitle || `Next ${noun}`}
                         style={textBtn(nextDisabled)}
                     >
                         {nextTitle || "Next"} <ChevronRight size={16} />

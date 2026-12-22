@@ -14,7 +14,7 @@ import {
   List, Code, Layers, Brain, FlaskConical, PenLine, Settings,
   X, AlertTriangle, ChevronLeft, ChevronsLeft, ChevronRight as ChevronRightIcon, ChevronsRight,
   Check, Calendar, Search, RefreshCw, Activity, Users, ClipboardCheck,
-  GraduationCap, ChevronDown, CalendarClock, Eye, EyeOff, Info,
+  GraduationCap, ChevronDown, CalendarClock, Eye, EyeOff, Info, PlayCircle,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useQuery } from "@tanstack/react-query";
@@ -23,6 +23,7 @@ import { getCurrentUser } from "@/apiServices/tokenVerify";
 import type { YouDoProps } from "./TestYourSkills";
 import CreateAssessmentModal from "./CreateAssessmentModal";
 import ExerciseDetailsModal from "../ExerciseDetailsModal";
+import { StudentMockPreview } from "../ProblemSolving";
 import { exerciseApi, EntityType } from "@/app/lms/pages/courses/api/exercise";
 import { HiddenFromStudentsBadge, HideFromStudentsConfirm } from '../HideFromStudents';
 import { resubmitExerciseForApproval } from "@/app/lms/pages/usermanagement/api/userService";
@@ -1017,6 +1018,8 @@ export default function Assessment({
   const [rejectionViewer, setRejectionViewer] = useState<AssessmentRecord | null>(null);
   // Card menu "View details": a read-only look at the whole record.
   const [detailsAsm, setDetailsAsm] = useState<AssessmentRecord | null>(null);
+  // Card ⋮ "Mock Preview": the student's own test screen; nothing is saved.
+  const [previewEx, setPreviewEx] = useState<any>(null);
   // Source-of-truth for the list moved out of local state into React Query
   // (see `useYouDoExercises` hook below). `assessments` / `rawExercises` are
   // now derived via `useMemo` and stay referentially stable across renders
@@ -1597,6 +1600,9 @@ export default function Assessment({
         ? { key: "visibility", label: "Show to students", icon: <Eye size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: false }) }
         : { key: "visibility", label: "Hide from students", icon: <EyeOff size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: true }) },
       { key: "info", label: "View details", icon: <Info size={15} />, onSelect: () => setDetailsAsm(asm) },
+      ...(slotRaw(card)?.questions?.length
+        ? [{ key: "preview", label: "Mock Preview", icon: <PlayCircle size={15} />, onSelect: () => setPreviewEx(slotRaw(card)) }]
+        : []),
       { key: "edit", label: "Edit", icon: <Edit2 size={15} />, onSelect: () => openSlotEditor(asm) },
       { key: "reschedule", label: "Reschedule", icon: <CalendarClock size={15} />, onSelect: () => openSlotEditor(asm, "Schedule") },
     ];
@@ -1972,6 +1978,14 @@ export default function Assessment({
 
       {/* Card menu › View details — reads the list's record, changes nothing.
           Status is the card's own Complete / Incomplete badge. */}
+      {previewEx && (
+        <StudentMockPreview
+          exercise={previewEx} courseId={courseId || ""} nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}
+          activeTab="You_Do" subcategory={subcategory} hierarchyData={hierarchyData as any}
+          configuredLanguages={configuredLanguages as any}
+          onClose={() => setPreviewEx(null)}
+        />
+      )}
       <ExerciseDetailsModal
         exercise={detailsAsm ? (rawExercises.find((e) => String(e._id || e.id) === String(detailsAsm._id || detailsAsm.id)) ?? null) : null}
         onClose={() => setDetailsAsm(null)}

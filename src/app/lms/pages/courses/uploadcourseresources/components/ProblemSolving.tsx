@@ -1,8 +1,8 @@
 import { ToolbarSelect } from './ToolbarSelect';
-import { activityNoun, capitalizeNoun, isAssignmentStyle } from '@/lib/activityKind';
+import { activityNoun, capitalizeNoun, isAssignmentStyle, isPractice } from '@/lib/activityKind';
 import { skillLabel } from '@/lib/skillLabels';
 import { getToken } from "@/lib/session";
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Plus, FileCode, RefreshCw, Loader2, Trash2,
   ChevronLeft, ChevronRight, MoreVertical, Calendar, Code,
@@ -56,6 +56,9 @@ import StudentMultiFilePreview from './StudentMultiFilePreview';
 import StudentDbPreview from './StudentDbPreview';
 import ExerciseDetailsModal from './ExerciseDetailsModal';
 import StudentFrontendPreview from './StudentFrontendPreview';
+import StudentOthersPreview from './StudentOthersPreview';
+import StudentMcqPreview from './StudentMcqPreview';
+import { CountdownPill } from '../../coursesdetailedview/components/multi-file/CountdownPill';
 import { HiddenFromStudentsBadge, HideFromStudentsConfirm } from './HideFromStudents';
 import { isHiddenFromStudents } from '@/lib/hiddenFromStudents';
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
@@ -3052,6 +3055,50 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
 // Main Component
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ── Mock Preview: the student's own screen where one exists ──────────────────
+// Used by this list's row menu and by the You Do assessment cards. Database →
+// DB compiler, Frontend → web compiler, Other / MCQ → their own screens, Core
+// Programming → multi-file editor (every You Do programming test opens in it);
+// Combined, section-based and single-file practice use the generic modal.
+export const StudentMockPreview: React.FC<{
+  exercise: any; courseId: string; nodeId: string; nodeName: string; nodeType: string;
+  activeTab: string; subcategory: string; hierarchyData?: Partial<HierarchyData>;
+  configuredLanguages?: ProblemSolvingProps['configuredLanguages'];
+  onClose: () => void;
+}> = ({ exercise, courseId, nodeId, nodeName, nodeType, activeTab, subcategory, hierarchyData, configuredLanguages, onClose }) => {
+  const h = hierarchyData;
+  const hierarchy = [h?.moduleName, h?.submoduleName, h?.topicName, h?.subtopicName].filter((n): n is string => !!n);
+  // A You Do test has no Visualize button; its clock is shown, not running.
+  const youDoTest = activeTab === 'You_Do' && !isPractice(activeTab, subcategory);
+  const minutes = exercise?.exerciseInformation?.isTimeBased === false ? 0 : Number(exercise?.exerciseInformation?.totalDuration) || 0;
+  const exam = useMemo(
+    () => (youDoTest ? { headerSlot: minutes > 0 ? <CountdownPill seconds={minutes * 60} /> : null } : undefined),
+    [youDoTest, minutes],
+  );
+  const selected = exercise?.programmingSettings?.selectedModule || '';
+  const type = exercise?.exerciseType;
+  const whole = type !== 'Combined' && !exercise?.isSectionBased;
+  const where = { exercise, courseId, nodeId, nodeType, category: activeTab, subcategory, onClose };
+
+  if (whole && type === 'Other') {
+    return <StudentOthersPreview {...where} nodeName={nodeName} courseName={h?.courseName || ''} hierarchy={hierarchy} />;
+  }
+  if (whole && type === 'MCQ') {
+    return <StudentMcqPreview {...where} youDo={youDoTest} nodeName={nodeName} courseName={h?.courseName || ''} hierarchy={hierarchy} />;
+  }
+  if (whole && selected === 'Database') {
+    return <StudentDbPreview {...where} nodeName={nodeName} trail={[h?.courseName, ...hierarchy].filter((n): n is string => !!n)} />;
+  }
+  if (whole && selected === 'Frontend') {
+    return <StudentFrontendPreview {...where} hierarchy={hierarchy} />;
+  }
+  if (whole && (!selected || selected === 'Core Programming')
+    && (youDoTest || exercise?.questionConfiguration?.programmingQuestionConfiguration?.compilerFileMode === 'multiple')) {
+    return <StudentMultiFilePreview {...where} nodeName={nodeName} courseName={h?.courseName} hierarchy={hierarchy} exam={exam} />;
+  }
+  return <ExerciseMockPreviewModal exercise={exercise} configuredLanguages={configuredLanguages} onClose={onClose} />;
+};
+
 const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
   const router = useRouter();
   const sectionHref = useSectionHref();
@@ -4210,36 +4257,14 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
         {/* Mock Preview: the student's own screen where one exists — the DB
             compiler for Database exercises, the multi-file editor for
             multi-file Core Programming — else the generic preview modal. */}
-        {showMockPreview && exercise?.programmingSettings?.selectedModule === 'Database' && exercise?.exerciseType !== 'Combined' ? (
-          <StudentDbPreview
+        {showMockPreview && (
+          <StudentMockPreview
             exercise={exercise} courseId={courseId} nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}
-            category={activeTab} subcategory={subcategory}
-            trail={[hierarchyData?.courseName, hierarchyData?.moduleName, hierarchyData?.submoduleName, hierarchyData?.topicName, hierarchyData?.subtopicName].filter((name): name is string => !!name)}
-            onClose={() => setShowMockPreview(false)}
-          />
-        ) : showMockPreview && exercise?.programmingSettings?.selectedModule === 'Frontend' && exercise?.exerciseType !== 'Combined' ? (
-          <StudentFrontendPreview
-            exercise={exercise} courseId={courseId} nodeId={nodeId} nodeType={nodeType}
-            category={activeTab} subcategory={subcategory}
-            hierarchy={[hierarchyData?.moduleName, hierarchyData?.submoduleName, hierarchyData?.topicName, hierarchyData?.subtopicName].filter((name): name is string => !!name)}
-            onClose={() => setShowMockPreview(false)}
-          />
-        ) : showMockPreview && exercise?.questionConfiguration?.programmingQuestionConfiguration?.compilerFileMode === 'multiple' &&
-          (!exercise?.programmingSettings?.selectedModule || exercise.programmingSettings.selectedModule === 'Core Programming') ? (
-          <StudentMultiFilePreview
-            exercise={exercise} courseId={courseId} nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}
-            category={activeTab} subcategory={subcategory} courseName={hierarchyData?.courseName}
-            hierarchy={[hierarchyData?.moduleName, hierarchyData?.submoduleName, hierarchyData?.topicName, hierarchyData?.subtopicName].filter((name): name is string => !!name)}
-            onClose={() => setShowMockPreview(false)}
-          />
-        ) : showMockPreview && (
-          <ExerciseMockPreviewModal
-            exercise={exercise}
+            activeTab={activeTab} subcategory={subcategory} hierarchyData={hierarchyData}
             configuredLanguages={configuredLanguages}
             onClose={() => setShowMockPreview(false)}
           />
         )}
-
 
 
       </>

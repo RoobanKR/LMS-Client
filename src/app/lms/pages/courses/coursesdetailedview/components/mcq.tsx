@@ -13,24 +13,25 @@ import {
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import ExerciseInfoModals, { ExerciseInfoButtons } from './ExerciseInfoModals';
+import ExerciseInfoModals from './ExerciseInfoModals';
+import { McqTopBar, McqQuestionMeta, McqBottomBar } from './McqWorkspace';
 import { API_ORIGIN } from '@/lib/apiBase'
 
 // ── Design tokens ─────────────────────────────────────────────────────────
 const T = {
-  orange: '#F27757',
-  orangeDark: '#E0623F',
-  orangeGlow: 'rgba(242,119,87,0.22)',
-  orangeLight: 'rgba(242,119,87,0.08)',
-  orangeMid: 'rgba(242,119,87,0.15)',
-  textMain: '#1a1a2e',
-  textSub: '#6b6b7e',
-  textMuted: '#9b9bae',
-  textHint: '#bcbccc',
-  border: '#eaeaef',
-  borderLight: '#f4f4f7',
+  accent: '#009F9A',
+  accentDark: '#0F766E',
+  accentGlow: 'rgba(0,159,154,0.18)',
+  accentLight: '#E8F6F3',
+  accentMid: 'rgba(0,159,154,0.15)',
+  textMain: '#101B3B',
+  textSub: '#344054',
+  textMuted: '#667085',
+  textHint: '#98A2B3',
+  border: '#E7E5DF',
+  borderLight: '#EFEDE8',
   bg: '#ffffff',
-  pageBg: '#f9f9fb',
+  pageBg: '#FBFAF7',
   green: '#22c55e',
   greenLight: 'rgba(34,197,94,0.09)',
   greenDark: '#16a34a',
@@ -54,7 +55,7 @@ const QTYPE_CFG: Record<string, { label: string; color: string; bg: string }> = 
   multiple_choice: { label: 'Single Choice', color: T.blue,    bg: T.blueLight   },
   multiple_select: { label: 'Multi Select',  color: T.purple,  bg: T.purpleLight },
   true_false:      { label: 'True / False',  color: T.green,   bg: T.greenLight  },
-  dropdown:        { label: 'Dropdown',      color: T.orange,  bg: T.orangeLight },
+  dropdown:        { label: 'Dropdown',      color: T.accent,  bg: T.accentLight },
   short_answer:    { label: 'Short Answer',  color: T.amber,   bg: T.amberLight  },
   essay:           { label: 'Essay',         color: T.textSub, bg: T.pageBg      },
   matching:        { label: 'Matching',      color: T.purple,  bg: T.purpleLight },
@@ -74,9 +75,6 @@ const HINT_TEXT: Record<string, string> = {
   ordering:        'Drag items to arrange in the correct order.',
 };
 
-const TOP_BAR_H    = 56;
-const Q_META_H     = 52;
-const BOTTOM_BAR_H = 64;
 
 // ── Types ─────────────────────────────────────────────────────────────────
 interface MCQOption {
@@ -314,14 +312,14 @@ const OptionImage = ({ option, lbl }:{ option: MCQOption; lbl: string }) => {
 const RadioOption = ({ option, checked, onChange, index, disabled }:{ option:MCQOption; checked:boolean; onChange:()=>void; index:number; disabled?:boolean }) => {
   const lbl=String.fromCharCode(65+index);
   return (
-    <label style={{ display:'flex',alignItems:'flex-start',gap:12,padding:'13px 16px',borderRadius:12,cursor:disabled?'default':'pointer',border:`1.5px solid ${checked?T.orange:T.border}`,background:checked?T.orangeLight:T.bg,transition:'all 0.15s',userSelect:'none' }}>
+    <label style={{ display:'flex',alignItems:'flex-start',gap:12,padding:'13px 16px',borderRadius:8,cursor:disabled?'default':'pointer',border:`1.5px solid ${checked?T.accent:T.border}`,background:checked?T.accentLight:T.bg,transition:'all 0.15s',userSelect:'none' }}>
       <input type="radio" checked={checked} onChange={onChange} className="sr-only" disabled={disabled} />
-      <div style={{ flexShrink:0,width:20,height:20,borderRadius:'50%',marginTop:1,border:`2px solid ${checked?T.orange:T.border}`,background:checked?T.orange:'transparent',display:'flex',alignItems:'center',justifyContent:'center',transition:'all 0.15s' }}>
+      <div style={{ flexShrink:0,width:20,height:20,borderRadius:'50%',marginTop:1,border:`2px solid ${checked?T.accent:T.border}`,background:checked?T.accent:'transparent',display:'flex',alignItems:'center',justifyContent:'center',transition:'all 0.15s' }}>
         {checked&&<div style={{ width:7,height:7,borderRadius:'50%',background:'#fff' }} />}
       </div>
       <div style={{ flex:1,minWidth:0 }}>
         <div style={{ display:'flex',alignItems:'center',gap:8 }}>
-          <span style={{ flexShrink:0,width:20,height:20,borderRadius:6,background:checked?T.orange:T.pageBg,color:checked?'#fff':T.textMuted,display:'flex',alignItems:'center',justifyContent:'center',fontSize:10,fontWeight:700,transition:'all 0.15s' }}>{lbl}</span>
+          <span style={{ flexShrink:0,width:20,height:20,borderRadius:6,background:checked?T.accent:T.pageBg,color:checked?'#fff':T.textMuted,display:'flex',alignItems:'center',justifyContent:'center',fontSize:10,fontWeight:700,transition:'all 0.15s' }}>{lbl}</span>
           <span style={{ fontSize:14,color:checked?T.textMain:T.textSub,fontWeight:checked?600:400 }}>{option.text}</span>
         </div>
         <OptionImage option={option} lbl={lbl} />
@@ -333,14 +331,14 @@ const RadioOption = ({ option, checked, onChange, index, disabled }:{ option:MCQ
 const CheckboxOption = ({ option, checked, onChange, index, disabled }:{ option:MCQOption; checked:boolean; onChange:()=>void; index:number; disabled?:boolean }) => {
   const lbl=String.fromCharCode(65+index);
   return (
-    <label style={{ display:'flex',alignItems:'flex-start',gap:12,padding:'13px 16px',borderRadius:12,cursor:disabled?'default':'pointer',border:`1.5px solid ${checked?T.purple:T.border}`,background:checked?T.purpleLight:T.bg,transition:'all 0.15s',userSelect:'none' }}>
+    <label style={{ display:'flex',alignItems:'flex-start',gap:12,padding:'13px 16px',borderRadius:8,cursor:disabled?'default':'pointer',border:`1.5px solid ${checked?T.accent:T.border}`,background:checked?T.accentLight:T.bg,transition:'all 0.15s',userSelect:'none' }}>
       <input type="checkbox" checked={checked} onChange={onChange} className="sr-only" disabled={disabled} />
-      <div style={{ flexShrink:0,width:20,height:20,borderRadius:5,marginTop:1,border:`2px solid ${checked?T.purple:T.border}`,background:checked?T.purple:'transparent',display:'flex',alignItems:'center',justifyContent:'center',transition:'all 0.15s' }}>
+      <div style={{ flexShrink:0,width:20,height:20,borderRadius:5,marginTop:1,border:`2px solid ${checked?T.accent:T.border}`,background:checked?T.accent:'transparent',display:'flex',alignItems:'center',justifyContent:'center',transition:'all 0.15s' }}>
         {checked&&<Check size={11} color="#fff" />}
       </div>
       <div style={{ flex:1,minWidth:0 }}>
         <div style={{ display:'flex',alignItems:'center',gap:8 }}>
-          <span style={{ flexShrink:0,width:20,height:20,borderRadius:6,background:checked?T.purple:T.pageBg,color:checked?'#fff':T.textMuted,display:'flex',alignItems:'center',justifyContent:'center',fontSize:10,fontWeight:700,transition:'all 0.15s' }}>{lbl}</span>
+          <span style={{ flexShrink:0,width:20,height:20,borderRadius:6,background:checked?T.accent:T.pageBg,color:checked?'#fff':T.textMuted,display:'flex',alignItems:'center',justifyContent:'center',fontSize:10,fontWeight:700,transition:'all 0.15s' }}>{lbl}</span>
           <span style={{ fontSize:14,color:checked?T.textMain:T.textSub,fontWeight:checked?600:400 }}>{option.text}</span>
         </div>
         <OptionImage option={option} lbl={lbl} />
@@ -355,7 +353,7 @@ const TrueFalse = ({ value, onChange, disabled }:{ value:boolean|null; onChange:
       const isActive=value===v; const col=v?T.green:T.red; const colLight=v?T.greenLight:T.redLight;
       return (
         <button key={label} onClick={()=>!disabled&&onChange(v)}
-          style={{ flex:1,padding:'14px 20px',borderRadius:12,cursor:disabled?'default':'pointer',border:`1.5px solid ${isActive?col:T.border}`,background:isActive?colLight:T.bg,display:'flex',alignItems:'center',justifyContent:'center',gap:8,fontSize:14,fontWeight:600,color:isActive?col:T.textSub,transition:'all 0.15s',fontFamily:'inherit' }}>
+          style={{ flex:1,padding:'14px 20px',borderRadius:8,cursor:disabled?'default':'pointer',border:`1.5px solid ${isActive?col:T.border}`,background:isActive?colLight:T.bg,display:'flex',alignItems:'center',justifyContent:'center',gap:8,fontSize:14,fontWeight:600,color:isActive?col:T.textSub,transition:'all 0.15s',fontFamily:'inherit' }}>
           <span style={{ width:26,height:26,borderRadius:'50%',background:isActive?col:T.pageBg,color:isActive?'#fff':T.textMuted,display:'flex',alignItems:'center',justifyContent:'center',fontSize:12,fontWeight:700,transition:'all 0.15s' }}>{icon}</span>
           {label}
         </button>
@@ -371,18 +369,18 @@ const DropdownSelect = ({ options, selectedValue, onChange, disabled }:{ options
   return (
     <div ref={ref} style={{ position:'relative',maxWidth:480 }}>
       <button type="button" onClick={()=>!disabled&&setOpen(!open)}
-        style={{ width:'100%',padding:'13px 16px',borderRadius:12,border:`1.5px solid ${open?T.orange:T.border}`,background:T.bg,display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,fontSize:14,color:selected?T.textMain:T.textHint,fontWeight:selected?500:400,cursor:disabled?'not-allowed':'pointer',fontFamily:'inherit',transition:'all 0.15s',boxShadow:open?`0 0 0 3px ${T.orangeLight}`:'none' }}>
+        style={{ width:'100%',padding:'13px 16px',borderRadius:8,border:`1.5px solid ${open?T.accent:T.border}`,background:T.bg,display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,fontSize:14,color:selected?T.textMain:T.textHint,fontWeight:selected?500:400,cursor:disabled?'not-allowed':'pointer',fontFamily:'inherit',transition:'all 0.15s',boxShadow:open?`0 0 0 3px ${T.accentLight}`:'none' }}>
         <span>{selected?selected.text:'Select an answer…'}</span>
         <ChevronDown size={16} style={{ color:T.textMuted,transform:open?'rotate(180deg)':'none',transition:'transform 0.2s' }} />
       </button>
       {open&&!disabled&&(
-        <div style={{ position:'absolute',top:'calc(100% + 6px)',left:0,right:0,zIndex:50,background:T.bg,borderRadius:12,border:`1.5px solid ${T.border}`,boxShadow:'0 8px 32px rgba(0,0,0,0.10)',overflow:'hidden',maxHeight:260,overflowY:'auto' }}>
+        <div style={{ position:'absolute',top:'calc(100% + 6px)',left:0,right:0,zIndex:50,background:T.bg,borderRadius:8,border:`1.5px solid ${T.border}`,boxShadow:'0 8px 32px rgba(0,0,0,0.10)',overflow:'hidden',maxHeight:260,overflowY:'auto' }}>
           {options.map((opt,idx)=>(
             <button key={opt._id} type="button" onClick={()=>{ onChange(opt._id); setOpen(false); }}
-              style={{ width:'100%',padding:'11px 16px',textAlign:'left',background:selectedValue===opt._id?T.orangeLight:'transparent',border:'none',borderBottom:`1px solid ${T.borderLight}`,fontSize:14,color:T.textMain,cursor:'pointer',display:'flex',alignItems:'center',gap:10,fontFamily:'inherit',transition:'background 0.1s' }}>
-              <span style={{ width:20,height:20,borderRadius:5,flexShrink:0,background:selectedValue===opt._id?T.orange:T.pageBg,color:selectedValue===opt._id?'#fff':T.textMuted,fontSize:10,fontWeight:700,display:'flex',alignItems:'center',justifyContent:'center' }}>{String.fromCharCode(65+idx)}</span>
+              style={{ width:'100%',padding:'11px 16px',textAlign:'left',background:selectedValue===opt._id?T.accentLight:'transparent',border:'none',borderBottom:`1px solid ${T.borderLight}`,fontSize:14,color:T.textMain,cursor:'pointer',display:'flex',alignItems:'center',gap:10,fontFamily:'inherit',transition:'background 0.1s' }}>
+              <span style={{ width:20,height:20,borderRadius:5,flexShrink:0,background:selectedValue===opt._id?T.accent:T.pageBg,color:selectedValue===opt._id?'#fff':T.textMuted,fontSize:10,fontWeight:700,display:'flex',alignItems:'center',justifyContent:'center' }}>{String.fromCharCode(65+idx)}</span>
               {opt.text}
-              {selectedValue===opt._id&&<Check size={14} style={{ marginLeft:'auto',color:T.orange }} />}
+              {selectedValue===opt._id&&<Check size={14} style={{ marginLeft:'auto',color:T.accent }} />}
             </button>
           ))}
         </div>
@@ -394,8 +392,8 @@ const DropdownSelect = ({ options, selectedValue, onChange, disabled }:{ options
 const ShortAnswerInput = ({ value, onChange, disabled }:{ value:string; onChange:(v:string)=>void; disabled?:boolean }) => (
   <div style={{ position:'relative',maxWidth:520 }}>
     <input type="text" value={value} onChange={e=>onChange(e.target.value)} placeholder="Type your answer here…" disabled={disabled}
-      style={{ width:'100%',padding:'13px 44px 13px 16px',borderRadius:12,border:`1.5px solid ${T.border}`,background:disabled?T.pageBg:T.bg,fontSize:14,color:T.textMain,fontFamily:'inherit',outline:'none',transition:'all 0.15s',boxSizing:'border-box' as const }}
-      onFocus={e=>{ e.target.style.borderColor=T.orange; e.target.style.boxShadow=`0 0 0 3px ${T.orangeLight}`; }}
+      style={{ width:'100%',padding:'13px 44px 13px 16px',borderRadius:8,border:`1.5px solid ${T.border}`,background:disabled?T.pageBg:T.bg,fontSize:14,color:T.textMain,fontFamily:'inherit',outline:'none',transition:'all 0.15s',boxSizing:'border-box' as const }}
+      onFocus={e=>{ e.target.style.borderColor=T.accent; e.target.style.boxShadow=`0 0 0 3px ${T.accentLight}`; }}
       onBlur={e=>{ e.target.style.borderColor=T.border; e.target.style.boxShadow='none'; }} />
     <PenTool size={15} style={{ position:'absolute',right:14,top:'50%',transform:'translateY(-50%)',color:T.textHint,pointerEvents:'none' }} />
   </div>
@@ -404,8 +402,8 @@ const ShortAnswerInput = ({ value, onChange, disabled }:{ value:string; onChange
 const EssayInput = ({ value, onChange, disabled }:{ value:string; onChange:(v:string)=>void; disabled?:boolean }) => (
   <div style={{ position:'relative',maxWidth:640 }}>
     <textarea value={value} onChange={e=>onChange(e.target.value)} placeholder="Write your detailed answer here…" disabled={disabled} rows={5}
-      style={{ width:'100%',padding:'13px 16px',borderRadius:12,border:`1.5px solid ${T.border}`,background:disabled?T.pageBg:T.bg,fontSize:14,color:T.textMain,fontFamily:'inherit',resize:'vertical',outline:'none',transition:'all 0.15s',boxSizing:'border-box' as const }}
-      onFocus={e=>{ e.target.style.borderColor=T.orange; e.target.style.boxShadow=`0 0 0 3px ${T.orangeLight}`; }}
+      style={{ width:'100%',padding:'13px 16px',borderRadius:8,border:`1.5px solid ${T.border}`,background:disabled?T.pageBg:T.bg,fontSize:14,color:T.textMain,fontFamily:'inherit',resize:'vertical',outline:'none',transition:'all 0.15s',boxSizing:'border-box' as const }}
+      onFocus={e=>{ e.target.style.borderColor=T.accent; e.target.style.boxShadow=`0 0 0 3px ${T.accentLight}`; }}
       onBlur={e=>{ e.target.style.borderColor=T.border; e.target.style.boxShadow='none'; }} />
   </div>
 );
@@ -417,8 +415,8 @@ const NumericInput = ({ value, onChange, tolerance, disabled }:{ value:number|nu
       <div style={{ position:'relative' }}>
         <input type="number" value={raw} step="any" disabled={disabled} placeholder="Enter a number…"
           onChange={e=>{ setRaw(e.target.value); if(e.target.value.trim()&&!isNaN(Number(e.target.value))) onChange(Number(e.target.value)); }}
-          style={{ width:'100%',padding:'13px 44px 13px 16px',borderRadius:12,border:`1.5px solid ${T.border}`,background:disabled?T.pageBg:T.bg,fontSize:14,color:T.textMain,fontFamily:'inherit',outline:'none',transition:'all 0.15s',boxSizing:'border-box' as const }}
-          onFocus={e=>{ e.target.style.borderColor=T.orange; e.target.style.boxShadow=`0 0 0 3px ${T.orangeLight}`; }}
+          style={{ width:'100%',padding:'13px 44px 13px 16px',borderRadius:8,border:`1.5px solid ${T.border}`,background:disabled?T.pageBg:T.bg,fontSize:14,color:T.textMain,fontFamily:'inherit',outline:'none',transition:'all 0.15s',boxSizing:'border-box' as const }}
+          onFocus={e=>{ e.target.style.borderColor=T.accent; e.target.style.boxShadow=`0 0 0 3px ${T.accentLight}`; }}
           onBlur={e=>{ e.target.style.borderColor=T.border; e.target.style.boxShadow='none'; }} />
         <Hash size={15} style={{ position:'absolute',right:14,top:'50%',transform:'translateY(-50%)',color:T.textHint }} />
       </div>
@@ -475,7 +473,7 @@ const OrderingWidget = ({ items, answers, onChange, disabled }:{ items:OrderingI
           style={{ display:'flex',alignItems:'center',gap:12,padding:'11px 14px',marginBottom:6,borderRadius:10,border:`1.5px solid ${T.border}`,background:T.bg,cursor:disabled?'default':'grab',opacity:dragIdx===i?0.45:1,fontSize:13,color:T.textMain }}>
           <GripVertical size={15} style={{ color:T.textHint,flexShrink:0 }} />
           <span style={{ flex:1 }}>{item.text}</span>
-          <span style={{ width:24,height:24,borderRadius:6,flexShrink:0,background:T.orangeLight,color:T.orange,display:'flex',alignItems:'center',justifyContent:'center',fontSize:11,fontWeight:700 }}>#{i+1}</span>
+          <span style={{ width:24,height:24,borderRadius:6,flexShrink:0,background:T.accentLight,color:T.accent,display:'flex',alignItems:'center',justifyContent:'center',fontSize:11,fontWeight:700 }}>#{i+1}</span>
         </div>
       ))}
     </div>
@@ -489,7 +487,7 @@ const TimeUpDialog = ({ onConfirm }:{ onConfirm:()=>void }) => (
       <div style={{ width:64,height:64,borderRadius:20,background:T.redLight,display:'flex',alignItems:'center',justifyContent:'center',margin:'0 auto 20px' }}><Timer size={28} style={{ color:T.red }} /></div>
       <h3 style={{ fontSize:20,fontWeight:800,color:T.textMain,marginBottom:8 }}>Time's Up!</h3>
       <p style={{ fontSize:14,color:T.textSub,marginBottom:24,lineHeight:1.6 }}>The allotted time has expired. Your answers will be automatically submitted.</p>
-      <button onClick={onConfirm} style={{ padding:'12px 28px',borderRadius:12,background:T.red,color:'#fff',fontSize:14,fontWeight:700,border:'none',cursor:'pointer',fontFamily:'inherit' }}>View Results</button>
+      <button onClick={onConfirm} style={{ padding:'12px 28px',borderRadius:8,background:T.red,color:'#fff',fontSize:14,fontWeight:700,border:'none',cursor:'pointer',fontFamily:'inherit' }}>View Results</button>
     </div>
   </div>
 );
@@ -505,7 +503,7 @@ const SubmitDialog = ({ unansweredCount,flaggedCount,unansweredIndices,flaggedIn
       <div style={{ background:T.bg,borderRadius:20,maxWidth:420,width:'100%',overflow:'hidden' }}>
         <div style={{ padding:'20px 24px',borderBottom:`1px solid ${T.border}` }}>
           <div style={{ display:'flex',alignItems:'center',gap:12 }}>
-            <div style={{ width:40,height:40,borderRadius:12,background:T.orangeLight,display:'flex',alignItems:'center',justifyContent:'center' }}><AlertCircle size={18} style={{ color:T.orange }} /></div>
+            <div style={{ width:40,height:40,borderRadius:8,background:T.accentLight,display:'flex',alignItems:'center',justifyContent:'center' }}><AlertCircle size={18} style={{ color:T.accent }} /></div>
             <div>
               <h3 style={{ fontSize:16,fontWeight:800,color:T.textMain,margin:0 }}>Submit Assessment?</h3>
               <p style={{ fontSize:12,color:T.textMuted,margin:'2px 0 0' }}>{req>0?`${req} required question(s) unanswered`:'Review before submitting'}</p>
@@ -515,7 +513,7 @@ const SubmitDialog = ({ unansweredCount,flaggedCount,unansweredIndices,flaggedIn
         <div style={{ padding:'16px 24px',maxHeight:'55vh',overflowY:'auto' }}>
           {[
             { key:'required',items:requiredUnansweredIndices,label:'Required Unanswered',color:T.red,bg:T.redLight },
-            { key:'unanswered',items:unansweredIndices,label:'Unanswered',color:T.orange,bg:T.orangeLight },
+            { key:'unanswered',items:unansweredIndices,label:'Unanswered',color:T.accent,bg:T.accentLight },
             { key:'flagged',items:flaggedIndices,label:'Flagged',color:T.amber,bg:T.amberLight },
           ].filter(s=>s.items.length>0).map(sec=>(
             <div key={sec.key} style={{ marginBottom:10 }}>
@@ -538,8 +536,8 @@ const SubmitDialog = ({ unansweredCount,flaggedCount,unansweredIndices,flaggedIn
           ))}
         </div>
         <div style={{ padding:'16px 24px',borderTop:`1px solid ${T.border}`,display:'flex',gap:10 }}>
-          <button onClick={onCancel} style={{ flex:1,padding:'12px',borderRadius:12,border:`1.5px solid ${T.border}`,background:'transparent',color:T.textSub,fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit' }}>Keep reviewing</button>
-          <button onClick={onConfirm} disabled={req>0} style={{ flex:1,padding:'12px',borderRadius:12,border:'none',background:req>0?T.pageBg:T.orange,color:req>0?T.textHint:'#fff',fontSize:14,fontWeight:700,cursor:req>0?'not-allowed':'pointer',fontFamily:'inherit' }}>Submit now</button>
+          <button onClick={onCancel} style={{ flex:1,padding:'12px',borderRadius:8,border:`1.5px solid ${T.border}`,background:'transparent',color:T.textSub,fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit' }}>Keep reviewing</button>
+          <button onClick={onConfirm} disabled={req>0} style={{ flex:1,padding:'12px',borderRadius:8,border:'none',background:req>0?T.pageBg:'#F97316',color:req>0?T.textHint:'#fff',fontSize:14,fontWeight:700,cursor:req>0?'not-allowed':'pointer',fontFamily:'inherit' }}>Submit now</button>
         </div>
       </div>
     </div>
@@ -549,19 +547,19 @@ const SubmitDialog = ({ unansweredCount,flaggedCount,unansweredIndices,flaggedIn
 const CompletionScreen = ({ onClose, timeUp }:{ onClose:()=>void; timeUp?:boolean }) => (
   <div style={{ minHeight:'calc(100vh * var(--ui-scale-inv, 1))',background:T.pageBg,display:'flex',alignItems:'center',justifyContent:'center',padding:24 }}>
     <div style={{ textAlign:'center',maxWidth:360 }}>
-      <div style={{ width:80,height:80,borderRadius:24,margin:'0 auto 24px',background:timeUp?T.redLight:T.orangeLight,display:'flex',alignItems:'center',justifyContent:'center' }}>
-        {timeUp?<Timer size={36} style={{ color:T.red }} />:<CheckCircle size={36} style={{ color:T.orange }} />}
+      <div style={{ width:80,height:80,borderRadius:24,margin:'0 auto 24px',background:timeUp?T.redLight:T.accentLight,display:'flex',alignItems:'center',justifyContent:'center' }}>
+        {timeUp?<Timer size={36} style={{ color:T.red }} />:<CheckCircle size={36} style={{ color:T.accent }} />}
       </div>
       <h2 style={{ fontSize:26,fontWeight:800,color:T.textMain,marginBottom:10 }}>{timeUp?"Time's Up!":'All done!'}</h2>
       <p style={{ fontSize:14,color:T.textSub,marginBottom:32,lineHeight:1.6 }}>{timeUp?'Your answers were automatically submitted.':'Your assessment has been submitted successfully.'}</p>
-      <button onClick={onClose} style={{ padding:'14px 36px',borderRadius:14,background:T.orange,color:'#fff',fontSize:15,fontWeight:700,border:'none',cursor:'pointer',fontFamily:'inherit',boxShadow:`0 4px 16px ${T.orangeGlow}` }}>Return to Course</button>
+      <button onClick={onClose} style={{ padding:'14px 36px',borderRadius:14,background:T.accent,color:'#fff',fontSize:15,fontWeight:700,border:'none',cursor:'pointer',fontFamily:'inherit',boxShadow:`0 4px 16px ${T.accentGlow}` }}>Return to Course</button>
     </div>
   </div>
 );
 
 const LoadingScreen = () => (
   <div style={{ minHeight:'calc(100vh * var(--ui-scale-inv, 1))',background:T.pageBg,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:16 }}>
-    <div style={{ width:44,height:44,borderRadius:'50%',border:`3px solid ${T.border}`,borderTopColor:T.orange,animation:'spin 0.7s linear infinite' }} />
+    <div style={{ width:44,height:44,borderRadius:'50%',border:`3px solid ${T.border}`,borderTopColor:T.accent,animation:'spin 0.7s linear infinite' }} />
     <p style={{ fontSize:14,color:T.textMuted,fontFamily:'inherit' }}>Loading assessment…</p>
     <style>{`@keyframes spin{to{transform:rotate(360deg);}}`}</style>
   </div>
@@ -613,18 +611,6 @@ const QuestionPanel = ({
 
   return (
     <div style={{ display:'flex',flexDirection:'column',gap:0 }}>
-      {/* Timer */}
-      {timeLeft!==undefined&&(totalDuration||0)>0&&(
-        <div style={{ marginBottom:12 }}>
-          <div style={{ display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:5 }}>
-            <div style={{ display:'flex',alignItems:'center',gap:5 }}><Timer size={13} style={{ color:tcol }} /><span style={{ fontSize:12,color:T.textMuted,fontWeight:600 }}>Time Left</span></div>
-            <span style={{ fontFamily:'monospace',fontSize:15,fontWeight:800,color:tcol,animation:td?'pulse 1s ease-in-out infinite':'none' }}>{fmtTime(timeLeft)}</span>
-          </div>
-          <div style={{ height:4,borderRadius:99,background:T.borderLight,overflow:'hidden' }}>
-            <div style={{ height:'100%',width:`${timerPct}%`,background:tcol,borderRadius:99,transition:'width 1s linear' }} />
-          </div>
-        </div>
-      )}
       <select value={selectedDifficulty??''} onChange={e=>onDifficultyChange(e.target.value||null)}
         style={{ width:'100%',padding:'8px 10px',borderRadius:9,border:`1.5px solid ${T.border}`,background:T.bg,fontSize:12,color:T.textSub,fontFamily:'inherit',outline:'none',marginBottom:10,cursor:'pointer' }}>
         <option value="">All difficulties</option>
@@ -636,7 +622,7 @@ const QuestionPanel = ({
         {chip('all','All',filterCounts.all,T.textSub)}
         {chip('answered','Done',filterCounts.answered,T.green)}
         {chip('flagged','⚑',filterCounts.flagged,T.amber)}
-        {chip('answeredFlagged','✓⚑',filterCounts.answeredFlagged,T.orange)}
+        {chip('answeredFlagged','✓⚑',filterCounts.answeredFlagged,T.purple)}
         {hasRequiredQuestions&&chip('required','Req',filterCounts.required,T.red)}
       </div>
       <div style={{ height:1,background:T.borderLight,marginBottom:10 }} />
@@ -645,11 +631,11 @@ const QuestionPanel = ({
         <div style={{ display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:5 }}>
           {filtered.map(({q,i})=>{
             const status=getStatus(i); const isCurrent=i===currentIndex; const isFlagged=flaggedQuestions.has(i);
-            let bg=T.pageBg,col=T.textSub,bdr=T.border;
+            let bg:string=T.pageBg,col:string=T.textSub,bdr:string=T.border;
             if(isCurrent)                      { bg=T.blue;        col='#fff';      bdr=T.blue; }
             else if(status==='answered')        { bg=T.greenLight;  col=T.greenDark; bdr=T.green+'80'; }
             else if(status==='flagged')         { bg=T.amberLight;  col=T.amber;     bdr=T.amber+'80'; }
-            else if(status==='answeredFlagged') { bg=T.orangeLight; col=T.orange;    bdr=T.orange+'80'; }
+            else if(status==='answeredFlagged') { bg=T.purpleLight; col=T.purple;    bdr=T.purple+'80'; }
             else if(status==='required')        { bg=T.redLight;    col=T.red;       bdr=T.red+'80'; }
             return (
               <button key={q._id} onClick={()=>onJump(i)}
@@ -664,13 +650,13 @@ const QuestionPanel = ({
       ):(
         <div style={{ textAlign:'center',paddingTop:16 }}>
           <p style={{ fontSize:12,color:T.textHint }}>No questions match</p>
-          <button onClick={()=>onFilterChange('all')} style={{ marginTop:6,fontSize:12,color:T.orange,background:'none',border:'none',cursor:'pointer',fontFamily:'inherit' }}>Clear filter</button>
+          <button onClick={()=>onFilterChange('all')} style={{ marginTop:6,fontSize:12,color:T.accent,background:'none',border:'none',cursor:'pointer',fontFamily:'inherit' }}>Clear filter</button>
         </div>
       )}
       <div style={{ marginTop:12,paddingTop:10,borderTop:`1px solid ${T.borderLight}`,display:'grid',gridTemplateColumns:'1fr 1fr',gap:'5px 12px' }}>
-        {[{dot:T.blue,lbl:'Current'},{dot:T.green,lbl:'Answered'},{dot:T.amber,lbl:'Flagged'},{dot:T.orange,lbl:'Ans+Flag',op:0.55},{dot:T.red,lbl:'Required'}].map(({dot,lbl,op})=>(
+        {[{dot:T.blue,lbl:'Current'},{dot:T.green,lbl:'Answered'},{dot:T.amber,lbl:'Flagged'},{dot:T.purple,lbl:'Ans+Flag'},{dot:T.red,lbl:'Required'}].map(({dot,lbl})=>(
           <div key={lbl} style={{ display:'flex',alignItems:'center',gap:5 }}>
-            <div style={{ width:8,height:8,borderRadius:'50%',background:dot,opacity:op||1,flexShrink:0 }} />
+            <div style={{ width:8,height:8,borderRadius:'50%',background:dot,flexShrink:0 }} />
             <span style={{ fontSize:11,color:T.textSub }}>{lbl}</span>
           </div>
         ))}
@@ -683,12 +669,14 @@ const QuestionPanel = ({
 // MAIN MCQ COMPONENT
 // ─────────────────────────────────────────────────────────────────────────
 interface MCQProps {
+  /** Trainer's Mock Preview: this same screen from the passed exercise. No attempt, no saved answer, nothing kept in the browser. */
+  preview?:boolean;
   exercise?:any; courseId?:string; courseName?:string; nodeId?:string; nodeName?:string;
   nodeType?:string; onCloseExercise?:()=>void; category?:string; subcategory?:string;
   studentId?:string; moduleName?:string; topicName?:string; hierarchy?:string[];
 }
 
-const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='', nodeName='', nodeType='', onCloseExercise, category='Course', subcategory='Assessment', hierarchy=[] }:MCQProps) => {
+const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='', nodeName='', nodeType='', onCloseExercise, category='Course', subcategory='Assessment', hierarchy=[], preview=false }:MCQProps) => {
   const router=useRouter();
   const searchParams=useSearchParams();
 
@@ -737,6 +725,7 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
   };
 
   const handleTimeUp = async () => {
+    if (preview) { toast.info("Time's up. In the real test the answers are submitted now."); return; }
     if (quizCompleted || isSubmitting) return;
     setIsSubmitting(true);
     await saveCurrentAnswer();
@@ -789,6 +778,14 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
     const fetch_=async()=>{
       try{
         setLoading(true);
+        if(preview&&propExercise){
+          setExerciseData(propExercise);
+          const d=propExercise.exerciseInformation?.totalDuration||0; setTotalDuration(d); if(d>0) startTimer(d);
+          let qs=[...(propExercise.questions||[])];
+          if(propExercise.questionConfiguration?.mcqQuestionConfiguration?.shuffleQuestions) qs=qs.sort(()=>Math.random()-0.5);
+          setQuestions(qs); setFilteredQuestions(qs); setQuizStarted(true);
+          return;
+        }
         const finalId=urlExerciseId||propExercise?._id;
         if(!finalId){ toast.error('Exercise ID is required'); setLoading(false); return; }
         const token=getToken()||localStorage.getItem('token')||'';
@@ -840,7 +837,7 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
     else { setFilteredQuestions(questions); }
   },[selectedDifficulty,questions]);
 
-  const persistAnswers=(updated:Map<string,Answer>)=>{ setAnswers(updated); answersRef.current=updated; if(exerciseData?._id) localStorage.setItem(`mcq_answers_${exerciseData._id}`,JSON.stringify(Object.fromEntries(updated))); };
+  const persistAnswers=(updated:Map<string,Answer>)=>{ setAnswers(updated); answersRef.current=updated; if(exerciseData?._id&&!preview) localStorage.setItem(`mcq_answers_${exerciseData._id}`,JSON.stringify(Object.fromEntries(updated))); };
 
   const handleOptionSelect=(optionId:string)=>{
     if(quizCompleted) return;
@@ -864,9 +861,10 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
   const handleMatchingChange=(na:{left:string;right:string;}[])=>{ setMatchingAnswers(na); const q=filteredQuestions[currentQuestionIndex]; const correct=q.matchingPairs||[]; let ok=na.length===correct.length; if(ok) for(const p of correct){ const match=na.find(a=>a.left===p.left); if(!match||match.right!==p.right){ok=false;break;} } const marks=exerciseData?.questionConfiguration?.mcqQuestionConfiguration?.marksPerQuestion||q.mcqQuestionScore||10; const m=new Map(answers); m.set(q._id,{questionId:q._id,matchingAnswers:na,isCorrect:ok,score:ok?marks:0,status:na.length>0?(ok?'solved':'attempted'):'skipped'}); persistAnswers(m); };
   const handleOrderingChange=(na:{itemId:string;order:number;}[])=>{ setOrderingAnswers(na); const q=filteredQuestions[currentQuestionIndex]; const correct=q.orderingItems||[]; let ok=na.length===correct.length; if(ok) for(let i=0;i<na.length;i++){ const item=correct.find(it=>it._id===na[i].itemId); if(!item||item.order!==na[i].order){ok=false;break;} } const marks=exerciseData?.questionConfiguration?.mcqQuestionConfiguration?.marksPerQuestion||q.mcqQuestionScore||10; const m=new Map(answers); m.set(q._id,{questionId:q._id,orderingAnswers:na,isCorrect:ok,score:ok?marks:0,status:na.length>0?(ok?'solved':'attempted'):'skipped'}); persistAnswers(m); };
 
-  const toggleFlag=(index:number)=>{ const actual=filteredQuestions[index]; const ai=questions.findIndex(q=>q._id===actual._id); setFlaggedQuestions(prev=>{ const next=new Set(prev); next.has(ai)?next.delete(ai):next.add(ai); if(exerciseData?._id) localStorage.setItem(`mcq_flagged_${exerciseData._id}`,JSON.stringify([...next])); return next; }); };
+  const toggleFlag=(index:number)=>{ const actual=filteredQuestions[index]; const ai=questions.findIndex(q=>q._id===actual._id); setFlaggedQuestions(prev=>{ const next=new Set(prev); next.has(ai)?next.delete(ai):next.add(ai); if(exerciseData?._id&&!preview) localStorage.setItem(`mcq_flagged_${exerciseData._id}`,JSON.stringify([...next])); return next; }); };
 
   const saveCurrentAnswer=async()=>{
+    if(preview) return;
     if(!filteredQuestions[currentQuestionIndex]||!exerciseData) return;
     const q=filteredQuestions[currentQuestionIndex];
     try{
@@ -906,6 +904,7 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
   
   const submitQuiz = async () => {
     if (quizCompleted || isSubmitting) return;
+  if (preview) { setShowSubmitDialog(false); toast.success('Mock preview completed. No student submission saved.'); return; }
     setIsSubmitting(true);
     setShowSubmitDialog(false);
     await saveCurrentAnswer();
@@ -954,7 +953,7 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
       <div style={{ textAlign:'center',maxWidth:320 }}>
         <AlertCircle size={40} style={{ color:T.amber,marginBottom:16 }} />
         <h2 style={{ fontSize:20,fontWeight:800,color:T.textMain,marginBottom:8 }}>{selectedDifficulty?`No ${selectedDifficulty} questions`:'No Questions Found'}</h2>
-        {selectedDifficulty&&<button onClick={()=>setSelectedDifficulty(null)} style={{ padding:'10px 24px',borderRadius:10,background:T.orange,color:'#fff',border:'none',cursor:'pointer',fontSize:14,fontWeight:600,fontFamily:'inherit' }}>Show All</button>}
+        {selectedDifficulty&&<button onClick={()=>setSelectedDifficulty(null)} style={{ padding:'10px 24px',borderRadius:10,background:T.accent,color:'#fff',border:'none',cursor:'pointer',fontSize:14,fontWeight:600,fontFamily:'inherit' }}>Show All</button>}
       </div>
     </div>
   );
@@ -963,11 +962,11 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
   const exerciseTitle=exerciseData?.exerciseInformation?.exerciseName||urlExerciseName||'Assessment';
   const finalCategory=urlCategory||category;
   const finalSubcategory=urlSubcategory||subcategory;
-  const diff=DIFF_CFG[cq.mcqQuestionDifficulty]??{text:T.orange,bg:T.orangeLight,dot:T.orange};
+  const diff=DIFF_CFG[cq.mcqQuestionDifficulty]??{text:T.accent,bg:T.accentLight,dot:T.accent};
   const qt=QTYPE_CFG[cq.mcqQuestionType]??{label:cq.mcqQuestionType,color:T.textMuted,bg:T.pageBg};
   const isFlagged=flaggedQuestions.has(questions.findIndex(q=>q._id===cq._id));
   const timerIsDanger=timeLeft<60; const timerIsWarning=timeLeft<300&&!timerIsDanger;
-  const timerCol=timerIsDanger?T.red:timerIsWarning?T.amber:T.orange;
+  const timerCol=timerIsDanger?T.red:timerIsWarning?T.amber:T.accent;
   const timerPct=totalDuration>0?Math.max(0,(timeLeft/(totalDuration*60))*100):100;
   const fmtClock=(s:number)=>{ if(s<=0) return '00:00'; const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sec=s%60; if(h>0) return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`; return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`; };
   const getGridCols=()=>{ const p=cq.mcqQuestionOptionsPerRow||2; if(p===1) return 'repeat(1,1fr)'; if(p===3) return 'repeat(3,1fr)'; if(p===4) return 'repeat(4,1fr)'; return 'repeat(2,1fr)'; };
@@ -987,24 +986,13 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
         .mcq-s::-webkit-scrollbar-track{background:#e4e4ed;border-radius:99px;}
         .mcq-s::-webkit-scrollbar-thumb{background:#9b9bae;border-radius:99px;}
         .mcq-s::-webkit-scrollbar-thumb:hover{background:#6b6b7e;}
-        .btn-prev:hover:not(:disabled){border-color:${T.orange}!important;color:${T.orange}!important;}
-        .btn-next:hover{background:${T.orangeDark}!important;}
-        .btn-flag:hover{border-color:${T.amber}!important;color:${T.amber}!important;background:${T.amberLight}!important;}
-        .submit-ok:hover{filter:brightness(1.06);}
         @media (max-width:1023px){
           .mcq-body{flex-direction:column!important;}
           .mcq-qpanel{width:auto!important;border-left:none!important;border-top:1px solid ${T.border};max-height:40%;}
         }
         @media (max-width:640px){
-          .mcq-topbar-row{padding:0 12px!important;gap:8px!important;}
-          .mcq-top-right{gap:6px!important;}
-          .mcq-stat,.mcq-stat-div{display:none!important;}
-          .mcq-qmeta{padding:0 12px!important;}
-          .mcq-qmeta-chips{overflow-x:auto;min-width:0;scrollbar-width:none;}
           .mcq-content{padding:16px 14px!important;}
           .mcq-opts{grid-template-columns:1fr!important;}
-          .mcq-bottombar{padding:0 12px!important;gap:8px!important;}
-          .mcq-bottombar .btn-prev,.mcq-bottombar .btn-next{padding:10px 14px!important;}
         }
       `}</style>
 
@@ -1025,52 +1013,16 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
         )}
       />
 
-      {/* ═══ TOP BAR (fixed height) ═══ */}
-      <div style={{ flexShrink:0,height:TOP_BAR_H,background:T.bg,borderBottom:`1px solid ${T.border}`,display:'flex',flexDirection:'column',zIndex:50 }}>
-        <div className="mcq-topbar-row" style={{ flex:1,display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0 24px',gap:12 }}>
-
-          {/* Left — back + logo + breadcrumb */}
-          <div style={{ display:'flex',alignItems:'center',gap:0,minWidth:0,flex:1 }}>
-            <nav style={{ display:'flex',alignItems:'center',gap:0,minWidth:0,overflow:'hidden' }}>
-              {[{label:courseName!=='Course'&&courseName?courseName:null},...hierarchy.map(seg=>({label:seg})),{label:finalCategory&&finalCategory!=='Course'?(finalCategory==='We_Do'?'We Do':finalCategory==='I_Do'?'I Do':finalCategory==='You_Do'?'You Do':finalCategory.replace(/_/g,' ')):null},{label:exerciseTitle,active:true}].filter(b=>b.label).map((b,i,arr)=>(
-                <React.Fragment key={i}>
-                  <span style={{ fontSize:12,fontWeight:b.active?700:500,color:b.active?T.orange:T.textSub,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',maxWidth:b.active?200:110 }}>{b.label}</span>
-                  {i<arr.length-1&&<ChevronRight size={12} style={{ color:T.border,margin:'0 5px',flexShrink:0 }} />}
-                </React.Fragment>
-              ))}
-            </nav>
-          </div>
-
-          {/* Right — buttons + timer + stats */}
-          <div className="mcq-top-right" style={{ display:'flex',alignItems:'center',gap:10,flexShrink:0 }}>
-            <ExerciseInfoButtons
-              onDetailsClick={() => setShowDetailsModal(true)}
-              onOverviewClick={() => setShowOverviewModal(true)}
-              isGraded={exerciseData?.isGraded !== false}
-            />
-
-            <div className="mcq-stat-div" style={{ width:1,height:18,background:T.border }} />
-
-            {/* Stats — Total / Done / Left / Flagged */}
-            {[
-              {v:questions.length,    label:'Total',  col:T.textSub},
-              {v:answeredCount,       label:'Done',   col:T.green},
-              {v:unansweredCount,     label:'Left',   col:T.textMuted},
-              {v:flaggedQuestions.size,label:'Flagged',col:T.amber}
-            ].map(({v,label,col})=>(
-              <div key={label} className="mcq-stat" style={{ display:'flex',alignItems:'center',gap:3 }}>
-                <span style={{ fontSize:14,fontWeight:800,color:col }}>{v}</span>
-                <span style={{ fontSize:10,color:T.textHint,fontWeight:600 }}>{label}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Progress line */}
-        <div style={{ height:2,background:T.borderLight }}>
-          <div style={{ height:'100%',width:`${progressPct}%`,background:`linear-gradient(90deg,${T.orange},${T.orangeDark})`,transition:'width 0.5s ease' }} />
-        </div>
-      </div>
+      {/* ═══ TOP BAR ═══ */}
+      <McqTopBar
+        title={exerciseTitle}
+        trail={[courseName!=='Course'?courseName:'',...hierarchy,exerciseTitle].filter(Boolean).join(' › ')}
+        isGraded={exerciseData?.isGraded !== false} answered={answeredCount} total={questions.length}
+        timeLeft={totalDuration>0?timeLeft:null}
+        detailsOpen={showDetailsModal} overviewOpen={showOverviewModal}
+        onDetails={() => setShowDetailsModal(true)} onOverview={() => setShowOverviewModal(true)}
+        onClosePreview={preview ? handleBack : undefined}
+      />
 
       {/* ═══ BODY ═══ */}
       <div className="mcq-body" style={{ flex:1,minHeight:0,overflow:'hidden',display:'flex' }}>
@@ -1078,43 +1030,13 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
         {/* Left: Question column */}
         <div style={{ flex:1,minWidth:0,minHeight:0,display:'flex',flexDirection:'column',overflow:'hidden' }}>
 
-          {/* ── Sticky Q-meta row ── */}
-          <div className="mcq-qmeta" style={{ flexShrink:0,height:Q_META_H,background:T.bg,borderBottom:`1px solid ${T.border}`,display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0 28px',gap:10,zIndex:20 }}>
-            <div className="mcq-qmeta-chips" style={{ display:'flex',alignItems:'center',gap:10 }}>
-              <div style={{ display:'flex',alignItems:'baseline',gap:2 }}>
-                <span style={{ fontSize:10,color:T.textHint,fontWeight:700,letterSpacing:'0.05em' }}>Q</span>
-                <span style={{ fontSize:26,fontWeight:900,color:T.orange,lineHeight:1,letterSpacing:'-0.03em',margin:'0 2px' }}>{currentQuestionIndex+1}</span>
-                <span style={{ fontSize:12,color:T.textHint }}>/{filteredQuestions.length}</span>
-              </div>
-              <div style={{ width:1,height:18,background:T.border }} />
-              <div style={{ display:'flex',alignItems:'center',gap:4,padding:'3px 9px',borderRadius:99,background:diff.bg }}>
-                <div style={{ width:5,height:5,borderRadius:'50%',background:diff.dot }} />
-                <span style={{ fontSize:10,fontWeight:700,color:diff.text,textTransform:'capitalize' as const }}>{cq.mcqQuestionDifficulty}</span>
-              </div>
-              {cq.mcqQuestionType !== 'multiple_choice' && (
-                <div style={{ padding:'3px 9px',borderRadius:99,background:qt.bg }}>
-                  <span style={{ fontSize:10,fontWeight:700,color:qt.color }}>{qt.label}</span>
-                </div>
-              )}
-              {exerciseData?.isGraded !== false && (
-                <div style={{ display:'flex',alignItems:'center',gap:3,padding:'3px 9px',borderRadius:99,background:T.amberLight }}>
-                  <Award size={10} style={{ color:T.amber }} />
-                  <span style={{ fontSize:10,fontWeight:700,color:T.amber }}>{exerciseData?.questionConfiguration?.mcqQuestionConfiguration?.marksPerQuestion || cq.mcqQuestionScore} marks</span>
-                </div>
-              )}
-              {cq.mcqQuestionRequired&&(
-                <div style={{ display:'flex',alignItems:'center',gap:3,padding:'3px 9px',borderRadius:99,background:T.redLight }}>
-                  <AlertCircle size={9} style={{ color:T.red }} />
-                  <span style={{ fontSize:10,fontWeight:700,color:T.red }}>Required</span>
-                </div>
-              )}
-            </div>
-            <button onClick={()=>toggleFlag(currentQuestionIndex)} className="btn-flag"
-              style={{ display:'flex',alignItems:'center',gap:6,padding:'6px 13px',borderRadius:99,border:`1.5px solid ${isFlagged?T.amber:T.border}`,background:isFlagged?T.amberLight:'transparent',color:isFlagged?T.amber:T.textMuted,fontSize:12,fontWeight:700,cursor:'pointer',fontFamily:'inherit',transition:'all 0.13s' }}>
-              <Flag size={12} fill={isFlagged?T.amber:'none'} />
-              {isFlagged?'Flagged':'Flag'}
-            </button>
-          </div>
+          {/* ── Question n · badges · Flag ── */}
+          <McqQuestionMeta
+            number={currentQuestionIndex+1} total={filteredQuestions.length} difficulty={cq.mcqQuestionDifficulty}
+            typeLabel={cq.mcqQuestionType!=='multiple_choice'?qt.label:undefined}
+            marks={exerciseData?.isGraded !== false ? (exerciseData?.questionConfiguration?.mcqQuestionConfiguration?.marksPerQuestion || cq.mcqQuestionScore) : null}
+            required={cq.mcqQuestionRequired} flagged={isFlagged} onFlag={()=>toggleFlag(currentQuestionIndex)}
+          />
 
           {/* ── Scrollable question content ── */}
           <div ref={scrollRef} className="mcq-fade mcq-s mcq-content" key={currentQuestionIndex}
@@ -1165,37 +1087,12 @@ const MCQ = ({ exercise:propExercise, courseId='', courseName='Course', nodeId='
         </div>
       </div>
 
-      {/* ═══ BOTTOM NAV BAR ═══ */}
-      <div className="mcq-bottombar" style={{ flexShrink:0,height:BOTTOM_BAR_H,background:T.bg,borderTop:`1px solid ${T.border}`,display:'flex',alignItems:'center',padding:'0 28px',gap:16,zIndex:50 }}>
-        <button onClick={handlePrev} disabled={currentQuestionIndex===0} className="btn-prev"
-          style={{ display:'flex',alignItems:'center',gap:7,padding:'10px 20px',borderRadius:10,border:`1.5px solid ${T.border}`,background:'transparent',color:currentQuestionIndex===0?T.textHint:T.textSub,fontSize:13,fontWeight:600,cursor:currentQuestionIndex===0?'not-allowed':'pointer',fontFamily:'inherit',transition:'all 0.13s',flexShrink:0 }}>
-          <ChevronLeft size={15} /> Previous
-        </button>
-
-        <div style={{ flex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:5,overflow:'hidden' }}>
-          {filteredQuestions.slice(Math.max(0,currentQuestionIndex-4),Math.min(filteredQuestions.length,currentQuestionIndex+5)).map((_,relIdx)=>{
-            const absIdx=Math.max(0,currentQuestionIndex-4)+relIdx;
-            const isCurr=absIdx===currentQuestionIndex;
-            const isDone=isQuestionAnswered(filteredQuestions[absIdx]);
-            return (
-              <button key={absIdx} onClick={()=>handleJumpToQuestion(absIdx)}
-                style={{ width:isCurr?22:7,height:7,borderRadius:99,background:isCurr?T.orange:isDone?T.green:T.border,border:'none',cursor:'pointer',transition:'all 0.2s',padding:0,flexShrink:0 }} />
-            );
-          })}
-        </div>
-
-        {!isLastQ?(
-          <button onClick={handleNext} className="btn-next"
-            style={{ display:'flex',alignItems:'center',gap:7,padding:'10px 22px',borderRadius:10,border:'none',background:T.orange,color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit',transition:'all 0.13s',boxShadow:`0 3px 14px ${T.orangeGlow}`,flexShrink:0 }}>
-            Next <ChevronRight size={15} />
-          </button>
-        ):(
-          <button onClick={handleSubmitClick} disabled={isSubmitting||hasRequiredUnanswered} className={(!isSubmitting&&!hasRequiredUnanswered)?'submit-ok':''}
-            style={{ display:'flex',alignItems:'center',gap:7,padding:'10px 22px',borderRadius:10,border:'none',background:hasRequiredUnanswered?T.pageBg:allAnswered?T.green:T.orange,color:hasRequiredUnanswered?T.textHint:'#fff',fontSize:13,fontWeight:700,cursor:hasRequiredUnanswered?'not-allowed':'pointer',fontFamily:'inherit',transition:'all 0.13s',boxShadow:hasRequiredUnanswered?'none':`0 3px 14px ${T.orangeGlow}`,flexShrink:0 }}>
-            {isSubmitting?<><div style={{ width:13,height:13,borderRadius:'50%',border:'2px solid rgba(255,255,255,0.3)',borderTopColor:'#fff',animation:'spin 0.6s linear infinite' }} />Submitting…</>:hasRequiredUnanswered?<><AlertCircle size={14} />Answer required</>:<><CheckCircle size={14} />Submit</>}
-          </button>
-        )}
-      </div>
+      {/* ═══ BOTTOM BAR ═══ */}
+      <McqBottomBar
+        prevDisabled={currentQuestionIndex===0} onPrev={handlePrev}
+        nextLabel={isLastQ?null:'Next'} onNext={handleNext}
+        submit={{ onClick:handleSubmitClick, busy:isSubmitting, blocked:hasRequiredUnanswered }}
+      />
     </div>
   );
 };
