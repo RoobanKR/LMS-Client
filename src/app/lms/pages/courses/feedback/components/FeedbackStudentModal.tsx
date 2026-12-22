@@ -121,15 +121,17 @@ const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onA
               className={`group relative flex size-[clamp(2.75rem,min(12vw,9vh),4.25rem)] cursor-pointer items-center justify-center rounded-xl border font-semibold
                 transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95 motion-reduce:transition-none
                 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-600
-                ${active
-                  ? 'border-violet-600 bg-violet-600 text-white ring-4 ring-violet-200 shadow-sm'
-                  : 'border-slate-300 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50'
+                ${filledStar
+                  ? 'border-violet-300 bg-violet-50 text-violet-600'
+                  : active && style !== 'star'
+                    ? 'border-violet-600 bg-violet-600 text-white ring-4 ring-violet-200 shadow-sm'
+                    : 'border-slate-300 bg-white text-slate-800 hover:border-violet-400 hover:bg-violet-50'
                 }`}
             >
               {style === 'star' ? (
                 <Star
                   aria-hidden="true"
-                  className={`h-6 w-6 sm:h-8 sm:w-8 ${active ? 'fill-white text-white' : filledStar ? 'fill-violet-500 text-violet-500' : 'text-slate-400 group-hover:text-violet-500'}`}
+                  className={`h-6 w-6 sm:h-8 sm:w-8 ${filledStar ? 'fill-violet-600 text-violet-600' : 'text-slate-400 group-hover:text-violet-500'}`}
                 />
               ) : style === 'emoji' ? (
                 <span aria-hidden="true" className="text-2xl leading-none sm:text-3xl">{pickEmoji(i)}</span>
