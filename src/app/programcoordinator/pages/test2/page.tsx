@@ -871,7 +871,7 @@ const QuestionsModal: React.FC<QuestionsModalProps> = ({
               {questions.length} questions
             </span>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             className={`p-2 rounded-lg transition-colors ${
               darkMode 
@@ -1044,7 +1044,7 @@ const NotesModal: React.FC<NotesModalProps> = ({
               </p>
             </div>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             className={`p-2 rounded-lg transition-colors ${
               darkMode 
@@ -1141,7 +1141,7 @@ const HintsModal: React.FC<HintsModalProps> = ({
               </p>
             </div>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             className={`p-2 rounded-lg transition-colors ${
               darkMode 

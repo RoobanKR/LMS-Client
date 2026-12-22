@@ -1032,7 +1032,7 @@ const GroupEditModal: React.FC<{
               {items} item{items !== 1 ? "s" : ""} — rename or delete, then Save
             </div>
           </div>
-          <button
+          <button data-modal-close
             type="button"
             onClick={onClose}
             style={{

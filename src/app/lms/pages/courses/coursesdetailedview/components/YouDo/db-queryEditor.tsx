@@ -635,7 +635,7 @@ const QuestionPanel = ({
                         className="max-w-full max-h-[90vh] object-contain rounded-lg shadow-2xl"
                         onClick={(e) => e.stopPropagation()}
                     />
-                    <button
+                    <button data-modal-close
                         onClick={onClose}
                         className="absolute -top-10 -right-10 w-8 h-8 rounded-full bg-white/30 hover:bg-white/50 text-white flex items-center justify-center transition-all backdrop-blur-sm max-sm:top-2 max-sm:right-2 max-sm:w-9 max-sm:h-9 max-sm:bg-black/50"
                     >

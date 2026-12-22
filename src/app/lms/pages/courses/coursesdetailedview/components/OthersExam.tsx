@@ -441,7 +441,7 @@ const FilePreviewModal: React.FC<{
             }}>
             <Download style={{ width: 13, height: 13 }} /> Download
           </a>
-          <button onClick={onClose} style={{
+          <button data-modal-close onClick={onClose} style={{
             background: 'none', border: 'none', cursor: 'pointer', padding: 6,
             borderRadius: 8, display: 'flex', color: '#6b7280', flexShrink: 0,
           }}>

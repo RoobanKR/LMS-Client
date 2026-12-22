@@ -3337,7 +3337,7 @@ function ProgramCalendarScreen(
                                     <h3 className="text-lg font-extrabold mt-1 leading-tight">{isAsmt ? 'Assessment' : (item.subTopic && item.subTopic!=='-' ? item.subTopic : item.topic && item.topic!=='-' ? item.topic : item.module)}</h3>
                                     <p className="text-[12px] opacity-90 mt-0.5">{fmtDateLong(dObj)}</p>
                                 </div>
-                                <button onClick={()=>setDetailItem(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
+                                <button data-modal-close onClick={()=>setDetailItem(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
                             </div>
                             {/* Body */}
                             <div className="p-5 space-y-4">
@@ -3405,7 +3405,7 @@ function ProgramCalendarScreen(
                                     <p className="text-[11px] font-semibold uppercase tracking-widest opacity-75">Delete {slot.kind === 'session' ? 'Session' : 'Break'}</p>
                                     <p className="text-[16px] font-bold mt-0.5">"{slot.name}"</p>
                                 </div>
-                                <button onClick={()=>setDeleteSlotId(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center"><X className="h-4 w-4"/></button>
+                                <button data-modal-close onClick={()=>setDeleteSlotId(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center"><X className="h-4 w-4"/></button>
                             </div>
                             <div className="px-5 py-4 space-y-4">
                                 <p className="text-sm text-ink-600">Are you sure you want to delete this {slot.kind}? This will also update the saved schedule in the database.</p>
@@ -3440,7 +3440,7 @@ function ProgramCalendarScreen(
                                 <p className="text-[11px] font-semibold uppercase tracking-widest opacity-75">Clear All Sessions</p>
                                 <p className="text-[16px] font-bold mt-0.5">Remove all {daySlots.length} slots?</p>
                             </div>
-                            <button onClick={()=>setClearSessionsConfirm(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center"><X className="h-4 w-4"/></button>
+                            <button data-modal-close onClick={()=>setClearSessionsConfirm(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center"><X className="h-4 w-4"/></button>
                         </div>
                         <div className="px-5 py-4 space-y-4">
                             <p className="text-sm text-ink-600">This will remove all sessions and breaks from both the schedule and the database. This cannot be undone.</p>
@@ -3496,7 +3496,7 @@ function ProgramCalendarScreen(
                                     {holiday && <p className="text-[12px] mt-1 font-medium opacity-90">🔴 {holiday.name}{holiday.duration && holiday.duration!=='full' ? ` · ${holiday.duration==='first-half'?'First Half':'Second Half'}` : ''}</p>}
                                     {isSun && !holiday && <p className="text-[12px] mt-1 opacity-80">Weekend — no sessions scheduled</p>}
                                 </div>
-                                <button onClick={()=>setCalDayModal(null)} className="h-8 w-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-all shrink-0"><X className="h-4 w-4"/></button>
+                                <button data-modal-close onClick={()=>setCalDayModal(null)} className="h-8 w-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-all shrink-0"><X className="h-4 w-4"/></button>
                             </div>
 
                             {/* Stats row */}
@@ -3605,7 +3605,7 @@ function ProgramCalendarScreen(
                                     <p className="text-[15px] font-extrabold mt-1">{fmtDateLong(dObj)}</p>
                                     <p className="text-[11px] opacity-80 mt-0.5">{dObj.toLocaleDateString('en-IN',{weekday:'long'})}</p>
                                 </div>
-                                <button onClick={close} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
+                                <button data-modal-close onClick={close} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
                             </div>
                             <div className="p-5 space-y-4">
                                 {isSunday && !existing ? (
@@ -3690,7 +3690,7 @@ function ProgramCalendarScreen(
                                     <p className="text-[11px] font-bold uppercase tracking-wider opacity-80">{isSession ? `Session ${sessIdx+1}` : 'Break'}</p>
                                     <p className="text-[17px] font-extrabold mt-0.5 leading-tight">{slot.name}</p>
                                 </div>
-                                <button onClick={()=>setTimetablePopup(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0 mt-0.5"><X className="h-4 w-4"/></button>
+                                <button data-modal-close onClick={()=>setTimetablePopup(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0 mt-0.5"><X className="h-4 w-4"/></button>
                             </div>
                             <div className="p-5 space-y-3">
                                 <div className="flex items-center justify-between rounded-xl bg-ink-50 border border-ink-100 px-4 py-3">
@@ -3733,7 +3733,7 @@ function ProgramCalendarScreen(
                                     {dayEnd>dayStart && <span className="text-brand-200 text-[12px] font-medium ml-2">{minsToDisplay(dayStart)} – {minsToDisplay(dayEnd)}</span>}
                                 </p>
                             </div>
-                            <button onClick={()=>setShowTimetableModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
+                            <button data-modal-close onClick={()=>setShowTimetableModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
                         </div>
                         <div className="p-5">
                             {sortedSlots.length === 0 ? (
@@ -3817,7 +3817,7 @@ function ProgramCalendarScreen(
                                 <p className="text-[15px] font-extrabold mt-0.5">{fmtDateLong(new Date(holidayDate+'T00:00:00'))}</p>
                                 <p className="text-[11px] opacity-75">{new Date(holidayDate+'T00:00:00').toLocaleDateString('en-IN',{weekday:'long'})}</p>
                             </div>
-                            <button onClick={()=>setShowAddNameModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0 mt-0.5"><X className="h-4 w-4"/></button>
+                            <button data-modal-close onClick={()=>setShowAddNameModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0 mt-0.5"><X className="h-4 w-4"/></button>
                         </div>
                         <div className="p-5 space-y-4">
                             <div className="space-y-1.5">
@@ -3866,7 +3866,7 @@ function ProgramCalendarScreen(
                                 <p className="text-[11px] font-bold uppercase tracking-wider opacity-80">Program Calendar</p>
                                 <p className="text-[15px] font-extrabold mt-0.5">Working Days <span className="text-brand-200 text-[13px] font-semibold">({programWorkingDays.length})</span></p>
                             </div>
-                            <button onClick={()=>setShowWorkingDaysModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
+                            <button data-modal-close onClick={()=>setShowWorkingDaysModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
                         </div>
                         <div className="p-4 max-h-[60vh] overflow-y-auto">
                             {programRangeLabel && programWorkingDays.length > 0 && (
@@ -3902,7 +3902,7 @@ function ProgramCalendarScreen(
                                 <p className="text-[11px] font-bold uppercase tracking-wider opacity-80">Holiday Management</p>
                                 <p className="text-[15px] font-extrabold mt-0.5">Holidays <span className="text-danger-500/30 text-[13px] font-semibold">({programHolidays.filter(h=>!h.id?.startsWith('__sun__')).length} + {programHolidays.filter(h=>h.id?.startsWith('__sun__')).length} Sundays)</span></p>
                             </div>
-                            <button onClick={()=>setShowHolidaysModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
+                            <button data-modal-close onClick={()=>setShowHolidaysModal(false)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors shrink-0"><X className="h-4 w-4"/></button>
                         </div>
                         <div className="p-4 max-h-[60vh] overflow-y-auto">
                             {programRangeLabel && (
@@ -3956,7 +3956,7 @@ function ProgramCalendarScreen(
                                     <p className="text-[16px] font-bold mt-0.5">Mark Session Cancelled</p>
                                     <p className="text-[12px] opacity-85 mt-0.5">{dObj.toLocaleDateString('en-IN',{weekday:'long',day:'2-digit',month:'long',year:'numeric'})}</p>
                                 </div>
-                                <button onClick={()=>setDeviationModal(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"><X className="h-4 w-4"/></button>
+                                <button data-modal-close onClick={()=>setDeviationModal(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"><X className="h-4 w-4"/></button>
                             </div>
                             <div className="p-5 space-y-4">
                                 <div className="rounded-lg bg-warn-50 border border-warn-500/30 px-3 py-2.5 text-[12px] text-warn-700">
@@ -4132,7 +4132,7 @@ function ProgramCalendarScreen(
                                     <p className="text-[12px] opacity-90 mt-0.5 truncate" title={pm.label}>{pm.label}</p>
                                     <p className="text-[11px] opacity-80 mt-0.5">{fmtHours(pm.blockHours)} h{pm.planned ? ` · planned ${pm.planned}` : ''}</p>
                                 </div>
-                                <button onClick={()=>setPostponeModal(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"><X className="h-4 w-4"/></button>
+                                <button data-modal-close onClick={()=>setPostponeModal(null)} className="h-7 w-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"><X className="h-4 w-4"/></button>
                             </div>
                             <div className="p-5 space-y-3">
                                 <div className="space-y-2">

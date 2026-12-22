@@ -637,7 +637,7 @@ OUTPUT INSTRUCTIONS (Strictly Adhere to Formatting):
               </div>
             </div>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             className="w-10 h-10 rounded-full flex items-center justify-center transition-colors hover:bg-white/20 text-white"
             aria-label="Close AI"

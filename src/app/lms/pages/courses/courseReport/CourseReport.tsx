@@ -1885,7 +1885,7 @@ function StudentDrawer({
                 <h3 className="mt-0.5 truncate text-base font-semibold text-heading">{student.name}</h3>
                 <p className="break-words text-2xs text-faint">{[student.regNo && `Reg No ${student.regNo}`, student.email, student.batch].filter(Boolean).join(" · ")}</p>
               </div>
-              <button type="button" onClick={onClose} aria-label="Close" className="shrink-0 rounded-md p-1.5 text-subtle hover:bg-row-hover hover:text-heading sm:p-1">
+              <button data-modal-close type="button" onClick={onClose} aria-label="Close" className="shrink-0 rounded-md p-1.5 text-subtle hover:bg-row-hover hover:text-heading sm:p-1">
                 <X size={18} />
               </button>
             </div>

@@ -8,6 +8,7 @@ import { ToastContainer } from 'react-toastify'
 import { Toaster } from 'react-hot-toast'
 import { NavigationLoaderProvider } from '@/components/navigation-loader/NavigationLoaderProvider'
 import { RadixPointerEventsGuard } from '@/components/RadixPointerEventsGuard'
+import { ModalCloseGuard } from '@/components/ModalCloseGuard'
 
 // Self-hosted Poppins for the WHOLE app, not just the shells that opted in.
 //
@@ -66,6 +67,7 @@ export default function RootLayout({
             the dark styles in globals.css are switched off. */}
         <ThemeProvider attribute="class" defaultTheme="light" forcedTheme="light" storageKey="theme" disableTransitionOnChange>
         <RadixPointerEventsGuard />
+        <ModalCloseGuard />
         <Providers>
           <NavigationLoaderProvider>
             <Toaster

@@ -2551,7 +2551,7 @@ export const PageCreationModal: React.FC<PageCreationModalProps> = ({
           : pages.length > 1 ? `Create ${pages.length} Pages` : "Create Page"
         }</>
       }            </button>
-    <button onClick={onBack} className={`p-2 rounded-lg transition-colors bg-red-500 hover:bg-red-600 text-white`}><X size={17} /></button>
+    <button data-modal-close onClick={onBack} className={`p-2 rounded-lg transition-colors bg-red-500 hover:bg-red-600 text-white`}><X size={17} /></button>
   </div>
 </div>
 

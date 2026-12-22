@@ -442,7 +442,7 @@ export const CreateQuestionOptionModal: React.FC<CreateQuestionOptionModalProps>
               <h2 id="cqm-title" className="cqm-header-title">{title}</h2>
               <p id="cqm-desc" className="cqm-header-desc">{subtitle}</p>
             </div>
-            <button className="cqm-close" type="button" onClick={onClose} aria-label="Close dialog">
+            <button data-modal-close className="cqm-close" type="button" onClick={onClose} aria-label="Close dialog">
               <X size={14} strokeWidth={2} />
             </button>
           </header>

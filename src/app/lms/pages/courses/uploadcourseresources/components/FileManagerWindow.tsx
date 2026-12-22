@@ -611,7 +611,7 @@ export default function FileManagerWindow({
               <h2 id={titleId}>{title}</h2>
               <PlacePath place={place} />
             </div>
-            <button type="button" className="rw-x" aria-label="Close" title="Close" onClick={onClose} disabled={saving}><X size={18} /></button>
+            <button data-modal-close type="button" className="rw-x" aria-label="Close" title="Close" onClick={onClose} disabled={saving}><X size={18} /></button>
           </div>
 
           <div className="rw-box">

@@ -1148,7 +1148,7 @@ const OthersImageUploadModal: React.FC<{
       <div style={{ background: 'var(--lms-bg-white)', borderRadius: 14, boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 380, margin: '0 16px', overflow: 'hidden', border: '1.5px solid var(--lms-border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px 0' }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
+          <button data-modal-close type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
             <X style={{ width: 16, height: 16, color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -1256,7 +1256,7 @@ const OthersFileUploadModal: React.FC<{
       <div style={{ background: 'var(--lms-bg-white)', borderRadius: 14, boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 380, margin: '0 16px', overflow: 'hidden', border: '1.5px solid var(--lms-border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px 12px' }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Attach File</span>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
+          <button data-modal-close type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
             <X style={{ width: 16, height: 16, color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -2100,7 +2100,7 @@ const OthersPreviewModal: React.FC<{
             </div>
 
             <div className="flex items-center gap-2.5 flex-shrink-0 ml-2 sm:ml-4">
-              <button
+              <button data-modal-close
                 onClick={onClose}
                 className="p-2 rounded-lg transition-colors"
                 style={{ background: 'var(--lms-danger-bg)', border: '1.5px solid var(--lms-danger-bdr)' }}
@@ -3471,7 +3471,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
           >
             <Eye className="h-3.5 w-3.5" />Preview
           </button>
-          <button onClick={handleCloseClick}
+          <button data-modal-close="own" onClick={handleCloseClick}
             className="p-2 rounded-lg transition-colors cursor-pointer bg-red-100 hover:bg-red-200">
             <X className="h-4 w-4 text-red-600" />
           </button>

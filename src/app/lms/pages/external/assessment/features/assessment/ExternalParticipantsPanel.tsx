@@ -486,7 +486,7 @@ function AddParticipantForm({
       <div className="w-full max-w-md max-h-[90dvh] overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-surface shadow-2xl">
         <header className="flex items-center justify-between px-5 py-3 border-b border-hairline">
           <h3 className="text-sm font-bold text-heading">Add Participant</h3>
-          <button
+          <button data-modal-close
             type="button" onClick={() => !mutation.isPending && onClose()} aria-label="Close"
             className="inline-flex size-8 items-center justify-center rounded-control text-subtle hover:bg-row-hover hover:text-heading transition-colors"
           >
@@ -598,7 +598,7 @@ function BulkUploadDialog({
             <h3 className="text-sm font-bold text-heading">Bulk Upload Participants</h3>
             <p className="text-[10px] text-subtle mt-0.5">.xlsx, .xls or .csv · up to 500 rows</p>
           </div>
-          <button
+          <button data-modal-close
             type="button" onClick={() => !busy && onClose()} aria-label="Close"
             className="inline-flex size-8 items-center justify-center rounded-control text-subtle hover:bg-row-hover hover:text-heading transition-colors"
           >

@@ -532,7 +532,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
             {/* Circled X — subtle grey ring around the icon, matches the
                 reference's pill-shaped close control. Positioned top-right
                 via absolute so header padding stays clean. */}
-            <DialogClose
+            <DialogClose data-modal-close
               aria-label="Close"
               className="absolute top-3.5 right-4 inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline-strong bg-surface text-subtle transition-colors hover:bg-row-hover hover:text-heading focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 disabled:pointer-events-none"
             >

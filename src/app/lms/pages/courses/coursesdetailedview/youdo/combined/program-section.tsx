@@ -136,7 +136,7 @@ const InteractiveTerminal = ({
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
-          <button
+          <button data-modal-close
             onClick={onClose}
             className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${theme === 'dark' ? 'text-slate-500 hover:text-red-400 hover:bg-slate-800' : 'text-gray-500 hover:text-red-600 hover:bg-gray-200'}`}
             title="Close"

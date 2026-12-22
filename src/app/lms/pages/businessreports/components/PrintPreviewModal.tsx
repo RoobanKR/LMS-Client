@@ -756,7 +756,7 @@ export function PrintPreviewModal({
                             </TabButton>
                         )}
                     </div>
-                    <button
+                    <button data-modal-close
                         type="button"
                         onClick={onClose}
                         disabled={Boolean(exporting)}

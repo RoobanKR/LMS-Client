@@ -65,7 +65,7 @@ export default function DifficultyPicker({
           style={{ borderRadius: 20, boxShadow: '0 24px 64px rgba(0,0,0,0.26)' }}
         >
           <header className="px-4 pr-12 pt-5 pb-4 relative sm:px-6">
-            <button
+            <button data-modal-close
               type="button" onClick={onClose} aria-label="Close"
               className="absolute right-4 top-4 inline-flex size-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
             >

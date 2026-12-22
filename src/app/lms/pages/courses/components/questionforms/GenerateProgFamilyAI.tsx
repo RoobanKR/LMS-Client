@@ -1147,7 +1147,7 @@ const GenerateProgFamilyAI: React.FC<Props> = ({
                 style={{ padding: 8, borderRadius: 8, border: 'none', cursor: 'pointer', background: showRightSidebar ? 'var(--pf-orange-50)' : 'none', color: showRightSidebar ? 'var(--pf-orange)' : 'var(--pf-text-muted)' }}>
                 <SlidersHorizontal size={14} />
               </button>
-              <button onClick={handleCloseWithConfirm} disabled={loading}
+              <button data-modal-close="own" onClick={handleCloseWithConfirm} disabled={loading}
                 style={{ padding: 8, borderRadius: 8, border: 'none', background: 'none', cursor: loading ? 'not-allowed' : 'pointer', color: 'var(--pf-text-muted)', opacity: loading ? 0.5 : 1 }}>
                 <X size={15} />
               </button>

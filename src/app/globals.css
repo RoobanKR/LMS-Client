@@ -862,3 +862,40 @@
 [data-radix-popper-content-wrapper] > [data-zoom-aligned] {
   zoom: var(--ui-scale);
 }
+
+/* The X that closes a modal: one red button everywhere. Mark the button with
+   data-modal-close; components/ModalCloseGuard.tsx reads the same mark. The
+   !important lets it win over the inline styles of the older modals. */
+[data-modal-close] {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.75rem !important;
+  height: 1.75rem !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0.5rem !important;
+  background: #ef4444 !important;
+  color: #fff !important;
+  opacity: 1 !important;
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 150ms;
+}
+[data-modal-close]:hover {
+  background: #dc2626 !important;
+}
+[data-modal-close]:disabled {
+  opacity: 0.5 !important;
+  cursor: not-allowed;
+}
+[data-modal-close] svg {
+  width: 1rem !important;
+  height: 1rem !important;
+  color: #fff !important;
+  stroke-width: 3;
+}

@@ -499,7 +499,7 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
                     <span className="tabular-nums">({counts.total})</span>
                   </button>
                 )}
-                <DialogClose
+                <DialogClose data-modal-close
                   aria-label="Close"
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-danger-500 bg-danger-500 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40 disabled:pointer-events-none"
                 >

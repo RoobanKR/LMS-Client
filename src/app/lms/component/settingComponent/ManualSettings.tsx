@@ -1685,7 +1685,7 @@ const ManualSettings: React.FC<ManualSettingsProps> = ({
                         </div>
                     </div>
 
-                    <button
+                    <button data-modal-close
                         onClick={onCancel}
                         className="p-2 text-gray-500 hover:text-gray-700 ml-2 sm:ml-4 shrink-0"
                     >
@@ -1839,7 +1839,7 @@ const ManualSettings: React.FC<ManualSettingsProps> = ({
                                 <FileText size={18} className="text-blue-600" />
                                 <h3 className="font-bold text-gray-900 text-sm">Configuration Summary</h3>
                             </div>
-                            <button onClick={() => setShowSummaryModal(false)} className="text-gray-400 hover:text-gray-600 transition-colors">
+                            <button data-modal-close onClick={() => setShowSummaryModal(false)} className="text-gray-400 hover:text-gray-600 transition-colors">
                                 <X size={18} />
                             </button>
                         </div>

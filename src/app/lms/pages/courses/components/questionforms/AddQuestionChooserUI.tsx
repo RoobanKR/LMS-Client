@@ -267,7 +267,7 @@ export const AddQuestionModalShell: React.FC<{
                   {subtitle}
                 </p>
               </div>
-              <button onClick={onClose}
+              <button data-modal-close onClick={onClose}
                 aria-label="Close"
                 style={{
                   width: 34, height: 34, borderRadius: 999,

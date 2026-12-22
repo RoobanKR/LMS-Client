@@ -654,7 +654,7 @@ const ProgImageUploadModal: React.FC<{
         style={{ border: '1px solid var(--lms-border)' }}>
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-sm font-bold" style={{ color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -2504,7 +2504,7 @@ const PreviewModal: React.FC<{
                     </svg>
                   </div>
                 )}
-                <button onClick={onClose} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer' }}>
+                <button data-modal-close onClick={onClose} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer' }}>
                   <X size={15} style={{ color: 'var(--lms-danger)' }} />
                 </button>
               </div>
@@ -4591,7 +4591,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
               </button>
             )}
             {/* Close */}
-            <button onClick={handleCloseRequest} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer', color: 'var(--lms-danger)', transition: 'all 0.15s' }}>
+            <button data-modal-close="own" onClick={handleCloseRequest} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer', color: 'var(--lms-danger)', transition: 'all 0.15s' }}>
               <X size={15} />
             </button>
           </div>

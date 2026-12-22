@@ -717,7 +717,7 @@ const InteractiveTerminal = ({
                     >
                         <Maximize2 className="w-3.5 h-3.5" />
                     </button>
-                    <button
+                    <button data-modal-close
                         onClick={onClose}
                         className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${theme === 'dark' ? 'text-slate-500 hover:text-red-400 hover:bg-slate-800' : 'text-gray-500 hover:text-red-600 hover:bg-gray-200'}`}
                         title="Close"
@@ -1229,7 +1229,7 @@ export default function CodeEditor({
                                 <Maximize2 className="w-3 h-3" />
                                 Full
                             </button>
-                            <button
+                            <button data-modal-close
                                 onClick={onClose}
                                 className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${theme === 'dark' ? 'hover:bg-red-900/50 text-gray-400 hover:text-red-400' : 'hover:bg-red-100 text-gray-500 hover:text-red-600'}`}
                             >
@@ -5031,7 +5031,7 @@ export default function CodeEditor({
                                 <FileText size={14} style={{ color: '#3a3a52' }} />
                                 <span style={{ fontFamily: FONT, fontSize: 13, fontWeight: 700, color: '#1a1a2e' }}>Exercise Details</span>
                             </div>
-                            <button type="button" onClick={() => setShowDetailsModal(false)}
+                            <button data-modal-close type="button" onClick={() => setShowDetailsModal(false)}
                                 style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#9a9ab0', display: 'flex', padding: 4, borderRadius: 6 }}>
                                 <X size={15} />
                             </button>
@@ -5140,7 +5140,7 @@ export default function CodeEditor({
                                     <BarChart3 size={14} style={{ color: '#F97316' }} />
                                     <span style={{ fontFamily: FONT, fontSize: 13, fontWeight: 700, color: '#1a1a2e' }}>Question and Marks details</span>
                                 </div>
-                                <button type="button" onClick={() => setShowOverviewModal(false)}
+                                <button data-modal-close type="button" onClick={() => setShowOverviewModal(false)}
                                     style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#9a9ab0', display: 'flex', padding: 4, borderRadius: 6 }}>
                                     <X size={15} />
                                 </button>

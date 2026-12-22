@@ -253,7 +253,7 @@ const FullDetailsOverlay: React.FC<FullDetailsOverlayProps> = ({
                   </div>
                 </div>
               </div>
-              <Button
+              <Button data-modal-close
                 variant="ghost"
                 size="icon"
                 onClick={onClose}

@@ -634,7 +634,7 @@ function LiveStatsModal({
               </div>
             </div>
           </div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#475569", padding: 6 }}>
+          <button data-modal-close onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#475569", padding: 6 }}>
             <X size={18} />
           </button>
         </div>
@@ -1016,7 +1016,7 @@ function GeneratedLinkPopup({
               </p>
             </div> */}
           </div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#475569", padding: 4 }}>
+          <button data-modal-close onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#475569", padding: 4 }}>
             <X size={17} />
           </button>
         </div>
@@ -1276,7 +1276,7 @@ function ImageToolbar({ alignment, sizePercent, onAlignmentChange, onSizeChange,
       </div>
       <div className="flex items-center gap-0.5 px-2 py-2">
         <button onClick={onRemove} className="p-1.5 hover:bg-red-50 rounded-lg text-slate-400 hover:text-red-500 transition-colors"><Trash2 className="h-3.5 w-3.5" /></button>
-        <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 transition-colors"><X className="h-3.5 w-3.5" /></button>
+        <button data-modal-close onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 transition-colors"><X className="h-3.5 w-3.5" /></button>
       </div>
     </div>
   )
@@ -1586,7 +1586,7 @@ function MCQQuestionForm({
             <button onClick={() => setShowSettings(s => !s)} className="p-2 hover:bg-slate-100 rounded-lg transition-colors"><SlidersHorizontal className="h-4 w-4 text-slate-500" /></button>
             <SettingsMenu isOpen={showSettings} onClose={() => setShowSettings(false)} onCollapseAll={collapseAll} onExpandAll={expandAll} />
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-lg transition-colors"><X className="h-4 w-4 text-slate-400" /></button>
+          <button data-modal-close onClick={onClose} className="p-2 hover:bg-slate-100 rounded-lg transition-colors"><X className="h-4 w-4 text-slate-400" /></button>
         </div>
       </div>
 

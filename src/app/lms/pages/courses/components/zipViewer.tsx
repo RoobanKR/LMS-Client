@@ -805,7 +805,7 @@ export default function ZipViewer({ fileUrl, fileName, onClose }: ZipViewerProps
               <Download size={16} />
               Download All
             </button>
-            <button
+            <button data-modal-close
               onClick={onClose}
               className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
             >

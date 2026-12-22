@@ -336,7 +336,7 @@ export const PreviewModal: React.FC<{
                 )}
 
                 {/* Close */}
-                <button onClick={onClose} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer' }}>
+                <button data-modal-close onClick={onClose} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer' }}>
                   <X size={15} style={{ color: 'var(--lms-danger)' }} />
                 </button>
               </div>

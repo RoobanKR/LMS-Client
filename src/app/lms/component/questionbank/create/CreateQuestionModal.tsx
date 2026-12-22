@@ -120,7 +120,7 @@ const CreateQuestionModal = ({
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1 text-faint transition-colors hover:bg-row-hover hover:text-subtle" aria-label="Close">
+          <button data-modal-close onClick={onClose} className="rounded-lg p-1 text-faint transition-colors hover:bg-row-hover hover:text-subtle" aria-label="Close">
             <X size={16} />
           </button>
         </div>

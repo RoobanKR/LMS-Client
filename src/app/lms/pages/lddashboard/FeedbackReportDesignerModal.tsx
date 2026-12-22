@@ -1712,7 +1712,7 @@ export default function FeedbackReportDesignerModal({
                                     </div>
                                 )}
                             </div>
-                            <button
+                            <button data-modal-close
                                 type="button"
                                 onClick={onClose}
                                 aria-label="Close"

@@ -1496,7 +1496,7 @@ function calculateDuration(startDate: string, endDate: string): string {
                   <UserPlus className="h-3.5 w-3.5" />
                   New User
                 </Button>
-                <button
+                <button data-modal-close="own"
                   type="button"
                   onClick={requestCloseAddModal}
                   title="Close"

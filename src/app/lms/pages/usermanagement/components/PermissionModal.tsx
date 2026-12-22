@@ -198,7 +198,7 @@ export function PermissionModal({ isOpen, onClose, userId, userName, userEmail, 
                   {userEmail}
                 </DialogDescription>
               </div>
-              <button
+              <button data-modal-close
                 type="button"
                 onClick={onClose}
                 aria-label="Close"

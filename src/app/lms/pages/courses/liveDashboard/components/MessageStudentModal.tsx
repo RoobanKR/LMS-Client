@@ -71,7 +71,7 @@ export default function MessageStudentModal({ student, students, onClose, onSend
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <h2 className="text-[15px] font-bold text-gray-900">{group ? `Send Message to ${group.length} Students` : "Send Message to Student"}</h2>
-          <button
+          <button data-modal-close
             type="button"
             onClick={() => !sending && onClose()}
             className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"

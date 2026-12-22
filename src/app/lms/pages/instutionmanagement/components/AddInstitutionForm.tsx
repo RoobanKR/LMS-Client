@@ -513,7 +513,7 @@ const AddInstitutionForm: React.FC<AddInstitutionFormProps> = ({
                 </button>
               )}
               
-              <button
+              <button data-modal-close
                 onClick={onClose}
                 className="p-1.5 hover:bg-gray-100 rounded-lg transition-all duration-200 hover:rotate-90 disabled:opacity-50"
                 disabled={isLoading}
@@ -530,7 +530,7 @@ const AddInstitutionForm: React.FC<AddInstitutionFormProps> = ({
                     <Info className="w-3 h-3 text-orange-600" />
                     Role Management Guide
                   </h4>
-                  <button
+                  <button data-modal-close
                     onClick={() => setShowInstructions(false)}
                     className="p-0.5 hover:bg-gray-100 rounded"
                   >

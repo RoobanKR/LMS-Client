@@ -260,7 +260,7 @@ const SectionPickerModal: React.FC<{
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white">
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-white">
             <X size={15} style={{ color: T.textMuted }} />
           </button>
         </div>
@@ -385,7 +385,7 @@ const TypePickerModal: React.FC<{
               <p className="text-[10.5px]" style={{ color: T.textMuted }}>Section: {section?.name} (Combined)</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white">
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-white">
             <X size={15} style={{ color: T.textMuted }} />
           </button>
         </div>
@@ -1619,7 +1619,7 @@ const QuestionsTest: React.FC<QuestionsTestProps> = ({
             </div>
             <h3 className="text-base font-bold" style={{ color: T.textMain }}>Delete Question</h3>
           </div>
-          <button onClick={() => setShowDeleteModal(false)} className="p-1 rounded-lg hover:bg-gray-100">
+          <button data-modal-close onClick={() => setShowDeleteModal(false)} className="p-1 rounded-lg hover:bg-gray-100">
             <X size={16} style={{ color: T.textMuted }} />
           </button>
         </div>
@@ -2316,7 +2316,7 @@ const QuestionsTest: React.FC<QuestionsTestProps> = ({
                         {isMCQ ? 'Add MCQ to this exercise' : isProg ? 'Add Programming question to this exercise' : 'Choose how to add questions'}
                       </p>
                     </div>
-                    <button onClick={closeAddQ}
+                    <button data-modal-close onClick={closeAddQ}
                       style={{ cursor: 'pointer', color: '#bcbccc', padding: 4, borderRadius: 8, lineHeight: 0, background: 'transparent', border: 'none' }}>
                       <X size={15} />
                     </button>
@@ -2911,7 +2911,7 @@ const QuestionsTest: React.FC<QuestionsTestProps> = ({
                     </div>
                     <h3 className="text-[14px] font-bold" style={{ color: T.textMain }}>{title || 'Untitled Question'}</h3>
                   </div>
-                  <button onClick={() => setPreviewQuestion(null)}
+                  <button data-modal-close onClick={() => setPreviewQuestion(null)}
                     className="p-1.5 rounded-lg" style={{ color: T.textMuted, background: 'transparent', border: 'none', cursor: 'pointer' }}>
                     <X size={15} />
                   </button>

@@ -4904,7 +4904,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                     <p className="text-[11px] mt-0.5" style={{ color: 'rgba(255,255,255,0.72)' }}>{editingFolder ? "Update folder details" : "Organize your files"}</p>
                   </div>
                 </div>
-                <button onClick={() => { setShowCreateFolderModal(false); setEditingFolder(null); setEditFolderName(""); setNewFolderName(""); setFolderTags([]); }} className="p-1.5 rounded-xl transition-all" style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.25)', color: 'rgba(255,255,255,0.85)' }} onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.30)'} onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.18)'}><X size={15} /></button>
+                <button data-modal-close onClick={() => { setShowCreateFolderModal(false); setEditingFolder(null); setEditFolderName(""); setNewFolderName(""); setFolderTags([]); }} className="p-1.5 rounded-xl transition-all" style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.25)', color: 'rgba(255,255,255,0.85)' }} onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.30)'} onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.18)'}><X size={15} /></button>
               </div>
             </div>
 

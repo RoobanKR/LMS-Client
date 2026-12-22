@@ -160,7 +160,7 @@ const QuestionDetailModal: React.FC<{
               <p className="text-xs text-gray-500">View complete question information</p>
             </div>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             className="p-2 hover:bg-white/50 rounded-lg transition-colors"
           >
@@ -639,7 +639,7 @@ const TestYourSKillsQuestionBanklist: React.FC<QuestionBankSelectorProps> = ({
                 </p>
               </div>
             </div>
-            <button
+            <button data-modal-close
               onClick={onClose}
               className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
             >

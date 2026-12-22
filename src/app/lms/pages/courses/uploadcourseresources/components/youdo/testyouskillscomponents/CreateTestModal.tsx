@@ -767,7 +767,7 @@ const ImageUploadModal: React.FC<{
         style={{ border: '1px solid var(--lms-border)' }}>
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-sm font-bold" style={{ color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -2369,7 +2369,7 @@ const handleSubmitQuiz = () => {
                 <div className="h-full rounded-full transition-all" style={{ width: `${progressPct}%`, background: '#F27757' }} />
               </div>
             </div>
-            <button onClick={onClose} className="p-2 sm:p-1.5 rounded-lg hover:bg-gray-100"><X className="h-4 w-4 text-gray-400" /></button>
+            <button data-modal-close onClick={onClose} className="p-2 sm:p-1.5 rounded-lg hover:bg-gray-100"><X className="h-4 w-4 text-gray-400" /></button>
           </div>
         </div>
         <div className="flex-1 min-h-0 flex flex-col md:flex-row">
@@ -2755,7 +2755,7 @@ if (block.type === 'paragraph') {
             <div className="h-5 w-px bg-gray-200 flex-shrink-0" />
             <QuestionFormBreadcrumb breadcrumbs={breadcrumbs} actionLabel="Preview" questionLabel={`${blocks.length} questions (${completedCount} complete)`} />
           </div>
-          <button onClick={onClose} className="p-2 rounded-lg bg-red-50 border border-red-200 flex-shrink-0"><X className="h-4 w-4 text-red-500" /></button>
+          <button data-modal-close onClick={onClose} className="p-2 rounded-lg bg-red-50 border border-red-200 flex-shrink-0"><X className="h-4 w-4 text-red-500" /></button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-3">
@@ -3045,7 +3045,7 @@ if (block.type === 'paragraph') {
             defaultTopic={defaultTopic}
             autoOpen={autoOpenAIGenerator}
           />
-          <button onClick={handleCloseClick} className="p-2 rounded-lg transition-colors cursor-pointer bg-red-100 hover:bg-red-200">
+          <button data-modal-close="own" onClick={handleCloseClick} className="p-2 rounded-lg transition-colors cursor-pointer bg-red-100 hover:bg-red-200">
             <X className="h-4 w-4 text-red-600" />
           </button>
         </div>

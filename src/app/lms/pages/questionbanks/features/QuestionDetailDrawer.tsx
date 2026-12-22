@@ -568,7 +568,7 @@ export default function QuestionDetailDrawer({
               transition={{ duration: 0.18, ease: easeStandard }}
               className="relative max-h-[85vh] max-w-4xl"
             >
-              <button
+              <button data-modal-close
                 type="button"
                 aria-label="Close image preview"
                 onClick={() => setPreviewImage(null)}

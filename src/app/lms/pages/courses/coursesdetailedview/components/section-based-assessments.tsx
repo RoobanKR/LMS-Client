@@ -403,7 +403,7 @@ export function SectionStartPopup({
               {limitReached && <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 20, background: "#f0fdf4", color: "#15803d", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 2 }}><CheckCircle className="w-2 h-2" />Completed</span>}
             </div>
           </div>
-          <button onClick={onClose} style={{ width: 24, height: 24, borderRadius: "50%", border: "1px solid #e2e8f0", background: "#f8fafc", color: "#64748b", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <button data-modal-close onClick={onClose} style={{ width: 24, height: 24, borderRadius: "50%", border: "1px solid #e2e8f0", background: "#f8fafc", color: "#64748b", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <X className="w-3 h-3" />
           </button>
         </div>

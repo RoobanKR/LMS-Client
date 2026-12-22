@@ -185,7 +185,7 @@ const QuestionModal: React.FC<QuestionModalProps> = ({
               {question.questionText}
             </h2>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             aria-label="Close"
             className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-800 transition-colors"
@@ -871,7 +871,7 @@ function ManageQuestionsContent() {
                   </span>
                 </p>
               </div>
-              <button
+              <button data-modal-close
                 type="button"
                 onClick={() => setDrafts([])}
                 aria-label="Close"

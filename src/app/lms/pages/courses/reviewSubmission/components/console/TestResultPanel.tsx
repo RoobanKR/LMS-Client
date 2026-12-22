@@ -189,7 +189,7 @@ function CaseDetailDialog({
           {typeof c.runtimeMs === "number" && (
             <span className="text-[11.5px] font-medium text-[#66789C]">{c.runtimeMs} ms</span>
           )}
-          <button
+          <button data-modal-close
             type="button"
             onClick={onClose}
             aria-label="Close"

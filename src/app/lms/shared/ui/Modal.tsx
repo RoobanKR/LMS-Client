@@ -32,13 +32,9 @@ export interface ModalProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   hideClose?: boolean;
-  /** Visual style of the close (X) button in the header corner.
-   *  - 'default' (default): transparent icon button, subtle hover.
-   *  - 'danger': red circle with a white X, matches the destructive
-   *    surfaces used elsewhere in the console. Kept as a variant on the
-   *    kit's own button so the position stays exactly in the top-right
-   *    header corner regardless of who is calling. */
-  closeTone?: "default" | "danger";
+  /** Ask before the X closes a dialog the user has worked in. Pass false when
+   *  the caller already asks about its own unsaved changes. */
+  confirmClose?: boolean;
   /** Shrink the header and footer padding so the body gets more room.
    *  Useful for tall multi-section modals (Client Management's Add
    *  Client accordion) where the chrome would otherwise push the second
@@ -67,7 +63,7 @@ export function Modal({
   children,
   footer,
   hideClose = false,
-  closeTone = "default",
+  confirmClose = true,
   compact = false,
   stableHeight = false,
   dismissOnOutsideClick = false,
@@ -176,23 +172,14 @@ export function Modal({
                     </div>
                     {!hideClose ? (
                       <Dialog.Close asChild>
-                        {closeTone === "danger" ? (
-                          <button
-                            type="button"
-                            aria-label="Close"
-                            className="shrink-0 inline-flex size-7 items-center justify-center rounded-full bg-danger-500 text-white shadow-xs transition-colors hover:bg-danger-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40"
-                          >
-                            <X className="size-3.5" strokeWidth={3} />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            aria-label="Close"
-                            className="-mr-1 -mt-0.5 shrink-0 rounded-control p-1.5 text-subtle transition-colors hover:bg-ink-50 hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/15"
-                          >
-                            <X className="size-4.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          aria-label="Close"
+                          data-modal-close={confirmClose ? "" : "own"}
+                          className="shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40"
+                        >
+                          <X className="size-4" />
+                        </button>
                       </Dialog.Close>
                     ) : null}
                   </div>

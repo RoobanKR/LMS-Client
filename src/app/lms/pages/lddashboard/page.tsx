@@ -1955,7 +1955,7 @@ function ServiceCoursesOverlay({ serviceTitle, clientName, courses, onClose }: {
               </DialogDescription>
             </div>
           </div>
-          <button
+          <button data-modal-close
             type="button"
             onClick={onClose}
             aria-label="Close"
@@ -2321,7 +2321,7 @@ function ClientServicesOverlay({ name, courses, onClose, onOpenCourses }: {
               </span>
             </div>
           </div>
-          <button
+          <button data-modal-close
             type="button"
             onClick={onClose}
             aria-label="Close"

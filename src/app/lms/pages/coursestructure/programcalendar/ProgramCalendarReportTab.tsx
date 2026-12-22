@@ -771,7 +771,7 @@ export default function ProgramCalendarReportTab({
                                     <h3 id="excel-chooser-title" className="text-[15px] font-semibold text-heading">Export to Excel</h3>
                                     <p className="text-[12.5px] text-subtle">Pick the calendars to include. Each one becomes its own sheet, so you can switch between them with the tabs at the bottom of Excel.</p>
                                 </div>
-                                <button type="button" onClick={() => setExcelChooser(null)} disabled={excelBusy} aria-label="Close" className="rounded-md p-1 text-subtle hover:bg-row-hover"><X size={16} /></button>
+                                <button data-modal-close type="button" onClick={() => setExcelChooser(null)} disabled={excelBusy} aria-label="Close" className="rounded-md p-1 text-subtle hover:bg-row-hover"><X size={16} /></button>
                             </div>
                             <div className="space-y-2 px-5 py-4">
                                 {options.map((o) => {

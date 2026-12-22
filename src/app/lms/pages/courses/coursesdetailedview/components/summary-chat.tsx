@@ -3057,7 +3057,7 @@ Format with clear headings, bullet points, and proper spacing for easy reading.`
                                     <span className="w-4 h-4 flex items-center justify-center">?</span>
                                 </button>
 
-                                <button
+                                <button data-modal-close
                                     onClick={() => {
                                         setShowModuleModal(false);
                                         setModalMessages([]);
@@ -3863,7 +3863,7 @@ Format with clear headings, bullet points, and proper spacing for easy reading.`
                             <Maximize2 className="w-4 h-4" />
                         )}
                     </button>
-                    <button
+                    <button data-modal-close
                         onClick={onClose}
                         className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-600"
                     >
@@ -4242,7 +4242,7 @@ Format with clear headings, bullet points, and proper spacing for easy reading.`
                                     <p className="text-xs text-gray-500 mt-1">Save your AI summary</p>
                                 </div>
                             </div>
-                            <button
+                            <button data-modal-close
                                 onClick={() => setShowCopyModal(false)}
                                 className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-all"
                             >

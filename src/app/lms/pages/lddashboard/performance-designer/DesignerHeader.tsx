@@ -83,7 +83,7 @@ export function DesignerHeader({
                 ) : null}
             </div>
 
-            <button
+            <button data-modal-close
                 type="button"
                 onClick={onClose}
                 aria-label="Close report designer"

@@ -150,7 +150,7 @@ const ProgramCalendar: React.FC = () => {
                         </p>
                       )}
                     </div>
-                    <button
+                    <button data-modal-close
                       onClick={handleModalClose}
                       className="shrink-0 text-gray-400 hover:text-gray-600 p-2 hover:bg-gray-100 rounded-full transition-colors"
                     >

@@ -186,7 +186,7 @@ export function RerunDialog(props: RerunDialogProps) {
             </div>
           </div>
           {mode !== 'running' && mode !== 'submitting' && (
-            <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+            <button data-modal-close onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
               <X size={18} />
             </button>
           )}

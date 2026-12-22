@@ -238,7 +238,7 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
                 </div>
               </div>
             </div>
-            <button onClick={onClose} className="max-sm:!p-2" style={{ cursor: 'pointer', color: '#bcbccc', lineHeight: 0, padding: 4 }}
+            <button data-modal-close onClick={onClose} className="max-sm:!p-2" style={{ cursor: 'pointer', color: '#bcbccc', lineHeight: 0, padding: 4 }}
               onMouseEnter={e => (e.currentTarget.style.color = '#6b6b7e')}
               onMouseLeave={e => (e.currentTarget.style.color = '#bcbccc')}>
               <X size={15} />

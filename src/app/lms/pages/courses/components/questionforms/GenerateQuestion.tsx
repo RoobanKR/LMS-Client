@@ -629,7 +629,7 @@ Constraints: ${generatedContent.constraints?.join(', ')}
                             </p>
                         </div>
                     </div>
-                    <Button
+                    <Button data-modal-close
                         variant="ghost"
                         size="icon"
                         onClick={onClose}

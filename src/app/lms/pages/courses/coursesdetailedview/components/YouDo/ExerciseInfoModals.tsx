@@ -99,7 +99,7 @@ const ModalHeader: React.FC<{ icon: React.ReactNode; title: string; onClose: () 
       {icon}
       <span style={{ fontSize: 13, fontWeight: 700, color: T.textMain, fontFamily: FONT }}>{title}</span>
     </div>
-    <button onClick={onClose} style={{ border: "none", background: "none", cursor: "pointer", color: T.textMuted, display: "flex", padding: 4, borderRadius: 6 }}>
+    <button data-modal-close onClick={onClose} style={{ border: "none", background: "none", cursor: "pointer", color: T.textMuted, display: "flex", padding: 4, borderRadius: 6 }}>
       <X size={14} />
     </button>
   </div>

@@ -793,7 +793,7 @@ export default function CreateExternalAssessmentModal({
                     <Check size={12} strokeWidth={3} /> Saved
                   </span>
                 )}
-                <button
+                <button data-modal-close
                   type="button"
                   onClick={() => !saving && onClose()}
                   aria-label="Close"

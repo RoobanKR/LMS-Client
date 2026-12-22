@@ -188,7 +188,7 @@ export default function SlideExercisePopup({ exercise, word, apiBaseUrl, trainer
               })}
             </nav>
           )}
-          <button type="button" className="sx-close" onClick={onClose} aria-label="Close"><X size={17} /></button>
+          <button data-modal-close type="button" className="sx-close" onClick={onClose} aria-label="Close"><X size={17} /></button>
         </div>
         <div className="sx-body">
           <PracticeQuestion key={`q${id}`} question={question} number={index + 1} attended={attended.has(id)} missed={missed === id} onZoom={setZoom} />

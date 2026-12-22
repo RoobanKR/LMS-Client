@@ -3846,7 +3846,7 @@ export function usePedagogyManagement(
                             <Eye className="w-4 h-4" />
                             <h2 className="text-base font-semibold">Course Preview - {previewCourse.courseName}</h2>
                         </div>
-                        <button
+                        <button data-modal-close
                             onClick={() => setShowCoursePreview(false)}
                             className="p-1.5 cursor-pointer hover:bg-red-600/80 bg-red-500 rounded-md transition"
                         >
@@ -5478,7 +5478,7 @@ export function usePedagogyManagement(
                                 Merge
                             </button>
 
-                            <button
+                            <button data-modal-close
                                 onClick={handleCancel}
                                 className="inline-flex items-center gap-1 px-3 py-2 bg-red-100 hover:bg-red-200 text-red-600 font-semibold rounded-xl transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 group"
                             >

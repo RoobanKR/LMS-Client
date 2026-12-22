@@ -557,7 +557,7 @@ const DeleteConfirmModal: React.FC<{
             </div>
             <h3 className="text-base font-bold" style={{ color: T.textMain }}>Delete Assessment</h3>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X size={16} style={{ color: T.textMuted }} />
           </button>
         </div>
@@ -835,7 +835,7 @@ const SectionPickerModal: React.FC<{
               <p className="text-[10.5px]" style={{ color: T.textMuted }}>{exercise?.exerciseInformation?.exerciseName}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white"><X size={15} style={{ color: T.textMuted }} /></button>
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-white"><X size={15} style={{ color: T.textMuted }} /></button>
         </div>
         <div className="p-4 max-h-[60vh] overflow-y-auto" style={{ background: T.pageBg }}>
           {sections.length === 0 ? (
@@ -920,7 +920,7 @@ const TypePickerModal: React.FC<{
               <p className="text-[10.5px]" style={{ color: T.textMuted }}>Section: {section?.name} (Combined)</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white"><X size={15} style={{ color: T.textMuted }} /></button>
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-white"><X size={15} style={{ color: T.textMuted }} /></button>
         </div>
         <div className="p-4 grid grid-cols-2 gap-3" style={{ background: T.pageBg }}>
           <button
@@ -2124,7 +2124,7 @@ export default function Assessment({
                 </div>
                 <h3 className="text-base font-bold" style={{ color: T.textMain }}>Rejection message</h3>
               </div>
-              <button onClick={() => setRejectionViewer(null)} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+              <button data-modal-close onClick={() => setRejectionViewer(null)} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
                 <X size={16} style={{ color: T.textMuted }} />
               </button>
             </div>

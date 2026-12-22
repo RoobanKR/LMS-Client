@@ -1099,7 +1099,7 @@ const saveNoteToPanel = async () => {
                   <p className="text-sm text-gray-500 mt-1">Save your AI conversation</p>
                 </div>
               </div>
-              <button 
+              <button data-modal-close 
                 onClick={() => setShowSaveToNotesModal(false)} 
                 className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-all"
               >

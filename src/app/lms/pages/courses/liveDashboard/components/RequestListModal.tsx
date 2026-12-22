@@ -72,7 +72,7 @@ export default function RequestListModal({
             >
               <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
             </button>
-            <button
+            <button data-modal-close
               type="button"
               onClick={onClose}
               aria-label="Close"

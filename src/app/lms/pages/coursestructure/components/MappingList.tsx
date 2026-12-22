@@ -1165,7 +1165,7 @@ export default function MappingList({
                                         Each selected client renders on its own page (client name · service · service model · year · courses).
                                     </p>
                                 </div>
-                                <button
+                                <button data-modal-close
                                     type="button"
                                     onClick={closePicker}
                                     disabled={pickerBusy}

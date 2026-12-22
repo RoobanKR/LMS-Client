@@ -209,7 +209,7 @@ export default function StudentReportModal({
                 Review Submission
               </button>
             )}
-            <button
+            <button data-modal-close
               ref={closeRef}
               type="button"
               onClick={onClose}

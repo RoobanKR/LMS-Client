@@ -590,7 +590,7 @@ const PreviewModal: React.FC<{
             <span className="text-xs font-semibold text-gray-500">Questions</span>
             <span className="text-xs font-bold text-purple-500">{currentIndex + 1}/{questions.length}</span>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
             <X className="h-4 w-4 text-gray-400" />
           </button>
         </div>

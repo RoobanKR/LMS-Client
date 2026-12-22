@@ -1410,7 +1410,7 @@ export default function ClientFormModal({
                 // Red circle + white X — sits in the shared header's own
                 // close slot (top-right corner), styled via the Modal
                 // kit's `danger` tone variant.
-                closeTone="danger"
+                confirmClose={false}
                 // Single-line title, `text-xl font-bold` overriding the
                 // kit's default `text-lg`. Subtitle intentionally omitted —
                 // the modal's own name is enough context, and a second line

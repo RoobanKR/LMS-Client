@@ -901,7 +901,7 @@ function StartExercisePopup({
               {exercise.exerciseInformation.exerciseName}
             </div>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             style={{
               width: 26, height: 26, borderRadius: '50%', border: '1px solid #e2e8f0',

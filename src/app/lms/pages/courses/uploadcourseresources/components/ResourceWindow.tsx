@@ -641,7 +641,7 @@ export function SmallWindow({ title, place, kind, picture, busy = false, box, on
           <div className="rw-head">
             <span className="rw-tile" data-kind={kind} aria-hidden="true">{picture}</span>
             <h2 id={id} className="rw-titles">{title}</h2>
-            <button type="button" className="rw-x" aria-label="Close" title="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
+            <button data-modal-close type="button" className="rw-x" aria-label="Close" title="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
           </div>
           <PlacePath place={place} />
           <div className="rw-body">{children}</div>

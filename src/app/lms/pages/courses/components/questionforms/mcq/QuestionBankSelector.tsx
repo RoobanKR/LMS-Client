@@ -752,7 +752,7 @@ const QuestionBankSelector: React.FC<QuestionBankSelectorProps> = ({
               </button>
             )}
           </div>
-          <button onClick={onClose} className="shrink-0 rounded-lg p-1 max-sm:p-2 text-faint transition-colors hover:bg-row-hover hover:text-subtle" aria-label="Close">
+          <button data-modal-close onClick={onClose} className="shrink-0 rounded-lg p-1 max-sm:p-2 text-faint transition-colors hover:bg-row-hover hover:text-subtle" aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>

@@ -3373,7 +3373,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
     )}
 
     {/* Close button */}
-    <button onClick={handleCloseRequest} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer', color: 'var(--lms-danger)', transition: 'all 0.15s' }}>
+    <button data-modal-close="own" onClick={handleCloseRequest} style={{ padding: 8, borderRadius: 8, border: '1.5px solid var(--lms-danger-bdr)', background: 'var(--lms-danger-bg)', cursor: 'pointer', color: 'var(--lms-danger)', transition: 'all 0.15s' }}>
       <X size={15} />
     </button>
   </div>
@@ -4244,7 +4244,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                     <FileText size={14} style={{ color: 'var(--lms-text-sec)' }} />
                     <span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: 'var(--lms-text-main)' }}>Exercise Details</span>
                   </div>
-                  <button type="button" onClick={() => setShowDetailsModal(false)}
+                  <button data-modal-close type="button" onClick={() => setShowDetailsModal(false)}
                     style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}>
                     <X size={15} />
                   </button>
@@ -4323,7 +4323,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                       <BarChart3 size={14} style={{ color: 'var(--lms-info)' }} />
                       <span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: 'var(--lms-text-main)' }}>Exercise Overview</span>
                     </div>
-                    <button type="button" onClick={() => setShowOverviewModal(false)}
+                    <button data-modal-close type="button" onClick={() => setShowOverviewModal(false)}
                       style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}>
                       <X size={15} />
                     </button>
@@ -4546,7 +4546,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                     <Layers size={14} style={{ color: 'var(--lms-violet)' }} />
                     <span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: 'var(--lms-text-main)' }}>Section Details</span>
                   </div>
-                  <button type="button" onClick={() => setShowSectionModal(false)}
+                  <button data-modal-close type="button" onClick={() => setShowSectionModal(false)}
                     style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}>
                     <X size={15} />
                   </button>

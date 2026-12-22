@@ -535,7 +535,7 @@ export default function CourseActionsMenu({
                                 )}
                                 <p className="mt-0.5 text-xs text-subtle">Choose an action, then open it.</p>
                             </div>
-                            <button
+                            <button data-modal-close
                                 type="button"
                                 onClick={() => setOpen(false)}
                                 aria-label="Close"

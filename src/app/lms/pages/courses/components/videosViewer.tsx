@@ -104,7 +104,7 @@ function ImageToolbar({ alignment, sizePercent, onAlignmentChange, onSizeChange,
       </div>
       <div className="flex items-center gap-0.5 px-2 py-2">
         <button onClick={onRemove} className="p-1.5 hover:bg-red-50 rounded-lg text-slate-400 hover:text-red-500 transition-colors" title="Remove image"><Trash2 className="h-3.5 w-3.5"/></button>
-        <button onClick={onClose}  className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 transition-colors" title="Close"><X className="h-3.5 w-3.5"/></button>
+        <button data-modal-close onClick={onClose}  className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 transition-colors" title="Close"><X className="h-3.5 w-3.5"/></button>
       </div>
     </div>
   );
@@ -870,7 +870,7 @@ const handleSave = async (e) => {
               onExpandAll={expandAll}
             />
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
+          <button data-modal-close onClick={onClose} className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
             <X className="h-4 w-4 text-slate-400"/>
           </button>
         </div>
@@ -1624,7 +1624,7 @@ const openMcqForm = () => {
                   </button>
                 )}
                 {onClose && (
-                  <button onClick={()=>{ safePause(); onClose(); }} className="ml-2 text-white/70 hover:text-white hover:bg-white/20 p-2 rounded-lg transition-colors">
+                  <button data-modal-close onClick={()=>{ safePause(); onClose(); }} className="ml-2 text-white/70 hover:text-white hover:bg-white/20 p-2 rounded-lg transition-colors">
                     <X className="w-5 h-5"/>
                   </button>
                 )}

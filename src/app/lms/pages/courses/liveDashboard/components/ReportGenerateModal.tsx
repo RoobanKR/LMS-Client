@@ -916,7 +916,7 @@ export default function ReportGenerateModal(props: ReportGenerateModalProps) {
             )}
           </div>
 
-          <button
+          <button data-modal-close
             type="button"
             onClick={onClose}
             className="flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-700 flex-shrink-0"

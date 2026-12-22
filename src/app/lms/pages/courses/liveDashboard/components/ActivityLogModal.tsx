@@ -237,7 +237,7 @@ export default function ActivityLogModal({
             >
               <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
             </button>
-            <button
+            <button data-modal-close
               type="button"
               onClick={onClose}
               className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"

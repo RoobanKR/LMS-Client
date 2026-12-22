@@ -187,7 +187,7 @@ export default function EnrollUsersModal({
                         <h3 className="text-sm font-semibold text-heading">Enroll Users</h3>
                         {clientName && <span className="text-xs text-faint">· {clientName}</span>}
                     </div>
-                    <button type="button" onClick={onClose} className="w-7 h-7 rounded-lg flex items-center justify-center text-faint hover:bg-ink-100 hover:text-ink-600 transition-colors" aria-label="Close">
+                    <button data-modal-close type="button" onClick={onClose} className="w-7 h-7 rounded-lg flex items-center justify-center text-faint hover:bg-ink-100 hover:text-ink-600 transition-colors" aria-label="Close">
                         <X size={15} />
                     </button>
                 </div>

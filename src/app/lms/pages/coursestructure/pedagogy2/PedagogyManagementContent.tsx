@@ -540,7 +540,7 @@ function PedagogyScreen(
                                 <Copy className="w-5 h-5" />
                                 <h2 className="text-lg font-semibold">Duplicate Course</h2>
                             </div>
-                            <button
+                            <button data-modal-close
                                 onClick={handleClosePopup}
                                 className="p-2 cursor-pointer hover:bg-red-600/80 bg-red-500 rounded-lg transition"
                             >
@@ -1072,7 +1072,7 @@ function PedagogyScreen(
                                     {selectedCourse?.courseName} - Complete hierarchy view
                                 </p>
                             </div>
-                            <button
+                            <button data-modal-close
                                 onClick={() => setShowMainFullPreviewDialog(false)}
                                 className="p-2 bg-red-500 hover:bg-red-600 rounded-md cursor-pointer transition-colors"
                                 title="Close preview"

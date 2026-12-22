@@ -3935,7 +3935,7 @@ function ClientMappingsModal({
                                     </span>
                                 </div>
                             </div>
-                            <button
+                            <button data-modal-close
                                 type="button"
                                 onClick={onClose}
                                 aria-label="Close"
@@ -6206,7 +6206,7 @@ function ServiceMappingView({ embedded = false }: { embedded?: boolean }) {
                                         Each selected client renders on its own page (client name · service name · service model · year).
                                     </p>
                                 </div>
-                                <button
+                                <button data-modal-close
                                     type="button"
                                     onClick={closePicker}
                                     disabled={pickerBusy}

@@ -381,7 +381,7 @@ export default function BulkEditModal({ isOpen, onClose, roles, existingUsers, o
               </span>
               {stageTitle}
             </DialogTitle>
-            <DialogClose
+            <DialogClose data-modal-close
               aria-label="Close"
               className="inline-flex items-center justify-center h-8 w-8 rounded-full border border-danger-500 bg-danger-500 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40"
             >

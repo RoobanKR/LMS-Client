@@ -1196,7 +1196,7 @@ export default function FeedbackReportExportModal({
                 </span>
               )}
             </button>
-            <button
+            <button data-modal-close
               type="button"
               onClick={onClose}
               aria-label="Close"
@@ -1691,7 +1691,7 @@ export default function FeedbackReportExportModal({
                     Clear all
                   </button>
                 )}
-                <button
+                <button data-modal-close
                   type="button"
                   onClick={() => setFiltersOpen(false)}
                   aria-label="Close filters"

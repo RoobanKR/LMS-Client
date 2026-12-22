@@ -1984,7 +1984,7 @@ const formatPayload = () => {
               <p className="text-2xs text-white/70">Multiple choice, True/False, Matching, Ordering & more</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-white/20 rounded-xl transition-colors">
+          <button data-modal-close onClick={onClose} className="p-2 hover:bg-white/20 rounded-xl transition-colors">
             <X className="h-4 w-4 text-white" />
           </button>
         </div>

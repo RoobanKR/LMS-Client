@@ -2309,7 +2309,7 @@ const renderQuestionContent = (block: QuestionBlock) => {
                 Supports: True/False, Matching, Ordering &amp; more
               </span>
             </div>
-            <button
+            <button data-modal-close
               onClick={onClose}
               title="Close"
               className="rounded-full border border-white/25 bg-white/10 p-2 transition-colors hover:bg-white/25"

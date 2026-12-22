@@ -179,7 +179,7 @@ export const NotionResourceModal: React.FC<NotionResourceModalProps> = ({
         <div className="arw-panel" style={{ "--n": cards.length } as React.CSSProperties}>
           <div className="arw-head">
             <h2 id="arw-title">Add a new resource</h2>
-            <button type="button" className="arw-x" aria-label="Close" title="Close" onClick={onClose}><X size={18} /></button>
+            <button data-modal-close type="button" className="arw-x" aria-label="Close" title="Close" onClick={onClose}><X size={18} /></button>
           </div>
           {pathCrumbs.length > 0 && (
             <nav className="arw-path" aria-label="Where it is saved">

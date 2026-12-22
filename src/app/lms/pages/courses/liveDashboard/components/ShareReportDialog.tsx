@@ -150,7 +150,7 @@ export default function ShareReportDialog({
               {studentName} · {assessmentName}
             </p>
           </div>
-          <button
+          <button data-modal-close
             ref={closeRef}
             type="button"
             onClick={onClose}

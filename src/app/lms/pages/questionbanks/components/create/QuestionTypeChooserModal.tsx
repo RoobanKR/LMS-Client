@@ -27,7 +27,7 @@ const QuestionTypeChooserModal = ({ recommended, onPick, onClose }: {
           <h2 className="text-[15px] font-bold text-heading">Create Question</h2>
           <p className="mt-0.5 text-[12px] text-subtle">Choose the type of question to add to your question bank.</p>
         </div>
-        <button onClick={onClose} className="rounded-lg p-1.5 text-faint transition-colors hover:bg-row-hover hover:text-subtle" aria-label="Close">
+        <button data-modal-close onClick={onClose} className="rounded-lg p-1.5 text-faint transition-colors hover:bg-row-hover hover:text-subtle" aria-label="Close">
           <X size={16} />
         </button>
       </div>
