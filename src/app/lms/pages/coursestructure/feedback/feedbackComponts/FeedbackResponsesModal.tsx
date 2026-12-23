@@ -27,6 +27,7 @@ import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 import { Modal } from '@/app/lms/shared/ui/Modal';
 import { Switch } from '@/components/ui/switch';
 import { useCourseRosterQuery, isStudentUser } from '@/queries/courseRoster';
+import { withoutTrial } from '@/lib/trialParticipants';
 import { useRemindFeedbackStudents } from '../hooks/useFeedback';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
@@ -183,6 +184,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
   const questions = useMemo(() => feedback?.questions || [], [feedback]);
 
   // The course roster: the form's batch's students, to list who hasn't answered.
+  // Trial participants are left out, as the server leaves out their responses.
   const { data: roster, isLoading: rosterLoading } = useCourseRosterQuery(feedback?.courseId || '', isOpen && !!feedback);
   const pendingStudents = useMemo<PendingStudent[] | null>(() => {
     if (!feedback) return [];
@@ -193,7 +195,7 @@ export const FeedbackResponsesModal: React.FC<FeedbackResponsesModalProps> = ({
     const reminders = new Map((feedback.studentReminders || []).map((r) => [String(r.studentId), r]));
     const seen = new Set<string>();
     const out: PendingStudent[] = [];
-    for (const b of roster.batchAndParticipants || []) {
+    for (const b of withoutTrial(roster).batchAndParticipants || []) {
       if ((b as { archivedBySync?: boolean })?.archivedBySync) continue;
       if (wanted && cohortLabel(b.phase, b.batchName) !== wanted) continue;
       for (const e of b.users || []) {
