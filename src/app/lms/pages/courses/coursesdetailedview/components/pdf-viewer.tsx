@@ -400,6 +400,15 @@ function PdfPageCanvas({ pdfDoc, pageNum, scale, scrollRootRef, placeholderSize 
     return () => observer.disconnect()
   }, [shouldRender, scrollRootRef])
 
+  // An empty canvas is 300 × 150: as large as the page from the start, or the
+  // pages below it jump until it is drawn (and the page number with them)
+  useLayoutEffect(() => {
+    if (!shouldRender || !canvasRef.current) return
+    canvasRef.current.width = placeholderSize?.width ?? 595 * scale
+    canvasRef.current.height = placeholderSize?.height ?? 842 * scale
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldRender])
+
   useEffect(() => {
     if (!shouldRender || !pdfDoc || !canvasRef.current) return
     let cancelled = false
@@ -429,7 +438,8 @@ function PdfPageCanvas({ pdfDoc, pageNum, scale, scrollRootRef, placeholderSize 
         className="page-skeleton"
         style={{
           width: placeholderSize?.width ?? 595 * scale,
-          height: placeholderSize?.height ?? 842 * scale,
+          // On a narrow screen the page is scaled down, as its canvas will be
+          aspectRatio: `${placeholderSize?.width ?? 595} / ${placeholderSize?.height ?? 842}`,
           maxWidth: "100%",
         }}
       />
