@@ -9,9 +9,10 @@ import {
   Zap, CircleCheck, ArrowLeftRight, X, Lock, AlertTriangle, History, Monitor, WifiOff,
 } from "lucide-react";
 
-import type { StudentProgress } from "../types/liveDashboard.types";
+import type { MisuseEnd, StudentProgress } from "../types/liveDashboard.types";
 import { getExerciseGradeBands, scaleForPercent, type GradeBand } from "../utils/computeStudentMarks";
 import { deriveTestStatus } from "../utils/deriveTestStatus";
+import { misuseCount, misuseTitle, misuseWays } from "../utils/misuseReason";
 import { attendanceOf, liveTimer, formatClock, formatClockTime } from "../utils/attendance";
 // Shared resolver so a bare Supabase filename / backend-relative path /
 // absolute URL all render correctly. Also drives the initials fallback.
@@ -403,17 +404,15 @@ function OfflineMark({ since }: { since?: string }) {
   );
 }
 
-function TestStatusPill({ status, closedByWindow, endedBySecurity, offline, offlineSince }: {
-  status: string; closedByWindow?: boolean; endedBySecurity?: boolean; offline?: boolean; offlineSince?: string;
+function TestStatusPill({ status, closedByWindow, misuse, offline, offlineSince }: {
+  status: string; closedByWindow?: boolean; misuse?: MisuseEnd | null; offline?: boolean; offlineSince?: string;
 }) {
   const s = COMPLETION_STYLES[status] || COMPLETION_STYLES["not-started"];
   const pill = (
     <span
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${s.bg} ${s.text}`}
-      // Same "Completed" as a real submit, but the trainer can still tell
-      // them apart on hover.
-      title={endedBySecurity
-        ? "Ended automatically — a security limit was reached (tab switches or face checks)"
+      title={status === "terminated" && misuse
+        ? `Test ended automatically: ${[misuseTitle(misuse), misuseWays(misuse), misuseCount(misuse)].filter(Boolean).join(" · ")}`
         : closedByWindow ? "Not submitted — closed when the assessment window ended" : undefined}
     >
       {status === "submitted"
@@ -591,13 +590,13 @@ function TimerCell({ student, nowMs }: { student: StudentProgress; nowMs: number
       ? "Window closed"
       : student.attemptStatus === "terminated"
         ? (student.terminationReason === "timer" ? "Time up" : "Ended")
-        : "Submitted";
+        : student.misuseEnd ? "Ended" : "Submitted";
     const title = student.closedByWindow
       ? "Not submitted — closed when the assessment window ended"
       : t.elapsed != null ? `Time used ${formatClock(t.elapsed)}` : undefined;
     return (
       <div className="leading-tight" title={title}>
-        <div className={`whitespace-nowrap text-[11.5px] font-semibold tabular-nums ${student.closedByWindow ? "text-gray-600" : "text-emerald-700"}`}>
+        <div className={`whitespace-nowrap text-[11.5px] font-semibold tabular-nums ${student.closedByWindow ? "text-gray-600" : student.misuseEnd ? "text-red-700" : "text-emerald-700"}`}>
           {label}{t.elapsed != null ? ` · ${formatClock(t.elapsed)}` : ""}
         </div>
         <div className="whitespace-nowrap text-[10.5px] text-gray-500">{started}{ended ? ` – ${ended}` : ""}</div>
@@ -919,6 +918,8 @@ export default function StudentsResultTable({
   };
   const openMenuStudent = openMenuId ? pagedStudents.find((st) => st.id === openMenuId) : undefined;
   const menuStatus = openMenuStudent ? deriveTestStatus(openMenuStudent) : null;
+  // Handed in: by the learner, at time-up, or by a security rule.
+  const menuFinished = menuStatus === "submitted" || menuStatus === "terminated";
 
   const handleRowClick = useCallback((student: StudentProgress) => {
     if (onOpenReview) onOpenReview(student.id);
@@ -1041,7 +1042,7 @@ export default function StudentsResultTable({
                 // which is what they cite when talking through the console.
                 const rowNumber = i + 1;
                 const status = deriveTestStatus(s);
-                const finished = status === "submitted";
+                const finished = status === "submitted" || status === "terminated";
                 const marksPending = s.scoredMarks == null;
                 const scored = s.scoredMarks == null ? null : Math.round((s.scoredMarks) * 10) / 10;
                 const outOf = s.totalMarks ?? 0;
@@ -1147,7 +1148,7 @@ export default function StudentsResultTable({
                     )}
                     <td className="w-[130px] px-3 py-1.5">
                       <TestStatusPill
-                        status={status} closedByWindow={s.closedByWindow} endedBySecurity={s.attemptStatus === "terminated"}
+                        status={status} closedByWindow={s.closedByWindow} misuse={s.misuseEnd}
                         offline={isOfflineNow(s)} offlineSince={s.lastActivity}
                       />
                     </td>
@@ -1325,7 +1326,7 @@ export default function StudentsResultTable({
             </button>
           )}
           {/* Retest — only for a finished attempt. Live attempts don't need it. */}
-          {onRequestRetest && menuStatus === "submitted" && (
+          {onRequestRetest && menuFinished && (
             <button
               type="button"
               role="menuitem"
@@ -1339,7 +1340,7 @@ export default function StudentsResultTable({
           {/* Rerun — re-score this learner against the question's CURRENT test
               cases. Same Completed-only gate as Retest: a live attempt's code
               is still moving. The parent asks Yes/No before anything runs. */}
-          {onRerunStudent && menuStatus === "submitted" && (
+          {onRerunStudent && menuFinished && (
             <button
               type="button"
               role="menuitem"
@@ -1352,7 +1353,7 @@ export default function StudentsResultTable({
           )}
           {/* Video Assessment — only when the recording made it to storage
               AND the attempt is finished. */}
-          {onOpenVideo && menuStatus === "submitted" && !!openMenuStudent.videoRecordingUrl && (
+          {onOpenVideo && menuFinished && !!openMenuStudent.videoRecordingUrl && (
             <button
               type="button"
               role="menuitem"

@@ -27,6 +27,8 @@ import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
 import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
+import { BlankBoard, blankShown, DrawLayer, useWhiteboard, WhiteboardButton, WhiteboardTools } from "./whiteboard/Whiteboard"
+import { pageKey } from "./whiteboard/boardStore"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
@@ -480,6 +482,9 @@ interface PDFViewerProps {
   // Course Setup › Resource Type › PDF › Strict mode: in class students can't
   // go past the trainer's page; the trainer gets the switch (strictMode.tsx)
   strictMode?: boolean
+  // Course Setup › Resource Type › PDF › Whiteboard: the trainer writes on the
+  // pages, the class sees it live (whiteboard/Whiteboard.tsx)
+  whiteboard?: boolean
 }
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
 function PanelHeader({
@@ -525,6 +530,7 @@ export default function PDFViewer({
   institution = "", courses = "",
   configuredLanguages = null,
   strictMode = false,
+  whiteboard = false,
 }: PDFViewerProps) {
   // ── Viewer state
   const [isFullscreen, setIsFullscreen] = useState(false)
@@ -541,6 +547,7 @@ export default function PDFViewer({
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const limit = hold?.limit ?? null
   const lastPage = Math.min(totalPages, limit ?? totalPages)
+  const wb = useWhiteboard({ enabled: whiteboard, teacher: teacherMode, courseId, fileId, kind: "pdf", place: totalPages ? currentPage : null })
 
   // ── Panel visibility
   const [aiOpen, setAiOpen] = useState(false)
@@ -1091,6 +1098,7 @@ export default function PDFViewer({
             <>
               {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               <StrictSwitch strict={strictClass} kind="pdf" />
+              <WhiteboardButton wb={wb} />
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -1216,6 +1224,8 @@ export default function PDFViewer({
                 position:"relative",
                 scrollbarWidth:"thin",
                 scrollbarColor:"rgba(0,0,0,0.15) transparent",
+                // Under the whiteboard's blank board, with the pages' badges
+                zIndex: blankShown(wb) ? 0 : undefined,
               }}
             >
               {/* Loading */}
@@ -1288,6 +1298,7 @@ export default function PDFViewer({
                         onClose={() => setGlossarySel(null)}
                       />
                     )}
+                    <DrawLayer wb={wb} page={pageKey(pg)} />
                   </div>
                   {/* Page number badge */}
                   <div style={{ position:"absolute",bottom:10,right:10,background:"rgba(0,0,0,0.45)",color:"rgba(255,255,255,0.92)",fontSize:10,fontWeight:700,padding:"3px 8px",borderRadius:99,pointerEvents:"none",letterSpacing:"0.3px" }}>
@@ -1331,6 +1342,9 @@ export default function PDFViewer({
                 <p style={{ flexShrink:0, margin:"2px 0 14px", fontSize:12.5, color:"#6b6f76" }}>{strictNextTitle("pdf", limit)}</p>
               )}
             </div>
+
+            {/* Whiteboard: a blank board in place of the pages */}
+            <BlankBoard wb={wb} />
 
             {/* MCQ overlay inside PDF panel */}
             {activeMcqGroup && (
@@ -1397,6 +1411,8 @@ export default function PDFViewer({
             </>
           )}
         </div>
+
+        <WhiteboardTools wb={wb} onGo={scrollToPage} />
 
         {/* Teacher mode: right-click menu, the page's MCQ editor, Live MCQ */}
         {teacherMode && slideMenu && (

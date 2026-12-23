@@ -10,7 +10,7 @@ import ContentSkeleton from "@/components/ContentSkeleton";
 import ReactDOM from "react-dom";
 import {
   FileText, CheckCircle, Clock, BarChart2,
-  ChevronRight, MoreVertical, Plus, Edit2, Trash2,
+  ChevronRight, MoreVertical, Plus, Edit2, Trash2, Download,
   List, Code, Layers, Brain, FlaskConical, PenLine, Settings,
   X, AlertTriangle, ChevronLeft, ChevronsLeft, ChevronRight as ChevronRightIcon, ChevronsRight,
   Check, Calendar, Search, RefreshCw, Activity, Users, ClipboardCheck,
@@ -28,6 +28,7 @@ import { exerciseApi, EntityType } from "@/app/lms/pages/courses/api/exercise";
 import { HiddenFromStudentsBadge, HideFromStudentsConfirm } from '../HideFromStudents';
 import { resubmitExerciseForApproval } from "@/app/lms/pages/usermanagement/api/userService";
 import { useYouDoExercises } from "@/app/lms/pages/courses/hooks/useYouDoExercises";
+import DownloadFilesModal, { hasStudentUploads } from "../DownloadFilesModal";
 // Unified with We_Do — see QuestionsTest.tsx for context.
 import AddQuestionForm from "@/app/lms/pages/courses/components/questionforms/AddQuestionForm";
 import QuestionsTest from "./QuestionsTest";
@@ -1029,6 +1030,8 @@ export default function Assessment({
 
   // ── CHANGED: openDrop now tracks id + anchor element ──
   const [openDrop, setOpenDrop] = useState<{ id: string; el: HTMLElement } | null>(null);
+  // Card menu "Download files" (type Other): the raw record it is open for.
+  const [downloadEx, setDownloadEx] = useState<any>(null);
 
   // ── React Query owns the exercises list ──
   // The parent page subscribes to the SAME query key during a restore-from-
@@ -1620,6 +1623,10 @@ export default function Assessment({
         },
       });
     }
+    const raw = slotRaw(card);
+    if (hasStudentUploads(raw)) {
+      items.push({ key: "files", label: "Download files", icon: <Download size={15} />, onSelect: () => setDownloadEx(raw) });
+    }
     if (asm.approvalStatus === "rejected") {
       items.push({ key: "rejection", label: "See rejection", icon: <AlertTriangle size={15} />, onSelect: () => setRejectionViewer(asm) });
     }
@@ -1996,6 +2003,12 @@ export default function Assessment({
             ? { label: 'Complete', tone: 'success' }
             : { label: 'Incomplete', tone: 'danger' })
           : null}
+      />
+
+      <DownloadFilesModal
+        exercise={downloadEx}
+        courseId={courseId} nodeId={nodeId} nodeType={nodeType} category="You_Do"
+        onClose={() => setDownloadEx(null)}
       />
 
       <HideFromStudentsConfirm

@@ -12,6 +12,7 @@ import {
   X,
   UserCheck,
   UserX,
+  ShieldAlert,
 } from "lucide-react";
 
 import {
@@ -31,6 +32,8 @@ export interface LearnerCounts {
   notStarted: number;
   inProgress: number;
   completed: number;
+  /** Tests a security rule ended. Shown only when there are any. */
+  terminated?: number;
   /** Ticked "I've read the instructions" on the test day, or started. */
   present?: number;
   absent?: number;
@@ -600,6 +603,13 @@ export default function AssessmentReportHeader({
             label="Completed"
             icon={<CircleCheck size={16} strokeWidth={2} className="text-emerald-600" />}
           />
+          {!!counts.terminated && (
+            <MetricBlock
+              value={counts.terminated}
+              label="Terminated"
+              icon={<ShieldAlert size={16} strokeWidth={2} className="text-red-600" />}
+            />
+          )}
           {counts.present != null && (
             <MetricBlock
               value={counts.present}

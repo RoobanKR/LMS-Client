@@ -60,6 +60,7 @@ import ZipViewer from "../components/zipViewer";
 // right-click a slide for MCQ / Exercise) — the same Prev / Next and stage.
 import PPTViewer from "../coursesdetailedview/components/ppt-viewer";
 import { strictOn } from "../coursesdetailedview/components/strictMode";
+import { whiteboardOn } from "../coursesdetailedview/components/whiteboard/Whiteboard";
 import { updateURL } from "@/apiServices/urlParams";
 import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout";
 import { usesTrainerShellRole } from "@/lib/dashboardRoutes";
@@ -5068,6 +5069,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.exercise === true}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "pdf")}
+    whiteboard={whiteboardOn(courseStructureResponse?.data?.resourcesType, "pdf")}
     configuredLanguages={configuredLanguages}
     onDownload={() => {
       const a = document.createElement("a");
@@ -5108,6 +5110,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.exercise === true}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "ppt")}
+    whiteboard={whiteboardOn(courseStructureResponse?.data?.resourcesType, "ppt")}
     configuredLanguages={configuredLanguages}
     onDownload={() => {
       const a = document.createElement("a");

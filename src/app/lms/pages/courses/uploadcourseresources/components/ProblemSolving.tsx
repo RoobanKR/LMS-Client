@@ -4,7 +4,7 @@ import { skillLabel } from '@/lib/skillLabels';
 import { getToken } from "@/lib/session";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
-  Plus, FileCode, RefreshCw, Loader2, Trash2,
+  Plus, FileCode, RefreshCw, Loader2, Trash2, Download,
   ChevronLeft, ChevronRight, MoreVertical, Calendar, Code,
   AlertTriangle, X, Zap, CheckCircle, Edit3, BarChart3, Clock, ClipboardCheck,
   Laptop, Code2, Search,
@@ -40,6 +40,7 @@ import ExerciseSettings from '../../components/ExerciseSettings';
 // The three-method entry screen (template / command / scratch). It only builds
 // a seed document — every rule still runs inside ExerciseSettings.
 import CreateExerciseLauncher from '../../../../component/CreateExerciseLauncher';
+import DownloadFilesModal, { hasStudentUploads } from './DownloadFilesModal';
 import Questions from '../../components/QuestionsView';
 import { exerciseApi, EntityType } from '@/app/lms/pages/courses/api/exercise';
 import { resubmitExerciseForApproval } from '@/apiServices/userService';
@@ -3377,6 +3378,8 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
   const [rejectionViewer, setRejectionViewer] = useState<Exercise | null>(null);
   // Row menu "View details": a read-only look at the whole record.
   const [detailsExercise, setDetailsExercise] = useState<Exercise | null>(null);
+  // Row menu › Download files (type Other): the exercise it is open for.
+  const [downloadExercise, setDownloadExercise] = useState<Exercise | null>(null);
   const [resubmittingId, setResubmittingId] = useState<string | null>(null);
   const handleResubmit = async (ex: Exercise) => {
     if (resubmittingId) return;
@@ -4195,6 +4198,22 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                     style={{ background: 'rgba(242,119,87,0.1)', color: '#e0623f', border: '1px solid rgba(242,119,87,0.2)' }}>
                     {exercise.questions?.length ?? 0}
                   </span>
+                </DropdownMenuItem>
+                <div style={{ height: 1, background: 'rgba(15,23,42,0.06)', margin: '4px 0' }} aria-hidden />
+              </>
+            )}
+
+            {/* Download files — type Other with an upload question: every
+                student's uploads in one ZIP. The dialog says so when nobody
+                has uploaded yet. */}
+            {hasStudentUploads(exercise) && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => setDownloadExercise(exercise)}
+                  className="cursor-pointer text-xs gap-2"
+                  style={{ color: '#1a1a2e', fontFamily: JKT.fontFamily }}>
+                  <Download className="h-3.5 w-3.5" style={{ color: '#2563eb' }} />
+                  Download files
                 </DropdownMenuItem>
                 <div style={{ height: 1, background: 'rgba(15,23,42,0.06)', margin: '4px 0' }} aria-hidden />
               </>
@@ -5301,6 +5320,12 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
             ? { label: 'Complete', tone: 'success' }
             : { label: 'Incomplete', tone: 'danger' })
           : null}
+      />
+
+      <DownloadFilesModal
+        exercise={downloadExercise}
+        courseId={courseId} nodeId={nodeId} nodeType={nodeType} category={activeTab}
+        onClose={() => setDownloadExercise(null)}
       />
     </div>
   );

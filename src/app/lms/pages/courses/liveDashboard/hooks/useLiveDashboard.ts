@@ -109,6 +109,11 @@ export function useLiveDashboard({
       if (Object.entries(patch).every(([k, v]) => row[k] === v)) return prev;
       const next = prev.slice();
       next[idx] = { ...next[idx], ...patch };
+      // A new attempt is under way: how the last one ended is over.
+      if (patch.attemptStatus === "active") {
+        next[idx].misuseEnd = null;
+        next[idx].awaitingRetake = false;
+      }
       return next;
     });
     // Online again, or the attempt ended: its Offline alert has gone stale.
@@ -358,6 +363,9 @@ export function useLiveDashboard({
     // A learner opening or leaving the test → read the clocks again soon.
     const updateListener = (p: DashboardStudentUpdate) => {
       onUpdateRef.current(p);
+      // Just terminated: the row turns at once, and the re-read adds how
+      // (tab, other app, fullscreen), which only the server's log knows.
+      if (p.misuseEnd) reload();
       const q = p as unknown as Record<string, unknown>;
       if (q.inProgress === false || q.isOnline === false) scheduleTimerRefresh();
     };

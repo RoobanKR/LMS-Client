@@ -1,0 +1,338 @@
+// ─── Whiteboard: what is drawn, and the way to the class ────────────────────
+// One BoardStore per open viewer. The trainer's draws and sends every change on
+// the shared socket; a student's only listens. The server
+// (utils/whiteboard.js, controllers/courses/whiteboardController.js) keeps the
+// drawing while the class lasts and decides whose board a student sees.
+//
+// Places are in thousandths of the slide's / page's WIDTH, down as well as
+// across, so a drawing stays where it was made at any zoom or window size.
+import { syncSocketAuth } from "@/apiServices/socketClient"
+
+export type ItemType = "pen" | "hl" | "line" | "arrow" | "rect" | "oval" | "text"
+
+export interface BoardItem {
+  id: string
+  t: ItemType
+  /** #rrggbb */
+  c: string
+  /** Line width; for text, the letters' size. */
+  w: number
+  /** Order: later ones lie on top. */
+  z: number
+  /** x, y, x, y… A shape has its two corners, text its top left. */
+  p: number[]
+  /** text only */
+  s?: string
+}
+
+export interface BoardView {
+  /** The toolbar is open: the drawing shows, for the trainer and the class. */
+  shown: boolean
+  /** The blank board on show; 0 = the file. */
+  board: number
+  boards: number
+  /** The slide / page the trainer is on ("p3"). */
+  place: string | null
+}
+
+/** Slide or page n. */
+export const pageKey = (n: number) => `p${n}`
+/** Blank board n. */
+export const blankKey = (n: number) => `w${n}`
+
+export const MAX_BOARDS = 30
+
+type Op =
+  | { a: "put"; page: string; items: BoardItem[] }
+  | { a: "more"; page: string; id: string; p: number[] }
+  | { a: "del"; page: string; ids: string[] }
+  | ({ a: "view" } & BoardView)
+  | { a: "reset" }
+  | { a: "none" }
+
+interface BoardState { epoch: string; rev: number; view: BoardView; pages: Record<string, BoardItem[]> }
+
+const NONE: BoardItem[] = []
+const START: BoardView = { shown: false, board: 0, boards: 0, place: null }
+// The server takes this many numbers in one stroke (utils/whiteboard.js)
+export const MAX_POINTS = 8000
+const UNDO_STEPS = 300
+// Well under the 1 MB a socket message may have
+const CHUNK_NUMBERS = 20000
+const SEND_MS = 45
+
+interface Step { page: string; before: BoardItem[]; after: BoardItem[] }
+
+export class BoardStore {
+  view: BoardView = START
+  /** live = the class sees it; off = no connection; refused = the server said no. */
+  link: "off" | "live" | "refused" = "off"
+  private pages = new Map<string, BoardItem[]>()
+  private undone: Step[] = []
+  private done: Step[] = []
+  private listeners = new Set<() => void>()
+  private z = 0
+  private epoch: string | null = null
+  private rev = 0
+
+  constructor(private file: { courseId: string; fileId: string; kind: "ppt" | "pdf" }, private trainer: boolean) {}
+
+  // ── Reading ────────────────────────────────────────────────────────────────
+  subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
+  private tell() { this.listeners.forEach(fn => fn()) }
+  items = (page: string) => this.pages.get(page) || NONE
+  canUndo = (pages: string[]) => this.done.some(s => pages.includes(s.page))
+  canRedo = (pages: string[]) => this.undone.some(s => pages.includes(s.page))
+
+  // ── The trainer's changes ──────────────────────────────────────────────────
+  newItem(t: ItemType, c: string, w: number, p: number[], s?: string): BoardItem {
+    this.z = Math.max(this.z + 1, Date.now())
+    return { id: `${this.z.toString(36)}${Math.random().toString(36).slice(2, 7)}`, t, c, w, z: this.z, p, ...(s ? { s } : {}) }
+  }
+  put(page: string, items: BoardItem[]) { if (items.length) this.change({ a: "put", page, items }) }
+  /** A stroke goes on. */
+  more(page: string, id: string, p: number[]) { if (p.length) this.change({ a: "more", page, id, p }) }
+  del(page: string, ids: string[]) { if (ids.length) this.change({ a: "del", page, ids }) }
+  setView(v: Partial<BoardView>) {
+    const next = { ...this.view, ...v }
+    if ((Object.keys(next) as (keyof BoardView)[]).every(k => next[k] === this.view[k])) return
+    this.change({ a: "view", ...next })
+  }
+  /** One step for Undo: what was there before it, and what is there now. */
+  remember(page: string, before: BoardItem[], after: BoardItem[]) {
+    if (!before.length && !after.length) return
+    this.done = [...this.done, { page, before, after }].slice(-UNDO_STEPS)
+    this.undone = this.undone.filter(s => s.page !== page)
+    this.tell()
+  }
+  /** The newest step on these pages; what is off screen stays as it is. */
+  undo(pages: string[]) { this.step(this.done, this.undone, pages, s => [s.after, s.before]) }
+  redo(pages: string[]) { this.step(this.undone, this.done, pages, s => [s.before, s.after]) }
+  private step(from: Step[], to: Step[], pages: string[], way: (s: Step) => [BoardItem[], BoardItem[]]) {
+    let i = from.length - 1
+    while (i >= 0 && !pages.includes(from[i].page)) i--
+    if (i < 0) return
+    const [s] = from.splice(i, 1)
+    to.push(s)
+    const [away, back] = way(s)
+    this.del(s.page, away.filter(x => !back.some(y => y.id === x.id)).map(x => x.id))
+    this.put(s.page, back)
+    this.tell()
+  }
+  clear(page: string) {
+    const all = this.items(page)
+    this.del(page, all.map(i => i.id))
+    this.remember(page, all, [])
+  }
+
+  private change(op: Op) {
+    this.apply(op)
+    this.send(op)
+  }
+  private apply(op: Op) {
+    if (op.a === "reset") this.pages.clear()
+    else if (op.a === "view") this.view = { shown: op.shown, board: op.board, boards: op.boards, place: op.place }
+    else if (op.a === "put") {
+      const now = [...this.items(op.page)]
+      for (const it of op.items) {
+        const i = now.findIndex(x => x.id === it.id)
+        if (i >= 0) now[i] = it
+        else now.push(it)
+      }
+      this.pages.set(op.page, now.sort((a, b) => a.z - b.z))
+    } else if (op.a === "more") {
+      this.pages.set(op.page, this.items(op.page).map(x => (x.id === op.id ? { ...x, p: [...x.p, ...op.p] } : x)))
+    } else if (op.a === "del") {
+      this.pages.set(op.page, this.items(op.page).filter(x => !op.ids.includes(x.id)))
+    }
+    this.tell()
+  }
+
+  // ── The connection ─────────────────────────────────────────────────────────
+  private socket: ReturnType<typeof syncSocketAuth> = null
+  private asking: object | null = null
+  private retry: ReturnType<typeof setTimeout> | undefined
+
+  // Changes wait a moment, so a stroke goes out in pieces, not point by point
+  private waiting: Op[] = []
+  private timer: ReturnType<typeof setTimeout> | undefined
+  // Something was not sent: the server gets everything when it is there again
+  private missed = false
+
+  private send(op: Op) {
+    if (this.link !== "live") { this.missed = true; return }
+    const last = this.waiting[this.waiting.length - 1]
+    if (op.a === "more" && last?.a === "more" && last.id === op.id) last.p = [...last.p, ...op.p]
+    else if (op.a === "put" && last?.a === "put" && op.items.length === 1 && last.items.length === 1 && last.items[0].id === op.items[0].id) last.items = op.items
+    else this.waiting.push({ ...op })
+    if (!this.timer) this.timer = setTimeout(this.flush, SEND_MS)
+  }
+  private flush = () => {
+    clearTimeout(this.timer)
+    this.timer = undefined
+    for (const op of this.waiting) {
+      this.rev += 1
+      this.socket?.emit("board:op", { courseId: this.file.courseId, fileId: this.file.fileId, op })
+    }
+    this.waiting = []
+  }
+  private sendAll() {
+    this.missed = false
+    this.send({ a: "reset" })
+    this.pages.forEach((items, page) => this.sendItems(page, items))
+    this.send({ a: "view", ...this.view })
+  }
+  private sendItems(page: string, items: BoardItem[]) {
+    let part: BoardItem[] = [], size = 0
+    for (const it of items) {
+      if (part.length && (size + it.p.length > CHUNK_NUMBERS || part.length >= 200)) { this.send({ a: "put", page, items: part }); part = []; size = 0 }
+      part.push(it)
+      size += it.p.length + 40
+    }
+    if (part.length) this.send({ a: "put", page, items: part })
+  }
+
+  private take(s: BoardState | null) {
+    this.pages = new Map(Object.entries(s?.pages || {}).map(([k, v]) => [k, [...v].sort((a, b) => a.z - b.z)]))
+    this.view = s?.view || START
+    this.tell()
+  }
+
+  private ask = () => {
+    clearTimeout(this.retry)
+    const s = this.socket
+    if (!s?.connected) return
+    const turn = (this.asking = {})
+    const first = this.epoch === null
+    const have = this.trainer && !first ? { epoch: this.epoch, rev: this.rev } : undefined
+    s.emit(this.trainer ? "board:open" : "board:watch", { ...this.file, have }, (r: { ok: boolean; again?: boolean; same?: boolean; state?: BoardState | null }) => {
+      if (this.asking !== turn) return
+      if (!r?.ok) {
+        if (this.trainer) { this.link = "refused"; this.tell() }
+        // Switched on in Course Setup only now, or a hiccup: ask again
+        this.retry = setTimeout(this.ask, r?.again ? 5000 : 60000)
+        return
+      }
+      this.link = "live"
+      if (!this.trainer) return this.take(r.state || null)
+      if (r.same) {
+        if (this.missed) this.sendAll()
+        return this.tell()
+      }
+      if (!r.state) return
+      this.epoch = r.state.epoch
+      this.rev = r.state.rev
+      if (first) {
+        // Opened again during the class: go on with what was drawn before,
+        // and add what was drawn while this was on its way.
+        this.missed = false
+        const mine = [...this.pages], view = this.view
+        this.pages = new Map(Object.entries(r.state.pages))
+        this.view = { ...view, boards: Math.max(view.boards, r.state.view.boards) }
+        for (const [page, items] of mine) if (items.length) { this.apply({ a: "put", page, items }); this.sendItems(page, items) }
+        this.send({ a: "view", ...this.view })
+        this.tell()
+      } else {
+        this.sendAll() // drawn on while the connection was gone, or the server restarted
+        this.tell()
+      }
+    })
+  }
+  private onOp = (d: { fileId: string; op: Op }) => {
+    if (String(d?.fileId) !== this.file.fileId || this.link !== "live") return
+    this.rev += 1
+    this.apply(d.op)
+  }
+  private onState = (d: { fileId: string; state: BoardState | null }) => {
+    if (!this.trainer && String(d?.fileId) === this.file.fileId) this.take(d.state)
+  }
+  private onDown = () => { 
+    this.asking = null
+    this.link = "off"
+    clearTimeout(this.timer)
+    this.timer = undefined
+    if (this.waiting.length) this.missed = true
+    this.waiting = []
+    this.tell()
+  }
+
+  start() {
+    const s = (this.socket = syncSocketAuth())
+    if (!s) return
+    s.on("board:op", this.onOp)
+    s.on("board:state", this.onState)
+    s.on("connect", this.ask)
+    s.on("disconnect", this.onDown)
+    this.ask()
+  }
+  stop() {
+    if (this.link === "live") this.flush()
+    const s = this.socket
+    this.asking = null
+    clearTimeout(this.retry)
+    this.socket = null
+    this.link = "off"
+    if (!s) return
+    s.off("board:op", this.onOp)
+    s.off("board:state", this.onState)
+    s.off("connect", this.ask)
+    s.off("disconnect", this.onDown)
+    if (s.connected) s.emit(this.trainer ? "board:leave" : "board:unwatch", { courseId: this.file.courseId, fileId: this.file.fileId })
+  }
+}
+
+// ─── Geometry ────────────────────────────────────────────────────────────────
+
+const toSegment = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
+  const dx = bx - ax, dy = by - ay
+  const len = dx * dx + dy * dy
+  const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0
+  return Math.hypot(x - ax - t * dx, y - ay - t * dy)
+}
+
+export const LINE_HEIGHT = 1.25
+
+/** left, top, right, bottom */
+export function boundsOf(it: BoardItem): [number, number, number, number] {
+  if (it.t === "text") {
+    const lines = (it.s || "").split("\n")
+    return [it.p[0], it.p[1], it.p[0] + Math.max(...lines.map(l => l.length)) * it.w * 0.56, it.p[1] + lines.length * it.w * LINE_HEIGHT]
+  }
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity
+  for (let i = 0; i < it.p.length; i += 2) {
+    l = Math.min(l, it.p[i]); r = Math.max(r, it.p[i])
+    t = Math.min(t, it.p[i + 1]); b = Math.max(b, it.p[i + 1])
+  }
+  return [l - it.w / 2, t - it.w / 2, r + it.w / 2, b + it.w / 2]
+}
+
+/** The place x, y is on this item's line (within `reach`), or in its text. */
+export function touches(it: BoardItem, x: number, y: number, reach: number): boolean {
+  const [l, t, r, b] = boundsOf(it)
+  if (x < l - reach || x > r + reach || y < t - reach || y > b + reach) return false
+  if (it.t === "text") return true
+  const near = reach + it.w / 2
+  let p = it.p
+  const [ax, ay, bx = p[0], by = p[1]] = p
+  if (it.t === "rect") p = [ax, ay, bx, ay, bx, by, ax, by, ax, ay]
+  if (it.t === "oval") {
+    p = []
+    for (let i = 0; i <= 32; i++) {
+      const a = (i / 32) * 2 * Math.PI
+      p.push((ax + bx) / 2 + (Math.cos(a) * (bx - ax)) / 2, (ay + by) / 2 + (Math.sin(a) * (by - ay)) / 2)
+    }
+  }
+  if (p.length === 2) return Math.hypot(x - p[0], y - p[1]) <= near
+  for (let i = 2; i < p.length; i += 2) if (toSegment(x, y, p[i - 2], p[i - 1], p[i], p[i + 1]) <= near) return true
+  return false
+}
+
+const n1 = (n: number) => Math.round(n * 10) / 10
+
+/** SVG path of a pen stroke, rounded through the middles between its points. */
+export function strokePath(p: number[]): string {
+  if (p.length < 4) return `M${p[0]} ${p[1]}h.01`
+  let d = `M${p[0]} ${p[1]}`
+  for (let i = 2; i < p.length - 2; i += 2) d += `Q${p[i]} ${p[i + 1]} ${n1((p[i] + p[i + 2]) / 2)} ${n1((p[i + 1] + p[i + 3]) / 2)}`
+  return `${d}L${p[p.length - 2]} ${p[p.length - 1]}`
+}

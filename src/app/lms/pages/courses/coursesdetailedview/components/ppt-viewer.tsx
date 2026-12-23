@@ -23,6 +23,8 @@ import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { mcqText } from "./mcqText"
 import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
+import { BlankBoard, DrawLayer, useWhiteboard, WhiteboardButton, WhiteboardTools } from "./whiteboard/Whiteboard"
+import { pageKey } from "./whiteboard/boardStore"
 
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -383,6 +385,9 @@ interface PPTViewerProps {
   // Course Setup › Resource Type › PPT › Strict mode: in class students can't
   // go past the trainer's slide; the trainer gets the switch (strictMode.tsx)
   strictMode?: boolean
+  // Course Setup › Resource Type › PPT › Whiteboard: the trainer writes on the
+  // slides, the class sees it live (whiteboard/Whiteboard.tsx)
+  whiteboard?: boolean
 }
 
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
@@ -449,6 +454,7 @@ export default function PPTViewer({
   exerciseEnabled = false,
   configuredLanguages = null,
   strictMode = false,
+  whiteboard = false,
 }: PPTViewerProps) {
   const [autoSlideImages, setAutoSlideImages] = useState<string[]>(slideImages ?? [])
   const [autoConverting, setAutoConverting] = useState(false)
@@ -459,7 +465,7 @@ export default function PPTViewer({
   // LibreOffice / Office Online show the deck in a frame (PptShowFrame) instead
   // of slide images. The LibreOffice show reports its slide back, so the
   // counter, slide MCQs and progress run off that.
-  const [showMode, showAnotherWay] = usePptShowMode(viewerMode, pptUrl, strictMode)
+  const [showMode, showAnotherWay] = usePptShowMode(viewerMode, pptUrl, strictMode || whiteboard)
   const isLibreShow = showMode === "libreoffice"
   const showRef = useRef<PptShowHandle>(null)
   const [showState, setShowState] = useState<PptShowState | null>(null)
@@ -521,6 +527,7 @@ export default function PPTViewer({
   const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalSlides ? currentSlide : null)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const limit = hold?.limit ?? null
+  const wb = useWhiteboard({ enabled: whiteboard, teacher: teacherMode, courseId, fileId, kind: "ppt", place: totalSlides ? currentSlide : null })
 
   // ── Iframe fallback state (used when no slideImages)
   const [iframeLoading, setIframeLoading] = useState(true)
@@ -1024,6 +1031,7 @@ export default function PPTViewer({
             <>
               {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               <StrictSwitch strict={strictClass} kind="ppt" />
+              <WhiteboardButton wb={wb} />
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -1188,7 +1196,7 @@ export default function PPTViewer({
               {/* LibreOffice slideshow / Office Online (Course Setup › PPT › Viewer) */}
               {showMode && (
                 <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showAnotherWay} canUpload={teacherMode}
-                  onState={s => { setShowState(s); setCurrentSlide(s.slide) }} overlay={showCover} limit={limit} />
+                  onState={s => { setShowState(s); setCurrentSlide(s.slide) }} overlay={<>{showCover}{isLibreShow && !!totalSlides && <DrawLayer wb={wb} page={pageKey(currentSlide)} />}</>} limit={limit} />
               )}
 
               {/* Slide image */}
@@ -1209,6 +1217,7 @@ export default function PPTViewer({
                       overflow: "hidden",
                       background: "white",
                       display: "inline-flex",
+                      position: "relative",
                     }}
                   >
                     {/* Loading spinner while image loads */}
@@ -1243,10 +1252,14 @@ export default function PPTViewer({
                         draggable: false,
                       } as React.CSSProperties}
                     />
+                    {imgLoaded && !imgError && <DrawLayer wb={wb} page={pageKey(currentSlide)} />}
                   </div>
                 </div>
               )}
             </div>
+
+            {/* Whiteboard: a blank board in place of the slide */}
+            <BlankBoard wb={wb} />
 
             {/* MCQ overlay */}
             {activeMcqGroup && (
@@ -1325,6 +1338,8 @@ export default function PPTViewer({
             </>
           )}
         </div>
+
+        <WhiteboardTools wb={wb} onGo={n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n))} />
 
         {/* Teacher mode: right-click menu and the slide's MCQ editor */}
         {teacherMode && slideMenu && (

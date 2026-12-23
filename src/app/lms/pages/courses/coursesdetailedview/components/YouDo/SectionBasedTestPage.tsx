@@ -488,7 +488,7 @@ export default function SectionBasedTestPage({
       }
 
       // Recovery hook: mark attempt terminal so a reopen doesn't resume.
-      try { await attemptSession.submit({ submitType: autoReasonRef.current ? "AUTO" : "USER" }); } catch {}
+      try { await attemptSession.submit({ submitType: autoReasonRef.current ? "AUTO" : "USER", autoSubmitReason: autoReasonRef.current || undefined }); } catch {}
       live.submitted()
       onSubmit(payload)
       setShowSubmitConfirm(false)
