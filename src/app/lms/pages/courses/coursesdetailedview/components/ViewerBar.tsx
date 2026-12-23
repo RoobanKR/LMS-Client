@@ -396,7 +396,6 @@ const CONFIRM_CSS = `
   }
   .vb-cf-btn:hover { background: #f7f6f4; border-color: #d3d1cb; }
   .vb-cf-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(29,93,82,.25); }
-  .vb-cf-btn:disabled { opacity: .5; cursor: default; }
   .vb-cf-btn.vb-cf-save { background: #0f766e; border-color: #0f766e; color: #fff; }
   .vb-cf-btn.vb-cf-save:hover { background: #115e59; border-color: #115e59; }
   .vb-cf-btn.vb-cf-yes { background: #b42318; border-color: #b42318; color: #fff; }

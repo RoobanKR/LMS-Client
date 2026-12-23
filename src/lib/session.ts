@@ -101,8 +101,13 @@ export const clearSession = (): void => {
   AUTH_STORAGE_KEYS.forEach((k) => localStorage.removeItem(k));
 };
 
+/** localStorage: the drawings trainers saved, by user (whiteboard/localBoards.ts). */
+export const WHITEBOARD_PREFIX = "lms_whiteboard:";
+
 /**
- * Sign-out wipe: empties localStorage AND sessionStorage completely.
+ * Sign-out wipe: empties localStorage AND sessionStorage completely — but for
+ * the whiteboards trainers saved, which stay until 8 that night whoever signs
+ * in and out; each opens only for the user who saved it.
  *
  * Deliberately broader than `clearSession`. Signing out has to leave nothing of
  * the previous user behind, and the app writes plenty outside the
@@ -118,7 +123,14 @@ export const clearSession = (): void => {
 export const clearAllStorage = (): void => {
   if (!isBrowser()) return;
   try {
+    const boards: [string, string][] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      const value = key?.startsWith(WHITEBOARD_PREFIX) ? localStorage.getItem(key) : null;
+      if (key && value) boards.push([key, value]);
+    }
     localStorage.clear();
+    boards.forEach(([key, value]) => localStorage.setItem(key, value));
   } catch {
     /* storage disabled or full — nothing further we can do */
   }
