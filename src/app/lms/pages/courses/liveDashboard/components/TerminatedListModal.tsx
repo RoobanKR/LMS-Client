@@ -110,14 +110,15 @@ export default function TerminatedListModal({
 
   return (
     <div
-      className="fixed inset-0 z-[950] flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-[950] flex items-center justify-center bg-black/50 p-3 sm:p-6"
       onMouseDown={blinkOutside}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Terminated students"
-        className="flex max-h-[85dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-xl"
+        // The Activity log's size, however few students there are.
+        className="flex h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-xl"
       >
         <div className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-4">
           <div className="min-w-0">
@@ -168,9 +169,10 @@ export default function TerminatedListModal({
 
         <div className="min-h-0 flex-1 overflow-auto">
           {students.length === 0 ? (
-            <div className="px-6 py-14 text-center">
-              <p className="text-sm font-medium text-heading">No terminated students</p>
-              <p className="mt-1 text-xs text-subtle">
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-10 text-center">
+              <ShieldAlert size={28} className="text-gray-300" aria-hidden="true" />
+              <p className="text-[13px] font-medium text-gray-600">No student found</p>
+              <p className="max-w-sm text-[12px] text-gray-400">
                 A student is listed here when too many tab switches or a failed face check ends their test.
               </p>
             </div>
@@ -256,6 +258,9 @@ export default function TerminatedListModal({
               </tbody>
             </table>
           )}
+        </div>
+        <div className="border-t border-gray-100 px-5 py-2.5 text-[11.5px] text-gray-400">
+          {students.length} {students.length === 1 ? "student" : "students"}
         </div>
       </div>
 
