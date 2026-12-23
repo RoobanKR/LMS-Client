@@ -16,6 +16,7 @@ import {
   ClipboardList,
   Loader2,
   History,
+  ShieldAlert,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useSectionHref } from "@/lib/sectionRoute";
@@ -31,9 +32,11 @@ import MessageStudentModal from "./MessageStudentModal";
 import LearnerDetailModal from "./LearnerDetailModal";
 import ReportGenerateModal from "./ReportGenerateModal";
 import RequestListModal from "./RequestListModal";
+import TerminatedListModal from "./TerminatedListModal";
 import SecurityAlerts from "./SecurityAlerts";
 import { useLiveDashboard } from "../hooks/useLiveDashboard";
 import { getSocket } from "@/apiServices/socketClient";
+import { getToken } from "@/lib/session";
 import { withoutTrial, searchesTrial } from "@/lib/trialParticipants";
 import { useHasPassed } from "../hooks/useHasPassed";
 import {
@@ -57,7 +60,7 @@ import { RerunConfirmDialog } from "@/app/lms/pages/courses/reviewSubmission/com
 //   [table]    dense learner list (Student · Test Status · Marks · % · Scale)
 //              + pagination
 
-type UiStatus = "all" | "not-started" | "started" | "submitted";
+type UiStatus = "all" | "not-started" | "started" | "submitted" | "terminated";
 
 const STATUS_OPTIONS: { value: UiStatus; label: string }[] = [
   { value: "all", label: "All statuses" },
@@ -67,6 +70,7 @@ const STATUS_OPTIONS: { value: UiStatus; label: string }[] = [
   { value: "started", label: "Started" },
   { value: "not-started", label: "Not Started" },
   { value: "submitted", label: "Completed" },
+  { value: "terminated", label: "Terminated" },
 ];
 
 // Retest requests and the students list, under Manage Users' own cache keys
@@ -268,6 +272,8 @@ export default function SessionDetail() {
   const [requestsOpen, setRequestsOpen] = useState(false);
   // The Activity log: every student (top corner) or one (row ⋮, warning sign).
   const [activityLog, setActivityLog] = useState<{ studentId: string | null } | null>(null);
+  // The Terminated list: students whose test a security rule ended.
+  const [terminatedOpen, setTerminatedOpen] = useState(false);
   const [unlockTarget, setUnlockTarget] = useState<UnlockTarget | null>(null);
   // The selection bar's Unlock: every learner in it, one retest window.
   const [unlockGroup, setUnlockGroup] = useState<StudentProgress[] | null>(null);
@@ -546,16 +552,27 @@ export default function SessionDetail() {
     let notStarted = 0;
     let inProgress = 0;
     let completed = 0;
+    let terminated = 0;
     let present = 0;
     for (const s of reportStudents) {
       const st = deriveTestStatus(s);
       if (st === "submitted") completed++;
+      else if (st === "terminated") terminated++;
       else if (st === "not-started") notStarted++;
       else inProgress++;
       if (attendanceOf(s) === "present") present++;
     }
-    return { notStarted, inProgress, completed, present, absent: reportStudents.length - present };
+    return { notStarted, inProgress, completed, terminated, present, absent: reportStudents.length - present };
   }, [reportStudents]);
+
+  // Every terminated student the trainer can see, whatever batch tab is open
+  // and trial participants included (they need the Unlock too), latest first.
+  const terminatedStudents = useMemo(() => {
+    const at = (s: StudentProgress) => new Date(s.misuseEnd?.at || s.endedAt || 0).getTime() || 0;
+    return studentsWithMarks
+      .filter((s) => deriveTestStatus(s) === "terminated")
+      .sort((a, b) => at(b) - at(a));
+  }, [studentsWithMarks]);
 
   // A non-graded assignment / assessment has no marks to show — the table,
   // Detailed View and report leave out Marks, Percentage and Scale. Unknown
@@ -688,7 +705,7 @@ export default function SessionDetail() {
     if (typeof window === "undefined") return false;
     try {
       const base = (process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com").replace(/\/$/, "");
-      const token = window.localStorage.getItem("token") || "";
+      const token = getToken() || "";
       const res = await fetch(`${base}/api/assessment/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -725,7 +742,7 @@ export default function SessionDetail() {
   const sendOne = useCallback(async (studentId: string, text: string): Promise<{ ok: boolean; error?: string }> => {
     try {
       const base = (process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com").replace(/\/$/, "");
-      const token = typeof window !== "undefined" ? (window.localStorage.getItem("token") || "") : "";
+      const token = getToken() || "";
       const res = await fetch(`${base}/api/assessment/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -736,8 +753,8 @@ export default function SessionDetail() {
         }),
       });
       if (!res.ok) {
-        const body = await res.text();
-        return { ok: false, error: body || `Server error ${res.status}` };
+        const body = await res.json().catch(() => null) as { message?: string } | null;
+        return { ok: false, error: body?.message || `Server error ${res.status}` };
       }
       return { ok: true };
     } catch (err) {
@@ -756,7 +773,9 @@ export default function SessionDetail() {
       return { ok: true };
     }
     if (!messageStudent) return { ok: false, error: "No recipient selected." };
-    return sendOne(messageStudent.id, text);
+    const res = await sendOne(messageStudent.id, text);
+    if (res.ok) toast.success(`Message sent to ${messageStudent.studentName}`);
+    return res;
   }, [messageGroup, messageStudent, sendOne]);
 
   // ── Selection bar ─────────────────────────────────────────────────────
@@ -782,7 +801,10 @@ export default function SessionDetail() {
     }
   };
   const renderBulkActions = (sel: StudentProgress[]) => {
-    const finished = sel.filter((s) => deriveTestStatus(s) === "submitted");
+    const finished = sel.filter((s) => {
+      const st = deriveTestStatus(s);
+      return st === "submitted" || st === "terminated";
+    });
     const begun = sel.filter((s) => deriveTestStatus(s) !== "not-started");
     const label = (text: string, list: StudentProgress[]) =>
       (list.length && list.length < sel.length ? `${text} (${list.length})` : text);
@@ -907,6 +929,24 @@ export default function SessionDetail() {
           <History size={14} aria-hidden="true" />
           <span className="hidden sm:inline">Activity log</span>
         </button>
+        {/* Only a You Do test has the rules that end one. */}
+        {(canUnlock || terminatedStudents.length > 0) && (
+          <button
+            type="button"
+            onClick={() => setTerminatedOpen(true)}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-[12px] font-semibold text-red-700 transition-colors hover:border-red-300 hover:bg-red-50"
+            title="Students whose test was ended by a security rule (tab switches, face checks), with the reason"
+            aria-label={`Terminated students: ${terminatedStudents.length}`}
+          >
+            <ShieldAlert size={14} aria-hidden="true" />
+            <span className="hidden sm:inline">Terminated</span>
+            {terminatedStudents.length > 0 && (
+              <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1.5 text-[10.5px] font-bold tabular-nums text-white">
+                {terminatedStudents.length}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       <div className="px-3 sm:px-5 pt-2 pb-6 flex flex-col gap-3">
@@ -931,6 +971,7 @@ export default function SessionDetail() {
             notStarted: learnerStats.notStarted,
             inProgress: learnerStats.inProgress,
             completed: learnerStats.completed,
+            terminated: learnerStats.terminated,
             present: learnerStats.present,
             absent: learnerStats.absent,
           }}
@@ -1102,6 +1143,20 @@ export default function SessionDetail() {
         exercise={exercise}
         students={studentsWithMarks}
         studentId={activityLog?.studentId ?? null}
+      />
+
+      <TerminatedListModal
+        open={terminatedOpen}
+        assessmentName={assessmentName || "Session"}
+        students={terminatedStudents}
+        batchOf={(id) => batchesOf.get(id)}
+        covered={!!(unlockTarget || unlockGroup || messageStudent || messageGroup || activityLog)}
+        onUnlock={canUnlock ? ((list) => (list.length === 1
+          ? setUnlockTarget({ studentId: list[0].id, name: list[0].studentName })
+          : setUnlockGroup(list))) : undefined}
+        onSendMessage={(list) => (list.length === 1 ? setMessageStudent(list[0]) : setMessageGroup(list))}
+        onOpenActivityLog={(student) => setActivityLog({ studentId: student.id })}
+        onClose={() => setTerminatedOpen(false)}
       />
 
       <RequestListModal

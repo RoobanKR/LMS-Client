@@ -33,6 +33,12 @@ export interface StudentProgress {
    *  was started but not submitted, and the assessment's window has closed,
    *  so it is shown as Completed. */
   closedByWindow?: boolean;
+  /** A security rule ended the attempt, and which one: the row reads
+   *  Terminated. Null for a submit, a time-up and an attempt under way. */
+  misuseEnd?: MisuseEnd | null;
+  /** Unlocked by a trainer, the new attempt not started yet: the row reads
+   *  Not Started, though the previous attempt's answers are still stored. */
+  awaitingRetake?: boolean;
   /** Why a `terminated`/`submitted` attempt ended. Null while active. */
   terminationReason?: 'submit' | 'timer' | 'security' | null;
   /** Security › Prevent Tab Switching: how often the test tab was left, the
@@ -101,6 +107,18 @@ export interface StudentProgress {
   timerAt?: number;
 }
 
+/** The security rule that ended a test (Server utils/misuseEnd.js). */
+export interface MisuseEnd {
+  code: 'tabSwitch' | 'noFace' | 'multipleFaces' | 'other';
+  /** The reason as the test page worded it. */
+  reason?: string;
+  count?: number | null;
+  limit?: number | null;
+  at?: string | null;
+  /** Tab switches: how often each way, off the Activity log. */
+  how?: { tab: number; window: number; fullscreen: number };
+}
+
 /**
  * Row-status used by the Dashboard table.
  *
@@ -111,9 +129,8 @@ export interface StudentProgress {
  *                      (browser closed / crashed / lost Wi-Fi) but attempt is
  *                      still `active` on the server. Distinct from `started`
  *                      because there's no live presence to show.
- *   - `terminated`   → server ended the attempt without an explicit submit —
- *                      timer expiry OR a security violation. Kept separate
- *                      from `submitted` so trainers can spot enforcement.
+ *   - `terminated`   → a security rule ended the attempt (`misuseEnd`). A
+ *                      time-up reads as `submitted`.
  */
 export type TestStatus = 'not-started' | 'started' | 'disconnected' | 'awaiting-approval' | 'submitted' | 'terminated';
 
@@ -189,6 +206,7 @@ export interface DashboardStudentUpdate {
    *  grace timer (`scheduleOfflineFlip`). */
   isOnline?: boolean;
   attemptStatus?: 'active' | 'submitted' | 'terminated';
+  misuseEnd?: MisuseEnd | null;
   terminationReason?: 'submit' | 'timer' | 'security' | null;
   resumeState?: 'active' | 'awaiting_approval' | 'approved_for_resume' | 'rejected';
   resumeRequestedAt?: string | null;

@@ -10,6 +10,8 @@ export type Attendance = "present" | "absent";
 export function attendanceOf(s: StudentProgress): Attendance {
   if (s.acknowledgedAt) return "present";
   if (s.startedAt) return "present";
+  // Sat the test before it was unlocked for them.
+  if (s.awaitingRetake) return "present";
   return deriveTestStatus(s) === "not-started" ? "absent" : "present";
 }
 
