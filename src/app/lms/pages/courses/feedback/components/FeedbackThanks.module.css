@@ -1,0 +1,123 @@
+.stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #fff;
+  animation: stage-in 200ms ease-out both;
+}
+
+.art {
+  flex: none;
+  width: 100%;
+  max-width: 1200px;
+  height: auto;
+  max-height: 100%;
+  overflow: visible;
+}
+
+/* On a phone the outer paper runs off the sides so the words stay readable. */
+@media (max-width: 639px) {
+  .art {
+    width: 160%;
+  }
+}
+
+.message {
+  animation: message-pop 700ms cubic-bezier(0.34, 1.6, 0.64, 1) 80ms both;
+}
+
+.message text {
+  fill: #0b203c;
+  font-size: 116px;
+  font-weight: 700;
+  letter-spacing: -2px;
+}
+
+.wave {
+  fill: none;
+  stroke: #ffc907;
+  stroke-width: 14;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: wave-out 800ms ease-out both;
+}
+
+.piece {
+  animation: piece-burst 900ms cubic-bezier(0.18, 1.35, 0.4, 1) both;
+}
+
+.spark {
+  opacity: 0;
+  animation: spark-fly 2200ms cubic-bezier(0.12, 0.75, 0.35, 1) both;
+}
+
+.twinkle {
+  animation: twinkle 1300ms ease-in-out infinite;
+}
+
+.pulse {
+  animation: pulse 1500ms ease-in-out infinite;
+}
+
+.sway {
+  animation: sway 1900ms ease-in-out infinite;
+}
+
+@keyframes stage-in {
+  from { opacity: 0; }
+}
+
+@keyframes message-pop {
+  from { opacity: 0; transform: scale(0.3); }
+}
+
+@keyframes wave-out {
+  from { opacity: 0.7; transform: scale(0.1); }
+  to { opacity: 0; transform: scale(2.6); }
+}
+
+@keyframes piece-burst {
+  0% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(-160deg) scale(0.1); }
+  25% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes spark-fly {
+  0% { opacity: 0; transform: scale(0.3); }
+  8% { opacity: 1; }
+  60% { opacity: 1; transform: translate(var(--dx), var(--dy)) rotate(var(--spin)); }
+  100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 220px)) rotate(calc(var(--spin) * 1.6)); }
+}
+
+@keyframes twinkle {
+  50% { transform: rotate(16deg) scale(1.25); }
+}
+
+@keyframes pulse {
+  50% { transform: scale(1.12); }
+}
+
+@keyframes sway {
+  50% { transform: translateY(-12px) rotate(9deg); }
+}
+
+/* The finished picture, standing still. */
+@media (prefers-reduced-motion: reduce) {
+  .stage,
+  .message,
+  .piece,
+  .twinkle,
+  .pulse,
+  .sway {
+    animation: none;
+  }
+
+  .spark,
+  .wave {
+    display: none;
+  }
+}
