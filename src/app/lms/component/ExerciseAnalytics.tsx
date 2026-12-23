@@ -1651,7 +1651,7 @@ export default function ExerciseAnalytics() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setShowExportDialog(false)}>
+            <Button data-modal-dismiss variant="outline" size="sm" onClick={() => setShowExportDialog(false)}>
               Cancel
             </Button>
             <Button size="sm" onClick={() => {

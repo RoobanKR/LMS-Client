@@ -1,6 +1,6 @@
 "use client";
 import { getToken } from "@/lib/session";
-import { useAttemptSession } from "./useAttemptSession";
+import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useExamLiveEmitter } from "../useExamLiveEmitter"
@@ -39,6 +39,7 @@ import type { DbEngine, DbRunContext, DbRunResponse, DbSchema } from '../dbCompi
 import { DbResultsView, DbSchemaPanel } from '../DbResultsView'
 import DbTopBar, { DbScoreLine, maxMarksOf, useDbSubmissions, useDbTrail } from '../DbTopBar'
 import { gradesShownAfterSubmit } from '../lib/studentView'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Types
 interface QueryHistoryItem {
@@ -625,7 +626,7 @@ const QuestionPanel = ({
         return (
             <div 
                 className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-200"
-                onClick={onClose}
+                onClick={blinkOutside}
             >
                 <div className="relative max-w-[90vw] max-h-[90vh]">
                     <img 
@@ -634,7 +635,7 @@ const QuestionPanel = ({
                         className="max-w-full max-h-[90vh] object-contain rounded-lg shadow-2xl"
                         onClick={(e) => e.stopPropagation()}
                     />
-                    <button
+                    <button data-modal-close
                         onClick={onClose}
                         className="absolute -top-10 -right-10 w-8 h-8 rounded-full bg-white/30 hover:bg-white/50 text-white flex items-center justify-center transition-all backdrop-blur-sm max-sm:top-2 max-sm:right-2 max-sm:w-9 max-sm:h-9 max-sm:bg-black/50"
                     >
@@ -943,6 +944,16 @@ export default function DBQueryEditorPage({
         } catch (e) { console.warn('SQL lock failed', e); }
     }, [courseId, exercise, category, subcategory]);
 
+    // The server ended the attempt (a security limit this page's own count
+    // missed, or its time-up sweep): end it here too. The page's own submit
+    // leaves it `submitted`, so that never comes here.
+    const serverEnded = attemptSession.attempt?.status === 'terminated';
+    const serverEndText = serverEndMessage(attemptSession.attempt);
+    useEffect(() => {
+        if (!serverEnded || embedded || !assessmentActive || !securityAgreed) return;
+        void terminateAssessment(serverEndText);
+    }, [serverEnded, serverEndText, embedded, assessmentActive, securityAgreed, terminateAssessment]);
+
     useAssessmentSecurity({
         config: securityConfig,
         isActive: assessmentActive && securityAgreed,
@@ -951,6 +962,8 @@ export default function DBQueryEditorPage({
         durationMinutes: (exercise as any)?.exerciseInformation?.totalDuration,
         // A reopened attempt counts down from the time it had left.
         secondsUsed: attemptSession.elapsedAtOpenSeconds,
+        // ...and from the tab switches it had already used.
+        initialTabSwitches: attemptSession.tabSwitchesAtOpen,
         onTabSwitchViolation: (count, max) => {
             toast.warning(`⚠️ Tab switch ${count}/${max}. Continued violations will end the test.`, { toastId: 'sql-tab' });
             if (count >= max) terminateAssessment('Maximum tab switches exceeded');

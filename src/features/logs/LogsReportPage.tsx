@@ -19,6 +19,7 @@ import {
 import { userPermission } from '@/apiServices/tokenVerify';
 import { usePermissions } from '@/hooks/usePermissions';
 import { PERMISSION_IDS } from '@/components/permissions';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 const T = {
@@ -707,7 +708,7 @@ export default function CourseLogReportPage() {
       {/* ════════════════ PRINT / CUSTOM REPORT MODAL ════════════════ */}
       {showPrint && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-          onClick={() => setShowPrint(false)}>
+          onClick={blinkOutside}>
           <div onClick={e => e.stopPropagation()} style={{ width: '90vw', maxWidth: 1200, height: '88vh', background: '#fff', borderRadius: 14, boxShadow: '0 20px 60px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
             {/* Header */}
@@ -715,7 +716,7 @@ export default function CourseLogReportPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: T.textMain }}>
                 <Printer size={17} style={{ color: T.orange }} /> Print Report
               </div>
-              <button onClick={() => setShowPrint(false)} style={{ width: 30, height: 30, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', color: T.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={15} /></button>
+              <button data-modal-close onClick={() => setShowPrint(false)} style={{ width: 30, height: 30, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', color: T.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={15} /></button>
             </div>
 
             {/* Body: left paper · right controls */}

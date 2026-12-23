@@ -36,10 +36,13 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { API_BASE_URL } from "@/lib/http";
+import { getSocket } from "@/apiServices/socketClient";
 import { getToken, SESSION_KEYS } from "@/lib/session";
+import { isConnectionLost, setConnectionLost } from "./connectionPause";
 import { AUTH_LOST_EVENT, TOKEN_REFRESHED_EVENT, ensureFreshToken, holdAuthRedirect, tokenUserId } from "@/lib/tokenKeeper";
 import { enqueue, count as queueCount, flush as queueFlush, dropAll, newClientEventId, type PendingAnswer } from "./attemptStorage";
 import NotStartedScreen from "./NotStartedScreen";
+import { getDeviceId } from "@/lib/deviceId";
 import ExpiredScreen from "./ExpiredScreen";
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -66,6 +69,18 @@ export interface AttemptShape {
   resumeState: ResumeState;
   resumeRequestedAt: string | null;
   resumeApprovedAt: string | null;
+  /** Tab switches the attempt has used so far, by the server's count
+   *  (ExamSession.tabSwitchCount — kept across reloads). */
+  tabSwitchCount?: number;
+  /** Set when the server ended the attempt while the page was open
+   *  (attempt:ended): what to tell the student, e.g. "Tab switch limit reached". */
+  endReason?: string;
+}
+
+/** Why the server ended an attempt, as the page tells the student. */
+export function serverEndMessage(a: Pick<AttemptShape, "terminationReason" | "endReason"> | null | undefined): string {
+  if (a?.endReason) return a.endReason;
+  return a?.terminationReason === "timer" ? "Time Limit Exceeded" : "This test was ended for a security reason";
 }
 
 export interface SavedAnswer {
@@ -116,6 +131,10 @@ export interface UseAttemptSessionResult {
   /** Seconds the attempt had already run when this page opened (0 on a first
    *  start). Pages that run their own timer start it at duration − this. */
   elapsedAtOpenSeconds: number;
+  /** Tab switches the attempt had already used when this page opened (0 on a
+   *  first start). Pages pass it to useAssessmentSecurity's
+   *  `initialTabSwitches`, so a reload doesn't give a fresh allowance. */
+  tabSwitchesAtOpen: number;
   timeLeftSeconds: number | null;  // null when the exercise has no timer
   hasTimer: boolean;
   netStatus: NetStatus;
@@ -169,6 +188,8 @@ const SUBMIT_ANSWER = "/courses/answers/submit";
 const REQUEST_RESUME = "/courses/attempt/request-resume";
 const HEARTBEAT = "/courses/attempt/heartbeat";
 const BEAT_MS = 15000;
+/** While the connection is lost: how often to try the server again. */
+const LOST_PROBE_MS = 3000;
 
 async function jsonFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken() || (typeof window !== "undefined" ? window.localStorage.getItem("token") : "") || "";
@@ -207,6 +228,7 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   const [questionStatuses, setQuestionStatuses] = useState<QuestionStatusRich[]>([]);
   const [resumeQuestionId, setResumeQuestionId] = useState<string | null>(null);
   const [elapsedAtOpenSeconds, setElapsedAtOpenSeconds] = useState(0);
+  const [tabSwitchesAtOpen, setTabSwitchesAtOpen] = useState(0);
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0); // serverNow - clientNow
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number | null>(null);
   const [netStatus, setNetStatus] = useState<NetStatus>(
@@ -244,6 +266,9 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       const startBody = {
         exerciseId, courseId, nodeId, nodeType, subcategory, category,
         totalQuestions, durationMinutesHint,
+        // This system: the server refuses a start while the test is open on
+        // another system the student is logged in on (OneSystemGuard).
+        deviceId: getDeviceId(),
       };
       const startResp = await jsonFetch<{
         attempt: AttemptShape; canResume: boolean; requiresApproval?: boolean; serverNow: string;
@@ -257,6 +282,8 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       const reopened = !!startResp.canResume && startResp.attempt?.status === "active";
       setResumeQuestionId(reopened ? startResp.attempt?.currentQuestionId || null : null);
       setElapsedAtOpenSeconds(reopened ? Math.max(0, Math.floor(Number(startResp.attempt?.elapsedSeconds) || 0)) : 0);
+      // The server counts every tab switch of the attempt, across reloads.
+      setTabSwitchesAtOpen(startResp.attempt?.status === "active" ? Math.max(0, Math.floor(Number(startResp.attempt?.tabSwitchCount) || 0)) : 0);
       setRequiresApproval(!!startResp.requiresApproval);
       setServerClockOffsetMs(new Date(startResp.serverNow).getTime() - Date.now());
 
@@ -345,8 +372,10 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   useEffect(() => {
     if (attempt?.remainingSeconds != null) {
       setTimeLeftSeconds(attempt.remainingSeconds);
-      // Tick down every second while the student is between submits.
+      // Tick down every second while the student is between submits; stand
+      // still while the connection is lost (the server's clock stops too).
       const id = window.setInterval(() => {
+        if (isConnectionLost()) return;
         setTimeLeftSeconds((prev) => (prev == null ? prev : Math.max(0, prev - 1)));
       }, 1000);
       return () => window.clearInterval(id);
@@ -368,35 +397,67 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
   // Every 15 s while the attempt is active, and once more as the page goes
   // away (keepalive), so a closed test stops using time where it closed. The
   // reply's remaining time keeps the countdown on the server's figure.
+  //
+  // It also tells the page when the connection is lost (connectionPause.ts):
+  // the browser going offline, or a beat that gets no answer at all. Then
+  // every timer on the page stands still and the page is covered, and the
+  // beat tries again every 3 s; the first one that gets through lifts it and
+  // sets the countdown to the server's figure. 18 Dec 2026.
   const beatable = !!attempt?.id && attempt?.status === "active" && !requiresApproval && !notStarted;
   useEffect(() => {
     if (!enabled || !beatable || !exerciseId) return;
     let stopped = false;
+    let lastTry = Date.now();
+    let inFlight = false;
     const beat = async () => {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (inFlight) return;
+      lastTry = Date.now();
+      if (typeof navigator !== "undefined" && navigator.onLine === false) { setConnectionLost(true); return; }
+      inFlight = true;
       try {
-        const resp = await jsonFetch<{ remainingSeconds?: number | null; attemptStatus?: AttemptStatus }>(HEARTBEAT, {
+        const resp = await jsonFetch<{ remainingSeconds?: number | null; attemptStatus?: AttemptStatus; terminationReason?: TerminationReason }>(HEARTBEAT, {
           method: "PATCH",
-          body: JSON.stringify({ exerciseId }),
+          body: JSON.stringify({ exerciseId, deviceId: getDeviceId() }),
         });
         if (stopped) return;
-        // Ended on the server (time up, a trainer, another tab): the pages
-        // watch attempt.status and close the test.
+        setConnectionLost(false);
+        // Ended on the server (time up, a security limit, a trainer, another
+        // tab): the pages watch attempt.status and close the test.
         if (resp?.attemptStatus && resp.attemptStatus !== "active") {
           const ended = resp.attemptStatus;
-          setAttempt((prev) => (prev ? { ...prev, status: ended } : prev));
+          const why = resp.terminationReason;
+          setAttempt((prev) => (prev ? { ...prev, status: ended, terminationReason: why ?? prev.terminationReason } : prev));
           return;
         }
         if (typeof resp?.remainingSeconds === "number") {
           setTimeLeftSeconds(Math.max(0, Math.floor(resp.remainingSeconds)));
         }
       } catch (err: any) {
+        if (stopped) return;
         // The login ran out: ask for it again now, not at the next answer.
-        if (!stopped && err?.status === 401) setAuthLost(true);
+        if (err?.status === 401) setAuthLost(true);
+        // No answer at all (network down, server unreachable): the timers
+        // stand still until a beat gets through. A server error is an answer.
+        else if (err?.status == null) setConnectionLost(true);
         /* otherwise the next beat tries again */
+      } finally {
+        inFlight = false;
       }
     };
-    const id = window.setInterval(() => { void beat(); }, BEAT_MS);
+    const id = window.setInterval(() => {
+      if (Date.now() - lastTry >= (isConnectionLost() ? LOST_PROBE_MS : BEAT_MS) - 250) void beat();
+    }, 1000);
+    const onOffline = () => setConnectionLost(true);
+    const onOnline = () => { void beat(); };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) setConnectionLost(true);
+    // The live socket dropping is often the first sign: try the server now.
+    const socket = getSocket();
+    const onSocketDrop = () => { if (!stopped) window.setTimeout(() => { if (!stopped) void beat(); }, 1500); };
+    const onSocketBack = () => { if (!stopped && isConnectionLost()) void beat(); };
+    socket.on("disconnect", onSocketDrop);
+    socket.on("connect", onSocketBack);
     const onHide = () => {
       try {
         const token = getToken() || window.localStorage.getItem("token") || "";
@@ -404,7 +465,8 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
           method: "PATCH",
           keepalive: true,
           headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-          body: JSON.stringify({ exerciseId }),
+          // leaving: the page is closing, not coming back from offline.
+          body: JSON.stringify({ exerciseId, deviceId: getDeviceId(), leaving: true }),
         }).catch(() => { /* best effort */ });
       } catch { /* best effort */ }
     };
@@ -413,6 +475,11 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
       stopped = true;
       window.clearInterval(id);
       window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+      socket.off("disconnect", onSocketDrop);
+      socket.off("connect", onSocketBack);
+      setConnectionLost(false);
     };
   }, [enabled, beatable, exerciseId, setAuthLost]);
 
@@ -578,6 +645,11 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
         body: JSON.stringify({
           exerciseId: a.exerciseId,
           terminationReason: submitOpts?.submitType === "AUTO" ? "timer" : "submit",
+          deviceId: getDeviceId(),
+          // What ended it on its own, for the Live Dashboard's Activity log.
+          ...(submitOpts?.submitType === "AUTO" && submitOpts.autoSubmitReason
+            ? { autoReason: submitOpts.autoSubmitReason }
+            : {}),
         }),
       });
       setAttempt(resp.attempt);
@@ -688,9 +760,21 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
           // gates the student any more — when Start is offered, Start works.
           if (payload.resumeState) setRequiresApproval(false);
         };
+        // The server ended the attempt (a security limit the page's own count
+        // missed): at once, not at the next heartbeat. The pages watch
+        // attempt.status and close the test.
+        const onEnded = (payload: { attemptStatus?: AttemptStatus; terminationReason?: TerminationReason; reason?: string | null }) => {
+          const ended = payload?.attemptStatus && payload.attemptStatus !== "active" ? payload.attemptStatus : "terminated";
+          setAttempt((prev) => (prev && prev.status === "active"
+            ? { ...prev, status: ended, terminationReason: payload?.terminationReason ?? "security", endReason: payload?.reason || undefined }
+            : prev));
+        };
         sock.emit("student:join_attempt_room", { exerciseId });
         sock.on("attempt:resume_state", handler);
-        cleanup = () => { try { sock.off("attempt:resume_state", handler); } catch { /* */ } };
+        sock.on("attempt:ended", onEnded);
+        cleanup = () => {
+          try { sock.off("attempt:resume_state", handler); sock.off("attempt:ended", onEnded); } catch { /* */ }
+        };
       } catch (e) {
         // Socket unavailable — the /state poll on the ResumeGate is the fallback.
       }
@@ -700,13 +784,13 @@ export function useAttemptSession(opts: UseAttemptSessionOptions): UseAttemptSes
 
   const value: UseAttemptSessionResult = useMemo(() => ({
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
-    resumeQuestionId, elapsedAtOpenSeconds,
+    resumeQuestionId, elapsedAtOpenSeconds, tabSwitchesAtOpen,
     timeLeftSeconds, hasTimer, netStatus: authLost ? "unauthorized" : netStatus, queueCount: queueSize,
     saveAnswer, setCurrentQuestion, submit, flushPending, refresh: load, requestResume,
     notStarted: notStarted ? { startsAt: notStarted.startsAt } : null,
   }), [
     loading, error, attempt, canResume, requiresApproval, savedAnswers, questionStatuses,
-    resumeQuestionId, elapsedAtOpenSeconds,
+    resumeQuestionId, elapsedAtOpenSeconds, tabSwitchesAtOpen,
     timeLeftSeconds, hasTimer, netStatus, authLost, queueSize,
     saveAnswer, setCurrentQuestion, submit, flushPending, load, requestResume, notStarted,
   ]);

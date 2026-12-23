@@ -4,8 +4,8 @@
 //   - the course payload the Course Report reads (`fetchReportPayload`): the
 //     roster with every student's stored answers, every We Do / You Do
 //     exercise, and every I Do file with its slide quizzes (MCQs);
-//   - `/slide-exercises/course/:id/report`: the slide exercises and every
-//     attempt on them.
+//   - `/slide-exercises/course/:id/report`: the slide exercises and who ran
+//     which of their questions on which day.
 // The report itself is a pure function of those two, a date range and a
 // Phase / Batch pick.
 //
@@ -16,6 +16,8 @@
 //     The Program Calendar's day plan is drawn in the browser and stored
 //     nowhere, so it cannot date them.
 // What counts as done: everything the student has stored on it, up to now.
+// A slide exercise is not marked: a question the student ran is "attended",
+// and that counts as both submitted and solved.
 // A student's own figures (the Students table, the Student-wise sheet) count
 // only the items that student attended — submitted at least one question in,
 // Submit Exercise or not: two exercises of 10 attended = 20 questions,
@@ -46,16 +48,16 @@ export interface SectionInfo {
   label: string;
   /** Column prefix on the printed sheet ("I Do Ex Questions"). */
   short: string;
-  /** A stored answer ("Submitted"; "Answered" for a quiz). */
+  /** A stored answer ("Submitted"; "Answered" for a quiz, "Attended" for a slide exercise). */
   submitted: string;
-  /** A fully right answer ("Solved"; "Correct" for a quiz). */
+  /** A fully right answer ("Solved"; "Correct" for a quiz; a slide exercise only knows "Attended"). */
   solved: string;
   /** One item of the section, for the item list. */
   noun: string;
 }
 
 export const SECTIONS: SectionInfo[] = [
-  { key: "idoEx", label: "I Do Exercises", short: "I Do Ex", submitted: "Submitted", solved: "Solved", noun: "Slide exercise" },
+  { key: "idoEx", label: "I Do Exercises", short: "I Do Ex", submitted: "Attended", solved: "Attended", noun: "Slide exercise" },
   { key: "idoMcq", label: "I Do MCQs", short: "I Do MCQ", submitted: "Answered", solved: "Correct", noun: "Slide quiz" },
   { key: "weDo", label: "We Do", short: "We Do", submitted: "Submitted", solved: "Solved", noun: "We Do" },
   { key: "youDo", label: "You Do", short: "You Do", submitted: "Submitted", solved: "Solved", noun: "You Do" },
@@ -543,8 +545,8 @@ export function slideQuizItems(courseId: string, course: Loose, views: ExerciseV
 export function slideExerciseItems(course: Loose, views: ExerciseView[], students: ReportStudent[], slide: SlideReport | null): DailyItem[] {
   if (!slide || !slide.exercises.length) return [];
   const files = collectFiles(views);
-  // attempts: exercise → student → question → { passed, times }
-  const byExercise = new Map<string, Map<string, Map<string, { passed: boolean; times: number[] }>>>();
+  // attempts: exercise → student → question → the times they worked on it
+  const byExercise = new Map<string, Map<string, Map<string, number[]>>>();
   for (const a of slide.attempts) {
     const ex = idOf(a?.exerciseId), user = idOf(a?.userId), q = idOf(a?.questionId);
     if (!ex || !user || !q) continue;
@@ -552,12 +554,10 @@ export function slideExerciseItems(course: Loose, views: ExerciseView[], student
     const byUser = byExercise.get(ex)!;
     if (!byUser.has(user)) byUser.set(user, new Map());
     const byQ = byUser.get(user)!;
-    const cell = byQ.get(q) || { passed: false, times: [] };
-    const total = Number(a?.total) || 0;
-    if (a?.status === "passed" || (total > 0 && Number(a?.passed) >= total)) cell.passed = true;
+    const times = byQ.get(q) || [];
     const t = timeOf(a?.submittedAt);
-    if (t != null) cell.times.push(t);
-    byQ.set(q, cell);
+    if (t != null) times.push(t);
+    byQ.set(q, times);
   }
   const items: DailyItem[] = [];
   for (const ex of slide.exercises) {
@@ -574,11 +574,11 @@ export function slideExerciseItems(course: Loose, views: ExerciseView[], student
       const byQ = byUser?.get(st.id);
       if (!byQ) continue;
       const p: Progress = { submitted: 0, solved: 0, times: [] };
-      for (const [q, cell] of byQ) {
+      for (const [q, times] of byQ) {
         if (!qids.has(q)) continue;
         p.submitted += 1;
-        if (cell.passed) p.solved += 1;
-        p.times.push(...cell.times);
+        p.solved += 1;
+        p.times.push(...times);
       }
       if (p.submitted) progress.set(st.id, p);
     }

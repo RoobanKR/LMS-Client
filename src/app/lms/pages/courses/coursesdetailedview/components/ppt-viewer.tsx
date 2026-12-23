@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  X, Download,
+  ClipboardList, X, Download,
   FileText, HelpCircle, Check,
   Sparkles, MessageCircle, BookOpen,
 } from "lucide-react"
@@ -21,6 +21,12 @@ import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from 
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { mcqText } from "./mcqText"
+import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
+import { LivePollWindow, pollQuestionsOf } from "./livePoll"
+import { useSlidePolls } from "./slidePolls"
+import FileReport from "./file-report/FileReport"
+import { BlankBoard, DrawLayer, useWhiteboard, WhiteboardButton, WhiteboardTools } from "./whiteboard/Whiteboard"
+import { pageKey } from "./whiteboard/boardStore"
 
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -378,6 +384,12 @@ interface PPTViewerProps {
   // Trainer: the node's languages (Course Structure skills) — which question
   // forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
+  // Course Setup › Resource Type › PPT › Strict mode: in class students can't
+  // go past the trainer's slide; the trainer gets the switch (strictMode.tsx)
+  strictMode?: boolean
+  // Course Setup › Resource Type › PPT › Whiteboard: the trainer writes on the
+  // slides, the class sees it live (whiteboard/Whiteboard.tsx)
+  whiteboard?: boolean
 }
 
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
@@ -443,6 +455,8 @@ export default function PPTViewer({
   mcqEnabled = true,
   exerciseEnabled = false,
   configuredLanguages = null,
+  strictMode = false,
+  whiteboard = false,
 }: PPTViewerProps) {
   const [autoSlideImages, setAutoSlideImages] = useState<string[]>(slideImages ?? [])
   const [autoConverting, setAutoConverting] = useState(false)
@@ -453,7 +467,7 @@ export default function PPTViewer({
   // LibreOffice / Office Online show the deck in a frame (PptShowFrame) instead
   // of slide images. The LibreOffice show reports its slide back, so the
   // counter, slide MCQs and progress run off that.
-  const [showMode, showInOffice] = usePptShowMode(viewerMode, pptUrl)
+  const [showMode, showAnotherWay] = usePptShowMode(viewerMode, pptUrl, strictMode || whiteboard)
   const isLibreShow = showMode === "libreoffice"
   const showRef = useRef<PptShowHandle>(null)
   const [showState, setShowState] = useState<PptShowState | null>(null)
@@ -490,7 +504,7 @@ export default function PPTViewer({
         if (data.success && data.slideImages?.length > 0) {
           autoCache.current[pptUrl] = data.slideImages
           setAutoSlideImages(data.slideImages)
-        } else {
+        } else if (!showAnotherWay()) {
           setAutoConvertError(data.error || 'Conversion failed')
         }
       } catch (err: any) {
@@ -509,6 +523,13 @@ export default function PPTViewer({
   const [imgLoaded, setImgLoaded] = useState(false)
   const [imgError, setImgError] = useState(false)
   const [slideScale, setSlideScale] = useState(1.2)
+
+  // ── Strict mode: a student's slides end at the class's (null = no limit)
+  const strictFile = { courseId, fileId, kind: "ppt" as const }
+  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalSlides ? currentSlide : null)
+  const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
+  const limit = hold?.limit ?? null
+  const wb = useWhiteboard({ enabled: whiteboard, teacher: teacherMode, courseId, fileId, kind: "ppt", place: totalSlides ? currentSlide : null })
 
   // ── Iframe fallback state (used when no slideImages)
   const [iframeLoading, setIframeLoading] = useState(true)
@@ -626,7 +647,7 @@ export default function PPTViewer({
   const [mcqEditSlide, setMcqEditSlide] = useState<number | null>(null)
 
   // ── Slide exercises: the trainer adds / manages them (right-click or the
-  // badge); a student gets the slide's exercise in a code editor pop-up after
+  // badge); a student gets the slide's exercise in a small practice window after
   // the slide (on moving on from it), and a blinking button opens it any time.
   const exTarget = {
     apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath, fileId,
@@ -637,7 +658,23 @@ export default function PPTViewer({
   const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
   const shownExercises = useRef<Set<number>>(new Set())
   const exerciseOn = (slide: number) => exercisesBy.get(slide)
-  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise
+  // ── The slide's poll (Create Poll): the trainer's poll window (livePoll.tsx)
+  // opens on going on from the slide, or from its Live poll badge. Students get
+  // nothing of it here; the MCQs are theirs.
+  const pollOn = teacherMode && mcqEnabled
+  const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
+  const [pollEditAt, setPollEditAt] = useState<number | null>(null)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [pollAt, setPollAt] = useState<number | null>(null)
+  const polledSlides = useRef<Set<number>>(new Set())
+  const pollThenNext = useRef<number | null>(null)
+  const pollDue = (s: number) => pollsOn(s).length > 0 && !polledSlides.current.has(s)
+  const openPoll = (s: number, thenNext = false) => {
+    polledSlides.current.add(s)
+    pollThenNext.current = thenNext ? s : null
+    setPollAt(s)
+  }
+  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen
 
   const slidesWithMcqs = new Set((teacherMode ? teacherMcqs : mcqQuestions).map((q: any) => getMcqSlide(q)))
   const [activeMcqGroup, setActiveMcqGroup] = useState<{ slide: number; questions: any[] } | null>(null)
@@ -661,35 +698,37 @@ export default function PPTViewer({
   // ── Navigate to a slide (clamped)
   const goToSlide = useCallback((n: number) => {
     if (isLibreShow) {
-      // The show moves itself (Next plays the slide's next animation first)
-      // and reports the new slide back through onState.
+      // The show moves itself (Next plays the slide's next animation first; it
+      // stops at the limit too) and reports the new slide back through onState.
       if (n === currentSlide + 1) showRef.current?.next()
       else if (n === currentSlide - 1) showRef.current?.prev()
-      else showRef.current?.goTo(n)
+      else showRef.current?.goTo(Math.min(n, limit ?? n))
       return
     }
-    const clamped = Math.max(1, Math.min(totalSlides || 1, n))
+    const clamped = Math.max(1, Math.min(totalSlides || 1, limit ?? n, n))
     if (clamped === currentSlide) return
     setCurrentSlide(clamped)
     setImgLoaded(false)
     setImgError(false)
-  }, [totalSlides, isLibreShow, currentSlide])
+  }, [totalSlides, isLibreShow, currentSlide, limit])
+  useStayWithin(limit, currentSlide, n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n)))
+  const atLimit = limit !== null && currentSlide >= limit
   // In the LibreOffice show Next stays on while the last slide still has
   // animations to play, so "first/last" come from the show itself.
   const atFirstSlide = isLibreShow ? !showState?.canPrev : currentSlide <= 1
-  const atLastSlide = isLibreShow ? !showState?.canNext : currentSlide >= totalSlides
+  const atLastSlide = isLibreShow ? !showState?.canNext || (atLimit && !showState.more) : atLimit || currentSlide >= totalSlides
 
   // ── Preload adjacent slides so flips are instant
   useEffect(() => {
     if (!useImageMode) return
     for (const idx of [currentSlide, currentSlide - 2]) {
-      if (idx < 0 || idx >= safeSlideImages.length) continue
+      if (idx < 0 || idx >= safeSlideImages.length || (limit !== null && idx >= limit)) continue
       const url = safeSlideImages[idx]
       if (!url) continue
       const img = new window.Image()
       img.src = url
     }
-  }, [currentSlide, useImageMode, safeSlideImages])
+  }, [currentSlide, useImageMode, safeSlideImages, limit])
 
   // ── Reset on new slideImages
   useEffect(() => {
@@ -714,18 +753,32 @@ export default function PPTViewer({
   const advanceAfter = useRef<number | null>(null)
   const slideWaiting = !teacherMode && !!totalSlides && slidePending(currentSlide)
   const nextSlide = () => {
-    if (slideWaiting && (!isLibreShow || atLastSlide)) {
+    // The trainer: the slide's live poll first (after its animations)
+    if (pollDue(currentSlide) && (!isLibreShow || !showState?.more || atLastSlide)) {
+      openPoll(currentSlide, true)
+    } else if (slideWaiting && (!isLibreShow || atLastSlide)) {
       advanceAfter.current = currentSlide
       queueSlide(currentSlide)
     } else if (!atLastSlide) goToSlide(currentSlide + 1)
   }
+  // The keys use the newest (the class switch, the slide's MCQs may change)
+  const nextSlideRef = useRef(nextSlide)
+  nextSlideRef.current = nextSlide
   const lastSlideRef = useRef(currentSlide)
   useEffect(() => {
     const from = lastSlideRef.current
     lastSlideRef.current = currentSlide
     if (!teacherMode && currentSlide > from && slidePending(from)) queueSlide(from)
+    // The trainer went on inside the slideshow: the poll of the slide left
+    if (teacherMode && currentSlide === from + 1 && pollDue(from)) openPoll(from)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSlide, teacherMode])
+  const closePoll = () => {
+    const s = pollAt
+    setPollAt(null)
+    if (s !== null && pollThenNext.current === s && currentSlide === s && !atLastSlide) goToSlide(s + 1)
+    pollThenNext.current = null
+  }
   useEffect(() => {
     if (teacherMode || !dueSlides.length || activeMcqGroup || openExercise) return
     const s = dueSlides[0]
@@ -829,7 +882,7 @@ export default function PPTViewer({
       // Space on a focused button presses that button instead
       if ((next || back) && !(e.key === " " && t.tagName === "BUTTON")) {
         e.preventDefault()
-        if (next) nextSlide()
+        if (next) nextSlideRef.current()
         if (back && !atFirstSlide) goToSlide(currentSlide - 1)
       } else if (e.key === "f" || e.key === "F") {
         e.preventDefault()
@@ -884,12 +937,12 @@ export default function PPTViewer({
     <div
       aria-hidden
       onContextMenu={openSlideMenu}
-      onClick={() => { if (!atLastSlide) goToSlide(currentSlide + 1) }}
+      onClick={nextSlide}
       onWheel={e => {
         const now = Date.now()
         if (now - wheelAt.current < 350 || Math.abs(e.deltaY) < 4) return
         wheelAt.current = now
-        if (e.deltaY > 0 && !atLastSlide) goToSlide(currentSlide + 1)
+        if (e.deltaY > 0) nextSlide()
         if (e.deltaY < 0 && !atFirstSlide) goToSlide(currentSlide - 1)
       }}
       style={{ position: "absolute", inset: 0, zIndex: 2, background: "transparent", cursor: "default" }}
@@ -939,6 +992,7 @@ export default function PPTViewer({
     onNext: nextSlide,
     atStart: atFirstSlide,
     atEnd: atLastSlide && !slideWaiting,
+    nextTitle: atLimit && limit < totalSlides ? strictNextTitle("ppt", limit) : undefined,
     disabled: !totalSlides || !!activeMcqGroup,
     // Zoom is for slide images only: the show sizes itself to the stage
     zoom: !showMode && useImageMode ? { value: slideScale, min: 0.5, max: 3, onIn: handleZoomIn, onOut: handleZoomOut } : undefined,
@@ -946,6 +1000,7 @@ export default function PPTViewer({
       <>
         <NoteChip count={slideNotes.length} word="Slide" page={currentSlide}
           onClick={() => { setPendingFilterNoteId(slideNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
+        {limit !== null && <StrictChip limit={limit} kind="ppt" />}
       </>
     ),
   } : null
@@ -980,8 +1035,13 @@ export default function PPTViewer({
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
+              {teacherMode && (mcqEnabled || exerciseEnabled) && (
+                <BarButton icon={<ClipboardList size={14} />} label="Report" onClick={() => setReportOpen(true)} title="How students did on the MCQs and coding exercises of this file" />
+              )}
+              <StrictSwitch strict={strictClass} kind="ppt" />
+              <WhiteboardButton wb={wb} />
               {/* Download — only for a file whose Allow Download is on */}
-              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly />}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
               {showNotesButton && (
                 <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
@@ -1143,8 +1203,8 @@ export default function PPTViewer({
 
               {/* LibreOffice slideshow / Office Online (Course Setup › PPT › Viewer) */}
               {showMode && (
-                <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showInOffice}
-                  onState={s => { setShowState(s); setCurrentSlide(s.slide) }} overlay={showCover} />
+                <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showAnotherWay} canUpload={teacherMode}
+                  onState={s => { setShowState(s); setCurrentSlide(s.slide) }} overlay={<>{showCover}{isLibreShow && !!totalSlides && <DrawLayer wb={wb} page={pageKey(currentSlide)} />}</>} limit={limit} />
               )}
 
               {/* Slide image */}
@@ -1165,6 +1225,7 @@ export default function PPTViewer({
                       overflow: "hidden",
                       background: "white",
                       display: "inline-flex",
+                      position: "relative",
                     }}
                   >
                     {/* Loading spinner while image loads */}
@@ -1199,10 +1260,14 @@ export default function PPTViewer({
                         draggable: false,
                       } as React.CSSProperties}
                     />
+                    {imgLoaded && !imgError && <DrawLayer wb={wb} page={pageKey(currentSlide)} />}
                   </div>
                 </div>
               )}
             </div>
+
+            {/* Whiteboard: a blank board in place of the slide */}
+            <BlankBoard wb={wb} />
 
             {/* MCQ overlay */}
             {activeMcqGroup && (
@@ -1215,6 +1280,16 @@ export default function PPTViewer({
               />
             )}
 
+            {/* The trainer's live poll of the slide */}
+            {pollAt !== null && (
+              <LivePollWindow
+                fileId={fileId}
+                label={`Slide ${pollAt}`}
+                questions={pollQuestionsOf(pollsOn(pollAt), fileId, pollAt)}
+                onClose={closePoll}
+              />
+            )}
+
             {/* Teacher mode: blinking badges — this slide has MCQs / an exercise.
                 Student: the slide's exercise, to reopen after closing it. */}
             {teacherMode ? (
@@ -1224,6 +1299,8 @@ export default function PPTViewer({
                 exerciseCount={exerciseEnabled && exerciseOn(currentSlide) ? exerciseOn(currentSlide)!.questions.length : null}
                 onMcq={() => setMcqEditSlide(currentSlide)}
                 onExercise={() => setExerciseEditSlide(currentSlide)}
+                onPoll={() => openPoll(currentSlide)}
+                pollCount={pollsOn(currentSlide).length}
               />
             ) : exerciseEnabled && exerciseOn(currentSlide) && !openExercise && !activeMcqGroup && (
               <CornerBadges
@@ -1271,20 +1348,46 @@ export default function PPTViewer({
           )}
         </div>
 
+        <WhiteboardTools wb={wb} onGo={n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n))} />
+
         {/* Teacher mode: right-click menu and the slide's MCQ editor */}
         {teacherMode && slideMenu && (
           <SlideMenu
             menu={slideMenu}
             word="Slide"
+            pollCount={pollsOn(slideMenu.position).length}
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
             hasExercise={!!exerciseOn(slideMenu.position)}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={exerciseEnabled}
+            onPoll={slide => setPollEditAt(slide)}
             onMcq={slide => setMcqEditSlide(slide)}
             onExercise={slide => setExerciseEditSlide(slide)}
             onClose={() => setSlideMenu(null)}
           />
+        )}
+        {teacherMode && pollEditAt !== null && (
+          <FileMCQAnnotationForm
+            positionValue={pollEditAt}
+            positionLabel={`Slide ${pollEditAt}`}
+            positionField="pageNumber"
+            entityType={entityType}
+            entityId={entityId}
+            tabType={tabType}
+            subcategory={subcategory}
+            folderPath={folderPath}
+            fileId={fileId}
+            apiBaseUrl={apiBaseUrl}
+            initialQuestions={pollsOn(pollEditAt)}
+            onQuestionsChanged={() => {}}
+            savePoll={questions => savePoll(pollEditAt, questions)}
+            onClose={() => setPollEditAt(null)}
+          />
+        )}
+        {teacherMode && reportOpen && (
+          <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
+            onGo={pagerShown && totalSlides ? goToSlide : undefined} onClose={() => setReportOpen(false)} />
         )}
         {teacherMode && mcqEditSlide !== null && (
           <FileMCQAnnotationForm
@@ -1318,17 +1421,12 @@ export default function PPTViewer({
             onClose={() => { setExerciseEditSlide(null); reloadExercises() }}
           />
         )}
-        {/* Student: the slide's exercise in the student's editor for its module */}
+        {/* Student: the slide's exercise, a small window over the slide */}
         {!teacherMode && openExercise && (
           <SlideExercisePopup
             exercise={openExercise}
             word="Slide"
             apiBaseUrl={apiBaseUrl}
-            courseId={courseId}
-            entityId={entityId}
-            entityType={entityType}
-            subcategory={subcategory}
-            hierarchy={hierarchy}
             onAttempt={reloadExercises}
             onClose={() => setOpenExercise(null)}
           />

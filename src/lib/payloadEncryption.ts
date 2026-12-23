@@ -66,8 +66,10 @@ function isApiUrl(url: string): boolean {
   if (apiPath && u.pathname !== apiPath && !u.pathname.startsWith(`${apiPath}/`)) return false
   const path = u.pathname.slice(apiPath.length)
   // socket.io's long-polling runs outside Express: an extra header there
-  // would only fail its CORS check.
-  return path !== KEY_PATH && !path.startsWith("/socket.io")
+  // would only fail its CORS check. Stored files (PDF, Word, slides…) are plain
+  // files, never sealed: the header made the browser ask the file server first,
+  // which refused, so no PDF could be read on a page.
+  return path !== KEY_PATH && !path.startsWith("/socket.io") && !path.startsWith("/uploads/")
 }
 
 // ── The server's public key — asked for once per page load ──────────────────

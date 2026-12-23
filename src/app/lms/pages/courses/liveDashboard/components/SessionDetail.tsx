@@ -13,17 +13,30 @@ import {
   FileBarChart2,
   Zap,
   FlaskConical,
+  ClipboardList,
+  Loader2,
+  History,
+  ShieldAlert,
 } from "lucide-react";
+import { toast } from "react-hot-toast";
 import { useSectionHref } from "@/lib/sectionRoute";
 import { courseDataApi } from "@/app/lms/pages/courses/api/coursesData";
+import { retestApi, type RetestRequestRecord } from "@/app/lms/pages/courses/coursesdetailedview/api/retest";
+import { UnlockModal, type UnlockTarget } from "@/app/lms/pages/courses/manageUsers/RetestControls";
+import { BULK_BAR_BTN, BULK_BAR_BTN_DANGER } from "@/app/lms/pages/usermanagement/components/userManagement.constants";
 
 import AssessmentReportHeader from "./AssessmentReportHeader";
+import ActivityLogModal from "./ActivityLogModal";
 import StudentsResultTable from "./StudentsResultTable";
 import MessageStudentModal from "./MessageStudentModal";
 import LearnerDetailModal from "./LearnerDetailModal";
 import ReportGenerateModal from "./ReportGenerateModal";
+import RequestListModal from "./RequestListModal";
+import TerminatedListModal from "./TerminatedListModal";
+import SecurityAlerts from "./SecurityAlerts";
 import { useLiveDashboard } from "../hooks/useLiveDashboard";
 import { getSocket } from "@/apiServices/socketClient";
+import { getToken } from "@/lib/session";
 import { withoutTrial, searchesTrial } from "@/lib/trialParticipants";
 import { useHasPassed } from "../hooks/useHasPassed";
 import {
@@ -47,7 +60,7 @@ import { RerunConfirmDialog } from "@/app/lms/pages/courses/reviewSubmission/com
 //   [table]    dense learner list (Student · Test Status · Marks · % · Scale)
 //              + pagination
 
-type UiStatus = "all" | "not-started" | "started" | "submitted";
+type UiStatus = "all" | "not-started" | "started" | "submitted" | "terminated";
 
 const STATUS_OPTIONS: { value: UiStatus; label: string }[] = [
   { value: "all", label: "All statuses" },
@@ -57,7 +70,29 @@ const STATUS_OPTIONS: { value: UiStatus; label: string }[] = [
   { value: "started", label: "Started" },
   { value: "not-started", label: "Not Started" },
   { value: "submitted", label: "Completed" },
+  { value: "terminated", label: "Terminated" },
 ];
+
+// Retest requests and the students list, under Manage Users' own cache keys
+// (manageUsers/page.tsx), so an Unlock on either page shows on the other.
+const requestsKeyOf = (courseId: string, exerciseId: string) =>
+  ["manageUsers", "requests", courseId, exerciseId] as const;
+const manageStudentsKeyOf = (courseId: string, exerciseId: string) =>
+  ["manageUsers", "students", courseId, exerciseId] as const;
+const NO_REQUESTS: RetestRequestRecord[] = [];
+
+// A few at a time, so a whole class doesn't hit the server at once.
+async function mapInChunks<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  }
+  return out;
+}
+// "Arya, Bala, Chitra +2 more" — who a bulk action missed.
+const nameList = (list: StudentProgress[]) =>
+  list.slice(0, 3).map((s) => s.studentName).join(", ") + (list.length > 3 ? ` +${list.length - 3} more` : "");
+const learners = (n: number) => `${n} learner${n === 1 ? "" : "s"}`;
 
 // Present = ticked "I've read the instructions" on the test day, or started.
 type AttendanceFilter = "all" | "present" | "absent";
@@ -197,6 +232,11 @@ export default function SessionDetail() {
   // table) so the modal renders once and is unaffected by row re-renders
   // during the live-dashboard poll.
   const [messageStudent, setMessageStudent] = useState<StudentProgress | null>(null);
+  // The same modal for the selection bar's Send Message: every learner in it.
+  const [messageGroup, setMessageGroup] = useState<StudentProgress[] | null>(null);
+  // Ticked rows (the table's checkboxes) — the selection bar acts on them.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   // Currently-open learner detail overlay — a full programming report for
   // one learner. Same ownership rule as the message modal above.
   const [detailStudent, setDetailStudent] = useState<StudentProgress | null>(null);
@@ -215,13 +255,34 @@ export default function SessionDetail() {
   // Both go through a Yes/No confirm FIRST (`rerunAsk`) and only then open the
   // real rerun panel (`rerunRun`), because a rerun overwrites stored scores.
   // `undefined` = closed, `null` = all students, a StudentProgress = one.
-  type RerunTarget = StudentProgress | null;
+  // A list = the selection bar's Rerun: those learners only.
+  type RerunTarget = StudentProgress | StudentProgress[] | null;
   const [rerunAsk, setRerunAsk] = useState<RerunTarget | undefined>(undefined);
   const [rerunRun, setRerunRun] = useState<RerunTarget | undefined>(undefined);
+  const rerunName = (t: RerunTarget | undefined) =>
+    Array.isArray(t) ? `${t.length} selected student${t.length === 1 ? "" : "s"}` : t?.studentName;
+  const rerunUserIds = useMemo(
+    () => (Array.isArray(rerunRun) ? rerunRun.map((s) => s.id) : undefined),
+    [rerunRun],
+  );
+
+  // ── Unlock + Request List — as on Manage Users ───────────────────────────
+  // Row ⋮ ▸ Unlock Assessment, or a Pending request's Unlock in the Request
+  // List, opens the same Unlock dialog (manageUsers/RetestControls).
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  // The Activity log: every student (top corner) or one (row ⋮, warning sign).
+  const [activityLog, setActivityLog] = useState<{ studentId: string | null } | null>(null);
+  // The Terminated list: students whose test a security rule ended.
+  const [terminatedOpen, setTerminatedOpen] = useState(false);
+  const [unlockTarget, setUnlockTarget] = useState<UnlockTarget | null>(null);
+  // The selection bar's Unlock: every learner in it, one retest window.
+  const [unlockGroup, setUnlockGroup] = useState<StudentProgress[] | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
 
   const {
     students, assessmentName: apiAssessmentName, startDate, endDate,
     isLoading: liveLoading, error: liveError, batchScoped,
+    securityAlerts, dismissSecurityAlert,
   } = useLiveDashboard({ assessmentId, courseId, nodeId, nodeType, tabType });
 
   // URL param wins over the API's derived name. Falls back to the API name
@@ -256,12 +317,25 @@ export default function SessionDetail() {
     const onUpdate = (p: { submitted?: boolean; attemptStatus?: string } | undefined) => {
       if (p?.submitted || p?.attemptStatus === "submitted" || p?.attemptStatus === "terminated") refreshMarks();
     };
+    // A new retest request, or an Unlock (here, on Manage Users or another
+    // trainer's screen), re-reads the Request List.
+    let requestsTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshRequests = () => {
+      clearTimeout(requestsTimer);
+      requestsTimer = setTimeout(() => {
+        void queryClient.invalidateQueries({ queryKey: requestsKeyOf(courseId, assessmentId) });
+      }, 800);
+    };
+    const onReset = () => { refreshMarks(); refreshRequests(); };
     socket.on("dashboard:student_update", onUpdate);
-    socket.on("dashboard:student_reset", refreshMarks);
+    socket.on("dashboard:student_reset", onReset);
+    socket.on("dashboard:retest_request", refreshRequests);
     return () => {
       clearTimeout(timer);
+      clearTimeout(requestsTimer);
       socket.off("dashboard:student_update", onUpdate);
-      socket.off("dashboard:student_reset", refreshMarks);
+      socket.off("dashboard:student_reset", onReset);
+      socket.off("dashboard:retest_request", refreshRequests);
     };
   }, [courseId, assessmentId, queryClient]);
 
@@ -322,6 +396,74 @@ export default function SessionDetail() {
     [assignmentStyle, endDate, exercise],
   );
   const windowClosed = useHasPassed(closesAt);
+
+  // Unlock is a You Do assessment's (Manage Users is too); a We Do / Practice
+  // assignment keeps taking work, so there is nothing to unlock.
+  const unlockCategory = rerunLocation?.category || (/^you[\s_-]?do$/i.test(tabType) ? "You_Do" : "");
+  const canUnlock = !!(courseId && assessmentId) && unlockCategory === "You_Do" && !assignmentStyle;
+  // Same rule as Manage Users: past the end time (or not known yet) the
+  // Unlock asks for this student's own retest window.
+  const scheduleKnown = !!(endDate || exercise);
+  const unlockNeedsWindow = !scheduleKnown || windowClosed;
+  const requestsQuery = useQuery<RetestRequestRecord[], Error>({
+    queryKey: requestsKeyOf(courseId, assessmentId),
+    queryFn: async () => {
+      const res = await retestApi.getRequests(courseId, assessmentId);
+      return (res?.data || []) as RetestRequestRecord[];
+    },
+    enabled: canUnlock,
+    staleTime: 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const requests = requestsQuery.data ?? NO_REQUESTS;
+  const pendingRequests = useMemo(() => requests.filter((r) => r.status === "Pending").length, [requests]);
+
+  const unlockOne = (t: UnlockTarget, startISO?: string, endISO?: string) => retestApi.unlock({
+    targetUserId: t.studentId,
+    courseId,
+    exerciseId: t.exerciseId || assessmentId,
+    subcategory: t.subcategory || rerunLocation?.subcategory || subcategory,
+    category: "You_Do",
+    exerciseName: t.exerciseName || assessmentName,
+    retestStart: startISO || undefined,
+    retestEnd: endISO || undefined,
+    requestId: t.requestId,
+    nodeId: nodeId || undefined,
+  });
+  const handleUnlock = async (startISO?: string, endISO?: string) => {
+    const group = unlockGroup;
+    if (!group && !unlockTarget) return;
+    setUnlocking(true);
+    try {
+      if (group) {
+        const ok = await mapInChunks(group, 4, (st) =>
+          unlockOne({ studentId: st.id, name: st.studentName }, startISO, endISO).then(() => true, () => false));
+        const failed = group.filter((_, i) => !ok[i]);
+        const done = group.length - failed.length;
+        if (failed.length) toast.error(`Could not unlock ${learners(failed.length)}: ${nameList(failed)}`);
+        if (done) {
+          toast.success(`Assessment unlocked for ${learners(done)}`);
+          setUnlockGroup(null);
+          setSelectedIds(new Set());
+        }
+      } else if (unlockTarget) {
+        await unlockOne(unlockTarget, startISO, endISO);
+        toast.success(`Assessment unlocked for ${unlockTarget.name}`);
+        setUnlockTarget(null);
+      }
+      // The row goes back to Not Started (the live list reloads on the
+      // server's student_reset); marks, requests and Manage Users re-read.
+      void queryClient.invalidateQueries({ queryKey: requestsKeyOf(courseId, assessmentId) });
+      void queryClient.invalidateQueries({ queryKey: manageStudentsKeyOf(courseId, assessmentId) });
+      void queryClient.invalidateQueries({ queryKey: courseDataApi.getById(courseId).queryKey });
+    } catch (err) {
+      const e = err as { message?: string; response?: { data?: { message?: string } } };
+      toast.error(e?.response?.data?.message || e?.message || "Failed to unlock assessment");
+    } finally {
+      setUnlocking(false);
+    }
+  };
 
   const studentsMarked: StudentProgress[] = useMemo(() => {
     if (!roster || !assessmentId) return students;
@@ -410,16 +552,27 @@ export default function SessionDetail() {
     let notStarted = 0;
     let inProgress = 0;
     let completed = 0;
+    let terminated = 0;
     let present = 0;
     for (const s of reportStudents) {
       const st = deriveTestStatus(s);
       if (st === "submitted") completed++;
+      else if (st === "terminated") terminated++;
       else if (st === "not-started") notStarted++;
       else inProgress++;
       if (attendanceOf(s) === "present") present++;
     }
-    return { notStarted, inProgress, completed, present, absent: reportStudents.length - present };
+    return { notStarted, inProgress, completed, terminated, present, absent: reportStudents.length - present };
   }, [reportStudents]);
+
+  // Every terminated student the trainer can see, whatever batch tab is open
+  // and trial participants included (they need the Unlock too), latest first.
+  const terminatedStudents = useMemo(() => {
+    const at = (s: StudentProgress) => new Date(s.misuseEnd?.at || s.endedAt || 0).getTime() || 0;
+    return studentsWithMarks
+      .filter((s) => deriveTestStatus(s) === "terminated")
+      .sort((a, b) => at(b) - at(a));
+  }, [studentsWithMarks]);
 
   // A non-graded assignment / assessment has no marks to show — the table,
   // Detailed View and report leave out Marks, Percentage and Scale. Unknown
@@ -547,11 +700,12 @@ export default function SessionDetail() {
   // the student receives it as a notification. Uses the same messages
   // endpoint as the send-message flow below; the leading tag lets the
   // notification renderer style it differently if it wants.
-  const requestRetest = useCallback(async (studentId: string) => {
-    if (typeof window === "undefined") return;
+  // Resolves whether it was sent (the selection bar counts them).
+  const requestRetest = useCallback(async (studentId: string): Promise<boolean> => {
+    if (typeof window === "undefined") return false;
     try {
       const base = (process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com").replace(/\/$/, "");
-      const token = window.localStorage.getItem("token") || "";
+      const token = getToken() || "";
       const res = await fetch(`${base}/api/assessment/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -562,8 +716,10 @@ export default function SessionDetail() {
         }),
       });
       if (!res.ok) throw new Error(await res.text());
+      return true;
     } catch (err) {
       console.error("[liveDashboard] retest request failed:", err);
+      return false;
     }
   }, [assessmentId]);
 
@@ -583,29 +739,122 @@ export default function SessionDetail() {
 
   // Modal's onSend contract: return { ok, error? }. The modal handles its
   // own UI state (spinner, error text, close-on-success).
-  const sendMessage = useCallback(async (text: string) => {
-    if (!messageStudent) return { ok: false, error: "No recipient selected." };
+  const sendOne = useCallback(async (studentId: string, text: string): Promise<{ ok: boolean; error?: string }> => {
     try {
       const base = (process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com").replace(/\/$/, "");
-      const token = typeof window !== "undefined" ? (window.localStorage.getItem("token") || "") : "";
+      const token = getToken() || "";
       const res = await fetch(`${base}/api/assessment/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           assessmentId,
-          studentId: messageStudent.id,
+          studentId,
           text,
         }),
       });
       if (!res.ok) {
-        const body = await res.text();
-        return { ok: false, error: body || `Server error ${res.status}` };
+        const body = await res.json().catch(() => null) as { message?: string } | null;
+        return { ok: false, error: body?.message || `Server error ${res.status}` };
       }
       return { ok: true };
-    } catch (err: any) {
-      return { ok: false, error: err?.message || "Network error." };
+    } catch (err) {
+      return { ok: false, error: (err as Error)?.message || "Network error." };
     }
-  }, [assessmentId, messageStudent]);
+  }, [assessmentId]);
+  const sendMessage = useCallback(async (text: string) => {
+    if (messageGroup?.length) {
+      const res = await mapInChunks(messageGroup, 6, (st) => sendOne(st.id, text));
+      const failed = messageGroup.filter((_, i) => !res[i].ok);
+      const done = messageGroup.length - failed.length;
+      if (!done) return { ok: false, error: res[0]?.error || "Failed to send message." };
+      if (failed.length) toast.error(`Not sent to ${learners(failed.length)}: ${nameList(failed)}`);
+      toast.success(`Message sent to ${learners(done)}`);
+      setSelectedIds(new Set());
+      return { ok: true };
+    }
+    if (!messageStudent) return { ok: false, error: "No recipient selected." };
+    const res = await sendOne(messageStudent.id, text);
+    if (res.ok) toast.success(`Message sent to ${messageStudent.studentName}`);
+    return res;
+  }, [messageGroup, messageStudent, sendOne]);
+
+  // ── Selection bar ─────────────────────────────────────────────────────
+  // The row ⋮ actions for every ticked learner, Detailed View aside (one
+  // learner's report) and Video Assessment (one recording per tab). Each
+  // acts on the learners its row item is offered for — Retest / Rerun the
+  // Completed ones, Send Message the ones who started, Unlock all — and
+  // says how many when that is fewer than the selection.
+  const bulkRequestRetest = async (list: StudentProgress[]) => {
+    if (!list.length || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const ok = await mapInChunks(list, 6, (st) => requestRetest(st.id));
+      const failed = list.filter((_, i) => !ok[i]);
+      const done = list.length - failed.length;
+      if (failed.length) toast.error(`Could not request a retest for ${learners(failed.length)}: ${nameList(failed)}`);
+      if (done) {
+        toast.success(`Retest requested for ${learners(done)}`);
+        setSelectedIds(new Set());
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+  const renderBulkActions = (sel: StudentProgress[]) => {
+    const finished = sel.filter((s) => {
+      const st = deriveTestStatus(s);
+      return st === "submitted" || st === "terminated";
+    });
+    const begun = sel.filter((s) => deriveTestStatus(s) !== "not-started");
+    const label = (text: string, list: StudentProgress[]) =>
+      (list.length && list.length < sel.length ? `${text} (${list.length})` : text);
+    const why = (list: StudentProgress[], rule: string) =>
+      (list.length === sel.length ? undefined : `${rule} — ${list.length} of ${sel.length} selected`);
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => { void bulkRequestRetest(finished); }}
+          disabled={!finished.length || bulkBusy}
+          className={BULK_BAR_BTN}
+          title={why(finished, "Completed learners only")}
+        >
+          {label("Request for Retest", finished)}
+        </button>
+        {canRerun && (
+          <button
+            type="button"
+            onClick={() => setRerunAsk(finished)}
+            disabled={!finished.length || bulkBusy}
+            className={BULK_BAR_BTN}
+            title={why(finished, "Completed learners only")}
+          >
+            {label("Rerun", finished)}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setMessageGroup(begun)}
+          disabled={!begun.length || bulkBusy}
+          className={BULK_BAR_BTN}
+          title={why(begun, "Learners who have started")}
+        >
+          {label("Send Message", begun)}
+        </button>
+        {canUnlock && (
+          <button
+            type="button"
+            onClick={() => setUnlockGroup(sel)}
+            disabled={bulkBusy}
+            className={BULK_BAR_BTN_DANGER}
+          >
+            Unlock Assessment
+          </button>
+        )}
+        {bulkBusy && <Loader2 className="h-3.5 w-3.5 animate-spin text-white/70" />}
+      </>
+    );
+  };
 
   const isLoading = liveLoading || courseLoading;
   const anyError = liveError || null;
@@ -632,6 +881,13 @@ export default function SessionDetail() {
     // assessment summary; the search+filter row and the table header are the
     // two sticky layers.
     <div className="min-h-full bg-[#f6f8ff]">
+      {/* A learner broke an enabled security setting: left the test tab,
+          tried to copy or paste, left fullscreen, a face check failed… */}
+      <SecurityAlerts
+        alerts={securityAlerts}
+        onDismiss={dismissSecurityAlert}
+        onOpenLog={(studentId) => setActivityLog({ studentId })}
+      />
       <div className="flex items-center gap-2.5 px-3 py-2.5 sm:px-6">
         <button
           type="button"
@@ -663,7 +919,34 @@ export default function SessionDetail() {
         </nav>
         {/* Share + kebab removed — trainer feedback: the header should not
             carry extra actions; the assessment header + report modal cover
-            everything they need. */}
+            everything they need. The one action here is the Activity log. */}
+        <button
+          type="button"
+          onClick={() => setActivityLog({ studentId: null })}
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-violet-200 bg-white px-3 text-[12px] font-semibold text-violet-700 transition-colors hover:border-violet-300 hover:bg-violet-50"
+          title="Everything the students did in this test: start, submits, tab switches, security, offline / online"
+        >
+          <History size={14} aria-hidden="true" />
+          <span className="hidden sm:inline">Activity log</span>
+        </button>
+        {/* Only a You Do test has the rules that end one. */}
+        {(canUnlock || terminatedStudents.length > 0) && (
+          <button
+            type="button"
+            onClick={() => setTerminatedOpen(true)}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-[12px] font-semibold text-red-700 transition-colors hover:border-red-300 hover:bg-red-50"
+            title="Students whose test was ended by a security rule (tab switches, face checks), with the reason"
+            aria-label={`Terminated students: ${terminatedStudents.length}`}
+          >
+            <ShieldAlert size={14} aria-hidden="true" />
+            <span className="hidden sm:inline">Terminated</span>
+            {terminatedStudents.length > 0 && (
+              <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1.5 text-[10.5px] font-bold tabular-nums text-white">
+                {terminatedStudents.length}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       <div className="px-3 sm:px-5 pt-2 pb-6 flex flex-col gap-3">
@@ -688,6 +971,7 @@ export default function SessionDetail() {
             notStarted: learnerStats.notStarted,
             inProgress: learnerStats.inProgress,
             completed: learnerStats.completed,
+            terminated: learnerStats.terminated,
             present: learnerStats.present,
             absent: learnerStats.absent,
           }}
@@ -718,6 +1002,11 @@ export default function SessionDetail() {
             onOpenVideo={openVideoAssessment}
             onSendMessage={openSendMessage}
             onRerunStudent={canRerun ? ((student) => setRerunAsk(student)) : undefined}
+            onUnlock={canUnlock ? ((student) => setUnlockTarget({ studentId: student.id, name: student.studentName })) : undefined}
+            onOpenActivityLog={(student) => setActivityLog({ studentId: student.id })}
+            selectedIds={selectedIds}
+            onSelectedIdsChange={setSelectedIds}
+            renderBulkActions={renderBulkActions}
             search={search}
             statusFilter={statusFilter}
             attendanceFilter={attendanceFilter}
@@ -725,9 +1014,6 @@ export default function SessionDetail() {
               <div className="sticky top-0 z-30 flex min-h-[52px] flex-wrap items-center justify-between gap-3 border-b border-indigo-100 bg-white px-3 py-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <h2 className="text-[15px] font-bold text-slate-950">Students</h2>
-                  <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-medium text-violet-700">
-                    {total} {total === 1 ? "learner" : "learners"}
-                  </span>
                   {/* One tab per batch — the list, counts and report follow it. */}
                   {showBatchTabs && (
                     <div role="tablist" aria-label="Batch" className="flex flex-wrap items-center gap-1">
@@ -739,7 +1025,7 @@ export default function SessionDetail() {
                             type="button"
                             role="tab"
                             aria-selected={active}
-                            onClick={() => setBatchTab(name)}
+                            onClick={() => { setBatchTab(name); setSelectedIds(new Set()); }}
                             className={`h-7 max-w-[160px] truncate rounded-md border px-2.5 text-[11px] font-medium transition-colors ${active
                               ? "border-violet-600 bg-violet-600 text-white"
                               : "border-indigo-100 bg-white text-slate-600 hover:border-violet-300 hover:text-violet-700"}`}
@@ -763,12 +1049,29 @@ export default function SessionDetail() {
                       <input
                         type="checkbox"
                         checked={showTrial}
-                        onChange={(e) => setTrialOnly(e.target.checked)}
+                        onChange={(e) => { setTrialOnly(e.target.checked); setSelectedIds(new Set()); }}
                         className="h-3.5 w-3.5 cursor-pointer accent-amber-600"
                       />
                       <FlaskConical size={12} aria-hidden="true" />
                       Trial ({trialCount})
                     </label>
+                  )}
+                  {/* Retest requests — Manage Users' Request List. */}
+                  {canUnlock && (
+                    <button
+                      type="button"
+                      onClick={() => setRequestsOpen(true)}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-indigo-100 bg-white px-2.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-violet-300 hover:text-violet-700"
+                      title="Retest requests from students — unlock the assessment for them"
+                    >
+                      <ClipboardList size={12} aria-hidden="true" />
+                      Request List
+                      {pendingRequests > 0 && (
+                        <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                          {pendingRequests}
+                        </span>
+                      )}
+                    </button>
                   )}
                 </div>
                 <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
@@ -825,9 +1128,60 @@ export default function SessionDetail() {
           drop the trainer's in-flight text. */}
       <MessageStudentModal
         student={messageStudent}
-        onClose={() => setMessageStudent(null)}
+        students={messageGroup}
+        onClose={() => { setMessageStudent(null); setMessageGroup(null); }}
         onSend={sendMessage}
       />
+
+      {/* Request List + Unlock — Manage Users' own, opened from the toolbar
+          and the row ⋮ menu. Unlock sits above the Request List. */}
+      <ActivityLogModal
+        open={!!activityLog}
+        onClose={() => setActivityLog(null)}
+        assessmentId={assessmentId}
+        assessmentName={assessmentName || "Session"}
+        exercise={exercise}
+        students={studentsWithMarks}
+        studentId={activityLog?.studentId ?? null}
+      />
+
+      <TerminatedListModal
+        open={terminatedOpen}
+        assessmentName={assessmentName || "Session"}
+        students={terminatedStudents}
+        batchOf={(id) => batchesOf.get(id)}
+        covered={!!(unlockTarget || unlockGroup || messageStudent || messageGroup || activityLog)}
+        onUnlock={canUnlock ? ((list) => (list.length === 1
+          ? setUnlockTarget({ studentId: list[0].id, name: list[0].studentName })
+          : setUnlockGroup(list))) : undefined}
+        onSendMessage={(list) => (list.length === 1 ? setMessageStudent(list[0]) : setMessageGroup(list))}
+        onOpenActivityLog={(student) => setActivityLog({ studentId: student.id })}
+        onClose={() => setTerminatedOpen(false)}
+      />
+
+      <RequestListModal
+        open={requestsOpen}
+        assessmentName={assessmentName || "Session"}
+        requests={requests}
+        loading={requestsQuery.isPending}
+        refreshing={requestsQuery.isFetching}
+        unlockOpen={!!(unlockTarget || unlockGroup)}
+        onRefresh={() => { void requestsQuery.refetch(); }}
+        onUnlock={setUnlockTarget}
+        onClose={() => setRequestsOpen(false)}
+      />
+      {(unlockTarget || unlockGroup) && (
+        <UnlockModal
+          name={unlockGroup
+            ? (unlockGroup.length === 1 ? unlockGroup[0].studentName : `${unlockGroup.length} selected students`)
+            : unlockTarget?.name || ""}
+          plural={!!unlockGroup && unlockGroup.length > 1}
+          requireSchedule={unlockNeedsWindow}
+          loading={unlocking}
+          onClose={() => { if (!unlocking) { setUnlockTarget(null); setUnlockGroup(null); } }}
+          onConfirm={handleUnlock}
+        />
+      )}
 
       {/* Learner detail overlay — the programming-assessment quick report
           triggered by ⋮ → Detailed View. Reads from the same course-data
@@ -853,7 +1207,7 @@ export default function SessionDetail() {
           means "all students"; a StudentProgress means just that learner. */}
       <RerunConfirmDialog
         open={rerunAsk !== undefined}
-        studentName={rerunAsk?.studentName}
+        studentName={rerunName(rerunAsk)}
         onNo={() => setRerunAsk(undefined)}
         onYes={() => { setRerunRun(rerunAsk ?? null); setRerunAsk(undefined); }}
       />
@@ -867,9 +1221,11 @@ export default function SessionDetail() {
           subcategory={rerunLocation.subcategory}
           nodeId={nodeId}
           nodeType={nodeType || "topic"}
-          singleUserId={rerunRun?.id}
-          singleUserName={rerunRun?.studentName}
+          singleUserId={Array.isArray(rerunRun) ? undefined : rerunRun?.id}
+          singleUserName={Array.isArray(rerunRun) ? undefined : rerunRun?.studentName}
+          userIds={rerunUserIds}
           onCompleted={() => {
+            if (Array.isArray(rerunRun)) setSelectedIds(new Set());
             // New scores live in the courses-data payload the marks pipeline
             // reads, so refetch it — otherwise the table keeps showing the
             // pre-rerun marks until the trainer reloads the page.

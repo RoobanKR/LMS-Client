@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ChevronRight, ChevronLeft } from 'lucide-react';
 import { D } from '../wizard/ui';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -53,7 +54,7 @@ export default function DifficultyPicker({
         transition={{ duration: 0.14 }}
         className="fixed inset-0 z-[1001] flex items-center justify-center p-3 sm:p-4"
         style={{ background: 'rgba(30,41,59,0.55)', backdropFilter: 'blur(5px)' }}
-        onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+        onMouseDown={blinkOutside}
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.97, y: 8 }}
@@ -64,7 +65,7 @@ export default function DifficultyPicker({
           style={{ borderRadius: 20, boxShadow: '0 24px 64px rgba(0,0,0,0.26)' }}
         >
           <header className="px-4 pr-12 pt-5 pb-4 relative sm:px-6">
-            <button
+            <button data-modal-close
               type="button" onClick={onClose} aria-label="Close"
               className="absolute right-4 top-4 inline-flex size-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
             >

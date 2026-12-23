@@ -14,6 +14,7 @@ import React, { useMemo, useState } from 'react';
 import { X, FileText, CheckSquare, Square, FlaskConical, EyeOff, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { SelectionQuota } from './mcq/QuestionBankSelector';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 const JKT: React.CSSProperties = {
   fontFamily: "'Poppins', -apple-system, BlinkMacSystemFont, sans-serif",
@@ -217,7 +218,7 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-[120]" style={{ background: 'rgba(26,26,46,0.45)', backdropFilter: 'blur(3px)' }} onClick={onClose} />
+      <div className="fixed inset-0 z-[120]" style={{ background: 'rgba(26,26,46,0.45)', backdropFilter: 'blur(3px)' }} onClick={blinkOutside} />
       <div className="fixed inset-0 z-[121] flex items-center justify-center p-3 sm:p-4" style={{ pointerEvents: 'none' }}>
         <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col"
           style={{ ...JKT, border: '1px solid #e4e4ed', maxHeight: '84dvh', pointerEvents: 'auto' }}>
@@ -237,7 +238,7 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
                 </div>
               </div>
             </div>
-            <button onClick={onClose} className="max-sm:!p-2" style={{ cursor: 'pointer', color: '#bcbccc', lineHeight: 0, padding: 4 }}
+            <button data-modal-close onClick={onClose} className="max-sm:!p-2" style={{ cursor: 'pointer', color: '#bcbccc', lineHeight: 0, padding: 4 }}
               onMouseEnter={e => (e.currentTarget.style.color = '#6b6b7e')}
               onMouseLeave={e => (e.currentTarget.style.color = '#bcbccc')}>
               <X size={15} />
@@ -314,7 +315,7 @@ const DocQuestionPicker: React.FC<DocQuestionPickerProps> = ({
               style={{ border: '1px solid #e4e4ed', color: '#6b6b7e', background: '#fff', cursor: 'pointer' }}>
               Select all
             </button>
-            <button onClick={onClose}
+            <button data-modal-dismiss onClick={onClose}
               className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg transition-all"
               style={{ border: '1px solid #e4e4ed', color: '#6b6b7e', background: '#fff', cursor: 'pointer' }}>
               Cancel

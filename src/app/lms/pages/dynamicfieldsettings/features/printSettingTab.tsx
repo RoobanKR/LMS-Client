@@ -1419,6 +1419,7 @@ export default function PrintSettingTab() {
         <Modal
           open={open}
           onClose={saveMutation.isPending ? () => {} : requestClose}
+          confirmClose={false}
           hideClose={saveMutation.isPending}
           size="full"
           title={

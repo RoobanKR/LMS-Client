@@ -6,10 +6,12 @@
 // "General" first, plus one tab per category ("Add Category" asks a name and
 // opens a new tab). A card is just the question text + required; a
 // per-question rating type appears only when Step 1's feedback type is
-// Custom. One save at the end persists the form AND its questions together;
-// edit reopens the same two steps pre-filled.
+// Custom. Step 1's "Save" stores the configuration and stays on Step 1 (a new
+// form as a draft, unseen by students, until "Create Feedback"); "Next" only
+// moves on. The last step saves the form AND its questions together; edit
+// reopens the same two steps pre-filled.
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Calendar,
   Plus,
@@ -19,6 +21,7 @@ import {
   Check,
   ListChecks,
   Settings2,
+  Save,
 } from 'lucide-react';
 import { Feedback, FeedbackQuestion, QuestionType, RatingStyle } from '../types/feedback';
 import { useCourseRosterQuery } from '@/queries/courseRoster';
@@ -31,6 +34,12 @@ import TipTapEditor from '../../../../component/tiptopEditor';
 interface FeedbackFormProps {
   courseId: string;
   feedback?: Feedback | null;
+  /** A new form's batch, picked up front: the batch row's label
+   *  ("Phase I · Batch A" or "Batch A") it was added from. */
+  defaultBatch?: string | null;
+  /** Opened from inside a batch (its Manage view): the form's phase and
+   *  batch are that batch's and can't be changed here. */
+  lockBatch?: boolean;
   onSuccess?: () => void;
   onCancel?: () => void;
 }
@@ -42,6 +51,9 @@ export const labelCls =
 export const sectionHeaderCls =
   'text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3';
 
+const primaryBtnCls =
+  'inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed';
+
 // Thin scrollbar for the step-content pane (sidebar stays fixed).
 const scrollCls =
   '[scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent] ' +
@@ -49,6 +61,10 @@ const scrollCls =
   '[&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full ' +
   'hover:[&::-webkit-scrollbar-thumb]:bg-gray-400 ' +
   'dark:[&::-webkit-scrollbar-thumb]:bg-gray-600 dark:hover:[&::-webkit-scrollbar-thumb]:bg-gray-500';
+
+/** The date part of `d` on this computer's clock, as a date input wants it. */
+const localDate = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // Ready-made feedback titles; "custom" in the select frees a text input.
 const TITLE_PRESETS = ['Beginning of Course', 'Mid of Course', 'End of Course'];
@@ -86,7 +102,7 @@ export const RatingScalePreview: React.FC<{
 
   return (
     <p className="text-[10px] text-gray-400 dark:text-gray-500">
-      Students will rate from{' '}
+      {style === 'slider' ? 'Students will drag a slider from' : 'Students will rate from'}{' '}
       {style === 'star' ? (
         <>
           <span className="text-amber-500 tracking-tight">{stars(min)}</span>{' '}
@@ -157,7 +173,7 @@ export const RatingLabelsEditor: React.FC<{
           <div key={v} className="flex items-center gap-2">
             <span
               className={`h-9 shrink-0 inline-flex items-center justify-center px-2 text-[12px] font-semibold rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 ${
-                style === 'number' ? 'w-9 px-0' : 'min-w-[36px]'
+                style === 'number' || style === 'slider' ? 'w-9 px-0' : 'min-w-[36px]'
               }`}
               title={`Rating value ${v}`}
             >
@@ -195,6 +211,8 @@ const labelsToMap = (
 export const FeedbackForm: React.FC<FeedbackFormProps> = ({
   courseId,
   feedback,
+  defaultBatch,
+  lockBatch = false,
   onSuccess,
   onCancel,
 }) => {
@@ -219,10 +237,14 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     phase: '' as string,
     batchId: '' as string,
     batchName: '' as string,
-    trainerId: '' as string,
-    trainerName: '' as string,
-    trainerEmail: '' as string,
+    // Every trainer the form is about — a batch can have several.
+    trainerIds: [] as string[],
   });
+  // The trainers an edited form was saved with, so one no longer enrolled in
+  // the batch still shows (ticked) with its name.
+  const [savedTrainers, setSavedTrainers] = useState<
+    { trainerId: string; trainerName: string; trainerEmail: string }[]
+  >([]);
 
   // ── Form-level rating scale ────────────────────────────────────────────────
   const [scaleMin, setScaleMin] = useState(1);
@@ -337,11 +359,13 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     number: 'Number (1, 2, 3…)',
     star: 'Star (★ ★ ★ ★ ★)',
     emoji: 'Emoji (😞 😐 🙂 😀 🤩)',
+    slider: 'Slider (drag to rate)',
   };
   const STYLE_SHORT: Record<RatingStyle, string> = {
     number: 'Number',
     star: 'Star',
     emoji: 'Emoji',
+    slider: 'Slider',
   };
 
   // ── Batches of this course (and each batch's trainers) ────────────────────
@@ -462,6 +486,27 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     }
   }, [isPhased, allBatches, formData.phase, formData.batchId, formData.batchName]);
 
+  // A new form added from inside a batch starts with that batch (and its
+  // phase) picked — matched the way the batches table labels its rows. Once
+  // only, so changing the batch afterwards sticks.
+  const defaultBatchApplied = useRef(false);
+  useEffect(() => {
+    if (feedback || !defaultBatch || defaultBatchApplied.current || !allBatches.length) return;
+    defaultBatchApplied.current = true;
+    const want = defaultBatch.trim().toLowerCase();
+    const b = allBatches.find(
+      (x) => [x.phase, x.batchName].filter(Boolean).join(' · ').toLowerCase() === want
+    );
+    if (!b) return;
+    setFormData((prev) => ({
+      ...prev,
+      phase: b.phase,
+      batchId: b._id || '',
+      batchName: b.batchName,
+      trainerIds: [],
+    }));
+  }, [feedback, defaultBatch, allBatches]);
+
   // Resolve the chosen batch by id, falling back to the stored name so forms
   // saved before batches had ids (or after a re-import) still match up.
   const selectedBatch =
@@ -470,13 +515,45 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       (b) => b.batchName.toLowerCase() === formData.batchName.trim().toLowerCase()
     ) ||
     null;
+  // Locked only once the batch is resolved — a form whose batch can't be
+  // matched stays pickable rather than stuck on an empty field.
+  const batchLocked = lockBatch && !!selectedBatch;
   const trainers = selectedBatch?.trainers ?? [];
+  // The checkbox list: the batch's trainers, then any trainer the edited form
+  // was saved with who is no longer in the batch (still ticked, so saving
+  // does not silently drop them).
+  const trainerOptions = [
+    ...trainers.map((t) => ({
+      trainerId: t._id,
+      trainerName: `${t.firstName} ${t.lastName}`.trim(),
+      trainerEmail: t.email || '',
+      inBatch: true,
+    })),
+    ...savedTrainers
+      .filter((s) => formData.trainerIds.includes(s.trainerId) && !trainers.some((t) => t._id === s.trainerId))
+      .map((s) => ({ ...s, inBatch: false })),
+  ];
+  const allTrainersPicked =
+    trainerOptions.length > 0 && trainerOptions.every((t) => formData.trainerIds.includes(t.trainerId));
+  // In the order they were ticked.
+  const pickedTrainers = formData.trainerIds
+    .map((id) => trainerOptions.find((t) => t.trainerId === id))
+    .filter((t): t is (typeof trainerOptions)[number] => Boolean(t))
+    .map(({ trainerId, trainerName, trainerEmail }) => ({ trainerId, trainerName, trainerEmail }));
 
-  const createMutation = useCreateFeedback();
-  const updateMutation = useUpdateFeedback();
+  const createMutation = useCreateFeedback({ silent: true });
+  const updateMutation = useUpdateFeedback({ silent: true });
 
   const isEditing = !!feedback;
-  const isSubmitting = createMutation.isPending || updateMutation.isPending;
+  // The stored form: the one being edited, or the draft Step 1's "Save" created.
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const formId = feedback?._id || draftId;
+  // Students don't have it yet: a new form, or one saved half way.
+  const unfinished = !feedback || !!feedback.isDraft;
+  // Which button is saving, and whether this visit has saved anything.
+  const [saving, setSaving] = useState<'save' | 'finish' | null>(null);
+  const [savedOnce, setSavedOnce] = useState(false);
+  const savingRef = useRef(false);
 
   // Feedback forms already created for this course — used to show this
   // form's sequence number (e.g. "Feedback #4" when 3 already exist).
@@ -494,6 +571,21 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     if (feedback) {
       const startDateTime = feedback.startDate ? new Date(feedback.startDate) : null;
       const endDateTime = feedback.endDate ? new Date(feedback.endDate) : null;
+      // Its trainers: the stored list, or — a form saved before a form could
+      // have several — its one trainer.
+      const f = feedback as any;
+      const savedList: { trainerId: string; trainerName: string; trainerEmail: string }[] =
+        Array.isArray(f.trainers) && f.trainers.length
+          ? f.trainers
+              .filter((t: any) => t?.trainerId)
+              .map((t: any) => ({
+                trainerId: String(t.trainerId),
+                trainerName: t.trainerName || '',
+                trainerEmail: t.trainerEmail || '',
+              }))
+          : f.trainerId
+            ? [{ trainerId: String(f.trainerId), trainerName: f.trainerName || '', trainerEmail: f.trainerEmail || '' }]
+            : [];
 
       setTitleChoice(
         TITLE_PRESETS.includes(feedback.feedbackTitle)
@@ -508,9 +600,9 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
         feedbackDescription: feedback.feedbackDescription || '',
         isPublished: feedback.isPublished,
         isAnonymousAllowed: feedback.isAnonymousAllowed,
-        startDate: startDateTime ? startDateTime.toISOString().split('T')[0] : '',
+        startDate: startDateTime ? localDate(startDateTime) : '',
         startTime: startDateTime ? startDateTime.toTimeString().slice(0, 5) : '',
-        endDate: endDateTime ? endDateTime.toISOString().split('T')[0] : '',
+        endDate: endDateTime ? localDate(endDateTime) : '',
         endTime: endDateTime ? endDateTime.toTimeString().slice(0, 5) : '',
         gracePeriodEndDate: (feedback as any).gracePeriodEndDate
           ? new Date((feedback as any).gracePeriodEndDate).toISOString().split('T')[0]
@@ -519,10 +611,9 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
         phase: (feedback as any).phase || '',
         batchId: (feedback as any).batchId?.toString?.() || (feedback as any).batchId || '',
         batchName: (feedback as any).batchName || '',
-        trainerId: (feedback as any).trainerId?.toString?.() || (feedback as any).trainerId || '',
-        trainerName: (feedback as any).trainerName || '',
-        trainerEmail: (feedback as any).trainerEmail || '',
+        trainerIds: savedList.map((t) => t.trainerId),
       });
+      setSavedTrainers(savedList);
 
       const min = feedback.ratingScale?.minRating ?? 1;
       const max = feedback.ratingScale?.maxRating ?? 5;
@@ -570,8 +661,8 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       return false;
     }
 
-    if (!formData.trainerId) {
-      toast.error('Please select a trainer for this feedback');
+    if (formData.trainerIds.length === 0) {
+      toast.error('Please select at least one trainer for this feedback');
       return false;
     }
 
@@ -656,48 +747,31 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     };
   };
 
-  // Step 1 → Step 2 only when the configuration is complete.
-  const handleNext = () => {
-    if (validateConfig()) setStep(2);
-  };
+  const filledDrafts = drafts.filter((d) => d.questionText.trim());
+  // Custom mode: every rating question must say which type it uses.
+  const untypedDraft =
+    ratingMode === 'custom'
+      ? filledDrafts.find((d) => d.questionType === 'rating' && !d.ratingStyle)
+      : undefined;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    // Enter on Step 1 advances instead of submitting.
-    if (step === 1) {
-      handleNext();
-      return;
-    }
-
-    // Config may have been edited via Back — re-check before saving.
-    if (!validateConfig()) {
-      setStep(1);
-      return;
-    }
-
-    // ── Step 2 validation — the question cards ───────────────────────────────
-    const filledDrafts = drafts.filter((d) => d.questionText.trim());
+  // ── Step 2 validation — the question cards ─────────────────────────────────
+  const validateQuestions = (): boolean => {
     if (filledDrafts.length === 0) {
       toast.error('Add at least one question');
-      return;
+      return false;
     }
-    if (ratingMode === 'custom') {
-      // Custom mode: every rating question must say which type it uses.
-      const missing = drafts.find(
-        (d) => d.questionText.trim() && d.questionType === 'rating' && !d.ratingStyle
-      );
-      if (missing) {
-        // Jump to the tab holding the incomplete question.
-        setActiveCategory(missing.category.trim() ? missing.category : '');
-        toast.error(`Select a rating type for "${missing.questionText.trim()}"`);
-        return;
-      }
+    if (untypedDraft) {
+      // Jump to the tab holding the incomplete question.
+      setActiveCategory(untypedDraft.category.trim() ? untypedDraft.category : '');
+      toast.error(`Select a rating type for "${untypedDraft.questionText.trim()}"`);
+      return false;
     }
+    return true;
+  };
 
+  const composeQuestions = (): FeedbackQuestion[] => {
     const ratingScale = composeRatingScale();
-
-    const builtQuestions: FeedbackQuestion[] = filledDrafts.map((d, i) => {
+    return filledDrafts.map((d, i) => {
       const rawCat = d.category.trim();
       const q: FeedbackQuestion = {
         questionText: d.questionText.trim(),
@@ -716,9 +790,14 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       }
       return q;
     });
+  };
 
+  /** Stores the form as it is now. `finish` is the last step: only that gives
+   *  a new form to students. Resolves false when the server refused it. */
+  const save = async (finish: boolean): Promise<boolean> => {
+    if (savingRef.current) return false;
+    const ratingScale = composeRatingScale();
     const payload: any = {
-      questions: builtQuestions,
       courseId,
       feedbackTitle: formData.feedbackTitle,
       feedbackDescription: formData.feedbackDescription,
@@ -730,9 +809,12 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       phase: isPhased ? formData.phase.trim() : '',
       batchId: formData.batchId || null,
       batchName: formData.batchName.trim(),
-      trainerId: formData.trainerId || null,
-      trainerName: formData.trainerName || '',
-      trainerEmail: formData.trainerEmail || '',
+      // The list is what the server stores; the single fields stay filled
+      // (first trainer, every name joined) for readers that use them.
+      trainers: pickedTrainers,
+      trainerId: pickedTrainers[0]?.trainerId || null,
+      trainerName: pickedTrainers.map((t) => t.trainerName).filter(Boolean).join(', '),
+      trainerEmail: pickedTrainers[0]?.trainerEmail || '',
     };
 
     // The server auto-publishes when the window starts and closes it when
@@ -749,16 +831,66 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       payload.gracePeriodDays = gracePeriodDays ?? undefined;
     }
 
+    // From Step 1 the questions go along too, so they follow a changed rating
+    // scale; left out (the stored ones stay) while there is none to send.
+    if (filledDrafts.length > 0 && !untypedDraft) payload.questions = composeQuestions();
+
+    savingRef.current = true;
+    setSaving(finish ? 'finish' : 'save');
     try {
-      if (isEditing && feedback) {
-        await updateMutation.mutateAsync({ id: feedback._id, data: payload });
+      if (formId) {
+        if (finish && unfinished) payload.isDraft = false;
+        await updateMutation.mutateAsync({ id: formId, data: payload });
       } else {
-        await createMutation.mutateAsync(payload);
+        const created = await createMutation.mutateAsync({
+          ...payload,
+          questions: payload.questions || [],
+          isDraft: !finish,
+        });
+        setDraftId(created._id);
       }
-      onSuccess?.();
+      setSavedOnce(true);
+      toast.success(
+        !finish
+          ? 'Saved'
+          : unfinished
+            ? 'Feedback created successfully!'
+            : 'Feedback updated successfully!'
+      );
+      return true;
     } catch {
-      // handled by mutation
+      return false; // the mutation showed the error
+    } finally {
+      savingRef.current = false;
+      setSaving(null);
     }
+  };
+
+  // Step 1 → Step 2 once the configuration is complete. Moving on stores
+  // nothing: "Save" does that, and the last step saves everything.
+  const handleNext = () => {
+    if (validateConfig()) setStep(2);
+  };
+
+  // Step 1's "Save": stores the configuration and stays on Step 1.
+  const handleSaveConfig = async () => {
+    if (validateConfig()) await save(false);
+  };
+
+  const handleFinish = async () => {
+    // Config may have been edited via Back — re-check before saving.
+    if (!validateConfig()) {
+      setStep(1);
+      return;
+    }
+    if (validateQuestions() && (await save(true))) onSuccess?.();
+  };
+
+  // Enter in a field: Next on Step 1, finish on Step 2.
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (step === 1) handleNext();
+    else handleFinish();
   };
 
   const currentDateTime = (() => {
@@ -973,6 +1105,8 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
               </label>
               <select
                 required
+                disabled={batchLocked}
+                title={batchLocked ? 'Set by the batch you are managing' : undefined}
                 value={formData.phase}
                 onChange={(e) => {
                   // Changing phase clears the batch AND the trainer: both
@@ -984,12 +1118,10 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
                     phase: e.target.value,
                     batchId: '',
                     batchName: '',
-                    trainerId: '',
-                    trainerName: '',
-                    trainerEmail: '',
+                    trainerIds: [],
                   });
                 }}
-                className={`${inputCls} ${formData.phase ? '' : 'text-gray-400'}`}
+                className={`${inputCls} ${formData.phase ? '' : 'text-gray-400'} disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-700`}
               >
                 <option value="">— Select phase —</option>
                 {phaseNames.map((name) => (
@@ -1023,22 +1155,22 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             ) : (
               <select
                 required
+                disabled={batchLocked}
+                title={batchLocked ? 'Set by the batch you are managing' : undefined}
                 value={selectedBatch ? selectedBatch._id || selectedBatch.batchName : ''}
                 onChange={(e) => {
                   const v = e.target.value;
                   const b = batches.find((x) => (x._id || x.batchName) === v);
-                  // Changing batch clears the trainer — the dropdown below
+                  // Changing batch clears the trainers — the list below
                   // only offers the new batch's trainers.
                   setFormData({
                     ...formData,
                     batchId: b?._id || '',
                     batchName: b?.batchName || '',
-                    trainerId: '',
-                    trainerName: '',
-                    trainerEmail: '',
+                    trainerIds: [],
                   });
                 }}
-                className={`${inputCls} ${selectedBatch ? '' : 'text-gray-400'}`}
+                className={`${inputCls} ${selectedBatch ? '' : 'text-gray-400'} disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-700`}
               >
                 <option value="">— Select batch —</option>
                 {batches.map((b) => (
@@ -1054,7 +1186,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             )}
             {selectedBatch && (
               <p className="text-[10px] text-gray-400 mt-1">
-                This feedback will be listed under{' '}
+                {batchLocked ? 'Fixed to the batch you are managing — this feedback is listed under' : 'This feedback will be listed under'}{' '}
                 <span className="font-medium text-gray-600 dark:text-gray-300">
                   {isPhased ? `${formData.phase} · ${selectedBatch.batchName}` : selectedBatch.batchName}
                 </span>
@@ -1063,10 +1195,15 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             )}
           </div>
 
-          {/* Trainer — only trainers of the selected batch */}
+          {/* Trainers — only trainers of the selected batch; one or more */}
           <div className="md:col-span-3">
             <label className={labelCls}>
-              Select trainer <span className="text-red-500">*</span>
+              Select trainers <span className="text-red-500">*</span>
+              {trainerOptions.length > 1 && (
+                <span className="ml-1.5 normal-case tracking-normal font-normal text-gray-400">
+                  (one or more)
+                </span>
+              )}
             </label>
             {batchesLoading ? (
               <div className={`${inputCls} flex items-center text-gray-400`}>Loading trainers…</div>
@@ -1074,47 +1211,75 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
               <div className={`${inputCls} flex items-center text-gray-400`}>
                 Select a batch first — trainers come from the chosen batch.
               </div>
-            ) : trainers.length === 0 ? (
+            ) : trainerOptions.length === 0 ? (
               <div
                 className={`${inputCls} flex items-center text-red-600 border-red-200 bg-red-50/40`}
               >
                 No trainers enrolled in this batch — assign a trainer to the batch first.
               </div>
             ) : (
-              <select
-                required
-                value={formData.trainerId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  const t = trainers.find((tr) => tr._id === id);
-                  setFormData({
-                    ...formData,
-                    trainerId: id,
-                    trainerName: t ? `${t.firstName} ${t.lastName}`.trim() : '',
-                    trainerEmail: t?.email || '',
-                  });
-                }}
-                className={`${inputCls} ${
-                  formData.trainerId ? '' : 'text-gray-400'
-                }`}
+              <div
+                role="group"
+                aria-label="Trainers"
+                className="max-h-48 overflow-y-auto rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800"
               >
-                <option value="">— Select trainer —</option>
-                {trainers.map((t) => {
-                  const name = `${t.firstName} ${t.lastName}`.trim() || 'Unnamed trainer';
+                {trainerOptions.length > 1 && (
+                  <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[12px] font-medium text-gray-600 dark:text-gray-300 bg-gray-50/70 dark:bg-gray-800/40 hover:bg-gray-50">
+                    <input
+                      type="checkbox"
+                      checked={allTrainersPicked}
+                      onChange={() =>
+                        setFormData({
+                          ...formData,
+                          trainerIds: allTrainersPicked ? [] : trainerOptions.map((t) => t.trainerId),
+                        })
+                      }
+                      className="size-3.5 cursor-pointer accent-indigo-600"
+                    />
+                    Select all ({trainerOptions.length})
+                  </label>
+                )}
+                {trainerOptions.map((t) => {
+                  const checked = formData.trainerIds.includes(t.trainerId);
                   return (
-                    <option key={t._id} value={t._id} className="text-gray-900">
-                      {name}
-                      {t.email ? ` · ${t.email}` : ''}
-                    </option>
+                    <label
+                      key={t.trainerId}
+                      className={`flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px] transition-colors ${
+                        checked ? 'bg-indigo-50/60 dark:bg-indigo-900/20' : 'hover:bg-gray-50 dark:hover:bg-gray-800/40'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setFormData({
+                            ...formData,
+                            trainerIds: checked
+                              ? formData.trainerIds.filter((id) => id !== t.trainerId)
+                              : [...formData.trainerIds, t.trainerId],
+                          })
+                        }
+                        className="size-3.5 cursor-pointer accent-indigo-600"
+                      />
+                      <span className="min-w-0 truncate font-medium text-gray-900 dark:text-white">
+                        {t.trainerName || 'Unnamed trainer'}
+                      </span>
+                      {t.trainerEmail && (
+                        <span className="min-w-0 truncate text-[11px] text-gray-400">{t.trainerEmail}</span>
+                      )}
+                      {!t.inBatch && (
+                        <span className="ml-auto shrink-0 text-[10px] text-amber-600">not in this batch now</span>
+                      )}
+                    </label>
                   );
                 })}
-              </select>
+              </div>
             )}
-            {formData.trainerId && (
+            {pickedTrainers.length > 0 && (
               <p className="text-[10px] text-gray-400 mt-1">
                 This feedback is about{' '}
                 <span className="font-medium text-gray-600 dark:text-gray-300">
-                  {formData.trainerName}
+                  {pickedTrainers.map((t) => t.trainerName || 'Unnamed trainer').join(', ')}
                 </span>
                 .
               </p>
@@ -1125,7 +1290,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
 
       {/* Rating scale */}
       <section className="border-t border-gray-100 dark:border-gray-800 pt-5">
-        {/* Feedback type — Number / Star / Emoji apply to every question;
+        {/* Feedback type — Number / Star / Emoji / Slider apply to every question;
             Custom re-opens the per-question type picker below. */}
         <div className="mb-4">
           <label className={labelCls}>
@@ -1147,6 +1312,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             <option value="number">Number (1, 2, 3…)</option>
             <option value="star">Star (★ ★ ★ ★ ★)</option>
             <option value="emoji">Emoji (😞 😐 🙂 😀 🤩)</option>
+            <option value="slider">Slider (drag to rate)</option>
             <option value="custom">Custom — pick per question from selected types</option>
           </select>
         </div>
@@ -1161,6 +1327,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
                     { style: 'number' as RatingStyle, label: 'Number (1, 2, 3…)' },
                     { style: 'star' as RatingStyle, label: 'Star (★ ★ ★ ★ ★)' },
                     { style: 'emoji' as RatingStyle, label: 'Emoji (😞 😐 🙂 😀 🤩)' },
+                    { style: 'slider' as RatingStyle, label: 'Slider (drag to rate)' },
                   ]
                 ).map(({ style, label }) => (
                   <label
@@ -1608,15 +1775,20 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
           <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
             Step <span className="text-indigo-600 dark:text-indigo-400">{step}</span> / 2
           </span>
+          {savedOnce && unfinished && (
+            <span role="status" className="text-[11px] text-amber-700 dark:text-amber-400">
+              Saved, not finished. Students get it after Create Feedback.
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <button data-modal-dismiss
             type="button"
             onClick={onCancel}
             className="h-7 px-3 text-[12px] font-medium text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md transition-colors"
           >
-            Cancel
+            {savedOnce ? 'Close' : 'Cancel'}
           </button>
           {step === 2 && (
             <button
@@ -1629,39 +1801,51 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
             </button>
           )}
           {step === 1 ? (
-            // key + preventDefault: this button sits where the submit button
+            // key + preventDefault: these buttons sit where the submit button
             // renders on step 2 — without them React reuses the DOM node,
             // the click's default action fires on the morphed submit button
             // and the form saves & closes immediately.
-            <button
-              key="wizard-next"
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNext();
-              }}
-              className="inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors"
-            >
-              Next
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            <>
+              <button
+                key="wizard-save"
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSaveConfig();
+                }}
+                disabled={!!saving}
+                title="Save this page"
+                className="inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {saving === 'save' ? (
+                  <span className="h-3 w-3 rounded-full border-2 border-current border-t-transparent animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                {saving === 'save' ? 'Saving…' : 'Save'}
+              </button>
+              <button
+                key="wizard-next"
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNext();
+                }}
+                disabled={!!saving}
+                className={primaryBtnCls}
+              >
+                Next
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </>
           ) : (
-            <button
-              key="wizard-submit"
-              type="submit"
-              disabled={isSubmitting}
-              className="inline-flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {isSubmitting && (
+            <button key="wizard-finish" type="submit" disabled={!!saving} className={primaryBtnCls}>
+              {saving === 'finish' && (
                 <span className="h-3 w-3 rounded-full border-2 border-white border-t-transparent animate-spin" />
               )}
-              {isEditing
-                ? isSubmitting
-                  ? 'Updating…'
-                  : 'Update Feedback'
-                : isSubmitting
-                ? 'Creating…'
-                : 'Create Feedback'}
+              {unfinished
+                ? saving === 'finish' ? 'Creating…' : 'Create Feedback'
+                : saving === 'finish' ? 'Updating…' : 'Update Feedback'}
             </button>
           )}
         </div>

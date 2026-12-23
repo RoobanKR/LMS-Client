@@ -4,6 +4,8 @@ import {
   HelpCircle, Award, RotateCcw, Play, X
 } from "lucide-react";
 import { mcqText } from "./mcqText";
+import type { FileMcqAnswer } from "./pdf-viewer";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function formatTime(seconds) {
@@ -277,8 +279,9 @@ function SummaryScreen({ questions, answers, onResumeVideo, onRetry }) {
  *  - timestamp: number (seconds)
  *  - onResume: () => void — called when student finishes or skips
  *  - onDismiss: () => void — called when X is clicked (skip quiz)
+ *  - onComplete: (answers: FileMcqAnswer[]) => void — every question answered (again after Retry)
  */
-export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDismiss }) {
+export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDismiss, onComplete = (_answers: FileMcqAnswer[]) => {} }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState(() => new Array(questions.length).fill(null));
   const [showSummary, setShowSummary] = useState(false);
@@ -300,6 +303,18 @@ export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDi
   };
 
   const handleFinish = () => {
+    onComplete(questions.flatMap((q, i) => {
+      const options: any[] = q.mcqQuestion?.options || [];
+      const chosen = answers[i] === null ? undefined : options[answers[i]];
+      if (!chosen) return [];
+      return [{
+        questionId: q._id || q.id || "",
+        questionTitle: q.mcqQuestion?.questionTitle || "",
+        selectedChoice: chosen.text || "",
+        correctChoice: options.find(o => o.isCorrect)?.text || "",
+        isCorrect: !!chosen.isCorrect,
+      }];
+    }));
     if (questions.length === 1) {
       onResume();
     } else {
@@ -330,7 +345,7 @@ export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDi
       {/* Backdrop */}
       <div
         className={`absolute inset-0 bg-black/70 backdrop-blur-sm pointer-events-auto transition-opacity duration-200 ${visible ? "opacity-100" : "opacity-0"}`}
-        onClick={handleDismiss}
+        onClick={blinkOutside}
       />
 
       {/* Panel */}

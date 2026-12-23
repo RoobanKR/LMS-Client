@@ -16,6 +16,8 @@ import { isStudentUser, type CourseRoster } from '@/queries/courseRoster';
 import type { StatusPillTone } from '@/app/lms/shared/ui';
 import type { FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
 import { sheetFileBase, type FeedbackPrintSpec } from '../report/FeedbackPrintPreview';
+import { dateTimeOf, formsDetails } from '../report/feedbackReportDetails';
+import { buildFeedbackWorkbook } from '../report/feedbackReportExcel';
 
 /** URL key of the trailing "No batch" group (forms with no batch or trainer batch). */
 export const NO_BATCH_KEY = '__none__';
@@ -32,6 +34,20 @@ export const FORM_STATUS_META: Record<FormStatusKey, { label: string; tone: Stat
   inactive: { label: 'Inactive', tone: 'neutral' },
 };
 
+/** The status shown for a form. One saved half way (Step 1 "Save") counts as
+ *  a draft but says so: unlike a scheduled form, it will not open by itself. */
+export const statusOf = (fb: Feedback): { label: string; tone: StatusPillTone } =>
+  fb.isDraft && fb.isActive ? { label: 'Unfinished', tone: 'warn' } : FORM_STATUS_META[formStatus(fb)];
+
+/** Each trainer's name on a form: its trainer list, else its one trainer. */
+export const trainerNamesOf = (fb: Feedback): string[] => {
+  const list = Array.isArray(fb.trainers) ? fb.trainers : [];
+  const names = list.length
+    ? list.map((t) => String(t?.trainerName || '').trim())
+    : [String(fb.trainerName || '').trim()];
+  return names.filter(Boolean);
+};
+
 export const responsesOf = (fb: Feedback) =>
   Array.isArray(fb.studentResponses) ? fb.studentResponses.length : fb.statistics?.totalStudents || 0;
 
@@ -45,8 +61,8 @@ export const fmtDay = (iso?: string | null) =>
   iso && !Number.isNaN(Date.parse(iso)) ? format(new Date(iso), 'd MMM yyyy') : '';
 
 export const windowOf = (fb: Feedback) => {
-  const s = fmtDay(fb.startDate);
-  const e = fmtDay(fb.endDate);
+  const s = fb.startDate ? dateTimeOf(fb.startDate) : '';
+  const e = fb.endDate ? dateTimeOf(fb.endDate) : '';
   return s && e ? `${s} – ${e}` : s ? `From ${s}` : '—';
 };
 
@@ -168,8 +184,9 @@ function toRow(key: string, label: string, forms: Feedback[], students: number |
     else inactive += 1;
     const a = avgOf(fb);
     if (a !== null) avgs.push(a);
-    const t = String(fb.trainerName || '').trim();
-    if (t && !trainers.includes(t)) trainers.push(t);
+    trainerNamesOf(fb).forEach((t) => {
+      if (!trainers.includes(t)) trainers.push(t);
+    });
   });
   return {
     key,
@@ -222,17 +239,17 @@ const field = (key: string, label: string, column = label, required = false): Fi
 
 export const FORM_PRINT_FIELDS: FieldRow[] = [
   field('title', 'Feedback Title', 'Feedback Title', true),
+  field('questions', 'Questions'),
+  field('window', 'Start & End Date'),
+  field('responses', 'Responses'),
+  field('status', 'Status'),
   field('trainer', 'Trainer'),
   field('batch', 'Batch'),
-  field('questions', 'Questions'),
-  field('responses', 'Responses'),
   field('rate', 'Response Rate'),
   field('avg', 'Avg Rating'),
-  field('status', 'Status'),
-  field('window', 'Feedback Window'),
   field('created', 'Created On'),
 ];
-export const FORM_PRINT_DEFAULT = new Set(['title', 'trainer', 'questions', 'responses', 'rate', 'avg', 'status', 'created']);
+export const FORM_PRINT_DEFAULT = new Set(['title', 'questions', 'window', 'responses', 'status', 'trainer', 'rate', 'avg']);
 
 export const BATCH_PRINT_FIELDS: FieldRow[] = [
   field('batch', 'Batch', 'Batch', true),
@@ -247,6 +264,36 @@ export const BATCH_PRINT_FIELDS: FieldRow[] = [
   field('trainers', 'Trainers'),
 ];
 export const BATCH_PRINT_DEFAULT = new Set(['batch', 'students', 'forms', 'published', 'responses', 'rate', 'avg']);
+
+/** The course, trainers, batches and dates of the listed forms head the sheet,
+ *  on the print and in its Excel. */
+const withDetails = (
+  spec: FeedbackPrintSpec,
+  sheetName: string,
+  course: string,
+  listed: { batch: string; forms: Feedback[] }[]
+): FeedbackPrintSpec => {
+  const details = formsDetails(
+    listed.flatMap(({ batch, forms }) =>
+      forms.map((fb) => ({
+        course,
+        feedback: fb.feedbackTitle || 'Untitled',
+        trainer: fb.trainerName || '',
+        batch,
+        start: fb.startDate,
+        end: fb.endDate,
+      }))
+    )
+  );
+  // A batch with no forms still belongs to this course.
+  details[0] = { ...details[0], value: course };
+  const sheet = { name: sheetName, fields: spec.fields, defaultEnabled: spec.defaultEnabled, rows: spec.rows };
+  return {
+    ...spec,
+    details,
+    buildExcel: (keys) => buildFeedbackWorkbook([{ sheet, keys }], { details, filters: spec.filters || '' }),
+  };
+};
 
 const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
 
@@ -267,12 +314,12 @@ export function buildFormsPrintSpec(
       responses: batch.students ? `${n} / ${batch.students}` : `${n}`,
       rate: pct(rateOf(n, batch.students)),
       avg: avg ? avg.toFixed(1) : '—',
-      status: FORM_STATUS_META[formStatus(fb)].label,
+      status: statusOf(fb).label,
       window: windowOf(fb),
       created: fmtDay(fb.createdAt) || '—',
     };
   });
-  return {
+  return withDetails({
     title: `Feedback Forms — ${batch.label}`,
     scope: `${ctx.courseLabel}  ·  ${forms.length} form${forms.length === 1 ? '' : 's'}`,
     filters: ctx.filtersText,
@@ -280,7 +327,7 @@ export function buildFormsPrintSpec(
     defaultEnabled: FORM_PRINT_DEFAULT,
     rows,
     filenameBase: sheetFileBase('Feedback-Forms', batch.label),
-  };
+  }, 'Feedback Forms', ctx.courseLabel, [{ batch: batch.label, forms }]);
 }
 
 /** The batches table (the listed ones) as a print sheet. */
@@ -288,7 +335,7 @@ export function buildBatchesPrintSpec(
   rows: BatchRow[],
   ctx: { courseLabel: string; filtersText: string }
 ): FeedbackPrintSpec {
-  return {
+  return withDetails({
     title: 'Feedback Summary by Batch',
     scope: `${ctx.courseLabel}  ·  ${rows.length} batch${rows.length === 1 ? '' : 'es'}`,
     filters: ctx.filtersText,
@@ -307,5 +354,5 @@ export function buildBatchesPrintSpec(
       trainers: r.trainers.join(', ') || '—',
     })),
     filenameBase: sheetFileBase('Feedback-Batches', ctx.courseLabel),
-  };
+  }, 'Feedback Summary by Batch', ctx.courseLabel, rows.map((r) => ({ batch: r.label, forms: r.forms })));
 }

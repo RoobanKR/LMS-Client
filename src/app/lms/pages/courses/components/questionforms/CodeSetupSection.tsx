@@ -2,6 +2,7 @@
 import { skillLabel } from '@/lib/skillLabels';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Maximize2, X } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 /**
  * Shared "Code Setup" section for the question-authoring forms.
@@ -222,7 +223,7 @@ const ExpandModal: React.FC<{
   }, [onClose]);
   return (
     <div
-      onClick={onClose}
+      onClick={blinkOutside}
       style={{
         position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)',
         zIndex: 100020, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -243,7 +244,7 @@ const ExpandModal: React.FC<{
           padding: '12px 16px', borderBottom: '1px solid #E2E8F0',
         }}>
           <span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: '#0F172A' }}>{title}</span>
-          <button
+          <button data-modal-close
             type="button"
             onClick={onClose}
             aria-label="Close"

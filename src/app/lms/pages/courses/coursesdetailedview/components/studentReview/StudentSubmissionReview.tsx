@@ -3,27 +3,48 @@
 // ════════════════════════════════════════════════════════════════════════════
 // Student › Review my answers — the read-only screen.
 // ----------------------------------------------------------------------------
-// The questions of a submitted exercise and what the student handed in for
-// each: code (read-only editor + file tree), MCQ choices, uploaded files and
-// written pages. Deliberately NO marks, score, result, feedback, test cases or
-// solution — this is for revising, the result stays on View Result.
-// Data: reviewData.ts (the page and /dev/student-review feed it the same way).
+// The trainer's review console, read-only: the question list on the left; the
+// question and the student's answer in the middle (code in the console's
+// workspace with its Problem Statement and Test Cases tabs, the test result
+// beside it and the program output under it; MCQ choices, uploads and written
+// pages in a card); the Overall Marks and this question's mark on the right.
+// Nothing here changes anything: no mark override, feedback box or Save.
+// Marks and test results show only when the exercise's Student settings tick
+// "Show marks too" (`showGrades`), whatever the course's View grade says;
+// feedback and the reference solution never do, and a hidden
+// test case keeps its input and output hidden.
+// `mode="marks"` (Student settings › Show marks only) is View my marks
+// instead: a table of each question's name and mark, the overall mark at its
+// foot; no question text or answers.
+// Data: reviewData.ts.
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, { useEffect, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
+import { Inter } from "next/font/google"
 import DOMPurify from "dompurify"
 import {
-  ArrowLeft, ArrowRight, BookOpen, ChevronRight, Clock, Code2, Download, ExternalLink,
-  FileText, ListChecks, Lock, Paperclip, PenLine, Upload, X,
+  BookOpen, ChevronRight, Clock, Code2, Download, ExternalLink, ListChecks, Lock, Paperclip, PenLine, Upload, X,
 } from "lucide-react"
-import CodeEditor from "@/app/lms/pages/courses/reviewSubmission/components/console/CodeEditor"
-import FileExplorer from "@/app/lms/pages/courses/reviewSubmission/components/console/FileExplorer"
+import AssessmentQuestionSidebar from "@/app/lms/pages/courses/reviewSubmission/components/console/AssessmentQuestionSidebar"
+import QuestionHeader from "@/app/lms/pages/courses/reviewSubmission/components/console/QuestionHeader"
+import CodeWorkspace from "@/app/lms/pages/courses/reviewSubmission/components/console/CodeWorkspace"
+import OverallMarksCard from "@/app/lms/pages/courses/reviewSubmission/components/console/OverallMarksCard"
+import type { QuestionFilterOption } from "@/app/lms/pages/courses/reviewSubmission/components/console/DifficultySelect"
+import { CARD } from "@/app/lms/pages/courses/reviewSubmission/components/console/tokens"
+import type {
+  CodeTabId, ConsoleQuestion, ConsoleTestCase, Difficulty, QuestionKind,
+} from "@/app/lms/pages/courses/reviewSubmission/components/console/types"
+import BottomPanel from "../multi-file/BottomPanel"
+import type { StudentReviewMode } from "../lib/studentView"
+import type { TermLine } from "../multi-file/RunTerminal"
 import {
-  buildReviewItems, submittedAtOf,
-  type ReviewAnswer, type ReviewFile, type ReviewItem, type StudentReviewContext,
+  buildReviewItems, isGradedExercise, overallMarks, questionMark, runOutputLines, submittedAtOf, testResultOf,
+  type Loose, type ReviewAnswer, type ReviewItem, type StudentReviewContext,
 } from "./reviewData"
-import { mcqExtraHtml, mcqTitleHtml, othersQuestionHtml, plainText, programmingQuestionHtml, textOrHtml } from "./questionHtml"
+import { escText, mcqExtraHtml, mcqTitleHtml, othersQuestionHtml, plainText, programmingQuestionHtml, textOrHtml } from "./questionHtml"
+
+const inter = Inter({ subsets: ["latin"] })
 
 // pdf.js and the page viewer load only when a question needs them.
 const UploadedPdfPreview = dynamic(
@@ -35,14 +56,13 @@ const NotionPagesViewer = dynamic(
   { ssr: false, loading: () => <div className="sr-muted" style={{ padding: 16 }}>Loading pages…</div> },
 )
 
-const FONT = "'Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
 const C = {
   page: "#F7F8FC", card: "#FFFFFF", border: "#E5E7EE", text: "#101426", sub: "#5B6275", muted: "#8A8FA3",
   orange: "#F97316", orangeSoft: "#FFF7F0", orangeBorder: "#FDBA74", chip: "#F1F3F8",
 }
 
 const CSS = `
-.sr-root { font-family: ${FONT}; color: ${C.text}; background: ${C.page}; min-height: 100vh; }
+.sr-root { color: ${C.text}; }
 .sr-muted { color: ${C.muted}; font-size: 13px; }
 .sr-card { background: ${C.card}; border: 1px solid ${C.border}; border-radius: 14px; }
 .sr-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; background: ${C.chip}; color: ${C.sub}; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
@@ -59,11 +79,6 @@ const CSS = `
 .sr-html table { border-collapse: collapse; margin: 8px 0; }
 .sr-html th, .sr-html td { border: 1px solid ${C.border}; padding: 6px 10px; font-size: 13px; }
 .sr-html img { max-width: 100%; height: auto; }
-.sr-qbtn { width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 10px 12px; border: none; background: transparent; border-left: 3px solid transparent; cursor: pointer; }
-.sr-qbtn:hover { background: #F8F9FC; }
-.sr-qbtn.on { background: ${C.orangeSoft}; border-left-color: ${C.orange}; }
-.sr-num { width: 24px; height: 24px; border-radius: 999px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 700; background: ${C.chip}; color: ${C.sub}; }
-.sr-qbtn.on .sr-num { background: ${C.orange}; color: #fff; }
 .sr-opt { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; border: 1.5px solid ${C.border}; background: #fff; }
 .sr-opt.on { border-color: ${C.orange}; background: ${C.orangeSoft}; }
 .sr-letter { width: 28px; height: 28px; border-radius: 999px; border: 1.5px solid #CBD0DC; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: ${C.sub}; flex-shrink: 0; background: #fff; }
@@ -72,14 +87,7 @@ const CSS = `
 .sr-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13px; font-weight: 600; border: 1px solid ${C.border}; background: #fff; color: ${C.text}; cursor: pointer; }
 .sr-btn:hover:not(:disabled) { background: #F8F9FC; }
 .sr-btn:disabled { opacity: .45; cursor: not-allowed; }
-.sr-btn.primary { background: ${C.orange}; border-color: ${C.orange}; color: #fff; }
-.sr-btn.primary:hover:not(:disabled) { background: #EA580C; }
 .sr-empty { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 12px; background: #F8F9FC; border: 1px dashed #D5D9E4; color: ${C.sub}; font-size: 13px; }
-.sr-strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
-.sr-strip button { min-width: 34px; height: 34px; border-radius: 10px; border: 1px solid ${C.border}; background: #fff; font-size: 12.5px; font-weight: 700; color: ${C.sub}; cursor: pointer; position: relative; }
-.sr-strip button.on { background: ${C.orange}; border-color: ${C.orange}; color: #fff; }
-.sr-strip button .dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 999px; background: #94A3B8; }
-.sr-strip button.on .dot { background: #fff; }
 `
 
 const safeHtml = (html: string): string =>
@@ -111,6 +119,7 @@ const listTitleOf = (it: ReviewItem, i: number): string =>
   plainText(titleHtmlOf(it)) || `Question ${i + 1}`
 const answered = (a: ReviewAnswer | null): boolean =>
   !!a && (a.files.length > 0 || a.othersFiles.length > 0 || !!a.notionPages || !!a.codeAnswer.trim())
+const difficultyOf = (q: Loose): string => String(q?.difficulty || q?.mcqQuestionDifficulty || "").toLowerCase().trim()
 
 const KIND_CHIP: Record<string, { label: string; icon: React.ReactNode }> = {
   code: { label: "Coding", icon: <Code2 size={13} /> },
@@ -119,60 +128,72 @@ const KIND_CHIP: Record<string, { label: string; icon: React.ReactNode }> = {
   notion: { label: "Written answer", icon: <PenLine size={13} /> },
 }
 
-// ─── Code ───────────────────────────────────────────────────────────────────
-function CodeAnswer({ files }: { files: ReviewFile[] }) {
-  const first = files.find((f) => f.isEntryPoint)?.path || files[0]?.path || ""
-  const [selected, setSelected] = useState(first)
-  const [expanded, setExpanded] = useState(false)
-  useEffect(() => { setSelected(first) }, [first])
-  useEffect(() => {
-    if (!expanded) return
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setExpanded(false) }
-    document.addEventListener("keydown", esc)
-    return () => document.removeEventListener("keydown", esc)
-  }, [expanded])
-  const file = files.find((f) => f.path === selected) || files[0]
-  if (!file) return null
-  const lines = file.content.split("\n").length
-  const height = Math.min(Math.max(lines * 21 + 30, 180), 620)
-  const multi = files.length > 1
-  return (
-    <div
-      style={expanded
-        ? { position: "fixed", inset: 0, zIndex: 300, display: "flex", flexDirection: "column", background: "#182331" }
-        : { border: "1px solid #DEE7F3", borderRadius: 12, overflow: "hidden" }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 8, height: 38, padding: "0 12px", background: "#F8FAFE", borderBottom: "1px solid #DEE7F3", flexShrink: 0 }}>
-        <FileText size={14} color="#53658C" />
-        <span style={{ fontSize: 12.5, fontWeight: 600, color: "#0B1437" }}>{file.name}</span>
-        <span className="sr-chip" style={{ height: 20, fontSize: 10.5 }}>{file.language}</span>
-        {multi && <span className="sr-muted" style={{ marginLeft: "auto", fontSize: 12 }}>{files.length} files</span>}
-        {expanded && (
-          <button className="sr-btn" style={{ height: 28, marginLeft: multi ? 8 : "auto" }} onClick={() => setExpanded(false)}>
-            <X size={14} /> Close
-          </button>
-        )}
-      </div>
-      <div style={{ display: "flex", ...(expanded ? { flex: 1, minHeight: 0 } : { height }) }}>
-        {multi && (
-          <div style={{ width: 220, flexShrink: 0, borderRight: "1px solid #DEE7F3", background: "#fff", overflowY: "auto" }}>
-            <FileExplorer files={files} selectedPath={file.path} onSelect={setSelected} projectName="Your files" />
-          </div>
-        )}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <CodeEditor
-            value={file.content}
-            language={file.language}
-            height="100%"
-            readOnly
-            expanded={expanded}
-            onToggleExpand={() => setExpanded((e) => !e)}
-          />
-        </div>
-      </div>
-    </div>
-  )
+// ─── Console view data ──────────────────────────────────────────────────────
+const STUDENT_TABS: { id: CodeTabId; label: string }[] = [
+  { id: "editor", label: "Your Answer" },
+  { id: "problem", label: "Problem Statement" },
+  { id: "testcases", label: "Test Cases" },
+]
+
+const QUESTION_FILTERS: QuestionFilterOption[] = [
+  { value: "all", label: "All Questions" },
+  { value: "easy", label: "Easy", tone: "#12A15C" },
+  { value: "medium", label: "Medium", tone: "#DE8100" },
+  { value: "hard", label: "Hard", tone: "#DE3450" },
+]
+
+const KIND: Record<ReviewItem["kind"], QuestionKind> = { code: "CODE", mcq: "MCQ", others: "OTHERS" }
+
+const NO_CODE = { title: "No code submitted", hint: "You did not hand in any code for this question." }
+
+/** The Problem Statement tab: the description, sample input / output, written constraints and attachments. */
+function problemHtmlOf(q: Loose): string {
+  let html = programmingQuestionHtml(q)
+  const sampleIn = typeof q?.sampleInput === "string" ? q.sampleInput.trim() : ""
+  const sampleOut = typeof q?.sampleOutput === "string" ? q.sampleOutput.trim() : ""
+  if (sampleIn) html += `<h3>Sample input</h3><pre>${escText(sampleIn)}</pre>`
+  if (sampleOut) html += `<h3>Sample output</h3><pre>${escText(sampleOut)}</pre>`
+  if (typeof q?.constraints === "string" && q.constraints.trim()) html += `<h3>Constraints</h3>${textOrHtml(q.constraints)}`
+  const attachments = [...(Array.isArray(q?.attachments) ? q.attachments : []), ...(Array.isArray(q?.othersDescription?.attachments) ? q.othersDescription.attachments : [])]
+    .filter((a: Loose, i: number, arr: Loose[]) => a?.url && arr.findIndex((x) => x?.url === a.url) === i)
+  if (attachments.length) {
+    html += `<h3>Attachments</h3><ul>${attachments
+      .map((a: Loose) => `<li><a href="${escText(String(a.url)).replace(/"/g, "&quot;")}" target="_blank" rel="noopener noreferrer">${escText(String(a.name || "Attachment"))}</a></li>`)
+      .join("")}</ul>`
+  }
+  return html
 }
+
+/** Constraints kept as a list (a written block goes into the statement instead). */
+const constraintsOf = (q: Loose): string[] =>
+  (Array.isArray(q?.constraints) ? q.constraints : [])
+    .map((c: string | Loose) => (typeof c === "string" ? c : String(c?.text || "")))
+    .filter((c: string) => !!c && !!c.trim())
+
+/** The Test Cases tab: a hidden case shows as Hidden, never its input or output. */
+function testCasesOf(q: Loose): ConsoleTestCase[] {
+  const cases: Loose[] = Array.isArray(q?.testCases) ? q.testCases : []
+  if (cases.length) {
+    return cases.map((tc) => (tc?.isHidden
+      ? { input: "", expectedOutput: "", isHidden: true }
+      : { input: String(tc?.input ?? ""), expectedOutput: String(tc?.expectedOutput ?? ""), isHidden: false, explanation: tc?.explanation || undefined }))
+  }
+  if (q?.sampleInput || q?.sampleOutput) return [{ input: String(q.sampleInput || ""), expectedOutput: String(q.sampleOutput || "") }]
+  return []
+}
+
+function useViewportHeight(): number {
+  const [height, setHeight] = useState(900)
+  useEffect(() => {
+    const measure = () => setHeight(window.innerHeight)
+    measure()
+    window.addEventListener("resize", measure)
+    return () => window.removeEventListener("resize", measure)
+  }, [])
+  return height
+}
+
+const noop = () => { /* read-only */ }
 
 // ─── MCQ ────────────────────────────────────────────────────────────────────
 const norm = (s: string) => plainText(String(s || "")).toLowerCase()
@@ -363,28 +384,12 @@ function QuestionBody({ item }: { item: ReviewItem }) {
       </>
     )
   }
-  const html = item.kind === "others" ? othersQuestionHtml(q) : programmingQuestionHtml(q)
-  const sampleIn = typeof q?.sampleInput === "string" ? q.sampleInput.trim() : ""
-  const sampleOut = typeof q?.sampleOutput === "string" ? q.sampleOutput.trim() : ""
-  const constraints = typeof q?.constraints === "string" ? q.constraints.trim() : Array.isArray(q?.constraints) ? q.constraints.filter(Boolean).join("\n") : ""
   const attachments = [...(Array.isArray(q?.attachments) ? q.attachments : []), ...(Array.isArray(q?.othersDescription?.attachments) ? q.othersDescription.attachments : [])]
     .filter((a: any, i: number, arr: any[]) => a?.url && arr.findIndex((x: any) => x?.url === a.url) === i)
   return (
     <>
       <h2 style={{ fontSize: 17, fontWeight: 700, margin: "0 0 10px", lineHeight: 1.4 }}>{q?.title || "Question"}</h2>
-      <Html html={html} />
-      {(sampleIn || sampleOut) && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, marginTop: 10 }}>
-          {sampleIn && <div><div className="sr-label" style={{ marginBottom: 4 }}>Sample input</div><pre className="sr-pre">{sampleIn}</pre></div>}
-          {sampleOut && <div><div className="sr-label" style={{ marginBottom: 4 }}>Sample output</div><pre className="sr-pre">{sampleOut}</pre></div>}
-        </div>
-      )}
-      {constraints && (
-        <div style={{ marginTop: 10 }}>
-          <div className="sr-label" style={{ marginBottom: 4 }}>Constraints</div>
-          <Html html={textOrHtml(constraints)} />
-        </div>
-      )}
+      <Html html={othersQuestionHtml(q)} />
       {attachments.length > 0 && (
         <div style={{ marginTop: 12 }}>
           <div className="sr-label" style={{ marginBottom: 6 }}>Attachments</div>
@@ -401,12 +406,56 @@ function QuestionBody({ item }: { item: ReviewItem }) {
   )
 }
 
-function AnswerBody({ item }: { item: ReviewItem }) {
-  if (item.kind === "mcq") return <McqAnswer q={item.question} answer={item.answer} />
-  if (item.kind === "others") return <OthersAnswer answer={item.answer} />
-  const files = item.answer?.files || []
-  if (!files.length) return <div className="sr-empty"><Clock size={15} /> No code was saved for this question.</div>
-  return <CodeAnswer files={files} />
+/** An MCQ or a file-upload / written question: the question, then what the student handed in. */
+function AnswerCard({ item }: { item: ReviewItem }) {
+  const kindKey = item.kind === "others" ? (item.question?.othersQuestionType === "notion" ? "notion" : "file-upload") : item.kind
+  return (
+    <section className="flex-none rounded-[8px] border border-[#E5E7EB] bg-white px-5 py-4">
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+        {item.question?.__sectionName && <span className="sr-chip">{item.question.__sectionName}</span>}
+        <span className="sr-chip" style={{ marginLeft: "auto" }}>{KIND_CHIP[kindKey]?.icon}{KIND_CHIP[kindKey]?.label}</span>
+      </div>
+      <QuestionBody item={item} />
+      <div style={{ borderTop: "1px solid " + C.border, marginTop: 16, paddingTop: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+          <span className="sr-label" style={{ color: C.text }}>Your answer</span>
+          {item.answer?.submittedAt && answered(item.answer) && <span className="sr-muted" style={{ fontSize: 12 }}>· saved {dateTime(item.answer.submittedAt)}</span>}
+        </div>
+        {item.kind === "mcq" ? <McqAnswer q={item.question} answer={item.answer} /> : <OthersAnswer answer={item.answer} />}
+      </div>
+    </section>
+  )
+}
+
+/** How a question's mark came about, in a few words. */
+function markNote(item: ReviewItem): string {
+  const a = item.answer
+  const bd = a?.evaluationBreakdown
+  if (!answered(a)) return "Not answered"
+  if (a?.status === "evaluated") return "Marked by your trainer"
+  if (item.kind === "mcq") return a?.isCorrect == null ? "Not marked yet" : a.isCorrect ? "Correct answer" : "Not the correct answer"
+  if (bd?.method === "testcase" && bd.testcase) {
+    const total = Number(bd.testcase.total ?? (Array.isArray(bd.testcase.cases) ? bd.testcase.cases.length : 0))
+    const passed = Number(bd.testcase.passed ?? 0)
+    return total > 0 ? `${passed} of ${total} test cases passed` : "Marked by the test cases"
+  }
+  if (bd?.method === "ai") return "Marked by the AI grader"
+  return "Not marked yet"
+}
+
+/** This question's mark, read-only: where the trainer's mark override sits. */
+function QuestionMarkCard({ item, earned, max }: { item: ReviewItem; earned: number; max: number }) {
+  const note = `${markNote(item)}.`
+  return (
+    <section className={`${CARD} px-4 py-3.5`}>
+      <h2 className="text-[14px] font-bold tracking-[-0.01em] text-[#0B1437]">This Question</h2>
+      <div className="mt-2 flex items-baseline gap-1.5">
+        <span className="text-[26px] font-bold tabular-nums text-[#0B1437]">{earned}</span>
+        <span className="text-[15px] font-semibold tabular-nums text-[#66789C]">/ {max}</span>
+      </div>
+      <p className="m-0 mt-1 text-[12.5px] font-medium text-[#66789C]">{note}</p>
+    </section>
+  )
 }
 
 // ─── Page ───────────────────────────────────────────────────────────────────
@@ -416,42 +465,96 @@ export interface StudentSubmissionReviewProps {
   context: StudentReviewContext
   /** An assessment's review opens once nobody can still write it. */
   lockedUntilMs?: number | null
+  /** Marks and test results beside the answers (Show marks too + View grade). */
+  showGrades?: boolean
+  /** "answers" = Review my answers; "marks" = View my marks (Show marks only). */
+  mode?: StudentReviewMode
   onClose?: () => void
 }
 
-export default function StudentSubmissionReview({ exercise, answerEntries, context, lockedUntilMs, onClose }: StudentSubmissionReviewProps) {
+export default function StudentSubmissionReview({
+  exercise, answerEntries, context, lockedUntilMs, showGrades = true, mode = "answers", onClose,
+}: StudentSubmissionReviewProps) {
   const items = useMemo(() => buildReviewItems(exercise, answerEntries), [exercise, answerEntries])
   const [index, setIndex] = useState(0)
+  const [filter, setFilter] = useState("all")
+  const [collapsed, setCollapsed] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [codeTab, setCodeTab] = useState<CodeTabId>("editor")
+  const [filePath, setFilePath] = useState("")
+  const [termLines, setTermLines] = useState<TermLine[]>([])
+  const viewportHeight = useViewportHeight()
+
   useEffect(() => { setIndex(0) }, [exercise?._id])
-  const item = items[Math.min(index, Math.max(0, items.length - 1))]
+  const item: ReviewItem | undefined = items[Math.min(index, Math.max(0, items.length - 1))]
   const info = exercise?.exerciseInformation || {}
   const name = String(info.exerciseName || "Exercise")
   const submittedAt = submittedAtOf(answerEntries)
   const trail = [context.courseName, ...(context.hierarchy || [])].filter(Boolean) as string[]
-  const kindKey = item ? (item.kind === "others" ? (item.question?.othersQuestionType === "notion" ? "notion" : "file-upload") : item.kind) : "code"
   const answeredCount = items.filter((it) => answered(it.answer)).length
+  const showMarks = showGrades && isGradedExercise(exercise)
 
-  // Scroll to the top of the question when moving between questions.
-  useEffect(() => { if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" }) }, [index])
+  // Each question opens on its entry file, with the output saved with it.
+  useEffect(() => {
+    const files = item?.answer?.files || []
+    setFilePath(files.find((f) => f.isEntryPoint)?.path || files[0]?.path || "")
+    setTermLines(runOutputLines(item?.answer ?? null))
+  }, [item])
+
+  const go = (i: number, tab: CodeTabId = "editor") => {
+    setIndex(Math.min(items.length - 1, Math.max(0, i)))
+    setCodeTab(tab)
+  }
+
+  const filterOptions = useMemo(() => {
+    const present = new Set(items.map((it) => difficultyOf(it.question)))
+    return QUESTION_FILTERS.filter((o) => o.value === "all" || present.has(o.value))
+  }, [items])
+  useEffect(() => {
+    if (filter !== "all" && !filterOptions.some((o) => o.value === filter)) setFilter("all")
+  }, [filterOptions, filter])
+
+  const consoleQuestions: ConsoleQuestion[] = useMemo(() => items
+    .map((it, i) => {
+      const mark = questionMark(exercise, it)
+      return {
+        id: String(it.question?._id || i),
+        index: i,
+        number: i + 1,
+        title: listTitleOf(it, i),
+        kind: KIND[it.kind],
+        difficulty: difficultyOf(it.question) as Difficulty,
+        score: mark.earned,
+        maxScore: mark.max,
+        hasSubmission: answered(it.answer),
+      }
+    })
+    .filter((q) => filter === "all" || q.difficulty === filter), [items, exercise, filter])
+
+  const overall = useMemo(() => overallMarks(exercise, items), [exercise, items])
+  const testResult = useMemo(() => (showGrades && item ? testResultOf(exercise, item) : null), [showGrades, exercise, item])
+  const mark = item ? questionMark(exercise, item) : null
+  const editorHeight = expanded ? Math.max(320, viewportHeight - 150) : Math.max(340, viewportHeight - 470)
+  const graderLabel = testResult ? (item?.answer?.evaluationBreakdown?.method === "ai" ? "AI graded" : "Test-case graded") : ""
 
   const header = (
-    <header style={{ background: "#fff", borderBottom: "1px solid " + C.border }}>
-      <div style={{ maxWidth: 1320, margin: "0 auto", padding: "14px 20px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 12, color: C.muted }}>
-          <BookOpen size={13} />
-          {trail.map((t, i) => (
-            <React.Fragment key={i}>
-              {i > 0 && <ChevronRight size={12} />}
-              <span style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={t}>{t}</span>
-            </React.Fragment>
-          ))}
-          {onClose && (
-            <button className="sr-btn" style={{ marginLeft: "auto", height: 32 }} onClick={onClose}>
-              <X size={14} /> Close
-            </button>
-          )}
-        </div>
-        <h1 style={{ fontSize: 20, fontWeight: 700, margin: "8px 0 10px", lineHeight: 1.35 }}>Review: {name}</h1>
+    <header className="flex-none border-b border-[#E5E7EB] bg-white px-4 py-2.5 sm:px-5">
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 12, color: C.muted }}>
+        <BookOpen size={13} />
+        {trail.map((t, i) => (
+          <React.Fragment key={i}>
+            {i > 0 && <ChevronRight size={12} />}
+            <span style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={t}>{t}</span>
+          </React.Fragment>
+        ))}
+        {onClose && (
+          <button data-modal-dismiss className="sr-btn" style={{ marginLeft: "auto", height: 30 }} onClick={onClose}>
+            <X size={14} /> Close
+          </button>
+        )}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
+        <h1 style={{ fontSize: 17, fontWeight: 700, margin: 0, lineHeight: 1.35 }}>{mode === "marks" ? "Marks" : "Review"}: {name}</h1>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           <span className="sr-chip ro"><Lock size={12} /> Read only</span>
           {info.exerciseId && <span className="sr-chip">{info.exerciseId}</span>}
@@ -465,92 +568,211 @@ export default function StudentSubmissionReview({ exercise, answerEntries, conte
     </header>
   )
 
-  if (lockedUntilMs) {
+  if (lockedUntilMs || !item) {
     return (
-      <div className="sr-root">
+      <div className={`sr-root ${inter.className}`} style={{ minHeight: "100vh", background: C.page }}>
         <style>{CSS}</style>
         {header}
         <main style={{ maxWidth: 640, margin: "48px auto", padding: "0 20px" }}>
-          <div className="sr-card" style={{ padding: 28, textAlign: "center" }}>
-            <Lock size={28} color={C.orange} />
-            <h2 style={{ fontSize: 17, fontWeight: 700, margin: "12px 0 6px" }}>Review opens after the test closes</h2>
-            <p style={{ fontSize: 14, color: C.sub, margin: 0, lineHeight: 1.6 }}>
-              Classmates may still be writing this test. Your answers open here on <b>{dateTime(new Date(lockedUntilMs).toISOString())}</b>.
-            </p>
-          </div>
+          {lockedUntilMs ? (
+            <div className="sr-card" style={{ padding: 28, textAlign: "center" }}>
+              <Lock size={28} color={C.orange} />
+              <h2 style={{ fontSize: 17, fontWeight: 700, margin: "12px 0 6px" }}>Review opens after the test closes</h2>
+              <p style={{ fontSize: 14, color: C.sub, margin: 0, lineHeight: 1.6 }}>
+                Classmates may still be writing this test. Your answers open here on <b>{dateTime(new Date(lockedUntilMs).toISOString())}</b>.
+              </p>
+            </div>
+          ) : (
+            <div className="sr-empty">This exercise has no questions to show.</div>
+          )}
+        </main>
+      </div>
+    )
+  }
+
+  // ── View my marks: each question's mark, the overall mark under them ────
+  if (mode === "marks") {
+    const pct = overall.total > 0 ? Math.round((overall.earned / overall.total) * 100) : 0
+    return (
+      <div className={`sr-root ${inter.className}`} style={{ minHeight: "100vh", background: C.page }}>
+        <style>{CSS}</style>
+        {header}
+        <main className="mx-auto max-w-[820px] px-4 py-5 sm:px-5">
+          {!isGradedExercise(exercise) ? (
+            <div className="sr-empty">This exercise records no marks.</div>
+          ) : (
+            <section className={`${CARD} overflow-hidden`}>
+              <div className="flex items-center justify-between border-b border-[#E7EEF8] px-4 py-3">
+                <h2 className="text-[14px] font-bold tracking-[-0.01em] text-[#0B1437]">Marks by question</h2>
+                <span className="text-[12px] font-medium text-[#8090AF]">{items.length} {items.length === 1 ? "question" : "questions"}</span>
+              </div>
+              <table className="w-full border-collapse text-left">
+                <thead className="bg-[#F8FAFE]">
+                  <tr className="text-[11.5px] font-semibold uppercase tracking-wide text-[#66789C]">
+                    <th className="w-[56px] px-4 py-2.5">#</th>
+                    <th className="px-2 py-2.5">Question</th>
+                    <th className="w-[130px] px-4 py-2.5 text-right">Marks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((it, i) => {
+                    const m = questionMark(exercise, it)
+                    return (
+                      <tr key={String(it.question?._id || i)} className="border-t border-[#EDF2F9] text-[13.5px] text-[#39496B]">
+                        <td className="px-4 py-3 font-bold tabular-nums text-[#8090AF]">{i + 1}</td>
+                        <td className="px-2 py-3 font-semibold text-[#0B1437]">
+                          <span className="line-clamp-2">{listTitleOf(it, i)}</span>
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold tabular-nums text-[#0B1437]">
+                          {m.earned} <span className="font-semibold text-[#8090AF]">/ {m.max}</span>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-[#DDE5F1] bg-[#F8FAFE]">
+                    <td className="px-4 py-3.5" />
+                    <td className="px-2 py-3.5 text-[14px] font-bold text-[#0B1437]">Overall marks</td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="tabular-nums">
+                        <span className="text-[17px] font-bold text-[#0B1437]">{overall.earned}</span>
+                        <span className="text-[13.5px] font-semibold text-[#8090AF]"> / {overall.total}</span>
+                      </div>
+                      <div className="text-[12px] font-semibold tabular-nums text-[#12A15C]">{pct}%</div>
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </section>
+          )}
         </main>
       </div>
     )
   }
 
   return (
-    <div className="sr-root">
-      <style>{CSS + `.sr-pre { background: #F5F6FA; border: 1px solid ${C.border}; border-radius: 8px; padding: 10px 12px; font-size: 12.5px; font-family: 'JetBrains Mono',Consolas,monospace; white-space: pre-wrap; margin: 0; }`}</style>
+    <div className={`sr-root flex min-h-[100dvh] flex-col bg-white lg:h-screen lg:min-h-0 lg:overflow-hidden ${inter.className}`}>
+      <style>{CSS}</style>
       {header}
-      {!items.length ? (
-        <main style={{ maxWidth: 640, margin: "48px auto", padding: "0 20px" }}>
-          <div className="sr-empty">This exercise has no questions to show.</div>
-        </main>
-      ) : (
-        <main style={{ maxWidth: 1320, margin: "0 auto", padding: "18px 20px 40px", display: "flex", gap: 18, alignItems: "flex-start" }}>
-          {/* Question list (wide screens) */}
-          <aside className="sr-card hidden lg:block" style={{ width: 300, flexShrink: 0, position: "sticky", top: 16, maxHeight: "calc(100vh - 32px)", overflowY: "auto" }}>
-            <div style={{ padding: "12px 14px", borderBottom: "1px solid " + C.border }} className="sr-label">Questions ({items.length})</div>
-            {items.map((it, i) => (
-              <button key={String(it.question?._id || i)} className={`sr-qbtn${i === index ? " on" : ""}`} onClick={() => setIndex(i)}>
-                <span className="sr-num">{i + 1}</span>
-                <span style={{ minWidth: 0, flex: 1 }}>
-                  <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 13, fontWeight: 600, lineHeight: 1.45 }}>
-                    {listTitleOf(it, i)}
-                  </span>
-                  <span style={{ fontSize: 11.5, color: answered(it.answer) ? C.sub : C.muted }}>
-                    {answered(it.answer) ? "Answered" : "No answer"}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </aside>
 
-          <section style={{ flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
-            {/* Question strip (narrow screens) */}
-            <div className="lg:hidden">
-              <div className="sr-strip">
-                {items.map((it, i) => (
-                  <button key={i} className={i === index ? "on" : undefined} onClick={() => setIndex(i)} aria-label={`Question ${i + 1}`}>
-                    {i + 1}{!answered(it.answer) && <span className="dot" />}
-                  </button>
-                ))}
-              </div>
-            </div>
+      <div className="flex min-h-0 flex-1 flex-col bg-white lg:flex-row lg:overflow-hidden">
+        <AssessmentQuestionSidebar
+          questions={consoleQuestions}
+          selectedId={String(item.question?._id || index)}
+          filter={filter}
+          filterOptions={filterOptions}
+          onFilterChange={setFilter}
+          onSelect={(q) => go(q.index)}
+          // The eye opens the question on its statement.
+          onPreview={(q) => go(q.index, items[q.index]?.kind === "code" ? "problem" : "editor")}
+          showScore={showMarks}
+          collapsed={collapsed}
+          onToggleCollapsed={() => setCollapsed((v) => !v)}
+        />
 
-            <div className="sr-card" style={{ padding: "18px 20px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-                <span className="sr-label">Question {index + 1} of {items.length}</span>
-                {item.question?.__sectionName && <span className="sr-chip">{item.question.__sectionName}</span>}
-                <span className="sr-chip" style={{ marginLeft: "auto" }}>{KIND_CHIP[kindKey]?.icon}{KIND_CHIP[kindKey]?.label}</span>
-              </div>
-              <QuestionBody item={item} />
-            </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-3 px-3 py-3.5 sm:px-4 lg:flex-row lg:overflow-hidden">
+          {/* ── CENTRE: the question and the answer ─────────────────────── */}
+          <div
+            className={
+              expanded
+                ? "fixed inset-0 z-[60] flex min-h-0 flex-col gap-3 overflow-y-auto bg-white p-3 custom-scrollbar"
+                : "flex min-h-0 min-w-0 flex-col gap-3 pr-0.5 custom-scrollbar lg:flex-1 lg:overflow-y-auto"
+            }
+          >
+            <QuestionHeader
+              number={index + 1}
+              title={listTitleOf(item, index)}
+              difficulty={difficultyOf(item.question)}
+              onPrev={() => go(index - 1)}
+              onNext={() => go(index + 1)}
+              canPrev={index > 0}
+              canNext={index < items.length - 1}
+              expanded={expanded}
+              onToggleExpand={() => setExpanded((v) => !v)}
+            />
 
-            <div className="sr-card" style={{ padding: "16px 20px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-                <span className="sr-label" style={{ color: C.text }}>Your answer</span>
-                {item.answer?.submittedAt && answered(item.answer) && <span className="sr-muted" style={{ fontSize: 12 }}>· saved {dateTime(item.answer.submittedAt)}</span>}
-              </div>
-              <AnswerBody item={item} />
-            </div>
+            {item.kind === "code" ? (
+              <>
+                <CodeWorkspace
+                  tabs={STUDENT_TABS}
+                  activeTab={codeTab}
+                  onTabChange={setCodeTab}
+                  files={item.answer?.files || []}
+                  selectedPath={filePath}
+                  onSelectFile={setFilePath}
+                  onFileContentChange={noop}
+                  // reviewData already gives every file its editor language.
+                  toMonacoLanguage={(language) => language}
+                  projectName="Your files"
+                  language={item.answer?.files?.[0]?.language || ""}
+                  languages={[]}
+                  onLanguageChange={noop}
+                  readOnly
+                  running={false}
+                  descriptionHtml={problemHtmlOf(item.question)}
+                  constraints={constraintsOf(item.question)}
+                  hints={[]}
+                  testCases={testCasesOf(item.question)}
+                  solution=""
+                  showTestResult={!!testResult}
+                  testResult={testResult}
+                  showScore={showMarks}
+                  editorHeight={editorHeight}
+                  expanded={expanded}
+                  onToggleExpand={() => setExpanded((v) => !v)}
+                  noCode={NO_CODE}
+                />
 
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-              <button className="sr-btn" disabled={index === 0} onClick={() => setIndex((i) => Math.max(0, i - 1))}>
-                <ArrowLeft size={15} /> Previous
-              </button>
-              <button className="sr-btn primary" disabled={index >= items.length - 1} onClick={() => setIndex((i) => Math.min(items.length - 1, i + 1))}>
-                Next <ArrowRight size={15} />
-              </button>
+                {/* Console: what the program printed, saved with the answer. Nothing runs here. */}
+                <div className="flex-none border-t border-[#E7EEF8] bg-white">
+                  {graderLabel && (
+                    <div className="flex items-center px-3 py-1.5">
+                      <span className="rounded-[5px] bg-[#EEF2F8] px-2 py-[2px] text-[10px] font-semibold uppercase tracking-wide text-[#66789C]">
+                        {graderLabel}
+                      </span>
+                    </div>
+                  )}
+                  <div style={{ height: 240 }}>
+                    <BottomPanel
+                      activeTab="terminal"
+                      onTabChange={noop}
+                      mode="terminal"
+                      // The live console's look: output only, no input bar or
+                      // stdin box while nothing runs (and nothing runs here).
+                      liveTerminal
+                      isSubmitting={false}
+                      testResult={null}
+                      termLines={termLines}
+                      running={false}
+                      stdin=""
+                      lastRuntime={null}
+                      setStdin={noop}
+                      onClearTerm={() => setTermLines([])}
+                      interactive
+                      awaitingInput={false}
+                      inputPrompt=""
+                      onSubmitInput={noop}
+                      selectedCaseIndex={0}
+                      onSelectCase={noop}
+                    />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <AnswerCard item={item} />
+            )}
+          </div>
+
+          {/* ── RIGHT: marks, read-only ─────────────────────────────────── */}
+          {showMarks && !expanded && (
+            <div className="flex w-full min-h-0 flex-none flex-col gap-3 pr-0.5 custom-scrollbar lg:w-[300px] lg:overflow-y-auto">
+              <OverallMarksCard earned={overall.earned} total={overall.total} attempted={overall.attempted} />
+              {mark && <QuestionMarkCard item={item} earned={mark.earned} max={mark.max} />}
             </div>
-          </section>
-        </main>
-      )}
+          )}
+        </div>
+      </div>
     </div>
   )
 }

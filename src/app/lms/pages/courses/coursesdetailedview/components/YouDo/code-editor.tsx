@@ -2,7 +2,7 @@
 import { skillList } from '@/lib/skillLabels';
 import { exerciseLanguages } from '@/lib/codeLanguages';
 import { getToken } from "@/lib/session";
-import { useAttemptSession } from "./useAttemptSession";
+import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
 import { hostOf } from "@/lib/frameEmbed";
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react"
@@ -54,8 +54,10 @@ import { useAssessmentSecurity, normalizeSecurityConfig, ASSESSMENT_LOCK_DISABLE
 import { useScreenRecording } from './useScreenRecording'
 import { useFaceProctor } from './useFaceProctor'
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
+import { isConnectionLost } from "./connectionPause";
 import { API_ORIGIN } from '@/lib/apiBase'
 import { uploadRecordingToVps } from '@/lib/uploadRecording'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Piston API configuration
 // Self-hosted Piston (Docker, port 2000) via NEXT_PUBLIC_PISTON_URL; falls back to the public API.
@@ -767,7 +769,7 @@ const InteractiveTerminal = ({
                     >
                         <Maximize2 className="w-3.5 h-3.5" />
                     </button>
-                    <button
+                    <button data-modal-close
                         onClick={onClose}
                         className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${theme === 'dark' ? 'text-slate-500 hover:text-red-400 hover:bg-slate-800' : 'text-gray-500 hover:text-red-600 hover:bg-gray-200'}`}
                         title="Close"
@@ -1162,6 +1164,8 @@ export default function CodeEditor({
         // This editor runs its own exercise-level countdown, so the hook only
         // fires the warning — the effect on exerciseTimeLeft owns the submit.
         externalSecondsLeft: exerciseTimeLeft,
+        // A reload carries on from the switches this attempt already used.
+        initialTabSwitches: attemptSession.tabSwitchesAtOpen,
         onTabSwitchViolation: (count, max) => {
             // Warn on every switch, not just the last one: terminating without
             // warning gave the student no chance to correct course.
@@ -1370,7 +1374,7 @@ export default function CodeEditor({
         return (
             <div
                 className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm"
-                onClick={onClose}
+                onClick={blinkOutside}
             >
                 <div
                     className={`relative flex flex-col rounded-xl shadow-2xl border overflow-hidden ${theme === 'dark' ? 'bg-gray-900 border-gray-700' : 'bg-white border-gray-200'}`}
@@ -1393,7 +1397,7 @@ export default function CodeEditor({
                                 <Maximize2 className="w-3 h-3" />
                                 Full
                             </button>
-                            <button
+                            <button data-modal-close
                                 onClick={onClose}
                                 className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${theme === 'dark' ? 'hover:bg-red-900/50 text-gray-400 hover:text-red-400' : 'hover:bg-red-100 text-gray-500 hover:text-red-600'}`}
                             >
@@ -1755,8 +1759,7 @@ export default function CodeEditor({
         //   2. Pop up ExitConfirmationModal (REMOVED — auto-prompting on a
         //      passive event was a UX trap; the toolbar "Exit" button still
         //      uses the modal for the explicit-intent case).
-        //   3. Auto re-enter fullscreen (moved into the dedicated effect
-        //      below, which is correctly gated on securitySettings.fullScreenMode).
+        //   3. Auto re-enter fullscreen (moved to useAssessmentSecurity).
         // ESC suppression now also respects the security setting — if the
         // teacher didn't require fullscreen, ESC must work normally.
         const handleFullscreenChange = () => {
@@ -1850,36 +1853,9 @@ export default function CodeEditor({
         });
     }, [exercise, category, isAssessmentMode, hasStarted]);
     // --- Security Effects ---
-    // Fullscreen enforcement: only run when the teacher actually required it.
-    // Previously this effect attached its listener unconditionally and warned
-    // the student "Fullscreen Required" + auto re-entered fullscreen even when
-    // the assessment's security settings had `fullScreenMode: false`. Gate the
-    // whole thing on the setting so disabled = no listener, no toast, no
-    // re-entry.
-    useEffect(() => {
-        if (!securitySettings.fullScreenMode) return;
-
-        const handleFullscreenChange = () => {
-            const isFullscreen = !!document.fullscreenElement;
-            setIsFullscreen(isFullscreen);
-            setIsInFullscreenMode(isFullscreen);
-
-            if (isAssessmentMode && hasStarted && !isFullscreen) {
-                showToast({
-                    type: 'warning',
-                    title: 'Fullscreen Required',
-                    message: 'Please return to fullscreen mode',
-                    duration: 3000
-                });
-                setTimeout(() => {
-                    document.documentElement.requestFullscreen().catch(() => { });
-                }, 1000);
-            }
-        }
-
-        document.addEventListener('fullscreenchange', handleFullscreenChange)
-        return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
-    }, [isAssessmentMode, hasStarted, securitySettings.fullScreenMode])
+    // Fullscreen: useAssessmentSecurity keeps a test that requires it in it
+    // (testFullscreen.ts). A second re-entry here would pull the test back
+    // into fullscreen over the Wi-Fi list while it is offline.
 
     // --- Tab Switch Detection ---
     // Removed: this useEffect ran a SECOND visibilitychange listener that
@@ -1905,6 +1881,8 @@ export default function CodeEditor({
             setTimeLeft(duration * 60); // Convert minutes to seconds
 
             const timer = setInterval(() => {
+                // Stands still while the connection is lost (connectionPause.ts).
+                if (isConnectionLost()) return;
                 setTimeLeft(prev => {
                     if (prev === null || prev <= 0) {
                         clearInterval(timer);
@@ -1932,6 +1910,7 @@ export default function CodeEditor({
         const totalSeconds = totalDuration * 60;
         setExerciseTimeLeft(totalSeconds);
         const timer = setInterval(() => {
+            if (isConnectionLost()) return; // stands still while offline (connectionPause.ts)
             setExerciseTimeLeft(prev => {
                 if (prev === null || prev <= 0) {
                     clearInterval(timer);
@@ -2606,6 +2585,19 @@ export default function CodeEditor({
             console.error('Failed to lock exercise:', error);
         }
     }, [courseId, exercise, subcategory, securitySettings.screenRecordingEnabled, studentId]);
+
+    // The server ended the attempt (a security limit this page's own count
+    // missed, or its time-up sweep): end it here too. The page's own submit
+    // leaves it `submitted`, so that never comes here.
+    const serverEnded = attemptSession.attempt?.status === 'terminated';
+    const serverEndText = serverEndMessage(attemptSession.attempt);
+    useEffect(() => {
+        if (!serverEnded || embedded || !isAssessmentMode || !hasStarted || isTerminated) return;
+        // The page's own time-up hand-in is under way: it ends the test (and
+        // scores it), so a second, locking ending must not race it.
+        if (timeUpHandledRef.current) return;
+        void handleTermination(serverEndText, 'terminated');
+    }, [serverEnded, serverEndText, embedded, isAssessmentMode, hasStarted, isTerminated, handleTermination]);
 
     // Add this helper function to properly stop all recordings
     const stopAllRecordingsAndStreams = async () => {
@@ -4272,7 +4264,7 @@ else:
     const submitConfirmDialog = showSubmitConfirm ? (
         <div
             style={{ position: 'fixed', inset: 0, zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(2px)' }}
-            onClick={(e: any) => { if (e.target === e.currentTarget) setShowSubmitConfirm(false); }}
+            onClick={blinkOutside}
         >
             <div style={{ background: '#fff', borderRadius: 12, padding: '24px 28px', maxWidth: 440, width: '90%', boxShadow: '0 20px 50px rgba(0,0,0,0.15)', fontFamily: FONT }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
@@ -5665,14 +5657,14 @@ else:
             {false && showDetailsModal && exercise && (
                 <div
                     style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-                    onClick={e => { if (e.target === e.currentTarget) setShowDetailsModal(false); }}>
+                    onClick={blinkOutside}>
                     <div style={{ background: '#fff', borderRadius: 14, boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxHeight: '80vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1.5px solid #e4e4ed', fontFamily: FONT }}>
                         <div style={{ padding: '13px 16px', borderBottom: '1.5px solid #e4e4ed', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f7f7fb', flexShrink: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                                 <FileText size={14} style={{ color: '#3a3a52' }} />
                                 <span style={{ fontFamily: FONT, fontSize: 13, fontWeight: 700, color: '#1a1a2e' }}>Exercise Details</span>
                             </div>
-                            <button type="button" onClick={() => setShowDetailsModal(false)}
+                            <button data-modal-close type="button" onClick={() => setShowDetailsModal(false)}
                                 style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#9a9ab0', display: 'flex', padding: 4, borderRadius: 6 }}>
                                 <X size={15} />
                             </button>
@@ -5749,7 +5741,7 @@ else:
                             )}
                         </div>
                         <div style={{ padding: '10px 16px', borderTop: '1.5px solid #e4e4ed', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                            <button type="button" onClick={() => setShowDetailsModal(false)}
+                            <button data-modal-dismiss type="button" onClick={() => setShowDetailsModal(false)}
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 10, fontFamily: FONT, fontSize: 12, fontWeight: 600, border: '1.5px solid #e4e4ed', background: '#f7f7fb', color: '#3a3a52', cursor: 'pointer' }}>
                                 Close
                             </button>
@@ -5774,14 +5766,14 @@ else:
                 return (
                     <div
                         style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-                        onClick={e => { if (e.target === e.currentTarget) setShowOverviewModal(false); }}>
+                        onClick={blinkOutside}>
                         <div style={{ background: '#fff', borderRadius: 14, boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxHeight: '86vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1.5px solid #e4e4ed', fontFamily: FONT }}>
                             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid #e4e4ed', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#fff7ed', flexShrink: 0 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                                     <BarChart3 size={14} style={{ color: '#f97316' }} />
                                     <span style={{ fontFamily: FONT, fontSize: 13, fontWeight: 700, color: '#1a1a2e' }}>Question and Marks details</span>
                                 </div>
-                                <button type="button" onClick={() => setShowOverviewModal(false)}
+                                <button data-modal-close type="button" onClick={() => setShowOverviewModal(false)}
                                     style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#9a9ab0', display: 'flex', padding: 4, borderRadius: 6 }}>
                                     <X size={15} />
                                 </button>
@@ -5877,7 +5869,7 @@ else:
                                 )}
                             </div>
                             <div style={{ padding: '10px 16px', borderTop: '1.5px solid #e4e4ed', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                                <button type="button" onClick={() => setShowOverviewModal(false)}
+                                <button data-modal-dismiss type="button" onClick={() => setShowOverviewModal(false)}
                                     style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 10, fontFamily: FONT, fontSize: 12, fontWeight: 600, border: '1.5px solid #e4e4ed', background: '#f7f7fb', color: '#3a3a52', cursor: 'pointer' }}>
                                     Close
                                 </button>

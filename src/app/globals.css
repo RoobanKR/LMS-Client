@@ -493,46 +493,13 @@
   animation: slide-in 0.5s ease-out forwards;
 }
 
-/* ── Blocked-dismiss blink ──────────────────────────────────────────────────
-   Played on a dialog when a click lands on the overlay of a modal that refuses
-   outside dismissal, so the click reads as refused rather than as a dead UI.
-
-   Only `outline-color` animates, and that is deliberate: the shared kit Modal
-   centres itself with framer-motion transforms (x/y: -50%) and paints its own
-   shadow-xl, so a keyframe touching `transform` would fight framer for the
-   same inline style and throw the dialog off-centre mid-blink, and one
-   touching `box-shadow` would drop the shadow for the duration. An outline is
-   painted outside the border box, takes no part in layout, and neither
-   component styles it — so it is the one property here that is free. */
-@keyframes modal-blink {
-  0%, 100% { outline-color: transparent; }
-  20%, 60% { outline-color: var(--brand); }
-  40%, 80% { outline-color: transparent; }
-}
-
-.modal-blink {
-  outline: 3px solid transparent;
-  outline-offset: 3px;
-  animation: modal-blink 0.5s ease-in-out;
-}
-
-/* Reduced motion still needs the refusal to register — trade the double flash
-   for a single slow fade so it reads without strobing. */
-@media (prefers-reduced-motion: reduce) {
-  @keyframes modal-blink {
-    0%, 100% { outline-color: transparent; }
-    50% { outline-color: var(--brand); }
-  }
-  .modal-blink { animation-duration: 0.6s; }
-}
-
 /* ── Selected overview card ───────────────────────────────────────────────────
    The live filter tile on Client Management and Service Mapping: a steady
    outline, so "this card is the filter" reads at a glance next to three cards
    that are otherwise its twins. No animation — the outline is the state, and a
    looping one drew the eye away from the table it was filtering.
 
-   An OUTLINE for the same reason modal-blink uses one: these cards paint their
+   An OUTLINE for the same reason a blocked modal's blink uses one: these cards paint their
    own gradient background and shadow, and an outline sits outside the border
    box, takes no part in layout, and nothing else styles it. A ring/box-shadow
    would fight the card's own shadow; a border would move the content.
@@ -894,4 +861,41 @@
 }
 [data-radix-popper-content-wrapper] > [data-zoom-aligned] {
   zoom: var(--ui-scale);
+}
+
+/* The X that closes a modal: one red button everywhere. Mark the button with
+   data-modal-close; components/ModalCloseGuard.tsx reads the same mark. The
+   !important lets it win over the inline styles of the older modals. */
+[data-modal-close] {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.75rem !important;
+  height: 1.75rem !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0.5rem !important;
+  background: #ef4444 !important;
+  color: #fff !important;
+  opacity: 1 !important;
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 150ms;
+}
+[data-modal-close]:hover {
+  background: #dc2626 !important;
+}
+[data-modal-close]:disabled {
+  opacity: 0.5 !important;
+  cursor: not-allowed;
+}
+[data-modal-close] svg {
+  width: 1rem !important;
+  height: 1rem !important;
+  color: #fff !important;
+  stroke-width: 3;
 }

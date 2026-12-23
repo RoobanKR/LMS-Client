@@ -307,7 +307,7 @@ export default function ClientsPage() {
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDetails(null)}>Close</Button>
+            <Button data-modal-dismiss variant="outline" onClick={() => setDetails(null)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -355,7 +355,7 @@ export default function ClientsPage() {
               <Input id="address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button data-modal-dismiss type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={createMutation.isPending}>
                 {createMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
                 Create Client

@@ -1,8 +1,9 @@
 "use client";
 
 import React from "react";
-import { Layers, Info, Users, AlertTriangle, ChevronDown, Check } from "lucide-react";
+import { Layers, Info, Users, AlertTriangle, ChevronDown, Check, X } from "lucide-react";
 import type { ResourceBatchContext } from "@/app/lms/pages/courses/api/resourceBatch";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens (matched to BreadcrumbBar.tsx) ──────────────────────────────
 const T = {
@@ -590,7 +591,7 @@ export const BatchScopeBar: React.FC<ResourceBatchStripProps & { courseId: strin
         <div
           className="fixed inset-0 z-[10000] flex items-center justify-center p-4"
           style={{ background: "rgba(15,23,42,0.45)" }}
-          onClick={() => { markConfirmed(); setPopupOpen(false); }}
+          onClick={blinkOutside}
         >
           <div
             role="dialog"
@@ -617,6 +618,15 @@ export const BatchScopeBar: React.FC<ResourceBatchStripProps & { courseId: strin
               <div style={{ fontSize: 14.5, fontWeight: 700, color: T.textMain }}>
                 {(activeTab && LABELS[activeTab]) || "This section"} keeps separate resources per batch
               </div>
+              <button data-modal-close
+                type="button"
+                aria-label="Close"
+                onClick={() => { markConfirmed(); setPopupOpen(false); }}
+                className="ml-auto self-start flex-shrink-0 rounded-md p-1 hover:bg-gray-100"
+                style={{ color: T.textMuted }}
+              >
+                <X size={16} />
+              </button>
             </div>
             <p style={{ fontSize: 12, color: T.textSub, margin: "6px 0 14px", lineHeight: 1.5 }}>
               Choose which batch to work in — uploads here go to the selected batch only.

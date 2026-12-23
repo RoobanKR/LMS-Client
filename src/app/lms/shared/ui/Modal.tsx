@@ -32,13 +32,9 @@ export interface ModalProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   hideClose?: boolean;
-  /** Visual style of the close (X) button in the header corner.
-   *  - 'default' (default): transparent icon button, subtle hover.
-   *  - 'danger': red circle with a white X, matches the destructive
-   *    surfaces used elsewhere in the console. Kept as a variant on the
-   *    kit's own button so the position stays exactly in the top-right
-   *    header corner regardless of who is calling. */
-  closeTone?: "default" | "danger";
+  /** Ask before the X closes a dialog the user has worked in. Pass false when
+   *  the caller already asks about its own unsaved changes. */
+  confirmClose?: boolean;
   /** Shrink the header and footer padding so the body gets more room.
    *  Useful for tall multi-section modals (Client Management's Add
    *  Client accordion) where the chrome would otherwise push the second
@@ -51,11 +47,10 @@ export interface ModalProps {
    *  reader's mental anchor. Defaults to false — most modals size to
    *  content. */
   stableHeight?: boolean;
-  /** When false, a click on the overlay stops closing the modal and blinks the
-   *  dialog instead — for forms where a stray click outside throws away typing.
-   *  Escape and the close button are deliberately left working: removing every
-   *  dismissal path strands keyboard users. Defaults to true, so callers that
-   *  don't opt in keep click-outside-to-close. */
+  /** By default a click on the overlay does not close the modal, it blinks the
+   *  dialog: a stray click outside must not throw away typing. Escape and the
+   *  close button are deliberately left working: removing every dismissal path
+   *  strands keyboard users. Pass true for click-outside-to-close. */
   dismissOnOutsideClick?: boolean;
 }
 
@@ -68,10 +63,10 @@ export function Modal({
   children,
   footer,
   hideClose = false,
-  closeTone = "default",
+  confirmClose = true,
   compact = false,
   stableHeight = false,
-  dismissOnOutsideClick = true,
+  dismissOnOutsideClick = false,
 }: ModalProps) {
   const reduceMotion = useReducedMotion();
   const { ref: contentRef, blink } = useModalBlink<HTMLDivElement>();
@@ -177,23 +172,14 @@ export function Modal({
                     </div>
                     {!hideClose ? (
                       <Dialog.Close asChild>
-                        {closeTone === "danger" ? (
-                          <button
-                            type="button"
-                            aria-label="Close"
-                            className="shrink-0 inline-flex size-7 items-center justify-center rounded-full bg-danger-500 text-white shadow-xs transition-colors hover:bg-danger-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40"
-                          >
-                            <X className="size-3.5" strokeWidth={3} />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            aria-label="Close"
-                            className="-mr-1 -mt-0.5 shrink-0 rounded-control p-1.5 text-subtle transition-colors hover:bg-ink-50 hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/15"
-                          >
-                            <X className="size-4.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          aria-label="Close"
+                          data-modal-close={confirmClose ? "" : "own"}
+                          className="shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40"
+                        >
+                          <X className="size-4" />
+                        </button>
                       </Dialog.Close>
                     ) : null}
                   </div>

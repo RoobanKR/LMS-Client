@@ -83,6 +83,7 @@ import { AiReviewPrompt, requestAiCodeReview, type AiReviewState } from "./multi
 import TraceVisualizer from "./multi-file/TraceVisualizer"
 import { useAssignmentPresence } from "./useAssignmentPresence"
 import { previewEvaluation } from "./multi-file/previewEvaluation"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 // Backend base URL.
 //   • In local dev → https://lmsserver-yeve.onrender.com (matches server/server.js PORT 5533).
@@ -149,6 +150,8 @@ export interface MultiFileExamHooks {
   /** Live Dashboard hooks. */
   onQuestionChange?: (fromQuestionId: string | null, toQuestionId: string | null) => void
   onAnswerSaved?: (questionId: string) => void
+  /** Run code / Run tests clicked (the Live Dashboard's Activity log). */
+  onRun?: (what: "code" | "tests", questionId: string | null) => void
   /** A reopened attempt: the question the student was on when it closed —
    *  the editor opens there instead of at question 1. */
   initialQuestionId?: string | null
@@ -1124,7 +1127,11 @@ export default function MultiFileCodeEditor({
   const submittedSig = currentQuestion?._id ? submittedSigs[String(currentQuestion._id)] : undefined
   // The code on screen is exactly what was last submitted — resubmitting it
   // would only store and grade the same answer again.
-  const unchangedSinceSubmit = submittedSig !== undefined && submittedSig === currentCodeSig
+  // Only for a question the Finish summary also counts as submitted: Run tests
+  // posts to the same endpoint, so a stored copy of this code alone is not a
+  // Submit (it showed "Submitted ✓" while Finish listed the question as
+  // "Started, not submitted", and Submit refused the unchanged code).
+  const unchangedSinceSubmit = solvedQuestions.has(currentQuestionIndex) && submittedSig !== undefined && submittedSig === currentCodeSig
   const codeIsEmpty = useMemo(() => isEmptyCode(files, authoredStarterOf(currentQuestion)), [files, currentQuestion])
   const submitBlocked = isSubmittingQuestion || isSubmitting || isRunningTestCases || !ready || codeIsEmpty || unchangedSinceSubmit
 
@@ -2327,10 +2334,15 @@ export default function MultiFileCodeEditor({
           : 'Submission recorded. The trainer will grade this answer manually.',
       }
     }
-    // Course Setup › Student view: a course that hides marks shows only that
-    // the answer is in (Run tests: the sample cases, no marks). What is stored
-    // is the same either way. A trainer's preview keeps its full result.
-    if (!preview) nextResult = resultForStudent(nextResult, { courseId, dryRun })
+    // Course Setup › Student view: a course that hides marks shows the test
+    // cases without marks, after Submit the same as after Run tests. What is
+    // stored is the same either way. A trainer's preview keeps its full result.
+    if (!preview) nextResult = resultForStudent(nextResult, { courseId, dryRun, keepCases: true })
+    // Submit (not Run tests) that stored the answer: "Submitted successfully"
+    // under the results. A plain "Your answer is submitted." already says so.
+    if (!dryRun && (res == null || !!res?.data?.success) && nextResult.status !== "submitted" && nextResult.status !== "submission-failed") {
+      nextResult = { ...nextResult, handedIn: true }
+    }
     showResult(nextResult)
     setSelectedCaseIndex(0)
 
@@ -2863,7 +2875,7 @@ export default function MultiFileCodeEditor({
               {/* Run keeps the existing interactive terminal behavior. */}
               {exercise && liveInteraction && !interactiveActive && (
                 <button
-                  onClick={() => void runLive()}
+                  onClick={() => { exam?.onRun?.("code", currentQuestion?._id ? String(currentQuestion._id) : null); void runLive() }}
                   disabled={!ready || vizRunning}
                   title="Run your code in the Console: type input while it runs"
                   aria-label="Run code"
@@ -2895,7 +2907,7 @@ export default function MultiFileCodeEditor({
               {/* Automated checks do not submit or mark the question solved. */}
               {exercise && !isManualEval && (
                 <button
-                  onClick={runTestCases}
+                  onClick={() => { exam?.onRun?.("tests", currentQuestion?._id ? String(currentQuestion._id) : null); void runTestCases() }}
                   disabled={!ready || isRunningTestCases || isSubmittingQuestion || isSubmitting}
                   title="Run your code against the testcases (does not submit)"
                   aria-label="Run tests"
@@ -2957,11 +2969,11 @@ export default function MultiFileCodeEditor({
           role="dialog"
           aria-modal="true"
           aria-label="Question image"
-          onClick={() => setZoomImg(null)}
+          onClick={blinkOutside}
           style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "rgba(15,23,42,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, cursor: "zoom-out" }}
         >
           <img src={zoomImg} alt="Question image" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", background: "#fff", borderRadius: 8, boxShadow: "0 10px 40px rgba(0,0,0,0.4)" }} />
-          <button
+          <button data-modal-close
             type="button"
             aria-label="Close image"
             onClick={() => setZoomImg(null)}
@@ -3518,7 +3530,7 @@ export default function MultiFileCodeEditor({
         }
         return (
           <div
-            onClick={(e) => { if (!isSubmitting && e.target === e.currentTarget) setShowSubmitConfirm(false) }}
+            onClick={blinkOutside}
             style={{
               position: "fixed", inset: 0, zIndex: 99999,
               background: "rgba(15,23,42,0.55)", backdropFilter: "blur(3px)",
@@ -3549,7 +3561,7 @@ export default function MultiFileCodeEditor({
                 <h2 id="finish-modal-title" style={{ fontSize: 17, fontWeight: 700, color: "#101828", margin: 0, flex: 1 }}>
                   {isSubmitting ? "Finishing…" : `Finish ${finishNoun}?`}
                 </h2>
-                <button
+                <button data-modal-close
                   type="button"
                   onClick={() => setShowSubmitConfirm(false)}
                   disabled={isSubmitting}
@@ -3719,7 +3731,7 @@ export default function MultiFileCodeEditor({
           the browser, the other languages on the compiler service. */}
       {showVisualizer && (
         <div
-          onClick={(e) => { if (e.target === e.currentTarget) closeVisualizer() }}
+          onClick={blinkOutside}
           style={{ position: "fixed", inset: 0, zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, background: "rgba(15,23,42,0.55)", backdropFilter: "blur(3px)" }}
         >
           <div style={{ width: "min(1280px, 97vw)", height: "min(860px, 94dvh)", background: "#fff", borderRadius: 12, overflow: "hidden", boxShadow: "0 24px 60px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column" }}>

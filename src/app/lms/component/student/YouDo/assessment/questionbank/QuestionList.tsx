@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { Question, MCQOption, MatchingPair, OrderingItem } from '@/apiServices/type/question';
 import { motion, AnimatePresence } from 'framer-motion';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 interface QuestionListProps {
   questions: Question[];
@@ -223,7 +224,7 @@ const QuestionList: React.FC<QuestionListProps> = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       className="fixed inset-0 bg-black/80 dark:bg-black/90 z-50 flex items-center justify-center p-4"
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <motion.div
         initial={{ scale: 0.9 }}
@@ -231,7 +232,7 @@ const QuestionList: React.FC<QuestionListProps> = ({
         exit={{ scale: 0.9 }}
         className="relative max-w-4xl max-h-[90vh]"
       >
-        <button
+        <button data-modal-close
           onClick={onClose}
           className="absolute -top-10 right-0 text-white hover:text-gray-300 p-2"
         >

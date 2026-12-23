@@ -506,6 +506,7 @@ import { DOC_ACCEPT, DOC_ACCEPT_LABEL } from '@/app/lms/pages/courses/components
 import { exerciseApi } from '@/app/lms/pages/courses/api/exercise';
 import { questionApi } from '@/apiServices/question';
 import { API_ORIGIN } from '@/lib/apiBase'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 
 // ─── CONTENT BLOCK TYPES ─────────────────────────────────────────────────────
@@ -722,7 +723,7 @@ const MockModal: React.FC<{
         style={{ background: 'rgba(26,26,46,0.55)', fontFamily: 'var(--lms-font)' }}>
         <div className="bg-white rounded-2xl p-8 text-center" style={{ border: '1px solid var(--lms-border)' }}>
           <p className="text-sm font-semibold" style={{ color: 'var(--lms-text-sec)' }}>No option-based questions to preview.</p>
-          <button onClick={onClose} className="mt-4 px-4 py-1.5 rounded-lg text-sm font-semibold"
+          <button data-modal-dismiss onClick={onClose} className="mt-4 px-4 py-1.5 rounded-lg text-sm font-semibold"
             style={{ background: 'var(--lms-orange)', color: '#fff' }}>Close</button>
         </div>
       </div>
@@ -938,7 +939,7 @@ const MockModal: React.FC<{
               <div className="h-full rounded-full transition-all" style={{ width: `${progressPct}%`, background: T.orange }} />
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: T.textMuted }} />
           </button>
         </div>
@@ -1426,14 +1427,14 @@ const ImageUploadModal: React.FC<{
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.45)' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      onClick={blinkOutside}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4 overflow-hidden"
         style={{ border: '1px solid var(--lms-border)' }}>
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-sm font-bold" style={{ color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -1813,7 +1814,7 @@ const ImageToolbar: React.FC<{
       <button onClick={onRemove} className="p-1.5 rounded-lg transition-colors hover:bg-red-50" style={{ color: 'var(--lms-text-hint)' }}>
         <Trash2 className="h-3.5 w-3.5" />
       </button>
-      <button onClick={onClose} className="p-1.5 rounded-lg transition-colors" style={{ color: 'var(--lms-text-hint)' }}>
+      <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg transition-colors" style={{ color: 'var(--lms-text-hint)' }}>
         <X className="h-3.5 w-3.5" />
       </button>
     </div>
@@ -2200,7 +2201,7 @@ const PreviewModal: React.FC<{
         {/* Exercise Details Modal */}
         {sidebarTab === 'details' && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-            onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+            onClick={blinkOutside}>
             <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: '80dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-bg-surface)', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -2267,7 +2268,7 @@ const PreviewModal: React.FC<{
         {/* Exercise Overview Modal */}
         {sidebarTab === 'overview' && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-            onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+            onClick={blinkOutside}>
             <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-info-bg)', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -2351,7 +2352,7 @@ const PreviewModal: React.FC<{
 
         <div className="fixed inset-0 z-[150] flex items-center justify-center p-3"
           style={{ background: 'rgba(26,26,46,0.5)', backdropFilter: 'blur(3px)' }}
-          onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+          onClick={blinkOutside}>
           <div className="flex flex-col overflow-hidden"
             style={{
               width: '96vw', maxWidth: 1500, height: '96dvh', maxHeight: '96dvh',
@@ -2403,7 +2404,7 @@ const PreviewModal: React.FC<{
               </div>
 
               <div className="flex items-center gap-2.5 flex-shrink-0 ml-2 sm:ml-4">
-                <button onClick={onClose}
+                <button data-modal-close onClick={onClose}
                   className="p-2 rounded-lg transition-colors"
                   style={{ background: 'var(--lms-danger-bg)', border: '1.5px solid var(--lms-danger-bdr)' }}>
                   <X className="h-4 w-4" style={{ color: 'var(--lms-danger)' }} />
@@ -2559,7 +2560,7 @@ const PreviewModal: React.FC<{
                 style={{ color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
                 <Edit2 className="h-3 w-3" />Click the edit icon on any question to load it in the editor
               </span>
-              <button onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
+              <button data-modal-dismiss onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
             </div>
           </div>
 
@@ -4458,10 +4459,11 @@ const buildBlockFromDbQuestion = (q: any): QuestionBlock => {
       }
     }
     // Question-specific scoring: marks start empty (shown as 0) so the trainer
-    // must enter them — no auto-distribution, no carried-over AI points.
+    // must enter them — no auto-distribution, no carried-over AI points. A
+    // document that states its marks ("50 x 1", "(2 Marks)") keeps them.
     const autoScore: number | undefined = undefined;
     const applyScore = (block: Partial<QuestionBlock>): Partial<QuestionBlock> =>
-      ({ ...block, source: sourceTag, score: scoringType === 'questionSpecific' ? undefined : block.score });
+      ({ ...block, source: sourceTag, score: scoringType === 'questionSpecific' && sourceTag !== 'scratch-manual' ? undefined : block.score });
 
     const currentIsFillable = currentBlock && currentBlock.origin !== 'db' && !isBlockComplete(currentBlock);
     if (currentIsFillable && generatedQuestions.length > 0) {
@@ -4478,7 +4480,8 @@ const buildBlockFromDbQuestion = (q: any): QuestionBlock => {
       setQuestionBlocks(prev => [...prev, ...blocks]);
       setCurrentIndex(questionBlocks.length);
     }
-    toast.success(`${generatedQuestions.length} question${generatedQuestions.length > 1 ? 's' : ''} generated`, 'AI questions have been added.');
+    // A document import says so itself (handleDocumentSelected).
+    if (sourceTag === 'ai') toast.success(`${generatedQuestions.length} question${generatedQuestions.length > 1 ? 's' : ''} generated`, 'AI questions have been added.');
     if (autoScore !== undefined) toast.info('Marks distributed', `Each question assigned ${autoScore} mark${autoScore !== 1 ? 's' : ''} from remaining balance.`);
   };
 
@@ -4500,11 +4503,20 @@ const buildBlockFromDbQuestion = (q: any): QuestionBlock => {
     try {
       const parsed = await parseQuestionsFile(file);
       if (!parsed.length) {
-        toast.warning('No questions found', 'Could not read any questions from that document — it needs Q:, A) … D), Answer: and Difficulty: lines.');
+        toast.warning('No questions found', 'Number each question (1. 2. 3. …) with its options A) B) C) D) under it and an Answer Key table at the end, or write Q: / A) … D) / Answer: blocks.');
         return;
       }
-      handleAIGeneratedQuestions(parsed as unknown as GeneratedQuestion[], 'scratch-manual');
-      toast.success(`${parsed.length} question${parsed.length > 1 ? 's' : ''} imported`, 'Parsed from the document and added by difficulty.');
+      // The question text goes into the editor as HTML: keep its line breaks
+      // and show a "<" in it as text.
+      const asHtml = (t: string) => t
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+        .split('\n').join('<br>');
+      handleAIGeneratedQuestions(parsed.map(q => ({ ...q, description: asHtml(q.description) })) as unknown as GeneratedQuestion[], 'scratch-manual');
+      const noAnswer = parsed.filter(q => !q.options.some(o => o.isCorrect)).length;
+      toast.success(`${parsed.length} question${parsed.length > 1 ? 's' : ''} imported`, noAnswer
+        ? `${noAnswer} without an answer in the document — tick the right option before saving.`
+        : 'Answers are marked — check each one and click Save & Next.');
     } catch (err: any) {
       toast.error('Upload failed', err?.message || 'Could not read the file.');
     }
@@ -6029,7 +6041,7 @@ if (block.type === 'short-answer') {
           <button onClick={handleEditExercise} className="lms-btn lms-btn-ghost-orange mr-2">
             <Settings2 className="h-3.5 w-3.5" />Edit Exercise
           </button>
-          <button
+          <button data-modal-close="own"
             onClick={handleCloseClick}
             className="p-2 rounded-lg transition-colors cursor-pointer bg-red-100 hover:bg-red-200"
             style={{ color: 'var(--lms-text-muted)' }}
@@ -6834,7 +6846,7 @@ if (block.type === 'short-answer') {
       {/* ── Exercise Details overlay modal ── */}
       {sidebarTab === 'details' && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-          onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+          onClick={blinkOutside}>
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: '80dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-bg-surface)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -6906,7 +6918,7 @@ if (block.type === 'short-answer') {
         const _isGraded = exerciseData?.fullExerciseData?.isGraded !== false;
         return (
           <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-            onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+            onClick={blinkOutside}>
             <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-info-bg)', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -6992,7 +7004,7 @@ if (block.type === 'short-answer') {
       {/* ── Section Details overlay modal ── */}
       {sidebarTab === 'section' && sectionData && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-          onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+          onClick={blinkOutside}>
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 420, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-violet-bg)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>

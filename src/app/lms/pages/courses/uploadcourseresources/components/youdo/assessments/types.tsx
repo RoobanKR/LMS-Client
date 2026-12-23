@@ -2,6 +2,7 @@
 import { ReactNode } from "react";
 import { SecuritySettingsData } from "./SecuritySettings";
 import type { EvaluationMethodSetting } from "@/app/lms/pages/courses/coursesdetailedview/components/EvaluationMethodConfig";
+import type { ExerciseStudentReview } from "@/app/lms/pages/courses/coursesdetailedview/components/lib/studentView";
 
 export interface ExercisePayload {
   configurationType: "manual";
@@ -165,6 +166,8 @@ export interface FormDataType {
     notifyStudentChannels?: NotifyChannels;
     notifyGradersSubmissionsChannels?: NotifyChannels;
     notifyGradersLateSubmissionsChannels?: NotifyChannels;
+    // Student settings: what students open from ⋮ after handing in.
+    studentReview?: ExerciseStudentReview;
   };
   grades: {
     mcqGrade: number | null;

@@ -149,7 +149,7 @@ export default function WeeklyOffModal({ open, year, holidays, onClose, onMark, 
             subtitle={<p className="text-xs text-subtle">Pick a day once — every matching date in the range is marked</p>}
             footer={
                 <div className="ml-auto flex items-center gap-2">
-                    <button type="button" onClick={onClose} className={BTN_SECONDARY}>Cancel</button>
+                    <button data-modal-dismiss type="button" onClick={onClose} className={BTN_SECONDARY}>Cancel</button>
                     <button
                         type="button"
                         onClick={submit}

@@ -6,6 +6,7 @@ import {
   List, CheckSquare, ToggleLeft, AlignLeft, BookOpen,
   Equal, MoveVertical, Binary, ChevronDown as ChevronDownIcon
 } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── FONT INJECTION ───────────────────────────────────────────────────────────
 const injectFonts = (() => {
@@ -345,7 +346,6 @@ const TestYourSkillsGenerateMCQAIQuestion: React.FC<GenerateMCQAIQuestionProps> 
   });
 
   const abortControllerRef   = useRef<AbortController | null>(null);
-  const modalRef             = useRef<HTMLDivElement>(null);
 
   const exerciseName = exerciseData?.exerciseName || exerciseData?.nodeName || '';
 
@@ -438,16 +438,6 @@ useEffect(() => {
   useEffect(() => {
     if (isRegeneratingDuplicates) setShowModal(true);
   }, [isRegeneratingDuplicates]);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (modalRef.current && !modalRef.current.contains(event.target as Node)) {
-        if (!loading) handleCloseWithConfirm();
-      }
-    };
-    if (showModal) document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showModal, loading]);
 
   // ─── CLOSE / CONFIRM ───────────────────────────────────────────────────────
   const handleCloseWithConfirm = () => {
@@ -1198,8 +1188,8 @@ useEffect(() => {
 
       {/* ── MODAL ── */}
       {showModal && (
-        <div className="lms-modal-backdrop-ai">
-          <div ref={modalRef} style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 960, border: '1.5px solid var(--lms-border)', maxHeight: '92dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <div className="lms-modal-backdrop-ai" onClick={blinkOutside}>
+          <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 960, border: '1.5px solid var(--lms-border)', maxHeight: '92dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
 
             {/* ── HEADER ── */}
             <div className="px-3 sm:px-5" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, paddingBottom: 10, background: 'var(--lms-bg-white)', borderBottom: '1.5px solid var(--lms-border)', flexShrink: 0 }}>
@@ -1225,7 +1215,7 @@ useEffect(() => {
                   style={{ padding: 8, borderRadius: 8, border: 'none', cursor: 'pointer', transition: 'all 0.15s', background: showRightSidebar ? 'var(--lms-orange-50)' : 'none', color: showRightSidebar ? 'var(--lms-orange)' : 'var(--lms-text-muted)' }}>
                   <SlidersHorizontal size={14} />
                 </button>
-                <button onClick={handleCloseWithConfirm} disabled={loading}
+                <button data-modal-close="own" onClick={handleCloseWithConfirm} disabled={loading}
                   style={{ padding: 8, borderRadius: 8, border: 'none', background: 'none', cursor: loading ? 'not-allowed' : 'pointer', color: 'var(--lms-text-muted)', opacity: loading ? 0.5 : 1 }}>
                   <X size={15} />
                 </button>

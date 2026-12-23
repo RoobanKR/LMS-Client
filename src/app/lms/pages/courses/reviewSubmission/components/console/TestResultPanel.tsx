@@ -6,6 +6,7 @@ import type {
   TestResultCase,
   TestResultState,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/multi-file/BottomPanel";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Review console ▸ Test Result panel (docked beside the Student Answer code)
 // — the submission's test results laid out the way the multi-file editor's
@@ -176,7 +177,7 @@ function CaseDetailDialog({
 
   return (
     <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={`${caseLabel(c)} details`}>
-      <div className="absolute inset-0 bg-[rgba(16,24,40,0.35)]" onClick={onClose} />
+      <div className="absolute inset-0 bg-[rgba(16,24,40,0.35)]" onClick={blinkOutside} />
       <div className="relative flex max-h-[85vh] w-full max-w-[640px] flex-col overflow-hidden rounded-[10px] bg-white shadow-xl">
         <div className="flex items-center gap-2 border-b border-[#E7EEF8] px-4 py-3">
           <span className={caseColor(c)}>
@@ -188,7 +189,7 @@ function CaseDetailDialog({
           {typeof c.runtimeMs === "number" && (
             <span className="text-[11.5px] font-medium text-[#66789C]">{c.runtimeMs} ms</span>
           )}
-          <button
+          <button data-modal-close
             type="button"
             onClick={onClose}
             aria-label="Close"
@@ -198,6 +199,13 @@ function CaseDetailDialog({
           </button>
         </div>
         <div className="flex flex-col gap-3 overflow-y-auto p-4">
+          {/* A hidden case not yet revealed (the student's own review): pass / fail only. */}
+          {c.hidden && c.unlocked === false ? (
+            <p className="m-0 flex items-center gap-2 text-[12.5px] font-medium text-[#66789C]">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              This is a hidden test case: its input and output are not shown.
+            </p>
+          ) : (<>
           <DetailBlock label="Input" value={c.input} />
           <DetailBlock label="Expected output" value={c.expectedOutput} />
           {ai
@@ -206,6 +214,7 @@ function CaseDetailDialog({
               ? <p className="m-0 text-[12.5px] font-medium text-[#66789C]">{NOT_RUN_NOTE}</p>
               : <DetailBlock label="Student output" value={c.actualOutput} tone={c.passed ? "ok" : "bad"} />}
           {c.errorMessage && <DetailBlock label="Error" value={c.errorMessage} tone="bad" />}
+          </>)}
         </div>
       </div>
     </div>

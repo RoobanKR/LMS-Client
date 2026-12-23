@@ -37,6 +37,7 @@ import {
     scopeIdFor, getMonthGrid, isoDate, typeMeta, uid, MONTHS, DAY_ABBR,
     HOLIDAY_TYPES, type Holiday, type HolidayType, type HolidayDuration,
 } from '@/app/lms/pages/calendar/components/types'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink'
 
 // Where a holiday came from. Only ONE source is ever displayed now, but the
 // tag is kept: it is what the fallback below reads to decide whether a
@@ -408,7 +409,7 @@ export default function StudentCalendarPage() {
             {preview && (
                 <div
                     className="fixed inset-0 z-modal flex items-end sm:items-center justify-center bg-black/40 p-4"
-                    onClick={() => setPreview(null)}
+                    onClick={blinkOutside}
                     role="presentation"
                 >
                     <div
@@ -423,7 +424,7 @@ export default function StudentCalendarPage() {
                                 <p className="text-sm font-bold text-heading truncate">{preview.name}</p>
                                 <p className="mt-0.5 text-2xs text-subtle">{fmtLong(preview.date)}</p>
                             </div>
-                            <button
+                            <button data-modal-close
                                 type="button"
                                 onClick={() => setPreview(null)}
                                 aria-label="Close"

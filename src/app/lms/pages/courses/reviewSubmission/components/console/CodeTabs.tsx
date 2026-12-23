@@ -13,16 +13,18 @@ export const CODE_TABS: { id: CodeTabId; label: string }[] = [
 interface CodeTabsProps {
   active: CodeTabId;
   onChange: (tab: CodeTabId) => void;
+  /** Which tabs, and their labels. Default: the trainer's four. */
+  tabs?: { id: CodeTabId; label: string }[];
 }
 
-export default function CodeTabs({ active, onChange }: CodeTabsProps) {
+export default function CodeTabs({ active, onChange, tabs = CODE_TABS }: CodeTabsProps) {
   return (
     <div
       role="tablist"
       aria-label="Submission views"
       className="flex h-[42px] flex-none items-center gap-5 overflow-x-auto border-b border-[#E7EEF8] px-3 [scrollbar-width:none] sm:gap-9 sm:overflow-visible sm:px-4"
     >
-      {CODE_TABS.map((tab) => {
+      {tabs.map((tab) => {
         const isActive = tab.id === active;
         return (
           <button

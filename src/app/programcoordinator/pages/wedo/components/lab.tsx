@@ -1090,7 +1090,7 @@ function QuestionEditor({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-lg font-semibold">Edit Question</h3>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={onCancel} className="btn btn-outline">
+          <button data-modal-dismiss type="button" onClick={onCancel} className="btn btn-outline">
             Cancel
           </button>
           <button type="submit" className="btn btn-primary">
@@ -1372,7 +1372,7 @@ function QuestionEditor({
         </button>
         
         <div className="flex gap-2">
-          <button type="button" onClick={onCancel} className="btn btn-outline">
+          <button data-modal-dismiss type="button" onClick={onCancel} className="btn btn-outline">
             Cancel
           </button>
           <button type="submit" className="btn btn-primary">

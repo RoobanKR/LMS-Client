@@ -21,6 +21,7 @@ import { useState, useEffect, useMemo } from "react"
 import { cn } from "@/lib/utils"
 import { useRouter, usePathname } from "next/navigation"
 import { notificationsService, notificationKeys } from "@/app/lms/pages/notifications/api/notifications"
+import { useStudentFeedbackForms } from "@/app/lms/pages/feedback/components/useStudentFeedbackForms"
 import { useQuery } from "@tanstack/react-query"
 import { isPreviewingAsStudent } from "@/lib/session"
 import { useAccountMenu, useIsPreviewingAsStudent } from "@/app/lms/pages/courses/coursesdetailedview/components/useAccountMenu"
@@ -667,11 +668,21 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
     if (typeof window !== 'undefined' && window.innerWidth < 768 && onClose) onClose()
   }
 
+  // Feedback forms the student still has to fill in — the same list the
+  // Feedback page shows (its Pending count), so the badge and the page agree.
+  // It refreshes with every feedback change and the live `feedback:available`
+  // push, both of which refetch the feedback queries.
+  const { pendingCount: feedbackPending } = useStudentFeedbackForms()
+
   // A student's chat lives inside each course (the Chat button beside Notes),
   // so no Messages entry here, even when a role grants one.
   const railItems = useMemo(
-    () => sidebarItems.filter(i => routeKeyOf(i.href) !== 'messages'),
-    [sidebarItems],
+    () => sidebarItems
+      .filter(i => routeKeyOf(i.href) !== 'messages')
+      .map(i => routeKeyOf(i.href) === 'feedback'
+        ? { ...i, badge: feedbackPending > 0 ? feedbackPending : undefined }
+        : i),
+    [sidebarItems, feedbackPending],
   )
 
   // Group existing (permission-driven) items into sections so the order is

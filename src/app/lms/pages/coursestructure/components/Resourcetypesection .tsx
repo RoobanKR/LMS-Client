@@ -16,8 +16,10 @@ import {
   Bot,
   HelpCircle,
   Code2,
+  PenLine,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { getToken } from '@/lib/session';
 import { getInstitutionResourceSettings } from '@/app/lms/pages/usermanagement/api/userService';
 import { DEFAULT_MAX_SIZE_MB } from '../utils/constants';
@@ -35,9 +37,16 @@ interface FileResource {
   viewer?: PptViewer;
   // PPT / PDF — what the trainer may add by right-clicking a slide / page:
   // MCQ (a quiz pop-up; on unless turned off) and Exercise (coding questions
-  // in the course's languages, solved in a code editor pop-up; off by default)
+  // in the course's languages, tried in a small pop-up with Run; off by default)
   mcq?: boolean;
   exercise?: boolean;
+  // PPT / PDF / Word / Video — in class students can't go past the slide, page
+  // or point of the video the trainer has reached. The trainer's viewer then
+  // has the same switch, to let them on (off by default)
+  strictMode?: boolean;
+  // PPT / PDF — a Whiteboard button in the trainer's viewer: pen, highlighter,
+  // eraser… on the slide / page, seen live by the class (off by default)
+  whiteboard?: boolean;
 }
 
 type PptViewer = 'default' | 'libreoffice' | 'office';
@@ -186,7 +195,8 @@ const InlineOption: React.FC<{
 const UPLOAD_LIMIT_MB = 100;
 
 // The file types whose viewers let the trainer add MCQs and exercises
-// (right-click a slide / page, or a moment of a video).
+// (right-click a slide / page, or a moment of a video) — and the ones a class
+// goes through step by step, so Strict mode too.
 const HAS_MCQ_EXERCISE: string[] = ['ppt', 'pdf', 'video', 'word'];
 
 const FileResourceRow: React.FC<{
@@ -214,12 +224,15 @@ const FileResourceRow: React.FC<{
   // PPT / PDF only: the slide MCQ and slide Exercise switches
   onMcqToggle?: () => void;
   onExerciseToggle?: () => void;
+  onWhiteboardToggle?: () => void;
+  // PPT / PDF / Word / Video: the Strict mode switch, on the row's last line
+  onStrictToggle?: () => void;
 }> = ({
   icon, label, description, iconBg,
   resource,
   onToggle, onMaxSizeChange, onAiChatToggle, onAiSummaryToggle, onNotesToggle,
   defaultMaxSize, baseSize, allowAiChat = true, allowAiSummary = true, allowNotes = true,
-  onViewerChange, onMcqToggle, onExerciseToggle,
+  onViewerChange, onMcqToggle, onExerciseToggle, onWhiteboardToggle, onStrictToggle,
 }) => {
   const enabled = resource?.enabled ?? false;
   // A base above the server limit (Video's 500) stays allowed, as before.
@@ -338,6 +351,14 @@ const FileResourceRow: React.FC<{
               icon={<Code2 size={11} color="#1D4ED8" />}
             />
           )}
+          {onWhiteboardToggle && (
+            <InlineOption
+              label="Whiteboard"
+              checked={resource?.whiteboard === true}
+              onChange={onWhiteboardToggle}
+              icon={<PenLine size={11} color="#0F766E" />}
+            />
+          )}
         </div>
       )}
 
@@ -364,6 +385,34 @@ const FileResourceRow: React.FC<{
               <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--color-text-primary)' }}>{option.label}</span>
             </label>
           ))}
+          {/* Strict mode says the same on its own line */}
+          {resource?.whiteboard && !resource.strictMode && resource.viewer === 'office' && (
+            <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
+              With Whiteboard, slides show as images so the drawing stays on its slide
+            </span>
+          )}
+        </div>
+      )}
+
+      {enabled && onStrictToggle && (
+        <div
+          style={{ display: 'flex', flexBasis: '100%', paddingLeft: 64 }}
+          // Beside the switch: nothing, not the row's tick
+          onClick={(e) => { if (e.target === e.currentTarget) e.preventDefault(); }}
+        >
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', cursor: 'pointer' }}>
+            <Switch
+              checked={resource?.strictMode === true}
+              onCheckedChange={onStrictToggle}
+              aria-label={`${label} strict mode`}
+              className="data-[state=checked]:bg-[#c2540f] data-[state=unchecked]:bg-gray-300"
+            />
+            <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--color-text-primary)' }}>Strict mode</span>
+            <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
+              In class, students can&apos;t go ahead of the trainer
+              {resource?.strictMode && resource.viewer === 'office' && ' · Slides show as images, Office Online can’t be held'}
+            </span>
+          </label>
         </div>
       )}
     </label>
@@ -818,6 +867,12 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                             : undefined}
                           onExerciseToggle={HAS_MCQ_EXERCISE.includes(fileKey)
                             ? () => updateIDoFile(fileKey, { exercise: rt.iDo[fileKey]?.exercise !== true })
+                            : undefined}
+                          onWhiteboardToggle={fileKey === 'ppt' || fileKey === 'pdf'
+                            ? () => updateIDoFile(fileKey, { whiteboard: rt.iDo[fileKey]?.whiteboard !== true })
+                            : undefined}
+                          onStrictToggle={HAS_MCQ_EXERCISE.includes(fileKey)
+                            ? () => updateIDoFile(fileKey, { strictMode: rt.iDo[fileKey]?.strictMode !== true })
                             : undefined}
                         />
                       ) : (

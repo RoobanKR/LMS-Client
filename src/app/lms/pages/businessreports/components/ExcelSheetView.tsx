@@ -10,7 +10,7 @@
  * columns' cells slide over them. */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { ChevronDown, Loader2 } from 'lucide-react'
 import { cellStyle, columnLetters, type SheetGrid } from '../excelGrid'
 
 const HEAD_H = 20
@@ -130,7 +130,22 @@ export function ExcelSheetView({ sheets, loading, error, zoom, onFitZoom }: Prop
                                         }
                                         return (
                                             <td key={cell.col} rowSpan={cell.rowSpan} colSpan={cell.colSpan} style={style}>
-                                                {cell.text}
+                                                {cell.filter ? (
+                                                    // A filter header: Excel's dropdown at the right.
+                                                    <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                                                        <span style={{ flex: 1, minWidth: 0 }}>{cell.text}</span>
+                                                        <span
+                                                            aria-hidden
+                                                            style={{
+                                                                flexShrink: 0, width: 15, height: 15, display: 'inline-flex',
+                                                                alignItems: 'center', justifyContent: 'center',
+                                                                background: '#fff', border: '1px solid #9ca3af', borderRadius: 2, color: '#4b5563',
+                                                            }}
+                                                        >
+                                                            <ChevronDown size={10} strokeWidth={2.5} />
+                                                        </span>
+                                                    </span>
+                                                ) : cell.text}
                                             </td>
                                         )
                                     })}

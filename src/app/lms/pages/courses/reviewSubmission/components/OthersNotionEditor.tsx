@@ -303,7 +303,7 @@ const BlockPickerMenu: React.FC<{
                 onMouseDown={e => { e.preventDefault(); onSelect(b.type); onClose(); }}
                 className={`w-full flex items-center gap-3 px-2 py-2 rounded-lg text-left transition-colors ${isDark ? 'hover:bg-gray-800 text-gray-300' : 'hover:bg-gray-50 text-gray-700'}`}
               >
-                <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${isDark ? 'bg-gray-800 text-indigo-400' : 'bg-gray-100 text-indigo-500'}`}>
+                <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${isDark ? 'bg-gray-800 text-teal-400' : 'bg-gray-100 text-teal-500'}`}>
                   {b.icon}
                 </div>
                 <div>
@@ -362,7 +362,7 @@ const ImageUploadBlock: React.FC<{
       <ImageIcon size={28} className={`mx-auto mb-2 ${isDark ? 'text-gray-600' : 'text-gray-400'}`} />
       <p className={`text-sm mb-3 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{uploading ? 'Reading…' : 'Click to upload image'}</p>
       <div className="flex gap-2 justify-center">
-        <button onClick={() => fileRef.current?.click()} className="px-3 py-1.5 text-xs bg-indigo-500 text-white rounded-lg hover:bg-indigo-600">Browse</button>
+        <button onClick={() => fileRef.current?.click()} className="px-3 py-1.5 text-xs bg-teal-500 text-white rounded-lg hover:bg-teal-600">Browse</button>
         <button onClick={() => { const u = prompt('Image URL:'); if (u) onChange({ ...block, content: u }); }} className="px-3 py-1.5 text-xs border border-gray-300 rounded-lg hover:bg-gray-50">URL</button>
       </div>
     </div>
@@ -468,15 +468,15 @@ const BlockComp: React.FC<{
         return <DirectBlock block={block} onChange={onChange} onEnter={() => onAddBelow('text')} onDeleteIfEmpty={onDelete} onSlash={rect => onSlash(rect, index)} isDark={isDark} autoFocus={autoFocus} />;
 
       case 'bulleted_list':
-        return <ListItem block={block} index={index} prefix="•" prefixClass="text-lg text-indigo-400" onChange={onChange} onAddBelow={() => onAddBelow('bulleted_list')} onDelete={onDelete} isDark={isDark} />;
+        return <ListItem block={block} index={index} prefix="•" prefixClass="text-lg text-teal-400" onChange={onChange} onAddBelow={() => onAddBelow('bulleted_list')} onDelete={onDelete} isDark={isDark} />;
 
       case 'numbered_list':
-        return <ListItem block={block} index={index} prefix={`${index + 1}.`} prefixClass="text-sm font-mono text-indigo-400" onChange={onChange} onAddBelow={() => onAddBelow('numbered_list')} onDelete={onDelete} isDark={isDark} />;
+        return <ListItem block={block} index={index} prefix={`${index + 1}.`} prefixClass="text-sm font-mono text-teal-400" onChange={onChange} onAddBelow={() => onAddBelow('numbered_list')} onDelete={onDelete} isDark={isDark} />;
 
       case 'todo':
         return (
           <div className="flex items-start gap-3 w-full">
-            <input type="checkbox" checked={block.metadata?.checked || false} onChange={e => onChange({ ...block, metadata: { ...block.metadata, checked: e.target.checked } })} className="mt-3.5 w-4 h-4 rounded border-gray-300 text-indigo-600 cursor-pointer" />
+            <input type="checkbox" checked={block.metadata?.checked || false} onChange={e => onChange({ ...block, metadata: { ...block.metadata, checked: e.target.checked } })} className="mt-3.5 w-4 h-4 rounded border-gray-300 text-teal-600 cursor-pointer" />
             <DirectBlock block={block} onChange={onChange} onEnter={() => onAddBelow('todo')} onDeleteIfEmpty={onDelete} onSlash={rect => onSlash(rect, index)} isDark={isDark} autoFocus={autoFocus} />
           </div>
         );
@@ -533,8 +533,8 @@ const BlockComp: React.FC<{
               </tbody>
             </table>
             <div className="flex gap-3 mt-2 px-1">
-              <button onClick={() => onChange({ ...block, metadata: { ...block.metadata, data: [...tableData, Array(tableData[0]?.length || 2).fill('')] } })} className="text-xs text-indigo-500 font-medium hover:underline">+ Row</button>
-              <button onClick={() => onChange({ ...block, metadata: { ...block.metadata, data: tableData.map(r => [...r, '']) } })} className="text-xs text-indigo-500 font-medium hover:underline">+ Col</button>
+              <button onClick={() => onChange({ ...block, metadata: { ...block.metadata, data: [...tableData, Array(tableData[0]?.length || 2).fill('')] } })} className="text-xs text-teal-500 font-medium hover:underline">+ Row</button>
+              <button onClick={() => onChange({ ...block, metadata: { ...block.metadata, data: tableData.map(r => [...r, '']) } })} className="text-xs text-teal-500 font-medium hover:underline">+ Col</button>
               {tableData.length > 1 && <button onClick={() => onChange({ ...block, metadata: { ...block.metadata, data: tableData.slice(0, -1) } })} className="text-xs text-red-400 font-medium hover:underline">- Row</button>}
             </div>
           </div>
@@ -548,7 +548,7 @@ const BlockComp: React.FC<{
 
   return (
     <div
-      className={`group/block relative w-full transition-all duration-100 ${isSelected ? 'ring-2 ring-inset ring-indigo-300 rounded-xl' : ''}`}
+      className={`group/block relative w-full transition-all duration-100 ${isSelected ? 'ring-2 ring-inset ring-teal-300 rounded-xl' : ''}`}
       onClick={onSelect}
     >
       {showGripMenu && <div className="fixed inset-0 z-30" onMouseDown={() => setShowGripMenu(false)} />}
@@ -605,10 +605,10 @@ const PagesSidebar: React.FC<{
     <div className={`flex flex-col w-36 sm:w-48 flex-shrink-0 border-r h-full ${isDark ? 'bg-gray-900/80 border-gray-800' : 'bg-gray-50 border-gray-100'}`}>
       <div className={`flex items-center justify-between px-3 py-2.5 border-b ${isDark ? 'border-gray-800' : 'border-gray-100'}`}>
         <div className="flex items-center gap-2">
-          <Layers size={12} className={isDark ? 'text-indigo-400' : 'text-indigo-500'} />
+          <Layers size={12} className={isDark ? 'text-teal-400' : 'text-teal-500'} />
           <span className={`text-2xs font-bold uppercase tracking-widest ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>Pages</span>
         </div>
-        <button onClick={onCreatePage} className={`p-1 rounded-md ${isDark ? 'hover:bg-indigo-900/40 text-indigo-400' : 'hover:bg-indigo-100 text-indigo-500'}`} title="New page"><Plus size={13} /></button>
+        <button onClick={onCreatePage} className={`p-1 rounded-md ${isDark ? 'hover:bg-teal-900/40 text-teal-400' : 'hover:bg-teal-100 text-teal-500'}`} title="New page"><Plus size={13} /></button>
       </div>
 
       <div className="flex-1 overflow-y-auto py-2 px-2 space-y-0.5">
@@ -617,13 +617,13 @@ const PagesSidebar: React.FC<{
             key={page.id}
             className={`group/page relative flex items-center gap-2 px-2 py-2 rounded-lg cursor-pointer transition-all ${
               activePageId === page.id
-                ? isDark ? 'bg-indigo-900/40 text-indigo-300' : 'bg-indigo-50 text-indigo-700'
+                ? isDark ? 'bg-teal-900/40 text-teal-300' : 'bg-teal-50 text-teal-700'
                 : isDark ? 'hover:bg-gray-800 text-gray-400 hover:text-gray-200' : 'hover:bg-white text-gray-500 hover:text-gray-800 hover:shadow-sm'
             }`}
             onClick={() => onSelectPage(page.id)}
           >
             {activePageId === page.id && (
-              <div className={`absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 rounded-full ${isDark ? 'bg-indigo-400' : 'bg-indigo-500'}`} />
+              <div className={`absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 rounded-full ${isDark ? 'bg-teal-400' : 'bg-teal-500'}`} />
             )}
             <FileText size={11} className="flex-shrink-0" />
             {editingId === page.id ? (
@@ -649,7 +649,7 @@ const PagesSidebar: React.FC<{
       </div>
 
       <div className={`px-3 py-3 border-t ${isDark ? 'border-gray-800' : 'border-gray-100'}`}>
-        <button onClick={onCreatePage} className={`w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border-2 border-dashed text-xs font-medium transition-all ${isDark ? 'border-gray-700 text-gray-600 hover:border-indigo-700 hover:text-indigo-400' : 'border-gray-200 text-gray-400 hover:border-indigo-300 hover:text-indigo-500'}`}>
+        <button onClick={onCreatePage} className={`w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border-2 border-dashed text-xs font-medium transition-all ${isDark ? 'border-gray-700 text-gray-600 hover:border-teal-700 hover:text-teal-400' : 'border-gray-200 text-gray-400 hover:border-teal-300 hover:text-teal-500'}`}>
           <Plus size={11} />New Page
         </button>
       </div>
@@ -761,7 +761,7 @@ export const NotionPagesViewer: React.FC<{
         >
           {/* Page header strip */}
           <div className={`px-4 sm:px-6 py-3 border-b flex items-center gap-3 ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-gray-50 border-gray-100'}`}>
-            <div className={`w-6 h-6 shrink-0 rounded-md flex items-center justify-center text-2xs font-black ${isDark ? 'bg-indigo-900 text-indigo-300' : 'bg-indigo-100 text-indigo-600'}`}>{pageIdx + 1}</div>
+            <div className={`w-6 h-6 shrink-0 rounded-md flex items-center justify-center text-2xs font-black ${isDark ? 'bg-teal-900 text-teal-300' : 'bg-teal-100 text-teal-600'}`}>{pageIdx + 1}</div>
             <span className={`min-w-0 truncate text-sm font-semibold ${isDark ? 'text-gray-200' : 'text-gray-800'}`}>{page.title || `Page ${pageIdx + 1}`}</span>
             <span className={`ml-auto shrink-0 text-2xs ${isDark ? 'text-gray-600' : 'text-gray-400'}`}>{page.blocks.filter(b => b.content.trim()).length} blocks</span>
           </div>
@@ -914,13 +914,13 @@ const OthersNotionEditor: React.FC<OthersNotionEditorProps> = ({
           <button onClick={redoPages} disabled={!canRedo || disabled} title="Redo (Ctrl+Y)" className={`p-1.5 rounded-lg transition-colors disabled:opacity-25 ${isDark ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-500'}`}><Redo2 size={14} /></button>
           <div className={`w-px h-4 mx-1 ${isDark ? 'bg-gray-700' : 'bg-gray-200'}`} />
           {pages.length > 1 && (
-            <div className={`flex items-center gap-1 px-2 py-1 rounded-lg text-2xs font-semibold ${isDark ? 'bg-indigo-900/40 text-indigo-300' : 'bg-indigo-50 text-indigo-600'}`}>
+            <div className={`flex items-center gap-1 px-2 py-1 rounded-lg text-2xs font-semibold ${isDark ? 'bg-teal-900/40 text-teal-300' : 'bg-teal-50 text-teal-600'}`}>
               <Layers size={10} />{pages.length} pages
             </div>
           )}
         </div>
         <div className="flex items-center gap-1.5">
-          <button onClick={() => setIsPreview(v => !v)} className={`p-1.5 rounded-lg ${isPreview ? 'bg-indigo-100 text-indigo-600' : isDark ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-500'}`} title={isPreview ? 'Edit' : 'Preview'}>{isPreview ? <Edit3 size={14} /> : <Eye size={14} />}</button>
+          <button onClick={() => setIsPreview(v => !v)} className={`p-1.5 rounded-lg ${isPreview ? 'bg-teal-100 text-teal-600' : isDark ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-500'}`} title={isPreview ? 'Edit' : 'Preview'}>{isPreview ? <Edit3 size={14} /> : <Eye size={14} />}</button>
         </div>
       </div>
 
@@ -979,7 +979,7 @@ const OthersNotionEditor: React.FC<OthersNotionEditorProps> = ({
                         const rect = (e.currentTarget as HTMLButtonElement).getBoundingClientRect();
                         setBlockMenu({ rect, afterIndex: blocks.length - 1 });
                       }}
-                      className={`w-full flex items-center gap-3 py-3 px-4 rounded-xl border-2 border-dashed text-sm transition-all ${isDark ? 'border-gray-800 text-gray-700 hover:border-indigo-700 hover:text-indigo-400' : 'border-gray-100 text-gray-300 hover:border-indigo-200 hover:text-indigo-400'}`}
+                      className={`w-full flex items-center gap-3 py-3 px-4 rounded-xl border-2 border-dashed text-sm transition-all ${isDark ? 'border-gray-800 text-gray-700 hover:border-teal-700 hover:text-teal-400' : 'border-gray-100 text-gray-300 hover:border-teal-200 hover:text-teal-400'}`}
                     >
                       <Plus size={14} />
                       <span>Click to add a block — or type <kbd className={`text-xs px-1.5 py-0.5 rounded mx-1 ${isDark ? 'bg-gray-800 text-gray-500' : 'bg-gray-100 text-gray-500'}`}>/</kbd> for commands</span>

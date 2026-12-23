@@ -3,11 +3,18 @@
 // ════════════════════════════════════════════════════════════════════════════
 // Student › Review my answers (new tab from ⋮ on a submitted exercise).
 // ----------------------------------------------------------------------------
-// Read-only: the questions and the student's own submitted answers — no marks,
-// results, feedback, test cases or solution. The list stashed the exercise and
-// the student's answers (reviewData.openStudentReview); without that stash
-// (another browser, a bookmark) the student's own course payload is loaded and
-// searched instead. A You Do test's review opens once nobody can still write it.
+// Read-only. The exercise's Notifications › Student settings pick the screen:
+// Review my answers (laid out like the trainer's review console: the
+// questions and the student's own answers, with the marks and test results
+// when "Show marks too" is ticked) or View my marks (each question's mark and
+// the total). Course Setup › Student view › Review code answer can still turn
+// the answers off; the marks follow the exercise's own setting, even while
+// the course's View grade is off. Never feedback or the solution.
+// The list stashed the exercise and the student's answers
+// (reviewData.openStudentReview) and the page paints that at once; the
+// student's own course payload is then loaded and searched, so the settings
+// and the marks are current (and a link without the stash still opens).
+// A You Do test's answers open once nobody can still write it.
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, { Suspense, useEffect, useState } from "react"
@@ -20,10 +27,12 @@ import {
   collectAnswerEntries, findExerciseInCourse, isAssessmentReview, ownAnswersInCourse, readReviewStash,
   reviewOpensAtMs, trimAnswerEntry, trimExercise, type StudentReviewStash,
 } from "@/app/lms/pages/courses/coursesdetailedview/components/studentReview/reviewData"
-import { studentViewFor, studentViewOf } from "@/app/lms/pages/courses/coursesdetailedview/components/lib/studentView"
+import {
+  studentReviewAccess, studentViewFor, studentViewOf, type StudentReviewAccess, type StudentView,
+} from "@/app/lms/pages/courses/coursesdetailedview/components/lib/studentView"
 
-// Course Setup › Student view with Review code answer unticked.
-const REVIEW_OFF = "Review is not available for this course."
+// The exercise's Student settings (or Review code answer, for the answers) allow nothing.
+const REVIEW_OFF = "Review is not available for this exercise."
 
 const FONT = "'Poppins','Segoe UI','Roboto',system-ui,-apple-system,BlinkMacSystemFont,sans-serif"
 
@@ -58,40 +67,62 @@ function ReviewPage() {
   const qSubcategory = sp.get("subcategory") || ""
   const [data, setData] = useState<StudentReviewStash | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Which screen, and whether it shows marks.
+  const [access, setAccess] = useState<StudentReviewAccess | null>(null)
 
   useEffect(() => {
     let cancelled = false
     const stash = readReviewStash(exerciseId)
-    if (!studentViewFor(courseId || stash?.context?.courseId).reviewAnswers) { setError(REVIEW_OFF); return }
-    if (stash) { setData(stash); return }
-    if (!exerciseId || !courseId) { setError("This review link is incomplete. Open Review again from your course."); return }
+    const cid = courseId || stash?.context?.courseId || ""
+    const view = studentViewFor(cid)
+    const allowedBy = (next: StudentReviewStash, courseView: StudentView) =>
+      studentReviewAccess(next.exercise, courseView)
+    const show = (next: StudentReviewStash, allowed: StudentReviewAccess) => {
+      setError(null)
+      setAccess(allowed)
+      setData(next)
+    }
+    // The list's copy paints at once. It holds the exercise and the marks as
+    // they were when the course page loaded, so the course is loaded again
+    // either way: Student settings changed since ("Show marks too" ticked,
+    // the button switched off) and marks given since show without the student
+    // reloading their course page.
+    const fromStash = stash ? allowedBy(stash, view) : null
+    if (stash && fromStash) show(stash, fromStash)
+    if (!exerciseId || !cid) {
+      if (!fromStash) setError(stash ? REVIEW_OFF : "This review link is incomplete. Open Review again from your course.")
+      return
+    }
     ;(async () => {
       try {
-        const res: any = await fetchCourseDetail(courseId)
+        const res: any = await fetchCourseDetail(cid)
         const course = res?.data?.modules ? res.data : res?.modules ? res : res?.data?.data ?? null
-        if (course && !studentViewOf(course).reviewAnswers) {
-          if (!cancelled) setError(REVIEW_OFF)
-          return
-        }
         const hit = findExerciseInCourse(course, exerciseId)
         if (!hit) throw new Error("not found")
-        const answers = ownAnswersInCourse(course, courseId, currentUserId())
+        const answers = ownAnswersInCourse(course, cid, currentUserId())
+        const entries = collectAnswerEntries(exerciseId, answers).map(trimAnswerEntry)
         if (cancelled) return
-        setData({
+        const fresh: StudentReviewStash = {
           v: 1,
           savedAt: Date.now(),
           exercise: trimExercise(hit.exercise),
-          answerEntries: collectAnswerEntries(exerciseId, answers).map(trimAnswerEntry),
-          context: {
-            courseId,
+          // The student's own record not found in the payload: the list's copy stays.
+          answerEntries: entries.length || !stash ? entries : stash.answerEntries,
+          context: stash?.context ?? {
+            courseId: cid,
             courseName: course?.courseName || "",
             category: qCategory || hit.category,
             subcategory: qSubcategory || hit.subcategory,
             hierarchy: hit.hierarchy,
           },
-        })
+        }
+        const allowed = allowedBy(fresh, studentViewOf(course))
+        if (allowed) show(fresh, allowed)
+        else setError(REVIEW_OFF)
       } catch {
-        if (!cancelled) setError("Could not load your answers for this exercise. Open Review again from your course.")
+        // Offline or not found: what the list handed over stays on screen.
+        if (cancelled) return
+        if (!fromStash) setError(stash ? REVIEW_OFF : "Could not load your answers for this exercise. Open Review again from your course.")
       }
     })()
     return () => { cancelled = true }
@@ -99,8 +130,8 @@ function ReviewPage() {
 
   useEffect(() => {
     const name = data?.exercise?.exerciseInformation?.exerciseName
-    if (name) document.title = `Review · ${name}`
-  }, [data])
+    if (name) document.title = `${access?.mode === "marks" ? "Marks" : "Review"} · ${name}`
+  }, [data, access])
 
   const close = () => {
     try { window.close() } catch { /* not closable */ }
@@ -121,7 +152,7 @@ function ReviewPage() {
       </Centered>
     )
   }
-  if (!data) {
+  if (!data || !access) {
     return (
       <Centered>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "#5B6275", fontSize: 14 }}>
@@ -131,13 +162,16 @@ function ReviewPage() {
     )
   }
 
-  const opensAt = isAssessmentReview(data.context) ? reviewOpensAtMs(data.exercise) : null
+  // The answers wait for the test to close for everyone; the marks do not.
+  const opensAt = access.mode === "answers" && isAssessmentReview(data.context) ? reviewOpensAtMs(data.exercise) : null
   return (
     <StudentSubmissionReview
       exercise={data.exercise}
       answerEntries={data.answerEntries}
       context={data.context}
       lockedUntilMs={opensAt != null && Date.now() < opensAt ? opensAt : null}
+      mode={access.mode}
+      showGrades={access.showMarks}
       onClose={close}
     />
   )

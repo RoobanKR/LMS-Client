@@ -34,6 +34,7 @@ import { useQuery } from "@tanstack/react-query";
 import AddQuestionViaDocument from "@/app/lms/pages/courses/components/AddQuestionViaDocument";
 import { questionBankService } from "@/apiServices/questionBankService";
 import TestYourSKillsQuestionBanklist from "./testyouskillscomponents/TestYourSKillsQuestionBanklist";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const T = {
@@ -249,7 +250,7 @@ const DeleteConfirmationModal: React.FC<{
     <div 
       className="fixed inset-0 z-[2100] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.75)', backdropFilter: 'blur(4px)' }}
-      onClick={onCancel}
+      onClick={blinkOutside}
     >
       <div 
         className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 max-h-[90dvh] overflow-hidden overflow-y-auto"
@@ -286,7 +287,7 @@ const DeleteConfirmationModal: React.FC<{
           </div>
           
           <div className="flex gap-3">
-            <button
+            <button data-modal-dismiss
               onClick={onCancel}
               className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all"
               style={{ background: T.pageBg, border: `1.5px solid ${T.border}`, color: T.textSub }}
@@ -324,7 +325,7 @@ const BulkDeleteConfirmationModal: React.FC<{
     <div 
       className="fixed inset-0 z-[2100] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.75)', backdropFilter: 'blur(4px)' }}
-      onClick={onCancel}
+      onClick={blinkOutside}
     >
       <div 
         className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 max-h-[90dvh] overflow-hidden overflow-y-auto"
@@ -358,7 +359,7 @@ const BulkDeleteConfirmationModal: React.FC<{
           </div>
           
           <div className="flex gap-3">
-            <button
+            <button data-modal-dismiss
               onClick={onCancel}
               className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all"
               style={{ background: T.pageBg, border: `1.5px solid ${T.border}`, color: T.textSub }}
@@ -589,7 +590,7 @@ const PreviewModal: React.FC<{
             <span className="text-xs font-semibold text-gray-500">Questions</span>
             <span className="text-xs font-bold text-purple-500">{currentIndex + 1}/{questions.length}</span>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
             <X className="h-4 w-4 text-gray-400" />
           </button>
         </div>
@@ -1299,7 +1300,7 @@ const MockTestModal: React.FC<MockTestModalProps> = ({ isOpen, questions, onClos
             </div>
             
             <div className="flex gap-3 pt-4">
-              <button onClick={onClose} className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all" style={{ background: T.pageBg, border: `1.5px solid ${T.border}`, color: T.textSub }}>
+              <button data-modal-dismiss onClick={onClose} className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all" style={{ background: T.pageBg, border: `1.5px solid ${T.border}`, color: T.textSub }}>
                 Cancel
               </button>
               <button onClick={handleStart} className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all text-white" style={{ background: T.green, boxShadow: `0 2px 8px ${T.greenGlow}` }}>
@@ -1358,7 +1359,7 @@ const MockTestModal: React.FC<MockTestModalProps> = ({ isOpen, questions, onClos
               <button onClick={handleStart} className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all" style={{ background: T.pageBg, border: `1.5px solid ${T.border}`, color: T.textSub }}>
                 Retry
               </button>
-              <button onClick={onClose} className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all text-white" style={{ background: T.green }}>
+              <button data-modal-dismiss onClick={onClose} className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all text-white" style={{ background: T.green }}>
                 Close
               </button>
             </div>

@@ -456,7 +456,7 @@ const CalendarPopup: React.FC<CalendarPopupProps> = ({ fieldLabel, value, onConf
       <div className="flex items-center justify-between flex-wrap px-3.5 pb-3" style={{ gap: 10 }}>
         <button type="button" onClick={setNow} className="text-xs font-semibold" style={{ color: D.orange }}>Now</button>
         <div className="flex items-center" style={{ gap: 10 }}>
-          <button type="button" onClick={onClose} className="text-xs font-semibold text-[#6b6b7e]">Cancel</button>
+          <button data-modal-dismiss type="button" onClick={onClose} className="text-xs font-semibold text-[#6b6b7e]">Cancel</button>
           <button
             type="button"
             onClick={confirm}

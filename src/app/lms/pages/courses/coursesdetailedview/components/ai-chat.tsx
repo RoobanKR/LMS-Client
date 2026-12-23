@@ -7,7 +7,8 @@ import remarkGfm from 'remark-gfm'
 import { X, Send, Bot, User, Loader2, Maximize2, Minimize2, ArrowUpDown, Plus, Trash2, Clock, History, MoreVertical, RefreshCw, Copy, Check, Download, Bookmark, AlertCircle, FileText } from "lucide-react"
 
 // --- FIX: UNCOMMENTED/ADDED THE ACTUAL API IMPORT ---
-import { createNote } from "@/app/lms/pages/courses/coursesdetailedview/api/notesPanelService" 
+import { createNote } from "@/app/lms/pages/courses/coursesdetailedview/api/notesPanelService"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"; 
 // ----------------------------------------------------
 
 interface Message {
@@ -647,7 +648,7 @@ const saveNoteToPanel = async () => {
   return (
     <>
       {expandMode === "fullscreen" && (
-        <div className="fixed inset-0 bg-black/10 z-40" onClick={onClose} />
+        <div className="fixed inset-0 bg-black/10 z-40" onClick={blinkOutside} />
       )}
       
       <div className={`${getContainerClasses()}${!embedded ? ` ${expandMode === "fullscreen" ? 'z-50' : 'z-40'}` : ''}`}>
@@ -1098,7 +1099,7 @@ const saveNoteToPanel = async () => {
                   <p className="text-sm text-gray-500 mt-1">Save your AI conversation</p>
                 </div>
               </div>
-              <button 
+              <button data-modal-close 
                 onClick={() => setShowSaveToNotesModal(false)} 
                 className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-all"
               >
@@ -1136,7 +1137,7 @@ const saveNoteToPanel = async () => {
             </div>
 
             <div className="flex gap-3 justify-end mt-6 pt-4 border-t border-gray-200">
-              <button 
+              <button data-modal-dismiss 
                 onClick={() => setShowSaveToNotesModal(false)} 
                 className="px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-all border border-gray-300"
               >

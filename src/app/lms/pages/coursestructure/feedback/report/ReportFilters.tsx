@@ -4,12 +4,16 @@
 // The bar renders in a FIXED order — Degree, Batch, Department, Section,
 // Semester, then Trainer — do not reorder:
 //   • Degree     — read-only, from the course doc (degree courses only)
-//   • Batch      — which batch's forms + audience (always shown)
+//   • Batch      — which batch's forms + audience (always shown); "Phase ·
+//                  Batch" on a phased course, which repeats batch names
 //   • Department — read-only, from the course doc (degree courses only)
 //   • Section    — degree-program courses only; filters RESPONSES by the
 //                  responding student's `section` field on their user doc
 //   • Semester   — degree-program courses only; same mechanism via `semester`
-//   • Trainer    — All (default, merges every listed form) or one form
+//   • Form       — one form of the batch, or All (merges every listed form)
+//
+// Opened from a form (its report icon), both start on that form: its own
+// batch, and the form itself rather than All.
 //
 // The feedback documents don't store semester/section — the responding
 // STUDENT's user doc does, so those two filters work by mapping each
@@ -20,15 +24,29 @@
 'use client';
 
 import { useCourseRosterQuery } from '@/queries/courseRoster';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Feedback } from '../types/feedback';
+import { dateEdge } from './feedbackReportDetails';
 import { useGetAllFeedback } from '../hooks/useFeedback';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type BatchInfo = {
   batchId: string;
   batchName: string;
+  /** "Phase I · Batch A", or the bare name on a course without phases. */
+  label: string;
   users: any[]; // populated batch user entries
+};
+
+const batchLabelOf = (phase: unknown, batchName: unknown) =>
+  [String(phase || '').trim(), String(batchName || '').trim()].filter(Boolean).join(' · ');
+
+// "21 Dec, 11:05 am" — tells apart two forms with the same title and trainer.
+const whenOf = (iso: unknown) => {
+  const t = iso ? new Date(String(iso)) : null;
+  return t && !Number.isNaN(t.getTime())
+    ? t.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' })
+    : '';
 };
 
 type CourseMeta = {
@@ -66,7 +84,7 @@ const roleNameOf = (u: any) =>
 export function useReportFilters(
   courseId: string,
   feedbackId: string,
-  feedback: Feedback | undefined
+  feedback: Feedback | undefined,
 ) {
   const { data: allFeedbacks } = useGetAllFeedback(courseId);
 
@@ -90,6 +108,7 @@ export function useReportFilters(
         .map((b) => ({
           batchId: String(b?._id || ''),
           batchName: String(b.batchName).trim(),
+          label: batchLabelOf(b?.phase, b.batchName),
           users: b?.users || [],
         })),
     };
@@ -103,20 +122,33 @@ export function useReportFilters(
   const [secSel, setSecSel] = useState<string>('all');
   const [trainerSel, setTrainerSel] = useState<string>('all');
 
-  // Default batch = the batch of the form the page was opened with.
+  // Default batch = the batch of the form the page was opened with: its
+  // phase and batch, else (older forms without a phase) the first batch of
+  // that name. Waits for the form, so a roster that lands first doesn't pick
+  // the course's first batch.
   useEffect(() => {
-    if (!courseMeta || batchSel) return;
-    const names = courseMeta.batches.map((b) => b.batchName);
-    if (names.length === 0) return;
-    const fbBatch = String((feedback as any)?.batchName || '').trim();
+    if (!courseMeta || !feedback || batchSel) return;
+    const labels = courseMeta.batches.map((b) => b.label);
+    if (labels.length === 0) return;
+    const fbLabel = batchLabelOf(feedback.phase, feedback.batchName).toLowerCase();
+    const fbBatch = String(feedback.batchName || '').trim().toLowerCase();
     setBatchSel(
-      fbBatch && names.some((n) => n.toLowerCase() === fbBatch.toLowerCase())
-        ? names.find((n) => n.toLowerCase() === fbBatch.toLowerCase())!
-        : names[0]
+      labels.find((l) => l.toLowerCase() === fbLabel) ||
+        courseMeta.batches.find((b) => fbBatch && b.batchName.toLowerCase() === fbBatch)?.label ||
+        labels[0]
     );
   }, [courseMeta, feedback, batchSel]);
 
+  // Default form = the one the page was opened with, once the batch's list
+  // has it. Picking a batch or a form by hand ends this.
+  const formPicked = useRef(false);
+  const pickForm = (id: string) => {
+    formPicked.current = true;
+    setTrainerSel(id);
+  };
+
   const changeBatch = (name: string) => {
+    formPicked.current = true;
     setBatchSel(name);
     // Trainers belong to a batch — a new batch means a new trainer list.
     setTrainerSel('all');
@@ -127,7 +159,7 @@ export function useReportFilters(
   const selectedBatch = useMemo(
     () =>
       courseMeta?.batches.find(
-        (b) => b.batchName.toLowerCase() === batchSel.toLowerCase()
+        (b) => b.label.toLowerCase() === batchSel.toLowerCase()
       ) || null,
     [courseMeta, batchSel]
   );
@@ -146,7 +178,7 @@ export function useReportFilters(
         const id = String(u?._id || entry?.user || '');
         if (!id) return;
         trackMap.set(id, b.batchName);
-        if (selectedBatch && b.batchName === selectedBatch.batchName) {
+        if (selectedBatch && b.label === selectedBatch.label) {
           memberIds.add(id);
           if (u?._id) {
             info.set(id, {
@@ -165,7 +197,10 @@ export function useReportFilters(
   }, [courseMeta, selectedBatch]);
 
   // ── Filter options ──
-  const batchOptions = (courseMeta?.batches || []).map((b) => b.batchName);
+  // One per (phase, batch); a batch listed twice in the course shows once.
+  const batchOptions = (courseMeta?.batches || [])
+    .map((b) => b.label)
+    .filter((l, i, all) => all.findIndex((x) => x.toLowerCase() === l.toLowerCase()) === i);
 
   const sectionOptions = useMemo(() => {
     if (!isDegree) return [];
@@ -187,14 +222,18 @@ export function useReportFilters(
     return Array.from(set);
   }, [isDegree, courseMeta, studentInfoById]);
 
-  // Forms of the selected batch: stored batch name/id match, or (legacy forms
+  // Forms of the selected batch: stored phase + batch (or, older forms saved
+  // without a phase, the batch name) / batch id match, or (legacy forms
   // without a batch) the trainer being a member of the batch.
   const trainerOptions: TrainerOption[] = useMemo(() => {
     if (!Array.isArray(allFeedbacks)) return [];
-    return (allFeedbacks as any[])
+    const options = (allFeedbacks as any[])
       .filter((fb) => {
         const fbBatch = String(fb.batchName || '').trim().toLowerCase();
-        if (fbBatch) return fbBatch === batchSel.toLowerCase();
+        if (fbBatch) {
+          if (batchLabelOf(fb.phase, fb.batchName).toLowerCase() === batchSel.toLowerCase()) return true;
+          return !String(fb.phase || '').trim() && fbBatch === (selectedBatch?.batchName || '').toLowerCase();
+        }
         const fbBatchId = fb.batchId ? String(fb.batchId) : '';
         if (fbBatchId && selectedBatch?.batchId) return fbBatchId === selectedBatch.batchId;
         const tid = fb.trainerId ? String(fb.trainerId) : '';
@@ -206,8 +245,24 @@ export function useReportFilters(
         trainerName: fb.trainerName || 'No trainer',
         title: fb.feedbackTitle || 'Untitled',
         label: `${fb.trainerName || 'No trainer'} — ${fb.feedbackTitle || 'Untitled'}`,
+        when: whenOf(fb.createdAt),
       }));
+    // Same trainer and title twice (a Beginning of Course per term…): add
+    // when each was created, so the two can be told apart.
+    const seen = new Map<string, number>();
+    options.forEach((o) => seen.set(o.label, (seen.get(o.label) || 0) + 1));
+    return options.map(({ when, ...o }) =>
+      (seen.get(o.label) || 0) > 1 && when ? { ...o, label: `${o.label} · ${when}` } : o
+    );
   }, [allFeedbacks, batchSel, selectedBatch, batchMemberIds]);
+
+  useEffect(() => {
+    if (formPicked.current || !feedbackId) return;
+    if (trainerOptions.some((o) => o.feedbackId === feedbackId)) {
+      formPicked.current = true;
+      setTrainerSel(feedbackId);
+    }
+  }, [trainerOptions, feedbackId]);
 
   // ── The filtered feedback document every report computation runs on ──
   const { activeFeedback, anonymousExcluded } = useMemo(() => {
@@ -248,6 +303,9 @@ export function useReportFilters(
           trainerName: '',
           questions,
           studentResponses: forms.flatMap((fb: any) => fb.studentResponses || []),
+          // Combined: from the first form's start to the last one's end.
+          startDate: dateEdge(forms.map((fb: any) => fb.startDate), 'first') || feedback.startDate,
+          endDate: dateEdge(forms.map((fb: any) => fb.endDate), 'last'),
         } as Feedback;
       }
     }
@@ -320,8 +378,16 @@ export function useReportFilters(
     [audience, respondedIds]
   );
 
+  const combined = trainerSel === 'all' && trainerOptions.length > 1;
+
   return {
     loading: !courseMeta,
+    courseName: String(roster?.courseName || '').trim(),
+    // What a report's heading calls the selection.
+    feedbackName: combined ? `All forms (${trainerOptions.length})` : String(activeFeedback?.feedbackTitle || ''),
+    trainerNames: combined
+      ? [...new Set(trainerOptions.map((o) => o.trainerName).filter(Boolean))].join(', ')
+      : activeFeedback?.trainerName || 'Course-level',
     isDegree,
     // Fixed course context shown read-only in the bar
     degree: courseMeta?.degree || '',
@@ -334,7 +400,7 @@ export function useReportFilters(
     secSel,
     setSecSel,
     trainerSel,
-    setTrainerSel,
+    setTrainerSel: pickForm,
     // options
     batchOptions,
     semesterOptions,
@@ -459,15 +525,15 @@ export const ReportFilterBar: React.FC<{ rf: ReportFiltersState }> = ({ rf }) =>
         </div>
       )}
 
-      {/* Trainer */}
+      {/* Form — trainer and title; All merges the batch's forms */}
       <div className="flex flex-col gap-0.5">
-        <label className={filterLabelCls}>Trainer</label>
+        <label className={filterLabelCls}>Form</label>
         <select
           value={trainerSel}
           onChange={(e) => setTrainerSel(e.target.value)}
-          className={`${selectCls} max-w-[260px]`}
+          className={`${selectCls} max-w-[340px]`}
         >
-          <option value="all">All trainers</option>
+          <option value="all">All forms (combined)</option>
           {trainerOptions.map((opt) => (
             <option key={opt.feedbackId} value={opt.feedbackId}>
               {opt.label}

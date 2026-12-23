@@ -1,17 +1,27 @@
 import { getToken } from "@/lib/session";
 // components/FeedbackStudentModal.tsx
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  X, Send, CheckCircle, MessageSquare,
+  Send, CheckCircle, MessageSquare,
   ChevronLeft, ChevronRight,
-  Star, Pencil,
+  Star,
 } from 'lucide-react';
 import { Poppins } from 'next/font/google';
-import { Feedback } from '@/app/lms/pages/coursestructure/feedback/types/feedback';
+import { Feedback, RatingStyle } from '@/app/lms/pages/coursestructure/feedback/types/feedback';
 import toast from 'react-hot-toast';
 import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
+import styles from './FeedbackStudentModal.module.css';
+import { ratingColorVars, ratingEmoji } from './ratingLook';
+import {
+  clearFeedbackDraft, feedbackDraftKey, hasDraftProgress, readFeedbackDraft, saveFeedbackDraft,
+  type AnswerData, type FeedbackDraft,
+} from './feedbackDraft';
+import {
+  Dialog, DialogClose, DialogContent, DialogDescription,
+  DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from '@/components/ui/dialog';
 
 // Strip HTML tags to count visible characters for the rich-text answer.
 const htmlTextLength = (html: string): number => {
@@ -33,14 +43,17 @@ interface FeedbackStudentModalProps {
   isOpen: boolean;
   onClose: () => void;
   courseId: string;
+  /** Shown above the form's title, e.g. "Java feedback". */
+  courseName?: string;
+  studentId: string;
+  /** No attempts left: the form is closed to this student. */
+  alreadySubmitted?: boolean;
+  /** Times this student has submitted the form before. */
+  attemptsUsed?: number;
+  preview?: boolean;
   // 'modal' (default) floats over the current page with a backdrop;
-  // 'page' renders as a normal full page for the dedicated feedback route.
-  variant?: 'modal' | 'page';
-}
-
-interface AnswerData {
-  answer: any;
-  reason: string;
+  // 'page' renders as a full page; 'embedded' fits an existing dialog.
+  variant?: 'modal' | 'page' | 'embedded';
 }
 
 const thinScroll =
@@ -59,126 +72,190 @@ interface RatingInputProps {
   onAnswer: (qText: string, value: any) => void;
 }
 
-// Emoji ladder — worst → best. We pick a slice that fits the question's value
-// range so a 1–3 scale uses the first three and 1–5 uses all five.
-const EMOJI_LADDER = ['😞', '🙁', '😐', '🙂', '😀', '🤩'];
+interface RatingSliderProps {
+  min: number;
+  max: number;
+  /** Undefined until the student picks a rating. */
+  value: number | undefined;
+  labelFor: (value: number) => string;
+  onSelect: (value: number) => void;
+}
+
+// The thumb rests at the lowest rating, hollow, until the student acts, so an
+// untouched slider is never mistaken for an answer.
+const RatingSlider: React.FC<RatingSliderProps> = ({ min, max, value, labelFor, onSelect }) => {
+  const answered = value !== undefined;
+  const current = value ?? min;
+  const percent = (v: number) => (max > min ? ((v - min) / (max - min)) * 100 : 0);
+  const values = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+  const label = labelFor(current);
+  // Choosing the value the thumb already rests on fires no change event.
+  const confirmResting = (v: number) => {
+    if (!answered) onSelect(v);
+  };
+
+  return (
+    <div
+      className={styles.sliderBlock}
+      data-many={values.length > 5}
+      style={{ '--count': values.length, ...(answered && ratingColorVars(current, min, max)) } as React.CSSProperties}
+    >
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={1}
+        value={current}
+        onChange={(e) => onSelect(Number(e.target.value))}
+        onClick={(e) => confirmResting(Number(e.currentTarget.value))}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            confirmResting(current);
+          }
+        }}
+        aria-label="Rating"
+        aria-valuetext={answered ? `${current} of ${max}${label ? `: ${label}` : ''}` : 'No rating selected'}
+        data-answered={answered}
+        className={styles.slider}
+        style={{ '--slider-ratio': answered ? percent(current) / 100 : 0 } as React.CSSProperties}
+      />
+      {/* Tapping a number works too; keyboard and screen readers use the slider. */}
+      <div aria-hidden="true" className={styles.sliderScale}>
+        {values.map((v) => (
+          <button
+            key={v}
+            type="button"
+            tabIndex={-1}
+            onClick={() => onSelect(v)}
+            className={`${styles.sliderTick} ${value === v ? styles.sliderTickActive : ''}`}
+          >
+            <span className={styles.sliderNumber}>{v}</span>
+            <span className={`${styles.optionLabel} ${styles.sliderLabel}`}>{labelFor(v)}</span>
+          </button>
+        ))}
+      </div>
+      {/* Six or more labels can't fit under the ticks of a narrow screen. */}
+      {values.length > 5 && (
+        <ul aria-hidden="true" className={styles.sliderLegend}>
+          {values.filter((v) => labelFor(v)).map((v) => (
+            <li key={v} className={value === v ? styles.sliderTickActive : ''}>
+              <b>{v}</b> {labelFor(v)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 const RatingInput: React.FC<RatingInputProps> = ({ question, selectedAnswer, onAnswer }) => {
   const min = question.ratingConfig?.minRating ?? 1;
   const max = question.ratingConfig?.maxRating ?? 5;
   const labels = question.ratingConfig?.ratingLabels ?? [];
-  const style: 'number' | 'star' | 'emoji' = question.ratingStyle || 'number';
+  const style: RatingStyle = question.ratingStyle || 'number';
   const count = max - min + 1;
   const values = Array.from({ length: count }, (_, i) => min + i);
 
-  // The label stored for a value on the form's rating scale — shown only
-  // after the student picks, so the scale itself stays clean.
-  const labelFor = (val: any): string =>
-    typeof val === 'number' ? labels[val - min] || '' : '';
-  const selectedLabel = labelFor(selectedAnswer);
+  const [click, setClick] = useState(0);
+  const labelFor = (val: number): string => labels[val - min]?.trim() || '';
+  const hasSelection = typeof selectedAnswer === 'number' && values.includes(selectedAnswer);
+  const selectedLabel = hasSelection ? labelFor(selectedAnswer) : '';
 
-  // ── Star style ─────────────────────────────────────────────────────────
-  if (style === 'star') {
-    return (
-      <div className="mt-2.5">
-        <div className="flex flex-wrap items-center gap-1">
-          {values.map((val) => {
-            const active = typeof selectedAnswer === 'number' && selectedAnswer >= val;
-            return (
-              <button
-                key={val}
-                onClick={() => onAnswer(question.questionText, val)}
-                aria-label={`Rate ${val} of ${max}`}
-                className="p-0.5 transition-transform hover:scale-110"
-              >
-                <Star
-                  className={`w-7 h-7 ${
-                    active
-                      ? 'text-amber-400 fill-amber-400'
-                      : 'text-gray-200 hover:text-amber-300'
-                  }`}
-                />
-              </button>
-            );
-          })}
-          {typeof selectedAnswer === 'number' && (
-            <span className="ml-2 text-2xs text-gray-500">
-              {selectedAnswer} / {max}
-              {selectedLabel && (
-                <span className="ml-1.5 font-semibold text-amber-600">{selectedLabel}</span>
-              )}
-            </span>
-          )}
-        </div>
-      </div>
-    );
-  }
+  const selectRating = (value: number) => {
+    onAnswer(question.questionText, value);
+    setClick((previous) => previous + 1);
+  };
 
-  // ── Emoji style ────────────────────────────────────────────────────────
-  if (style === 'emoji') {
-    // Distribute the available emojis across the scale so the first emoji
-    // maps to `min` and the last to `max` regardless of how many steps.
-    const pickEmoji = (i: number) => {
-      if (count <= 1) return EMOJI_LADDER[EMOJI_LADDER.length - 1];
-      const t = i / (count - 1);
-      const idx = Math.round(t * (EMOJI_LADDER.length - 1));
-      return EMOJI_LADDER[idx];
-    };
-    return (
-      <div className="mt-2.5">
-        <div className="flex flex-wrap gap-2">
-          {values.map((val, i) => {
-            const active = selectedAnswer === val;
-            return (
-              <button
-                key={val}
-                onClick={() => onAnswer(question.questionText, val)}
-                aria-label={`Rate ${val} of ${max}`}
-                className={`w-11 h-11 rounded-full border text-[22px] leading-none flex items-center justify-center transition-all
-                  ${
-                    active
-                      ? 'bg-indigo-50 border-indigo-400 scale-110'
-                      : 'bg-white border-gray-200 hover:border-indigo-300 grayscale opacity-60 hover:grayscale-0 hover:opacity-100'
-                  }`}
-              >
-                {pickEmoji(i)}
-              </button>
-            );
-          })}
-        </div>
-        {selectedLabel && (
-          <p className="text-2xs font-semibold text-indigo-600 mt-1.5">{selectedLabel}</p>
-        )}
-      </div>
-    );
-  }
-
-  // ── Number style (default) ─────────────────────────────────────────────
   return (
-    <div className="mt-2.5">
-      <div className="flex flex-wrap gap-1.5">
-        {values.map((val) => {
+    <div className="mt-2 sm:mt-3">
+      {style === 'slider' ? (
+        <RatingSlider
+          min={min}
+          max={max}
+          value={hasSelection ? selectedAnswer : undefined}
+          labelFor={labelFor}
+          onSelect={selectRating}
+        />
+      ) : (
+      <div
+        role="group"
+        aria-label="Rating options"
+        className={styles.options}
+        style={{ '--count': count, '--row': Math.min(count, 5) } as React.CSSProperties}
+      >
+        {values.map((val, i) => {
           const active = selectedAnswer === val;
+          const filledStar = style === 'star' && hasSelection && selectedAnswer >= val;
+          const label = labelFor(val);
           return (
             <button
               key={val}
-              onClick={() => onAnswer(question.questionText, val)}
-              className={`w-9 h-9 rounded-md text-sm font-medium border transition-colors
-                ${
-                  active
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-white text-gray-600 border-gray-200 hover:border-indigo-400 hover:text-indigo-600'
-                }`}
+              type="button"
+              onClick={() => selectRating(val)}
+              aria-label={`Rate ${val} of ${max}${label ? `: ${label}` : ''}`}
+              aria-pressed={active}
+              className={`group ${styles.option}`}
+              // Filled stars all take the chosen rating's colour.
+              style={ratingColorVars(filledStar ? selectedAnswer : val, min, max)}
             >
-              {val}
+              <span
+                data-state={filledStar || (active && style === 'emoji') ? 'soft' : active ? 'solid' : 'idle'}
+                data-active={active}
+                className={`${styles.key} relative flex aspect-square w-[clamp(3rem,min(14vw,11vh),5.25rem)] max-w-[92%] items-center justify-center rounded-xl border font-semibold
+                  group-focus-visible:outline-2 group-focus-visible:outline-offset-4 group-focus-visible:outline-violet-600
+                  ${filledStar
+                    ? 'border-[color:var(--rate)] bg-[color:var(--rate-soft)] text-[color:var(--rate)]'
+                    : active && style !== 'star'
+                      ? `border-[color:var(--rate)] ${style === 'emoji' ? 'bg-[color:var(--rate-soft)]' : 'bg-[color:var(--rate)] text-white'}`
+                      : 'border-slate-300 bg-white text-slate-800 group-hover:border-[color:var(--rate)] group-hover:bg-[color:var(--rate-soft)]'
+                  }`}
+              >
+                <span key={`icon-${active ? click : 0}`} className={active && click > 0 ? styles.spin : undefined}>
+                  {style === 'star' ? (
+                    <Star
+                      aria-hidden="true"
+                      className={`h-7 w-7 sm:h-10 sm:w-10 ${filledStar ? 'fill-[color:var(--rate)] text-[color:var(--rate)]' : 'text-slate-400 group-hover:text-[color:var(--rate)]'}`}
+                    />
+                  ) : style === 'emoji' ? (
+                    <span aria-hidden="true" className="text-[28px] leading-none sm:text-[40px]">{ratingEmoji(i, count)}</span>
+                  ) : (
+                    <span className="text-[24px] tabular-nums sm:text-[34px]">{val}</span>
+                  )}
+                </span>
+                {active && click > 0 && (
+                  <span key={`ripple-${click}`} aria-hidden="true" className={styles.ratingRipple} />
+                )}
+              </span>
+              {label && (
+                <span className={`${styles.optionLabel} ${active ? styles.optionLabelActive : ''}`}>{label}</span>
+              )}
             </button>
           );
         })}
       </div>
-
-      {selectedLabel && (
-        <p className="text-2xs font-semibold text-indigo-600 mt-1.5">{selectedLabel}</p>
       )}
+
+      <div aria-live="polite" className="mt-5 min-h-7 sm:mt-8">
+        {style === 'slider' && !hasSelection && (
+          <p className="text-sm text-slate-600">Drag the slider or tap a number to rate.</p>
+        )}
+        {hasSelection && (
+          <div
+            key={selectedAnswer}
+            className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${styles.selectionFeedback}`}
+            style={ratingColorVars(selectedAnswer, min, max)}
+          >
+            {selectedLabel && (
+              <p className="text-base font-semibold text-[color:var(--rate)] sm:text-[18px]">{selectedLabel}</p>
+            )}
+            <p className="flex items-center gap-1.5 text-sm text-slate-600">
+              <CheckCircle aria-hidden="true" className="h-4 w-4 text-[color:var(--rate)]" />
+              Rating selected
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
@@ -193,7 +270,7 @@ const TextInput: React.FC<TextInputProps> = ({ question, value, onAnswer }) => {
   const max = question.maxLength || 500;
   const textLen = htmlTextLength(value || '');
   return (
-    <div className="mt-2.5 feedback-tiptap">
+    <div className="mt-4 feedback-tiptap">
       <TipTapEditor
         value={value || ''}
         onChange={(html: string) => {
@@ -209,7 +286,7 @@ const TextInput: React.FC<TextInputProps> = ({ question, value, onAnswer }) => {
         editable={true}
       />
       <p
-        className={`text-2xs text-right mt-1 ${
+        className={`text-xs text-right mt-2 ${
           textLen > max * 0.9 ? 'text-amber-600' : 'text-gray-400'
         }`}
       >
@@ -221,58 +298,30 @@ const TextInput: React.FC<TextInputProps> = ({ question, value, onAnswer }) => {
 
 interface QuestionCardProps {
   question: any;
-  index: number;
   answerData: AnswerData | undefined;
   onAnswer: (qText: string, value: any) => void;
 }
 
 const QuestionCard: React.FC<QuestionCardProps> = ({
   question,
-  index,
   answerData,
   onAnswer,
 }) => {
   const answer = answerData?.answer;
-  const isDone = answer !== undefined && answer !== '';
   const isRating = question.questionType === 'rating';
 
   return (
-    <div className="py-4 first:pt-0 last:pb-0">
-      <div className="flex items-start gap-3">
-        {/* Number badge */}
-        {/* Number badge — stays a number after answering; only the color
-            flips to show it's done. */}
-        <div
-          className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-2xs font-semibold transition-colors
-            ${isDone ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-500'}`}
-        >
-          {index + 1}
-        </div>
-
-        <div className="flex-1 min-w-0">
-          {/* Question header */}
-          <div className="flex items-start justify-between gap-3">
-            <p className="text-sm font-medium text-gray-900 leading-snug">
-              {question.questionText}
-              {question.isRequired && <span className="text-red-500 ml-0.5">*</span>}
-            </p>
-            {!isRating && (
-              <span className="flex-shrink-0 inline-flex items-center gap-1 text-2xs font-medium px-1.5 py-0.5 rounded uppercase tracking-wide bg-sky-50 text-sky-700">
-                <Pencil className="w-3 h-3" />
-                Text
-              </span>
-            )}
-          </div>
-
-          {/* Answer input */}
-          {isRating ? (
-            <RatingInput question={question} selectedAnswer={answer} onAnswer={onAnswer} />
-          ) : (
-            <TextInput question={question} value={answer || ''} onAnswer={onAnswer} />
-          )}
-        </div>
-      </div>
-    </div>
+    <section>
+      <h3 className="border-b border-slate-200 pb-3 text-[clamp(1.15rem,2.5vw,1.5rem)] font-semibold leading-snug text-slate-900">
+        {question.questionText.trimEnd()}
+        {question.isRequired && <span className="ml-1 whitespace-nowrap text-sm font-medium text-red-600"> (required)</span>}
+      </h3>
+      {isRating ? (
+        <RatingInput question={question} selectedAnswer={answer} onAnswer={onAnswer} />
+      ) : (
+        <TextInput question={question} value={answer || ''} onAnswer={onAnswer} />
+      )}
+    </section>
   );
 };
 
@@ -283,15 +332,15 @@ interface OverallSectionProps {
 }
 
 const OverallSection: React.FC<OverallSectionProps> = ({ feedback, value, onChange }) => (
-  <div className="py-4">
+  <div className="py-2">
     <div className="flex items-center gap-2 mb-1">
-      <MessageSquare className="w-3.5 h-3.5 text-indigo-500" />
-      <p className="text-sm font-medium text-gray-900">
+      <MessageSquare className="h-4 w-4 text-slate-500" />
+      <p className="text-base font-semibold text-slate-900">
         {(feedback as any).overallReasonLabel || 'Additional comments'}
-        <span className="text-2xs font-normal text-gray-400 ml-1.5">(optional)</span>
+        <span className="ml-1.5 text-xs font-normal text-slate-500">(optional)</span>
       </p>
     </div>
-    <p className="text-2xs text-gray-500 mb-2 ml-5">
+    <p className="mb-3 text-sm leading-relaxed text-slate-600">
       Share any extra thoughts, suggestions, or feedback about this course.
     </p>
     <div className="feedback-tiptap">
@@ -308,7 +357,7 @@ const OverallSection: React.FC<OverallSectionProps> = ({ feedback, value, onChan
         editable={true}
       />
     </div>
-    <p className="text-2xs text-gray-400 text-right mt-1">
+    <p className="mt-2 text-right text-xs text-slate-500">
       {htmlTextLength(value)} characters
     </p>
   </div>
@@ -323,41 +372,137 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   isOpen,
   onClose,
   courseId,
+  courseName,
+  studentId,
+  alreadySubmitted = false,
+  attemptsUsed = 0,
+  preview = false,
   variant = 'modal',
 }) => {
   const isPage = variant === 'page';
-  // Modal floats over the page; page variant is a plain white full page —
-  // no card, no backdrop.
+  const isEmbedded = variant === 'embedded';
   const wrapperCls = isPage
-    ? 'min-h-[100dvh] bg-white flex items-stretch justify-center'
-    : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-5';
-  const cardCls = isPage
-    ? 'bg-white w-full max-w-7xl h-[100dvh] flex flex-col overflow-hidden'
-    : 'bg-white rounded-xl w-full max-w-7xl h-[92dvh] max-h-[92dvh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden';
-  const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, AnswerData>>({});
-  const [overallReason, setOverall] = useState('');
-  const [mode, setMode] = useState<'overview' | 'step'>('overview');
+    ? 'h-dvh overflow-hidden bg-[#f4f2f0] flex items-center justify-center px-3 py-3 sm:p-4'
+    : isEmbedded
+      ? 'h-full w-full min-h-0 overflow-hidden flex items-center justify-center'
+      : 'fixed inset-0 overflow-hidden bg-black/45 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-6';
+  const cardCls = `w-full max-w-[960px] min-h-0 rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 flex flex-col overflow-hidden
+    ${isPage || isEmbedded ? 'h-full max-h-[740px]' : 'max-h-full'}`;
+  const feedbackId = feedback?._id;
+  const draftKey = preview ? null : feedbackDraftKey(studentId, feedbackId);
+  const [draft, setDraft] = useState(() => readFeedbackDraft(draftKey, feedback, studentId));
+  const draftRef = useRef(draft);
+  const { step, answers, overallReason } = draft;
+  const [draftSaved, setDraftSaved] = useState(true);
+  const draftSavedRef = useRef(true);
   const [isSubmitted, setSubmitted] = useState(false);
+  const maxAttempts = Math.max(1, Number(feedback?.maxAttempts) || 1);
+  // Fixed at submit: attemptsUsed moves on once the submission is counted.
+  const [attemptsLeft, setAttemptsLeft] = useState(0);
   const [isSubmitting, setSubmitting] = useState(false);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const allowTabClose = useRef(false);
 
   const submitMutation = useSubmitStudentResponse();
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [step]);
 
   useEffect(() => {
-    if (isOpen && feedback) {
-      setStep(0);
-      setAnswers({});
-      setOverall('');
+    if (isOpen && feedbackId) {
+      const restored = readFeedbackDraft(draftKey, feedback, studentId);
+      draftRef.current = restored;
+      setDraft(restored);
+      draftSavedRef.current = true;
+      setDraftSaved(true);
       setSubmitted(false);
-      setMode('overview');
+      setShowSubmitConfirm(false);
+      setShowCloseConfirm(false);
+      allowTabClose.current = false;
     }
-  }, [isOpen, feedback]);
+    // Load once for this student and form, even if the server refreshes it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, feedbackId, draftKey]);
 
-  const setAnswer = useCallback(
-    (qText: string, value: any) =>
-      setAnswers((p) => ({ ...p, [qText]: { ...p[qText], answer: value } })),
-    []
-  );
+  useEffect(() => {
+    if (!preview && (isSubmitted || alreadySubmitted)) clearFeedbackDraft(draftKey);
+  }, [draftKey, preview, isSubmitted, alreadySubmitted]);
+
+  useEffect(() => {
+    if (preview || !isOpen || !feedbackId || isSubmitted || alreadySubmitted) return;
+
+    // Browsers control the tab-close prompt and its button labels.
+    const confirmLeave = (event: BeforeUnloadEvent) => {
+      if (allowTabClose.current) return;
+      if (!draftSavedRef.current) saveFeedbackDraft(draftKey, draftRef.current);
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', confirmLeave);
+    return () => window.removeEventListener('beforeunload', confirmLeave);
+  }, [preview, isOpen, feedbackId, draftKey, isSubmitted, alreadySubmitted]);
+
+  useEffect(() => {
+    if (!isSubmitted) return;
+    const timer = window.setTimeout(onClose, 1800);
+    return () => window.clearTimeout(timer);
+  }, [isSubmitted, onClose]);
+
+  const persistDraft = useCallback((next: FeedbackDraft) => {
+    const saved = preview || saveFeedbackDraft(draftKey, next);
+    draftSavedRef.current = saved;
+    setDraftSaved(saved);
+    return saved;
+  }, [draftKey, preview]);
+
+  const updateDraft = useCallback((update: (previous: FeedbackDraft) => FeedbackDraft) => {
+    if (allowTabClose.current || isSubmitted || alreadySubmitted) return;
+    const next = update(draftRef.current);
+    draftRef.current = next;
+    setDraft(next);
+    persistDraft(next);
+  }, [persistDraft, isSubmitted, alreadySubmitted]);
+
+  useEffect(() => {
+    if (!isOpen || !draftKey || isSubmitted || alreadySubmitted || isSubmitting) return;
+    // Follow a newer draft if this feedback was also opened in another tab.
+    const onDraftChange = (event: StorageEvent) => {
+      if (event.key !== draftKey || !event.newValue || !draftSavedRef.current || allowTabClose.current) return;
+      const restored = readFeedbackDraft(draftKey, feedback, studentId);
+      draftRef.current = restored;
+      setDraft(restored);
+    };
+    window.addEventListener('storage', onDraftChange);
+    return () => window.removeEventListener('storage', onDraftChange);
+  }, [isOpen, draftKey, feedback, isSubmitted, alreadySubmitted, isSubmitting]);
+
+  const setAnswer = useCallback((qText: string, value: string | number) => {
+    updateDraft((previous) => ({
+      ...previous,
+      answers: {
+        ...previous.answers,
+        [qText]: { answer: value, reason: previous.answers[qText]?.reason || '' },
+      },
+    }));
+  }, [updateDraft]);
+
+  const setOverall = useCallback((value: string) => {
+    updateDraft((previous) => ({ ...previous, overallReason: value }));
+  }, [updateDraft]);
+
+  const handleSaveAndClose = () => {
+    if (isSubmitting) return;
+    const saved = draftSavedRef.current || persistDraft(draftRef.current);
+    if (!saved) {
+      toast.error('Could not save your progress. Please keep the form open and submit your feedback.');
+      return;
+    }
+    allowTabClose.current = true;
+    setShowCloseConfirm(false);
+    onClose();
+  };
 
   if (!feedback || !isOpen) return null;
 
@@ -369,13 +514,22 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       answers[q.questionText]?.answer !== undefined &&
       answers[q.questionText]?.answer !== ''
   ).length;
-  const progressPct = totalRequired > 0 ? Math.round((answeredReq / totalRequired) * 100) : 0;
-  const allDone = progressPct === 100;
+  const canSubmit = answeredReq === totalRequired;
   const allowOverall = (feedback as any).allowOverallReason !== false;
-  const isLastStep = step === questions.length - 1;
+  // Optional comments get their own step so they cannot push a rating off screen.
+  const lastStepIndex = Math.max(0, questions.length - (allowOverall ? 0 : 1));
+  const isCommentsStep = allowOverall && step >= questions.length;
+  const isLastStep = step >= lastStepIndex;
+  const changeStep = (direction: number) => {
+    updateDraft((previous) => ({
+      ...previous,
+      step: Math.max(0, Math.min(lastStepIndex, previous.step + direction)),
+    }));
+  };
 
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    // A preview is only for looking through the form: it never submits.
+    if (preview || isSubmitting || isSubmitted || alreadySubmitted) return;
 
     const missing = questions.filter(
       (q) =>
@@ -398,9 +552,10 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     setSubmitting(true);
     try {
       await submitMutation.mutateAsync({
-        feedbackId: (feedback as any)._id,
+        feedbackId: feedback._id,
+        courseId,
         data: {
-          answers: Object.entries(answers).map(([questionText, d]) => ({
+          answers: Object.entries(answers).filter(([, d]) => d.answer !== '').map(([questionText, d]) => ({
             questionText,
             answer: d.answer,
             reason: d.reason || '',
@@ -408,22 +563,16 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           overallReason: overallReason || '',
         },
       });
+      allowTabClose.current = true;
+      clearFeedbackDraft(draftKey);
+      setAttemptsLeft(Math.max(0, maxAttempts - attemptsUsed - 1));
       setSubmitted(true);
-      toast.success('Feedback submitted.');
-      setTimeout(() => {
-        setSubmitted(false);
-        onClose();
-      }, 3000);
     } catch (err: any) {
-      if (err?.response?.status === 401) {
-        toast.error('Session expired. Please login again.');
+      if (err?.response?.status === 401 || err?.message === 'Session expired. Please login again.') {
         setTimeout(() => {
+          allowTabClose.current = true;
           window.location.href = '/login';
         }, 2000);
-      } else {
-        toast.error(
-          err?.response?.data?.message?.[0]?.value || 'Failed to submit. Please try again.'
-        );
       }
     } finally {
       setSubmitting(false);
@@ -431,260 +580,271 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   };
 
   // ── Success screen ──────────────────────────────────────────────────────────
-  if (isSubmitted) {
+  if (isSubmitted || alreadySubmitted) {
     return (
       <div
         className={`${poppins.className} ${
           isPage
-            ? 'min-h-screen bg-white flex items-center justify-center p-4'
-            : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4'
+            ? 'h-dvh overflow-hidden bg-[#f4f2f0] flex items-center justify-center p-4'
+            : isEmbedded
+              ? 'h-full w-full flex items-center justify-center p-4'
+              : 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4'
         }`}
       >
         <div
-          className={`bg-white px-8 py-10 text-center max-w-sm w-full ${
-            isPage ? '' : 'rounded-xl shadow-2xl border border-gray-200'
-          }`}
+          className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white px-8 py-10 text-center shadow-xl shadow-slate-900/10"
         >
           <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="w-6 h-6 text-emerald-600" />
           </div>
-          <h3 className="text-md font-semibold text-gray-900 mb-1.5">Feedback submitted</h3>
-          <p className="text-xs text-gray-500">
+          <h3 className="mb-2 text-xl font-semibold text-slate-900">Feedback submitted</h3>
+          <p className="text-sm leading-relaxed text-slate-600">
             Your responses have been recorded. Thank you for your feedback.
           </p>
-          <div className="mt-5 h-1 bg-gray-100 rounded-full overflow-hidden">
-            <div className="h-full bg-emerald-500 rounded-full w-full animate-pulse" />
-          </div>
-          <p className="text-2xs text-gray-400 mt-2 uppercase tracking-wide">
-            Closing automatically…
-          </p>
+          {maxAttempts > 1 && (
+            <p className="mt-3 text-sm font-medium text-slate-800">
+              {isSubmitted && attemptsLeft > 0
+                ? `You can answer again ${attemptsLeft} more ${attemptsLeft === 1 ? 'time' : 'times'}.`
+                : `You have used all ${maxAttempts} attempts.`}
+            </p>
+          )}
+          {isSubmitted ? (
+            <p className="mt-5 text-xs text-slate-500">Returning to feedback…</p>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-5 rounded-lg bg-[#172143] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#25335a]"
+            >
+              Back to feedback
+            </button>
+          )}
         </div>
       </div>
     );
   }
 
   // ── Main modal ──────────────────────────────────────────────────────────────
-  const visibleQuestions = mode === 'step' ? [questions[step]] : questions;
-
-  // Group visible questions by category, preserving each question's original
-  // index in the full questions list so numbering / step semantics stay intact.
-  const groupedVisible: { category: string | null; items: { q: any; idx: number }[] }[] = (() => {
-    const groups: { category: string | null; items: { q: any; idx: number }[] }[] = [];
-    const map = new Map<string, number>();
-    visibleQuestions.forEach((q, i) => {
-      const realIdx = mode === 'step' ? step : i;
-      const cat = (q as any).category?.trim?.() || null;
-      const key = cat || '__ungrouped__';
-      let gIdx = map.get(key);
-      if (gIdx === undefined) {
-        gIdx = groups.length;
-        map.set(key, gIdx);
-        groups.push({ category: cat, items: [] });
-      }
-      groups[gIdx].items.push({ q, idx: realIdx });
-    });
-    return groups;
-  })();
+  const currentQuestion = isCommentsStep ? null : questions[step] ?? null;
+  const currentAnswer = currentQuestion ? answers[currentQuestion.questionText]?.answer : undefined;
+  const hasCurrentAnswer = currentAnswer !== undefined && currentAnswer !== '';
+  const canContinue = preview || !currentQuestion?.isRequired || hasCurrentAnswer;
+  const category = currentQuestion?.category?.trim();
+  const navigationButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 sm:px-6 text-sm sm:text-[15px] font-semibold transition-[background-color,box-shadow,transform] duration-200 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-600 disabled:cursor-not-allowed disabled:opacity-50';
+  const primaryButton = 'bg-[#172143] text-white shadow-sm hover:bg-[#25335a] hover:shadow-md disabled:hover:bg-[#172143] disabled:hover:shadow-sm';
 
   return (
     <div className={`${poppins.className} ${wrapperCls}`}>
       <div className={cardCls}>
-        {/* ── Header ── */}
-        <div className="flex-shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b border-gray-100">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1">
-                <span className="inline-flex items-center text-2xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded uppercase tracking-wide">
-                  Feedback
-                </span>
-                <span className="text-2xs text-gray-400">
-                  {questions.length} question{questions.length !== 1 ? 's' : ''}
-                </span>
+        {/* Header */}
+        <header className="flex max-h-[45%] shrink-0 flex-col px-5 pt-[clamp(0.75rem,2.4vh,1.5rem)] sm:px-10">
+          <div className="flex min-h-0 items-start justify-between gap-4 border-b border-slate-200 pb-[clamp(0.5rem,1.8vh,1.25rem)]">
+            <div className={`min-h-0 min-w-0 flex-1 self-stretch overflow-y-auto overscroll-contain ${thinScroll}`}>
+              <div className="mb-1 flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-violet-700 sm:text-[15px]">{courseName ? `${courseName} feedback` : 'Course feedback'}</p>
+                {preview && (
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                    Preview
+                  </span>
+                )}
+                {!preview && maxAttempts > 1 && (
+                  <span className="rounded-md bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700">
+                    Attempt {Math.min(attemptsUsed + 1, maxAttempts)} of {maxAttempts}
+                    {attemptsUsed > 0 && ' · replaces your previous answers'}
+                  </span>
+                )}
               </div>
-              <h2 className="text-md font-semibold text-gray-900 leading-tight tracking-tight truncate">
-                {(feedback as any).feedbackTitle}
+              <h2 className="break-words text-[24px] font-semibold leading-tight tracking-tight text-slate-950 sm:text-[32px]">
+                {feedback.feedbackTitle}
               </h2>
-              {(feedback as any).feedbackDescription && (
+              {feedback.feedbackDescription ? (
                 <div
-                  className="text-2xs text-gray-500 mt-0.5 line-clamp-1 [&_p]:inline"
-                  // Description is rich text (TipTap HTML)
-                  dangerouslySetInnerHTML={{ __html: (feedback as any).feedbackDescription }}
+                  className="mt-2 break-words text-sm leading-relaxed text-slate-600 sm:text-[16px]"
+                  dangerouslySetInnerHTML={{ __html: feedback.feedbackDescription }}
                 />
+              ) : (
+                <p className="mt-2 text-sm text-slate-600 sm:text-base">
+                  Your feedback helps us improve {courseName || 'the course'}.
+                </p>
               )}
             </div>
-            {!isPage && (
-              <button
-                onClick={onClose}
-                aria-label="Close"
-                className="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors flex-shrink-0"
+            <Dialog open={showCloseConfirm} onOpenChange={setShowCloseConfirm}>
+              <DialogTrigger asChild>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-600 disabled:opacity-50"
+                >
+                  Close
+                </button>
+              </DialogTrigger>
+              <DialogContent
+                showCloseButton={false}
+                className={`${poppins.className} max-w-[400px] rounded-2xl bg-white p-6`}
               >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+                <DialogHeader className="text-left">
+                  <DialogTitle className="text-lg font-semibold text-slate-900">
+                    Close feedback?
+                  </DialogTitle>
+                  <DialogDescription className="text-sm leading-relaxed text-slate-600">
+                    {preview
+                      ? 'Close this preview? Trial answers are not saved.'
+                      : draftSaved
+                        ? 'Your progress will be saved on this device. You can continue when you open this feedback again.'
+                        : 'Your browser could not save the draft. We will try to save it again before closing.'}
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter className="flex-row justify-end gap-2 pt-2">
+                  <DialogClose asChild>
+                    <button type="button" className={`${navigationButton} min-w-20 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+                      No
+                    </button>
+                  </DialogClose>
+                  <button type="button" onClick={handleSaveAndClose} className={`${navigationButton} ${primaryButton} min-w-20`}>
+                    Yes
+                  </button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </div>
 
-          {/* Progress */}
-          <div className="mt-3">
-            <div className="flex items-center justify-between text-2xs mb-1">
-              <span className="text-gray-500 uppercase tracking-wide">
-                {answeredReq}/{totalRequired} required
-              </span>
-              <span className="font-semibold text-indigo-600">{progressPct}%</span>
-            </div>
-            <div className="h-1 bg-gray-100 rounded-full overflow-hidden">
+          {questions.length > 0 && (
+            <div className="shrink-0 border-b border-slate-200 py-[clamp(0.5rem,1.8vh,1.25rem)]">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold tabular-nums text-slate-700 sm:text-[16px]">
+                  {isCommentsStep ? (preview ? 'End of questions' : 'All questions complete') : `Question ${step + 1} of ${questions.length}`}
+                </p>
+                {hasDraftProgress(draft) && (
+                  <span aria-live="polite" className={`flex shrink-0 items-center gap-1 text-xs ${draftSaved ? 'text-slate-500' : 'text-amber-700'}`}>
+                    {draftSaved && !preview && <CheckCircle aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />}
+                    {preview ? 'Preview only' : draftSaved ? 'Progress saved' : 'Draft not saved'}
+                  </span>
+                )}
+              </div>
               <div
-                className="h-full bg-indigo-600 rounded-full transition-all duration-500"
-                style={{ width: `${progressPct}%` }}
+                className="h-2.5 overflow-hidden rounded-full bg-slate-100"
+                role="progressbar"
+                aria-label="Feedback question progress"
+                aria-valuemin={0}
+                aria-valuemax={questions.length}
+                aria-valuenow={Math.min(step + 1, questions.length)}
+              >
+                <div
+                  className="h-full rounded-full bg-emerald-500 transition-[width] duration-300 ease-out motion-reduce:transition-none"
+                  style={{ width: `${(Math.min(step + 1, questions.length) / questions.length) * 100}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </header>
+
+        {/* Current question */}
+        <div ref={bodyRef} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-[clamp(0.75rem,2vh,1.5rem)] sm:px-10 ${thinScroll}`}>
+          {currentQuestion && (
+            <div key={step} className={styles.questionEnter}>
+              {category && (
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  {category}
+                </p>
+              )}
+              <QuestionCard
+                question={currentQuestion}
+                answerData={answers[currentQuestion.questionText]}
+                onAnswer={setAnswer}
               />
             </div>
+          )}
 
-            {/* Step dots */}
-            {mode === 'step' && (
-              <div className="flex items-center gap-1 mt-2">
-                {questions.map((q, i) => {
-                  const done =
-                    answers[q.questionText]?.answer !== undefined &&
-                    answers[q.questionText]?.answer !== '';
-                  const active = i === step;
-                  return (
-                    <button
-                      key={i}
-                      onClick={() => setStep(i)}
-                      className={`h-1 rounded-full transition-all duration-200 cursor-pointer
-                        ${active ? 'w-5 bg-indigo-600' : done ? 'w-2.5 bg-indigo-300' : 'w-2.5 bg-gray-200'}`}
-                      aria-label={`Question ${i + 1}`}
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ── Body ── */}
-        <div className={`flex-1 overflow-y-auto px-3 sm:px-6 py-2 bg-white ${thinScroll}`}>
-          {groupedVisible.map((group, gIdx) => (
-            <div
-              key={(group.category ?? '__ungrouped__') + '-' + gIdx}
-              className={gIdx > 0 ? 'mt-4 pt-4 border-t border-gray-100' : ''}
-            >
-              {group.category && (
-                <div className="flex items-center gap-2 px-1 pt-2 pb-1">
-                  <span className="text-2xs font-semibold uppercase tracking-[0.12em] text-indigo-700">
-                    {group.category}
-                  </span>
-                  <span className="h-px flex-1 bg-gradient-to-r from-indigo-200 to-transparent" />
-                  <span className="text-2xs text-gray-400">
-                    {group.items.length} question{group.items.length !== 1 ? 's' : ''}
-                  </span>
-                </div>
-              )}
-              <div className="divide-y divide-gray-100">
-                {group.items.map(({ q, idx }) => (
-                  <QuestionCard
-                    key={q._id?.$oid || q.questionText}
-                    question={q}
-                    index={idx}
-                    answerData={answers[q.questionText]}
-                    onAnswer={setAnswer}
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
-
-          {allowOverall && (mode === 'overview' || (mode === 'step' && isLastStep)) && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
+          {isCommentsStep && (
+            <div key="comments" className={styles.questionEnter}>
               <OverallSection feedback={feedback} value={overallReason} onChange={setOverall} />
             </div>
           )}
         </div>
 
-        {/* ── Footer — buttons centered, status pinned left ── */}
-        <div className="relative flex-shrink-0 px-3 sm:px-5 py-2.5 border-t border-gray-100 bg-gray-50 flex flex-wrap items-center justify-center gap-3">
-          {/* Status */}
-          <div className="absolute left-5 hidden sm:flex items-center gap-1.5 min-w-0 max-w-[38%]">
-            <span
-              className={`w-1.5 h-1.5 rounded-full flex-shrink-0 transition-colors ${
-                allDone ? 'bg-emerald-500' : 'bg-gray-300'
-              }`}
-            />
-            <span className="text-2xs text-gray-600 truncate">
-              {allDone
-                ? 'Ready to submit'
-                : `${totalRequired - answeredReq} required remaining`}
-            </span>
-          </div>
-
-          {/* Controls — centered */}
-          <div className="flex items-center justify-center gap-1.5 flex-shrink-0">
+        {/* Navigation */}
+        <footer className="shrink-0 bg-white px-5 pb-[clamp(0.75rem,2vh,1.5rem)] sm:px-10">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-[clamp(0.75rem,2vh,1.5rem)]">
             <button
-              onClick={() => {
-                setMode(mode === 'overview' ? 'step' : 'overview');
-                setStep(0);
-              }}
-              className="text-2xs font-medium text-gray-600 hover:text-indigo-600 transition-colors h-7 px-2.5 rounded-md hover:bg-white border border-transparent hover:border-gray-200"
+              type="button"
+              onClick={() => changeStep(-1)}
+              disabled={step === 0 || isSubmitting}
+              className={`${navigationButton} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
             >
-              {mode === 'overview' ? 'Step-by-step' : 'Overview'}
+              <ChevronLeft className="h-4 w-4" /> Previous
             </button>
-
-            {mode === 'step' && (
-              <>
-                <button
-                  onClick={() => setStep((s) => Math.max(0, s - 1))}
-                  disabled={step === 0}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 text-2xs font-medium rounded-md border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                >
-                  <ChevronLeft className="w-3 h-3" /> Back
-                </button>
-                {!isLastStep && (
+            {!isLastStep ? (
+              <button
+                type="button"
+                onClick={() => changeStep(1)}
+                disabled={!canContinue}
+                className={`group ml-auto ${navigationButton} ${primaryButton}`}
+              >
+                Next
+                <ChevronRight className="h-5 w-5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
+              </button>
+            ) : preview ? (
+              <button data-modal-dismiss type="button" onClick={onClose} className={`ml-auto ${navigationButton} ${primaryButton}`}>
+                Close preview
+              </button>
+            ) : (
+              <Dialog open={showSubmitConfirm} onOpenChange={setShowSubmitConfirm}>
+                <DialogTrigger asChild>
                   <button
-                    onClick={() => setStep((s) => Math.min(questions.length - 1, s + 1))}
-                    className="inline-flex items-center gap-1 h-7 px-2.5 text-2xs font-medium rounded-md border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 transition-colors"
+                    type="button"
+                    disabled={isSubmitting || !canSubmit}
+                    className={`ml-auto ${navigationButton} ${primaryButton}`}
                   >
-                    Next <ChevronRight className="w-3 h-3" />
+                    {isSubmitting ? (
+                      <>
+                        <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                        </svg>
+                        Sending…
+                      </>
+                    ) : (
+                      <><Send className="h-4 w-4" /> Submit feedback</>
+                    )}
                   </button>
-                )}
-              </>
+                </DialogTrigger>
+                <DialogContent
+                  showCloseButton={false}
+                  className={`${poppins.className} max-w-[400px] rounded-2xl bg-white p-6`}
+                >
+                  <DialogHeader className="text-left">
+                    <DialogTitle className="text-lg font-semibold text-slate-900">
+                      Submit feedback?
+                    </DialogTitle>
+                    <DialogDescription className="text-sm leading-relaxed text-slate-600">
+                      {attemptsUsed + 1 < maxAttempts
+                        ? `This is attempt ${attemptsUsed + 1} of ${maxAttempts}. You can answer again later.`
+                        : 'Once submitted, your answers cannot be changed.'} Are you sure you want to submit?
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter className="flex-row justify-end gap-2 pt-2">
+                    <DialogClose asChild>
+                      <button type="button" className={`${navigationButton} min-w-20 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+                        No
+                      </button>
+                    </DialogClose>
+                    <button
+                      type="button"
+                      disabled={isSubmitting || !canSubmit}
+                      className={`${navigationButton} ${primaryButton} min-w-20`}
+                      onClick={() => {
+                        setShowSubmitConfirm(false);
+                        void handleSubmit();
+                      }}
+                    >
+                      Yes
+                    </button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
             )}
-
-            <button
-              onClick={handleSubmit}
-              disabled={isSubmitting || !allDone}
-              className={`inline-flex items-center gap-1.5 h-7 px-3.5 rounded-md text-2xs font-semibold transition-colors
-                ${allDone
-                  ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                  : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                }`}
-            >
-              {isSubmitting ? (
-                <>
-                  <svg className="animate-spin h-3 w-3" fill="none" viewBox="0 0 24 24">
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8v8H4z"
-                    />
-                  </svg>
-                  Sending…
-                </>
-              ) : (
-                <>
-                  <Send className="w-3 h-3" />
-                  Submit
-                </>
-              )}
-            </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );

@@ -38,6 +38,7 @@ import {
 import CreateExternalAssessmentModal from './CreateExternalAssessmentModal';
 import ExternalQuestionsPanel from './ExternalQuestionsPanel';
 import ExternalParticipantsPanel from './ExternalParticipantsPanel';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -481,7 +482,7 @@ export default function ExternalAssessmentPage() {
         <div
           className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
           style={{ background: 'rgba(30,41,59,0.55)', backdropFilter: 'blur(4px)' }}
-          onMouseDown={(e) => { if (e.target === e.currentTarget) setConfirmDelete(null); }}
+          onMouseDown={blinkOutside}
         >
           <div className="w-full max-w-sm rounded-2xl bg-surface p-5 shadow-2xl">
             <div className="flex items-start gap-3">

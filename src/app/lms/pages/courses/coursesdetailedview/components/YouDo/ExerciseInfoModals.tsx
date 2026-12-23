@@ -2,6 +2,7 @@
 import React from "react";
 import { FileText, Award, X } from "lucide-react";
 import { ExerciseDetailsContent } from "../ExerciseInfoModals";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 const T = {
   orange: '#F27757',
@@ -80,8 +81,8 @@ export const ExerciseInfoButtons: React.FC<{
   );
 };
 
-const Overlay: React.FC<{ onClose: () => void; children: React.ReactNode }> = ({ onClose, children }) => (
-  <div style={{ position: "fixed", inset: 0, zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(26,26,46,0.45)", backdropFilter: "blur(3px)" }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+const Overlay: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div style={{ position: "fixed", inset: 0, zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(26,26,46,0.45)", backdropFilter: "blur(3px)" }} onClick={blinkOutside}>
     {children}
   </div>
 );
@@ -98,7 +99,7 @@ const ModalHeader: React.FC<{ icon: React.ReactNode; title: string; onClose: () 
       {icon}
       <span style={{ fontSize: 13, fontWeight: 700, color: T.textMain, fontFamily: FONT }}>{title}</span>
     </div>
-    <button onClick={onClose} style={{ border: "none", background: "none", cursor: "pointer", color: T.textMuted, display: "flex", padding: 4, borderRadius: 6 }}>
+    <button data-modal-close onClick={onClose} style={{ border: "none", background: "none", cursor: "pointer", color: T.textMuted, display: "flex", padding: 4, borderRadius: 6 }}>
       <X size={14} />
     </button>
   </div>
@@ -113,7 +114,7 @@ const Row: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value
 
 const ModalFooter: React.FC<{ onClose: () => void }> = ({ onClose }) => (
   <div style={{ padding: "10px 18px", borderTop: `1px solid ${T.border}`, display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
-    <button onClick={onClose} style={{ padding: "6px 18px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1.5px solid ${T.border}`, background: T.pageBg, color: T.textSub, cursor: "pointer", fontFamily: FONT }}>
+    <button data-modal-dismiss onClick={onClose} style={{ padding: "6px 18px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1.5px solid ${T.border}`, background: T.pageBg, color: T.textSub, cursor: "pointer", fontFamily: FONT }}>
       Close
     </button>
   </div>
@@ -183,7 +184,7 @@ const ExerciseInfoModals: React.FC<ExerciseInfoModalsProps> = ({
     <>
       {/* Exercise Info */}
       {showDetailsModal && (
-        <Overlay onClose={() => setShowDetailsModal(false)}>
+        <Overlay>
           <ModalShell width={440}>
             <ModalHeader icon={<FileText size={13} style={{ color: T.textSub }} />} title="Exercise Info" onClose={() => setShowDetailsModal(false)} />
             <div style={{ flex: 1, overflowY: "auto", padding: "14px 18px 14px" }}>
@@ -196,7 +197,7 @@ const ExerciseInfoModals: React.FC<ExerciseInfoModalsProps> = ({
 
       {/* Score Overview */}
       {showOverviewModal && (
-        <Overlay onClose={() => setShowOverviewModal(false)}>
+        <Overlay>
           <ModalShell>
             <ModalHeader icon={<Award size={13} style={{ color: T.textSub }} />} title={isGraded ? "Score Overview" : "Question Overview"} onClose={() => setShowOverviewModal(false)} />
             <div style={{ flex: 1, overflowY: "auto", padding: "4px 18px 12px" }}>

@@ -38,6 +38,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label"
 import DraggableZoomControls from "./DraggableZoomControls"
 import { popupVariants, popAnimation } from "./constants"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 
 export interface PedagogyMainViewDeps {
@@ -334,11 +335,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                         {/* Backdrop */}
                                         <div
                                             className="absolute inset-0 bg-black/50 bg-opacity-50"
-                                            onClick={() => {
-                                                setShowMergeDialog(false)
-                                                setPendingMerge(null)
-                                                setMergeHours("")
-                                            }}
+                                            onClick={blinkOutside}
                                         />
 
                                         {/* Modal Content */}
@@ -372,7 +369,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                 </div>
 
                                                 <div className="flex justify-end gap-2 pt-4">
-                                                    <Button
+                                                    <Button data-modal-dismiss
                                                         variant="outline"
                                                         onClick={() => {
                                                             setShowMergeDialog(false)

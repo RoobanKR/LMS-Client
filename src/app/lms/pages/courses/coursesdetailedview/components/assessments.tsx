@@ -11,7 +11,7 @@ import {
   Info, Target, Settings, FileText, BarChart2, Shield, Cpu,
   Search, Filter, ChevronDown, ChevronLeft, ChevronRight, LayoutList,
   RotateCcw, ArrowUpDown, ArrowUp, ArrowDown,
-  SlidersHorizontal, Eye,
+  SlidersHorizontal, Eye, ClipboardCheck,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { retestApi } from "@/app/lms/pages/courses/coursesdetailedview/api/retest"
@@ -25,11 +25,13 @@ import type {
   AsmtStatus, CardMenuItem, ModuleAssessmentCardData, StudentAction, StudentButtonKey,
 } from "@/app/lms/pages/courses/components/moduleAssessments/ModuleAssessmentsView"
 import { openStudentReview, reviewOpensAtMs } from "./studentReview/reviewData"
-import { STUDENT_VIEW_ALL, type StudentView } from "./lib/studentView"
+import { STUDENT_VIEW_ALL, studentReviewAccess, studentReviewOf, type StudentView } from "./lib/studentView"
 import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
 import { resumeDeadlineMs, studentCloseMs, timeLeftLabel, useOpenAttempts, whenLabel, type OpenAttempt } from "./YouDo/resumeWindow"
+import { logTestActivity } from "./YouDo/testActivityLog"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Interfaces ────────────────────────────────────────────────────────────────
 
@@ -184,8 +186,9 @@ interface ExercisesProps {
   onCardStart?: (exercise: Exercise) => void
   /**
    * Course Setup › Student view. A submitted test offers View Result only
-   * with View grade, and ⋮ › Review my answers only with Review code answer;
-   * with neither it shows just "Submitted".
+   * with View grade (and the exercise's own Show the View Result button), and
+   * ⋮ › Review my answers only with Review code answer; with neither it
+   * shows just "Submitted".
    */
   studentView?: StudentView
 }
@@ -389,6 +392,11 @@ function getTestSubmissions(
       if (counter > 0) return counter
       const parentStatus = String(entry?.status || '').toLowerCase()
       if (parentStatus === 'completed' || parentStatus === 'submitted' || parentStatus === 'solved') return 1
+      // Ended by a security limit (tab switches, face detection) or time-up
+      // and locked (POST /exercise/lock, Server utils/attemptSecurityEnd.js):
+      // the attempt is over — done, never Start or Resume. An Unlock or a
+      // Retest sets the record back to in-progress.
+      if (parentStatus === 'terminated') return 1
       // A coordinator Unlock resets the attempt but KEEPS the previous answers
       // (with their submitted statuses) so the retake opens pre-filled. Those
       // must not count, or the row stays "Submitted" with no Start button —
@@ -854,7 +862,7 @@ function StartExercisePopup({
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
         background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)',
       }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         style={{
@@ -893,7 +901,7 @@ function StartExercisePopup({
               {exercise.exerciseInformation.exerciseName}
             </div>
           </div>
-          <button
+          <button data-modal-close
             onClick={onClose}
             style={{
               width: 26, height: 26, borderRadius: '50%', border: '1px solid #e2e8f0',
@@ -964,7 +972,7 @@ function StartExercisePopup({
             {statusConfig.text}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               style={{
                 flex: 1, padding: '9px 0', borderRadius: 8, fontSize: 12, fontWeight: 600,
@@ -1033,7 +1041,7 @@ function ResumeModal({ exercise, onResume, onStartFresh, onClose }: ResumeModalP
         background: 'rgba(15,23,42,0.65)', backdropFilter: 'blur(8px)',
         WebkitBackdropFilter: 'blur(8px)',
       }}
-      onClick={onClose}
+      onClick={blinkOutside}
     >
       <div
         style={{
@@ -1100,7 +1108,7 @@ function ResumeModal({ exercise, onResume, onStartFresh, onClose }: ResumeModalP
               <Star style={{ width: 14, height: 14 }} />
               Start Fresh (Clear Saved Code)
             </button>
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               style={{
                 width: '100%', padding: '9px 0', borderRadius: 12, fontSize: 12, fontWeight: 600,
@@ -1461,7 +1469,11 @@ export default function Assessments({
   // "Start Test" button routes on to the real youdo/* test page.
   // `target` — a tab already opened inside the click (Retest opens it before
   // its network call, so the browser's popup blocker allows it).
-  const openInstructionsTab = (exercise: Exercise, target?: Window | null) => {
+  const openInstructionsTab = (exercise: Exercise, target?: Window | null, how?: string) => {
+    // The Live Dashboard's Activity log: Start Assessment (or Retest) clicked.
+    logTestActivity(String(exercise._id), { type: 'start_clicked', ...(how ? { detail: how } : {}) }, {
+      courseId: courseId != null ? String(courseId) : null,
+    })
     const qs = Array.isArray((exercise as any).questions) ? (exercise as any).questions : []
     const payload = {
       exercise: { ...exercise, questions: qs },
@@ -1507,7 +1519,7 @@ export default function Assessments({
     // `attempt_active`: an attempt is still running — just continue it.
     if (res.success || res.code === 'attempt_active') {
       onSectionSubmit?.()   // refetch answers so this row shows the fresh attempt
-      openInstructionsTab(exercise, tab)
+      openInstructionsTab(exercise, tab, 'Retest')
       return
     }
     try { tab?.close() } catch { /* ignore */ }
@@ -1714,9 +1726,14 @@ export default function Assessments({
       : ''
 
     let student: StudentAction
-    // A course that hides marks: "Submitted" with nothing to open (Retake /
-    // Retest still beside it while one can start).
-    if (isCompleted || submittedEarlier) student = { kind: studentView.viewGrade ? 'result' : 'submitted', again: isCompleted && startable ? againLabel : undefined }
+    // View Result only when the exercise ticks it (Student Answer Review ›
+    // Show the View Result button, 18 Dec 2026) and the course shows marks;
+    // otherwise "Submitted" with nothing to open (Retake / Retest still beside
+    // it while one can start; ⋮ › Review my answers as the exercise allows).
+    if (isCompleted || submittedEarlier) {
+      const viewResult = studentView.viewGrade && studentReviewOf(exercise).viewResult
+      student = { kind: viewResult ? 'result' : 'submitted', again: isCompleted && startable ? againLabel : undefined }
+    }
     else if (resume) student = { kind: 'resume', hint: resumeHint || undefined }
     // Before the server's list has loaded (or on a server without it), what
     // this browser remembers.
@@ -1756,21 +1773,24 @@ export default function Assessments({
     onCardStart?.(row.exercise)
     handleStartClick(row.exercise, cardEvent)
   }
-  // ⋮ › Review my answers on a submitted test: a read-only copy of the
-  // questions and the student's own answers (no marks). It opens once nobody
-  // can still write the test (its close, plus one test-length for an attempt
-  // still under way), so questions do not travel while classmates write.
+  // ⋮ on a submitted test, as the test's Notifications › Student settings
+  // allow: Review my answers (a read-only copy of the questions and the
+  // student's own answers, with the marks when ticked) or View my marks.
+  // Neither ticked = no ⋮. The answers open once nobody can still write the
+  // test (its close, plus one test-length for an attempt still under way), so
+  // questions do not travel while classmates write; the marks need no wait.
   const reviewMenuFor = (item: ModuleAssessmentCardData): CardMenuItem[] => {
     const row = cardRows.find(r => r.exercise._id === item.id)
     const kind = row?.card.student?.kind
-    if (!studentView.reviewAnswers || !row || (kind !== 'result' && kind !== 'submitted')) return []
+    const access = row ? studentReviewAccess(row.exercise, studentView) : null
+    if (!access || !row || (kind !== 'result' && kind !== 'submitted')) return []
     const nowMs = serverNow().getTime()
-    const opensAt = reviewOpensAtMs(row.exercise)
+    const opensAt = access.mode === 'answers' ? reviewOpensAtMs(row.exercise) : null
     const waiting = opensAt != null && nowMs < opensAt
     return [{
       key: 'review',
-      label: waiting ? `Review opens ${whenLabel(opensAt as number, nowMs)}` : 'Review my answers',
-      icon: <Eye size={15} />,
+      label: waiting ? `Review opens ${whenLabel(opensAt as number, nowMs)}` : access.label,
+      icon: access.mode === 'marks' ? <ClipboardCheck size={15} /> : <Eye size={15} />,
       disabled: waiting,
       hint: waiting ? 'Opens after the test closes for everyone' : undefined,
       onSelect: () => openStudentReview(row.exercise, studentAnswers, {
@@ -1877,7 +1897,7 @@ export default function Assessments({
             display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
             background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)',
           }}
-          onClick={() => { if (!restartingMock) setMockRetestExercise(null) }}
+          onClick={blinkOutside}
         >
           <div
             style={{

@@ -75,6 +75,8 @@ import {
 // unchanged. Same component the youdo Create Assessment modal uses.
 import { QuestionSourcePicker } from '../uploadcourseresources/components/youdo/assessments/questionsource/QuestionSourcePicker';
 import { API_ORIGIN } from '@/lib/apiBase'
+import { readStudentReview, STUDENT_REVIEW_NONE } from '../coursesdetailedview/components/lib/studentView'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 export interface ExercisePayload {
@@ -249,7 +251,7 @@ const SECTION_TITLE: Record<string, string> = {
   'Question Configuration': 'Question configuration',
   'Add Questions': 'Question sources',
   Schedule: 'Availability',
-  Notifications: 'Notification',
+  Notifications: 'Notification & Student Answer Review',
   'Grade Settings': 'Grade',
 };
 
@@ -539,6 +541,8 @@ const ExerciseSettings: React.FC<ExerciseSettingsProps> = ({
       notifyGradersLateSubmissionsChannels: { dashboard: false, gmail: false, whatsapp: false },
       notifyStudent: true,
 notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
+      // Student settings: no ⋮ button until the trainer picks one.
+      studentReview: { ...STUDENT_REVIEW_NONE },
     },
     grades: {
       mcqGrade: null as number | null,
@@ -784,6 +788,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
           gmail: notif.notifyStudentChannels?.gmail ?? false,
           whatsapp: notif.notifyStudentChannels?.whatsapp ?? false,
         },
+        studentReview: readStudentReview(notif.studentReview),
       },
       grades: { mcqGrade: ex.gradeSettings?.mcqGrade ?? null, mcqGradeToPass: ex.gradeSettings?.mcqGradeToPass ?? null, programmingGrade: ex.gradeSettings?.programmingGrade ?? null, programmingGradeToPass: ex.gradeSettings?.programmingGradeToPass ?? null, combinedGrade: ex.gradeSettings?.combinedGrade ?? null, combinedGradeToPass: ex.gradeSettings?.combinedGradeToPass ?? null, separateMarks: ex.gradeSettings?.separateMarks ?? false, difficultyPassEnabled: ex.gradeSettings?.difficultyPassEnabled ?? false, easyPassMark: ex.gradeSettings?.easyPassMark ?? null, mediumPassMark: ex.gradeSettings?.mediumPassMark ?? null, hardPassMark: ex.gradeSettings?.hardPassMark ?? null, mcqEasyPassMark: ex.gradeSettings?.mcqEasyPassMark ?? null, mcqMediumPassMark: ex.gradeSettings?.mcqMediumPassMark ?? null, mcqHardPassMark: ex.gradeSettings?.mcqHardPassMark ?? null, overallMarkToPassEnabled: ex.gradeSettings?.overallMarkToPassEnabled ?? false, overallMarkToPass: ex.gradeSettings?.overallMarkToPass ?? null, gradeBands: Array.isArray(ex.gradeSettings?.gradeBands) ? ex.gradeSettings.gradeBands : undefined },
       additionalOptions: { anonymousSubmissions: ex.additionalOptions?.anonymousSubmissions ?? false, hideGraderIdentity: ex.additionalOptions?.hideGraderIdentity ?? false },
@@ -1008,6 +1013,7 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
   gmail: notif.notifyStudentChannels?.gmail ?? false,
   whatsapp: notif.notifyStudentChannels?.whatsapp ?? false,
 },
+        studentReview: readStudentReview(notif.studentReview),
       },
       grades: { mcqGrade: ex.gradeSettings?.mcqGrade ?? null, mcqGradeToPass: ex.gradeSettings?.mcqGradeToPass ?? null, programmingGrade: ex.gradeSettings?.programmingGrade ?? null, programmingGradeToPass: ex.gradeSettings?.programmingGradeToPass ?? null, combinedGrade: ex.gradeSettings?.combinedGrade ?? null, combinedGradeToPass: ex.gradeSettings?.combinedGradeToPass ?? null, separateMarks: ex.gradeSettings?.separateMarks ?? false, difficultyPassEnabled: ex.gradeSettings?.difficultyPassEnabled ?? false, easyPassMark: ex.gradeSettings?.easyPassMark ?? null, mediumPassMark: ex.gradeSettings?.mediumPassMark ?? null, hardPassMark: ex.gradeSettings?.hardPassMark ?? null, mcqEasyPassMark: ex.gradeSettings?.mcqEasyPassMark ?? null, mcqMediumPassMark: ex.gradeSettings?.mcqMediumPassMark ?? null, mcqHardPassMark: ex.gradeSettings?.mcqHardPassMark ?? null, overallMarkToPassEnabled: ex.gradeSettings?.overallMarkToPassEnabled ?? false, overallMarkToPass: ex.gradeSettings?.overallMarkToPass ?? null, gradeBands: Array.isArray(ex.gradeSettings?.gradeBands) ? ex.gradeSettings.gradeBands : undefined },
       additionalOptions: { anonymousSubmissions: ex.additionalOptions?.anonymousSubmissions ?? false, hideGraderIdentity: ex.additionalOptions?.hideGraderIdentity ?? false },
@@ -2292,6 +2298,9 @@ notifyStudentChannels: { dashboard: true, gmail: false, whatsapp: false },
           gmail: formData.notifications.notifyStudentChannels?.gmail ?? false,
           whatsapp: formData.notifications.notifyStudentChannels?.whatsapp ?? false,
         },
+
+        // Student settings: what students open from ⋮ after handing in
+        studentReview: readStudentReview(formData.notifications.studentReview),
       },
       // FIXED: always send all grade fields, never conditionally strip difficulty pass marks
       gradeSettings: {
@@ -4566,7 +4575,7 @@ const renderNotifications = useCallback(() => (
           <div className="bg-white rounded-xl w-full max-w-md overflow-hidden" style={{ boxShadow: '0 24px 48px rgba(0,0,0,0.25)', fontFamily: FONT }}>
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: D.border }}>
               <span className="text-[13px] font-bold" style={{ color: D.textMain }}>What do you want to do with these questions?</span>
-              <button type="button" onClick={() => setSaveDecisionOpen(false)} className="p-1 rounded hover:bg-gray-100">
+              <button data-modal-close type="button" onClick={() => setSaveDecisionOpen(false)} className="p-1 rounded hover:bg-gray-100">
                 <X size={14} style={{ color: D.textMuted }} />
               </button>
             </div>
@@ -4601,7 +4610,7 @@ const renderNotifications = useCallback(() => (
               </label>
             </div>
             <div className="flex items-center justify-end gap-2 px-4 py-3 border-t" style={{ borderColor: D.border }}>
-              <button type="button" onClick={() => setSaveDecisionOpen(false)}
+              <button data-modal-dismiss type="button" onClick={() => setSaveDecisionOpen(false)}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-semibold"
                 style={{ background: 'transparent', color: D.textMuted, border: `1px solid ${D.border}` }}>Cancel</button>
               <button type="button" onClick={() => {

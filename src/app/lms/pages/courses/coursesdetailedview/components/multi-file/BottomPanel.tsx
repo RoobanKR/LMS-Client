@@ -20,6 +20,7 @@ import {
 } from "lucide-react"
 import RunTerminal, { type TermLine } from "./RunTerminal"
 import { AiCodeReviewView, type AiReviewState } from "./AiCodeReview"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 export type SubmitStatus =
   | 'evaluating'
@@ -64,6 +65,16 @@ export interface TestResultCase {
   notRun?: boolean
 }
 
+/** Under a submitted answer's results — the cases above are what was judged. */
+function HandedInNote({ style }: { style?: React.CSSProperties }) {
+  return (
+    <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderRadius: 8, background: '#ECFDF3', border: '1px solid #ABEFC6', color: '#067647', fontSize: 13, fontWeight: 600, ...style }}>
+      <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+      Submitted successfully
+    </div>
+  )
+}
+
 /** Cases not run — an earlier case failed first. */
 const notRunCount = (state: TestResultState) => state.cases.filter((c) => c.notRun).length
 const NOT_RUN_NOTE = 'Not run — an earlier test case failed, so this case was not checked.'
@@ -82,6 +93,8 @@ export interface TestResultState {
   score?: number | null
   maxMarks?: number | null
   errorDetail?: string
+  /** Submit (not Run tests) stored this answer: "Submitted successfully" under the results. */
+  handedIn?: boolean
   /**
    * Present only when the exercise is graded by AI. Adds the parameter
    * breakdown (which criteria the trainer selected, what the grader gave
@@ -645,6 +658,7 @@ export function TestResultView({
         </div>
       )}
       {hiddenPending > 0 && <div style={{ padding: '0 16px 12px', color: '#667085', fontSize: 12 }}>{hiddenPending} hidden case{hiddenPending === 1 ? '' : 's'} locked — pass the current cases to unlock the next.</div>}
+      {state.handedIn && !isEval && <HandedInNote style={{ margin: '0 16px 12px', flexShrink: 0 }} />}
 
       {/* Selected case detail. Hidden cases normally keep trainer input +
           expected concealed; the server unlocks them once every visible
@@ -717,7 +731,7 @@ export function TestResultsDrawer({
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 1150, fontFamily: FONT }} role="dialog" aria-modal="true" aria-label={showAi ? 'AI code review' : 'Test results'}>
-      <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(16,24,40,0.28)' }} />
+      <div onClick={blinkOutside} style={{ position: 'absolute', inset: 0, background: 'rgba(16,24,40,0.28)' }} />
       <aside
         className="animate-in slide-in-from-right duration-200"
         style={{
@@ -735,7 +749,7 @@ export function TestResultsDrawer({
             <div style={{ fontSize: 15, fontWeight: 700, color: '#101828' }}>{showAi ? 'AI Code Review' : 'Test Results'}</div>
             <div style={{ fontSize: 12, color: '#667085' }}>{showAi ? 'Complexity, parameters and suggestions for your code' : 'Click a test case to see its details'}</div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" title="Close" className="hover:bg-[#F2F4F7]" style={{ width: 32, height: 32, borderRadius: 8, border: '1px solid #EAECF0', background: '#fff', color: '#475467', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+          <button data-modal-close type="button" onClick={onClose} aria-label="Close" title="Close" className="hover:bg-[#F2F4F7]" style={{ width: 32, height: 32, borderRadius: 8, border: '1px solid #EAECF0', background: '#fff', color: '#475467', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <X size={16} />
           </button>
         </div>
@@ -951,6 +965,7 @@ function TestResultsBody({
               {hiddenPending} hidden case{hiddenPending === 1 ? '' : 's'} locked — pass the current cases to unlock the next.
             </div>
           )}
+          {state.handedIn && !isEval && <HandedInNote />}
     </>
   )
 }

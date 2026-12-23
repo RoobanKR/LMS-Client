@@ -1481,14 +1481,15 @@ notificationSettings: {
     }
   },
 
-  // Assessment card ⋮ Hide from students / Show to students (You Do).
-  // Students stop getting a hidden assessment; nothing else on it changes.
-  setYouDoExerciseVisibility: async (
+  // ⋮ Hide from students / Show to students (You Do cards, We Do list).
+  // Students stop getting a hidden exercise; nothing else on it changes.
+  setExerciseVisibility: async (
     entityType: EntityType,
     entityId: string,
     exerciseId: string,
     subcategory: string,
-    show: boolean
+    show: boolean,
+    section: 'We_Do' | 'You_Do' = 'You_Do'
   ): Promise<any> => {
     const token = localStorage.getItem("smartcliff_token");
     if (!token) throw new Error('No authentication token found. Please log in again.');
@@ -1496,7 +1497,7 @@ notificationSettings: {
     try {
       const response = await axios.put(
         `${BASE_URL}/you-do/exercise/visibility/${entityPath}/${entityId}/${exerciseId}`,
-        { subcategory, show },
+        { subcategory, show, section },
         { headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }, timeout: 20000 }
       );
       return response.data;

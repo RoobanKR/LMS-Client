@@ -38,7 +38,7 @@ export default function BulkHolidayModal({ dates, onClose, onSave }: Props) {
             subtitle={<p className="text-xs text-subtle">Same holiday added to all selected dates</p>}
             footer={
                 <div className="ml-auto flex items-center gap-2">
-                    <button type="button" onClick={onClose} className={BTN_SECONDARY}>
+                    <button data-modal-dismiss type="button" onClick={onClose} className={BTN_SECONDARY}>
                         Cancel
                     </button>
                     <button

@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useModalBlink } from "./useModalBlink";
 
 const EASE_STANDARD: [number, number, number, number] = [0.2, 0, 0, 1];
 
@@ -35,6 +36,7 @@ export function Drawer({
   footer,
 }: DrawerProps) {
   const reduceMotion = useReducedMotion();
+  const { ref: contentRef, blink } = useModalBlink<HTMLDivElement>();
 
   return (
     <Dialog.Root
@@ -55,8 +57,19 @@ export function Drawer({
                 transition={{ duration: 0.2, ease: EASE_STANDARD }}
               />
             </Dialog.Overlay>
-            <Dialog.Content asChild forceMount>
+            {/* Like the kit Modal: a click outside blinks the drawer, it
+                doesn't close it. */}
+            <Dialog.Content
+              asChild
+              forceMount
+              onPointerDownOutside={(event) => {
+                event.preventDefault();
+                blink();
+              }}
+              onInteractOutside={(event) => event.preventDefault()}
+            >
               <motion.div
+                ref={contentRef}
                 className={cn(
                   "fixed inset-y-0 right-0 z-modal flex h-full w-[calc(100vw-32px)] flex-col border-l border-hairline-strong bg-surface shadow-xl focus:outline-none",
                   widthClasses[width]
@@ -85,7 +98,8 @@ export function Drawer({
                     <button
                       type="button"
                       aria-label="Close"
-                      className="-mr-1 -mt-0.5 shrink-0 rounded-control p-1.5 text-subtle transition-colors hover:bg-ink-50 hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/15"
+                      data-modal-close
+                      className="shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40"
                     >
                       <X className="size-4.5" />
                     </button>

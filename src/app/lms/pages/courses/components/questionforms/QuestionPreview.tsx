@@ -6,6 +6,7 @@ import {
   ArrowUpDown, Type, FileText, Check, AlertCircle, Clock,
   Star, Layers, BookOpen, Zap, Circle
 } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -1059,7 +1060,7 @@ const QuestionPreview: React.FC<QuestionPreviewProps> = ({
   const showAnswerKey = isMcq && !['short_answer', 'essay'].includes(question.mcqQuestionType || '');
 
   return (
-    <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4" onClick={blinkOutside}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl max-h-[95dvh] flex flex-col overflow-hidden border border-slate-200">
 
         {/* ── Header ── */}
@@ -1101,7 +1102,7 @@ const QuestionPreview: React.FC<QuestionPreviewProps> = ({
                 </button>
               </>
             )}
-            <button onClick={onClose} className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-all">
+            <button data-modal-close onClick={onClose} className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-all">
               <X size={15} />
             </button>
           </div>
@@ -1174,7 +1175,7 @@ const QuestionPreview: React.FC<QuestionPreviewProps> = ({
               <span>Use <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded text-[9px]">←</kbd> <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded text-[9px]">→</kbd> to navigate · <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded text-[9px]">Esc</kbd> to close</span>
             )}
           </div>
-          <button
+          <button data-modal-dismiss
             onClick={onClose}
             className="px-4 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 rounded-lg transition-all"
           >

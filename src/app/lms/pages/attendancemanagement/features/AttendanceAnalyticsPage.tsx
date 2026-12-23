@@ -49,6 +49,7 @@ import {
     type TrendMode,
 } from "@/app/lms/pages/attendancemanagement/features/attendanceAnalyticsShared";
 import { useAttendanceAnalytics } from "@/app/lms/pages/attendancemanagement/features/useAttendanceAnalytics";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 const poppins = Poppins({
     subsets: ["latin"],
@@ -374,7 +375,7 @@ export default function AttendanceAnalyticsPage() {
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-                            onClick={() => setDownloadOpen(false)}
+                            onClick={blinkOutside}
                         >
                             <motion.div
                                 initial={{ scale: 0.95, y: 12 }}
@@ -388,7 +389,7 @@ export default function AttendanceAnalyticsPage() {
                                         <Download className="h-4 w-4 text-indigo-600" />
                                         <h3 className="text-[14px] font-semibold text-gray-900">Download Analytics</h3>
                                     </div>
-                                    <button
+                                    <button data-modal-close
                                         onClick={() => setDownloadOpen(false)}
                                         className="p-1 rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-600"
                                     >

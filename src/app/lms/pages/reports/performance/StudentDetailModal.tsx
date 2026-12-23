@@ -14,7 +14,7 @@
  *     to `file.mcqQuestions[]` for the question text and total mark.
  *
  * All state is local: the modal owns which sections are expanded, and closes
- * on the backdrop click, the header ×, or Escape.
+ * on the header × or Escape.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -22,6 +22,7 @@ import { ChevronDown, ChevronRight, Loader2, X } from "lucide-react";
 import { computeStudentMarks, getStudentQuestionsBreakdown, type QuestionBreakdownRow } from "@/app/lms/pages/courses/manageUsers/reports/utils/computeStudentMarks";
 import { computeIDoMarks, type IDoFile } from "@/app/lms/pages/lddashboard/performance-designer/idoCatalogue";
 import { prettySubcat, type CatalogueEx } from "@/app/lms/pages/lddashboard/performance-designer/model";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 /** Row shape both branches feed into — matches `QuestionBreakdownRow` except
  *  `questionNo` is stringified (I Do rows number themselves as strings). */
@@ -107,7 +108,7 @@ export function StudentDetailModal({
             aria-modal="true"
             aria-labelledby="student-detail-title"
             className="fixed inset-0 z-modal flex items-center justify-center bg-ink-900/55 backdrop-blur-[2px] p-3"
-            onClick={onClose}
+            onClick={blinkOutside}
         >
             <div
                 className="relative flex h-[88dvh] w-[92vw] max-w-[1200px] flex-col overflow-hidden rounded-tile border border-hairline bg-surface shadow-2xl"
@@ -129,7 +130,7 @@ export function StudentDetailModal({
                         <HeaderStat label="Overall Score" value={student.overallPct} />
                         <HeaderStat label="Progress" value={student.progressPct} />
                     </div>
-                    <button
+                    <button data-modal-close
                         type="button"
                         onClick={onClose}
                         aria-label="Close"

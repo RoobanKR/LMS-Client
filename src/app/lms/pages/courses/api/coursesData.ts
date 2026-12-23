@@ -510,7 +510,8 @@ updatePage: async (
     data: {
       tabType: "I_Do" | "We_Do" | "You_Do";
       subcategory: string;
-      folderPath?: string;
+      /** The folder names one by one, or joined (then no name may have a comma). */
+      folderPath?: string | string[];
     }
   ) => {
     const token = getToken();

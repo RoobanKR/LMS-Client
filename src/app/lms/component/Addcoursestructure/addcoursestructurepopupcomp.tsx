@@ -416,7 +416,7 @@ const HeaderSection: React.FC<{
                         <CircleHelp className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                         Help
                     </Button>
-                    <Button
+                    <Button data-modal-close
                         variant="ghost"
                         size="sm"
                         onClick={onClose}

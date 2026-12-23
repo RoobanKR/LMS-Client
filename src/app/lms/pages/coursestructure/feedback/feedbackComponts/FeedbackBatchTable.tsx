@@ -4,14 +4,14 @@
  *
  * One row per batch of the course, laid out like Client Management / the L&D
  * console's feedback list: overview tiles that double as filters, a toolbar
- * (search · refresh · Report · Add Feedback), a sortable table and a pager.
- * "Manage" (or a row click) opens that batch's own management view — the old
- * nested "View / Hide feedback" dropdown is gone. "Report" prints the listed
- * batches through the shared Print / Preview modal. */
+ * (search · refresh · Report), a sortable table and a pager. "Manage" (or a
+ * row click) opens that batch's own management view, which is where forms
+ * are added, updated and deleted — this level only lists batches. "Report"
+ * prints the listed batches through the shared Print / Preview modal. */
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ChevronRight, FileText, Inbox, Layers, MessageSquare, Plus, Printer, RefreshCw, Search, Settings2, Users, X,
+  ChevronRight, FileText, Inbox, Layers, MessageSquare, Printer, RefreshCw, Search, Settings2, Users, X,
 } from 'lucide-react';
 import DataTable, { type Column, type SortDir } from '@/app/lms/shared/listing/DataTable';
 import TableFooter from '@/app/lms/shared/listing/TableFooter';
@@ -31,12 +31,11 @@ const TILE_LABEL: Record<TileKey, string> = {
 const matchesTile = (r: BatchRow, tile: TileKey) =>
   tile === 'live' ? r.published > 0 : tile === 'drafts' ? r.drafts > 0 : tile === 'empty' ? r.forms.length === 0 : true;
 
-export default function FeedbackBatchTable({ rows, loading, refreshing, onRefresh, onCreate, onManage, onReport }: {
+export default function FeedbackBatchTable({ rows, loading, refreshing, onRefresh, onManage, onReport }: {
   rows: BatchRow[];
   loading: boolean;
   refreshing: boolean;
   onRefresh: () => void;
-  onCreate?: () => void;
   onManage: (row: BatchRow) => void;
   /** The listed batches (after every filter) and the "Filtered by" line. */
   onReport: (rows: BatchRow[], filtersText: string) => void;
@@ -125,14 +124,8 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
 
   const columns: Column<BatchRow>[] = [
     {
-      key: 'num', label: '#',
-      className: 'w-[5%] pl-4 pr-2 text-left text-xs text-faint tabular-nums align-middle whitespace-nowrap',
-      skeletonWidth: '20px',
-      render: (_r, i) => (currentPage - 1) * pageSize + i + 1,
-    },
-    {
       key: 'batch', label: 'Batch', sortKey: 'batch',
-      className: 'w-[22%] px-3 text-left align-middle',
+      className: 'w-[38%] pl-5 pr-3 text-left align-middle',
       skeletonWidth: '70%',
       render: (r) => (
         <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-info-50 px-2.5 py-0.5 text-[11px] font-semibold text-info-700" title={r.label}>
@@ -143,12 +136,12 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
     },
     {
       key: 'students', label: 'Students', sortKey: 'students',
-      className: 'w-[10%] px-3 text-left align-middle tabular-nums',
+      className: 'w-[14%] px-3 text-left align-middle tabular-nums',
       render: (r) => (r.students == null ? <span className="text-faint">—</span> : <span className="text-body">{r.students}</span>),
     },
     {
       key: 'forms', label: 'Feedback Forms', sortKey: 'forms',
-      className: 'w-[11%] px-3 text-left align-middle tabular-nums whitespace-nowrap',
+      className: 'w-[15%] px-3 text-left align-middle tabular-nums whitespace-nowrap',
       render: (r) => (
         <span className="text-body">
           {r.forms.length}
@@ -157,30 +150,13 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
       ),
     },
     {
-      key: 'published', label: 'Published', sortKey: 'published',
-      className: 'w-[10%] px-3 text-left align-middle tabular-nums',
-      render: (r) => <span className="font-medium text-success-700">{r.published}</span>,
-    },
-    {
       key: 'responses', label: 'Responses', sortKey: 'responses',
-      className: 'w-[10%] px-3 text-left align-middle tabular-nums',
+      className: 'w-[15%] px-3 text-left align-middle tabular-nums',
       render: (r) => <span className={r.responses ? 'text-body' : 'text-faint'}>{r.responses}</span>,
     },
     {
-      key: 'rate', label: 'Response Rate', sortKey: 'rate',
-      className: 'w-[11%] px-3 text-left align-middle tabular-nums',
-      render: (r) => (r.rate == null
-        ? <span className="text-faint">—</span>
-        : <span className="text-body" title="Responses across published forms ÷ (students × published forms)">{r.rate}%</span>),
-    },
-    {
-      key: 'avg', label: 'Avg Rating', sortKey: 'avg',
-      className: 'w-[9%] px-3 text-left align-middle tabular-nums whitespace-nowrap',
-      render: (r) => (r.avg == null ? <span className="text-faint">—</span> : <span className="font-medium text-amber-700 dark:text-amber-400">★ {r.avg.toFixed(1)}</span>),
-    },
-    {
       key: 'action', label: 'Action',
-      className: 'no-print w-[12%] pl-2 pr-4 text-right align-middle whitespace-nowrap',
+      className: 'no-print w-[18%] pl-2 pr-4 text-right align-middle whitespace-nowrap',
       skeletonWidth: '60px',
       render: (r) => (
         <button
@@ -262,20 +238,12 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
             type="button"
             onClick={report}
             disabled={!filtered.length}
-            title="Print the listed batches — pick columns, preview, print or export"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border border-brand-300 bg-surface px-2.5 text-xs font-semibold text-brand-strong transition-colors hover:border-brand-400 hover:bg-brand-wash disabled:cursor-not-allowed disabled:border-hairline-strong disabled:text-faint"
+            title="Generate a report for listed batches"
+            aria-label="Generate a report for listed batches"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-control border border-hairline-strong bg-surface text-subtle transition-colors hover:border-brand-300 hover:bg-brand-wash hover:text-brand-strong disabled:cursor-not-allowed disabled:text-faint"
           >
-            <Printer className="size-3.5" /> Report
+            <Printer className="size-4" />
           </button>
-          {onCreate && (
-            <button
-              type="button"
-              onClick={onCreate}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control bg-brand-strong px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-800"
-            >
-              <Plus className="size-3.5" /> Add Feedback
-            </button>
-          )}
         </div>
       </div>
 
@@ -297,7 +265,7 @@ export default function FeedbackBatchTable({ rows, loading, refreshing, onRefres
             emptyTitle={hasActiveFilters ? 'No batches match' : 'No batches yet'}
             emptyHint={hasActiveFilters
               ? 'Try widening or clearing the filters to see more.'
-              : "Add batches to this course's enrollment, or create a feedback form."}
+              : "Add batches to this course's enrollment, then open a batch to add its feedback forms."}
             emptyAction={hasActiveFilters ? 'Clear filters' : undefined}
             onEmptyAction={hasActiveFilters ? clearFilters : undefined}
           />

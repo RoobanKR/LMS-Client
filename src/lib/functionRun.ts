@@ -53,14 +53,18 @@ export async function runFunctionPlan(
     files: { path: string; content: string; isEntryPoint?: boolean }[]
     version?: string
     signal?: AbortSignal
+    /** false: only what each call printed and returned — no expected value,
+     *  no pass / fail (the slide exercises' Run-only window). */
+    showVerdicts?: boolean
   },
 ): Promise<FnRunLine[]> {
+  const showVerdicts = opts.showVerdicts !== false
   const { question: q, cases } = { question: opts.question, cases: plan.cases }
   const judged = await judgeOnServer({
     language: opts.language,
     files: opts.files,
     testCases: cases.map((c) => ({ input: c.input, expectedOutput: c.expectedOutput })),
-    functionName: q?.solutions?.functionName || null,
+    functionName: q?.solutions?.functionName || q?.functionContract?.functionName || null,
     executionType: "function",
     functionContract: q?.functionContract || null,
     maxMarks: 10,
@@ -98,12 +102,12 @@ export async function runFunctionPlan(
       continue
     }
     say("stdout", `  Returned\n    ${c.actualOutput}`)
-    if (meta.custom) continue
+    if (meta.custom || !showVerdicts) continue
     say("stdout", `  Expected\n    ${meta.expectedOutput}`)
     if (c.passed) { passedVisible++; say("success", "  ✓ Passed") } else say("error", "  ✗ Failed")
   }
   const visibleCount = cases.filter((c) => !c.custom).length
-  if (!stoppedEarly && visibleCount) {
+  if (showVerdicts && !stoppedEarly && visibleCount) {
     say(passedVisible === visibleCount ? "success" : "error",
       `Passed ${passedVisible} of ${visibleCount} visible test case${visibleCount === 1 ? "" : "s"}. Run tests also checks the hidden ones.`)
   }

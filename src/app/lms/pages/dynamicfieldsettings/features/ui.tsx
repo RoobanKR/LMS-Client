@@ -166,7 +166,7 @@ export function ConfirmDeleteModal({
             hideClose
             footer={
                 <>
-                    <Button variant="outline" onClick={onClose} disabled={isPending}>
+                    <Button data-modal-dismiss variant="outline" onClick={onClose} disabled={isPending}>
                         Cancel
                     </Button>
                     <Button variant="destructive" onClick={onConfirm} disabled={isPending}>

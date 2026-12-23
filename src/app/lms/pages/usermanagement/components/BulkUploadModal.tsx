@@ -847,7 +847,7 @@ const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
                 Pick the role{isStudentRole ? ', client and service model' : ''}, download the template, fill it, and upload.
               </DialogDescription>
             </div>
-            <button
+            <button data-modal-close="own"
               type="button"
               onClick={requestCloseBulk}
               disabled={isUploadInProgress}
@@ -1046,7 +1046,7 @@ const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
                         ))}
                       </ul>
                     </div>
-                    <button
+                    <button data-modal-close
                       type="button"
                       onClick={() => setRejectedFile(null)}
                       className="text-danger-500 hover:text-danger-700 shrink-0"

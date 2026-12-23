@@ -24,6 +24,75 @@ export function studentViewOf(course: unknown): StudentView {
 
 const keyFor = (courseId: string) => `lms_student_view_${courseId}`
 
+// ─── One exercise: Notifications › Student settings ─────────────────────────
+// What a student may open from ⋮ once they have handed the exercise in. One of
+// two: their answers ("Review my answers", with the marks too when showMarks),
+// or the marks alone ("View my marks"). Neither = no button; an exercise saved
+// before this existed has neither. Course Setup › Student view › Review code
+// answer can still turn the answers off for the whole course. The marks are
+// the exercise's own choice: they show here even while View grade is off,
+// which keeps hiding the course's other marks (View Result, the Grades page,
+// the marks after Submit).
+
+export interface ExerciseStudentReview {
+  showAnswers: boolean
+  /** Only with showAnswers: the marks and test results beside the answers. */
+  showMarks: boolean
+  /** Only without showAnswers: each question's mark and the total. */
+  marksOnly: boolean
+  /** The View Result button on the submitted test (its result page); off
+   *  unless ticked. Course Setup › Student view › View grade still has to
+   *  be on. 18 Dec 2026. */
+  viewResult: boolean
+}
+
+export const STUDENT_REVIEW_NONE: ExerciseStudentReview = { showAnswers: false, showMarks: false, marksOnly: false, viewResult: false }
+
+/** A stored or typed setting, made consistent (the two never both hold). */
+export function readStudentReview(raw: unknown): ExerciseStudentReview {
+  const s = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof ExerciseStudentReview, unknown>>
+  const showAnswers = s.showAnswers === true
+  return {
+    showAnswers,
+    showMarks: showAnswers && s.showMarks === true,
+    marksOnly: !showAnswers && s.marksOnly === true,
+    viewResult: s.viewResult === true,
+  }
+}
+
+/** The setting saved on an exercise. */
+export function studentReviewOf(exercise: unknown): ExerciseStudentReview {
+  const ex = exercise as { notificationSettings?: { studentReview?: unknown } | null } | null | undefined
+  return readStudentReview(ex?.notificationSettings?.studentReview)
+}
+
+export type StudentReviewMode = "answers" | "marks"
+
+export const STUDENT_REVIEW_LABEL: Record<StudentReviewMode, string> = {
+  answers: "Review my answers",
+  marks: "View my marks",
+}
+
+export interface StudentReviewAccess {
+  mode: StudentReviewMode
+  label: string
+  /** Marks on the answers screen (always on the marks screen). */
+  showMarks: boolean
+}
+
+/** The ⋮ button a student gets on this exercise, or null for none. A
+ *  non-graded exercise records no marks, so it never offers any. The course's
+ *  View grade does not hide marks the exercise itself chose to show. */
+export function studentReviewAccess(exercise: unknown, view: StudentView): StudentReviewAccess | null {
+  const s = studentReviewOf(exercise)
+  const graded = (exercise as { isGraded?: unknown } | null | undefined)?.isGraded !== false
+  if (s.showAnswers && view.reviewAnswers) {
+    return { mode: "answers", label: STUDENT_REVIEW_LABEL.answers, showMarks: s.showMarks && graded }
+  }
+  if (s.marksOnly && graded) return { mode: "marks", label: STUDENT_REVIEW_LABEL.marks, showMarks: true }
+  return null
+}
+
 /** The course page's copy, for the pages it opens. */
 export function rememberStudentView(courseId: string | number | null | undefined, view: StudentView): void {
   if (courseId == null || courseId === "" || typeof window === "undefined") return
@@ -73,8 +142,13 @@ export function withoutMarks(result: TestResultState): TestResultState {
   return { ...result, score: null, maxMarks: null, ai: undefined }
 }
 
-/** What Submit (or Run tests, `dryRun`) paints for this course. */
-export function resultForStudent(result: TestResultState, opts: { courseId?: string | number | null; dryRun?: boolean }): TestResultState {
+/**
+ * What Submit (or Run tests, `dryRun`) paints for this course. `keepCases`
+ * (multi-file editor): Submit shows the test cases like Run tests, without
+ * marks; an answer with no cases (manual, link) still shows just "submitted".
+ */
+export function resultForStudent(result: TestResultState, opts: { courseId?: string | number | null; dryRun?: boolean; keepCases?: boolean }): TestResultState {
   if (gradesShownAfterSubmit(opts.courseId) || result.status === "submission-failed") return result
-  return opts.dryRun ? withoutMarks(result) : SUBMITTED_ONLY_RESULT
+  if (opts.dryRun || (opts.keepCases && result.cases.length > 0)) return withoutMarks(result)
+  return SUBMITTED_ONLY_RESULT
 }

@@ -363,7 +363,7 @@ export function BulkPermissionModal({ isOpen, onClose, availableUsers, roles, ba
               </span>
             )}
             <span className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-1" aria-hidden />
-            <button
+            <button data-modal-close="own"
               type="button"
               onClick={requestClose}
               disabled={mutation.isPending}

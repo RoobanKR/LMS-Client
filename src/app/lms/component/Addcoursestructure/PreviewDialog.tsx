@@ -104,7 +104,7 @@ export const PreviewDialog: React.FC<PreviewDialogProps> = ({ isOpen, onClose, o
                         </div>
 
                         <div className="flex flex-wrap justify-end gap-2 pt-4 mt-4 border-t border-slate-200 dark:border-gray-700">
-                            <Button onClick={onClose} className="h-8 px-4 text-xs gap-1 bg-red-600 hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 text-white transition-all duration-200 hover:scale-105 font-sans rounded-lg">
+                            <Button data-modal-dismiss onClick={onClose} className="h-8 px-4 text-xs gap-1 bg-red-600 hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 text-white transition-all duration-200 hover:scale-105 font-sans rounded-lg">
                                 <X className="h-3 w-3" /> Close Preview
                             </Button>
                             <Button onClick={onSubmit} className="h-8 px-4 text-xs gap-1 bg-green-600 hover:bg-green-700 dark:bg-green-500 dark:hover:bg-green-600 text-white transition-all duration-200 hover:scale-105 font-sans rounded-lg">

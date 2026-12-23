@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Tag, Search, X, FolderOpen, ChevronDown, Database } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 interface CommonFieldsProps {
   data: {
@@ -128,7 +129,7 @@ const CommonFields: React.FC<CommonFieldsProps> = ({
           {/* Transparent Backdrop */}
           <div 
             className="absolute inset-0 bg-black/20 backdrop-blur-[2px]"
-            onClick={closeCategoryModal}
+            onClick={blinkOutside}
           />
           
           {/* Modal Content */}
@@ -141,7 +142,7 @@ const CommonFields: React.FC<CommonFieldsProps> = ({
                     <h3 className="font-semibold text-gray-900 text-sm">Select Category</h3>
                     <p className="text-xs text-gray-500 mt-0.5">Choose from existing</p>
                   </div>
-                  <button
+                  <button data-modal-close
                     onClick={closeCategoryModal}
                     className="p-1 hover:bg-gray-100/50 rounded-full transition-colors"
                   >

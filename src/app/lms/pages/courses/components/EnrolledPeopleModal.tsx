@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { GraduationCap, Search, UserCog, Users, X } from 'lucide-react';
 import { getToken } from '@/lib/session';
 import { API_BASE_URL } from '@/lib/http';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 type Tab = 'students' | 'staff';
 
@@ -115,7 +116,7 @@ export default function EnrolledPeopleModal({ courseId, courseName, onClose }: {
 
   if (!mounted) return null;
   return createPortal(
-    <div className="fixed inset-0 z-modal flex items-center justify-center bg-black/40 p-3 sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-modal flex items-center justify-center bg-black/40 p-3 sm:p-6" onMouseDown={blinkOutside}>
       <div role="dialog" aria-modal="true" aria-labelledby="enrolled-title" className="flex max-h-[85vh] w-full max-w-[620px] flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-xl">
         {/* header */}
         <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-4">
@@ -125,7 +126,7 @@ export default function EnrolledPeopleModal({ courseId, courseName, onClose }: {
             </p>
             <p className="mt-0.5 truncate text-xs text-subtle" title={courseName}>{courseName}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-lg text-subtle transition-colors hover:bg-row-hover hover:text-body">
+          <button data-modal-close type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-lg text-subtle transition-colors hover:bg-row-hover hover:text-body">
             <X size={17} />
           </button>
         </div>

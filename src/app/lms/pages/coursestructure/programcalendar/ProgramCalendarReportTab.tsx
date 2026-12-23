@@ -40,6 +40,7 @@ import { buildProgramCalendarWorkbook, exportProgramCalendarWorkbook, isoKeyFor,
 import { workbookGrids } from '@/app/lms/pages/businessreports/excelGrid'
 import type { ReportTable } from '@/app/lms/pages/servicemapping/components/serviceReport'
 import { FilterLabel, NextStepGlow, REPORT_PRIMARY_BTN, ReportHeading } from '@/app/lms/shared/report/reportKit'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink'
 
 export type ProgramCalendarReportRow = {
     /** 'topic' is a regular pedagogy row; 'assessment' is a You-Do
@@ -762,7 +763,7 @@ export default function ProgramCalendarReportTab({
                     }
                 }
                 return (
-                    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink-900/40 p-4" onClick={() => { if (!excelBusy) setExcelChooser(null) }}>
+                    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink-900/40 p-4" onClick={blinkOutside}>
                         <div role="dialog" aria-modal="true" aria-labelledby="excel-chooser-title" className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-xl border border-hairline bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-start gap-3 border-b border-hairline px-5 py-4">
                                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success-50 text-success-700"><FileSpreadsheet size={18} /></span>
@@ -770,7 +771,7 @@ export default function ProgramCalendarReportTab({
                                     <h3 id="excel-chooser-title" className="text-[15px] font-semibold text-heading">Export to Excel</h3>
                                     <p className="text-[12.5px] text-subtle">Pick the calendars to include. Each one becomes its own sheet, so you can switch between them with the tabs at the bottom of Excel.</p>
                                 </div>
-                                <button type="button" onClick={() => setExcelChooser(null)} disabled={excelBusy} aria-label="Close" className="rounded-md p-1 text-subtle hover:bg-row-hover"><X size={16} /></button>
+                                <button data-modal-close type="button" onClick={() => setExcelChooser(null)} disabled={excelBusy} aria-label="Close" className="rounded-md p-1 text-subtle hover:bg-row-hover"><X size={16} /></button>
                             </div>
                             <div className="space-y-2 px-5 py-4">
                                 {options.map((o) => {
@@ -791,7 +792,7 @@ export default function ProgramCalendarReportTab({
                             </div>
                             <div className="flex items-center justify-end gap-2 border-t border-hairline bg-canvas px-5 py-3">
                                 <span className="mr-auto text-[12px] text-subtle">{chosen.length} sheet{chosen.length === 1 ? '' : 's'}</span>
-                                <Button type="button" variant="outline" size="sm" onClick={() => setExcelChooser(null)} disabled={excelBusy}>Cancel</Button>
+                                <Button data-modal-dismiss type="button" variant="outline" size="sm" onClick={() => setExcelChooser(null)} disabled={excelBusy}>Cancel</Button>
                                 <Button type="button" size="sm" onClick={runExport} disabled={!chosen.length || excelBusy} className="bg-success-700 text-white hover:bg-success-700/90">
                                     {excelBusy ? <Loader2 size={14} className="animate-spin" /> : <FileSpreadsheet size={14} />} Export
                                 </Button>

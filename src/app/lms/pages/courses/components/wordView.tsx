@@ -55,6 +55,8 @@ interface WordViewerProps {
   exerciseEnabled?: boolean
   // The node's languages — which question forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
+  // Course Setup › Resource Type › Word › Strict mode (strictMode.tsx)
+  strictMode?: boolean
   onClose: () => void
   isTeacher?: boolean
   breadcrumbs?: BreadcrumbItem[]
@@ -73,7 +75,7 @@ export default function WordViewer({
   breadcrumbs = [],
   currentCourseName = "Course",
   fileId, entityType, entityId, tabType, subcategory, folderPath, apiBaseUrl, courseId,
-  mcqEnabled = true, exerciseEnabled = false, configuredLanguages = null,
+  mcqEnabled = true, exerciseEnabled = false, configuredLanguages = null, strictMode = false,
 }: WordViewerProps) {
   const url = normalizeUrl(fileUrl)
 
@@ -114,6 +116,7 @@ export default function WordViewer({
       mcqEnabled={mcqEnabled}
       exerciseEnabled={exerciseEnabled}
       configuredLanguages={configuredLanguages}
+      strictMode={strictMode}
     />
   )
 }

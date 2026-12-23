@@ -263,7 +263,7 @@ export const ProgrammingMockModal: React.FC<{
               ? selectedLanguages.map(l => <option key={l} value={l.toLowerCase()}>{skillLabel(l)}</option>)
               : ['Python', 'JavaScript', 'Java', 'C++'].map(l => <option key={l} value={l.toLowerCase()}>{l}</option>)}
           </select>
-          <button onClick={onClose}
+          <button data-modal-close onClick={onClose}
             style={{
               width: 28, height: 28, borderRadius: 6, border: '1px solid #e5e5e5',
               background: '#f8f8f8', color: '#666', cursor: 'pointer',

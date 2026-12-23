@@ -72,7 +72,6 @@ function ReportPageContent() {
   useEffect(() => setUserRole(getUserRole()), []);
 
   const { data: feedback, isLoading, isError, error } = useGetFeedbackById(feedbackId);
-
   // Count of students (role === 'student') enrolled in the course. Fetched
   // from the same endpoint other pages use; null while loading so the card
   // can render a dash.
@@ -188,18 +187,19 @@ function ReportPageContent() {
             )}
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
         <button
-          onClick={() =>
-            router.push(
-              `/lms/pages/coursestructure/feedback/report/generate?feedbackId=${feedbackId}&courseId=${courseId}${batchSuffix}`
-            )
-          }
-          disabled={!feedback}
-          className="inline-flex items-center gap-1.5 h-8 px-3.5 text-[12px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors disabled:opacity-50"
+          onClick={() => {
+            // Opened from a link or a refreshed tab, there is no page to go back to.
+            if (window.history.length > 1) router.back();
+            else router.push(`/lms/pages/coursestructure/feedback/report/generate?feedbackId=${feedbackId}&courseId=${courseId}${batchSuffix}`);
+          }}
+          className="inline-flex items-center gap-1.5 h-8 px-3.5 text-[12px] font-semibold border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
         >
-          <Download className="h-3.5 w-3.5" />
-          Feedback Report
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back
         </button>
+        </div>
       </div>
 
       {/* Body */}

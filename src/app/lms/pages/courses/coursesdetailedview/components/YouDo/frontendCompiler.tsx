@@ -2,7 +2,7 @@
 import { getToken } from "@/lib/session";
 import { uploadRecordingToVps } from '@/lib/uploadRecording';
 import { applyFrontendLibraries, isBootstrapEnabled, BOOTSTRAP_LABEL } from "@/lib/frontendLibraries";
-import { useAttemptSession } from "./useAttemptSession";
+import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axios from 'axios';
@@ -60,6 +60,7 @@ import {
 import { useAssessmentSecurity, normalizeSecurityConfig } from './useAssessmentSecurity';
 import { useFaceProctor } from './useFaceProctor';
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
+import { isConnectionLost } from "./connectionPause";
 import { API_ORIGIN } from '@/lib/apiBase'
 
 // Dynamic imports
@@ -1299,7 +1300,10 @@ console.log('Project utilities available at window.projectUtils');`,
   useAssessmentSecurity({
     config: (activeSecurity as any)._norm || normalizeSecurityConfig(security),
     isActive: isAssessmentMode && hasStarted,
+    // A reload carries on from the switches this attempt already used.
+    initialTabSwitches: attemptSession.tabSwitchesAtOpen,
     onTabSwitchViolation: (count, max) => {
+      setTabSwitchCount(count);
       toast.warning(`⚠️ Tab switch ${count}/${max}`, { toastId: 'fc-tab-sw' });
       if (count >= max) handleTermination('Maximum tab switches exceeded', 'terminated');
     },
@@ -1310,6 +1314,11 @@ console.log('Project utilities available at window.projectUtils');`,
     // only fires the warning — it must not submit a second time.
     externalSecondsLeft: timeLeft,
   });
+  // The page's own counter (the "Tab switches" badge) carries on too.
+  const tabSwitchesAtOpen = attemptSession.tabSwitchesAtOpen;
+  useEffect(() => {
+    if (tabSwitchesAtOpen > 0) setTabSwitchCount(c => Math.max(c, tabSwitchesAtOpen));
+  }, [tabSwitchesAtOpen]);
 
   // Helper function to get question ID
   const getQuestionId = useCallback(() => {
@@ -1635,6 +1644,16 @@ console.log('Project utilities available at window.projectUtils');`,
     }
   }, [isAssessmentMode, courseId, exerciseId, category, subcategory, cleanupAllMedia]);
 
+  // The server ended the attempt (a security limit this page's own count
+  // missed, or its time-up sweep): end it here too. The page's own submit
+  // leaves it `submitted`, so that never comes here.
+  const serverEnded = attemptSession.attempt?.status === 'terminated';
+  const serverEndText = serverEndMessage(attemptSession.attempt);
+  useEffect(() => {
+    if (!serverEnded || embedded || !isAssessmentMode || !hasStarted || isTerminated) return;
+    void handleTermination(serverEndText);
+  }, [serverEnded, serverEndText, embedded, isAssessmentMode, hasStarted, isTerminated, handleTermination]);
+
   // ── Face proctoring: warn on no-face / multiple persons, then auto-submit ──
   const _faceSec: any = (activeSecurity as any)._norm || normalizeSecurityConfig(security);
   useFaceProctor({
@@ -1915,6 +1934,8 @@ console.log('Project utilities available at window.projectUtils');`,
     if (!hasStarted || !activeSecurity.timerEnabled || !timeLeft) return;
 
     const timer = setInterval(() => {
+      // Stands still while the connection is lost (connectionPause.ts).
+      if (isConnectionLost()) return;
       setTimeLeft(p => {
         if (p !== null && p <= 0) {
           clearInterval(timer);
@@ -1932,35 +1953,10 @@ console.log('Project utilities available at window.projectUtils');`,
     return () => clearInterval(timer);
   }, [activeSecurity.timerEnabled, hasStarted, timeLeft, handleTermination]);
 
-  useEffect(() => {
-    if (!hasStarted || isTerminated || isLocked || !isAssessmentMode) return;
-
-    const handleVisibility = () => {
-      if (document.hidden) {
-        setTabSwitchCount(c => {
-          const newCount = c + 1;
-
-          if (!activeSecurity.tabSwitchAllowed) {
-            handleTermination("Tab switching is strictly prohibited.");
-            return newCount;
-          }
-
-          if (activeSecurity.tabSwitchAllowed && activeSecurity.maxTabSwitches && newCount > activeSecurity.maxTabSwitches) {
-            handleTermination(`Tab switch limit (${activeSecurity.maxTabSwitches}) exceeded.`);
-            return newCount;
-          }
-
-          const limitText = activeSecurity.maxTabSwitches ? `/${activeSecurity.maxTabSwitches}` : '';
-          toast.warn(`Warning: Tab switch detected! (${newCount}${limitText})`);
-
-          return newCount;
-        });
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => document.removeEventListener("visibilitychange", handleVisibility);
-  }, [activeSecurity, hasStarted, isTerminated, isLocked, isAssessmentMode, handleTermination]);
+  // Tab switches and fullscreen: useAssessmentSecurity (above) counts them to
+  // the test's own limit. A second counter here ended the test on the first
+  // switch whatever the limit, and one more ended it when fullscreen could not
+  // be entered again at once (19 Dec 2026).
 
   useEffect(() => {
     if (!hasStarted || !activeSecurity.disableClipboard || !isAssessmentMode) return;
@@ -1980,24 +1976,6 @@ console.log('Project utilities available at window.projectUtils');`,
       document.removeEventListener('cut', preventCopyPaste);
     };
   }, [activeSecurity.disableClipboard, hasStarted, isAssessmentMode]);
-
-  useEffect(() => {
-    if (!hasStarted || !activeSecurity.fullScreenMode || !isAssessmentMode) return;
-
-    const handleFullscreenChange = () => {
-      if (!document.fullscreenElement) {
-        toast.error("Full screen mode is required! Returning to full screen...");
-        setTimeout(() => {
-          document.documentElement.requestFullscreen().catch(() => {
-            handleTermination("Failed to maintain full screen mode");
-          });
-        }, 1000);
-      }
-    };
-
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, [activeSecurity.fullScreenMode, hasStarted, isAssessmentMode, handleTermination]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -4580,7 +4558,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 <span className="w-2 h-2 bg-red-600 rounded-full animate-pulse" /> REC
               </div>
             )}
-            {isAssessmentMode && tabSwitchCount > 0 && activeSecurity.tabSwitchAllowed && (
+            {isAssessmentMode && tabSwitchCount > 0 && !activeSecurity.tabSwitchAllowed && (
               <div className={`flex items-center gap-1 h-[34px] px-2.5 rounded-md text-xs font-medium ${tabSwitchCount >= (activeSecurity.maxTabSwitches || 3) ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
                 <Eye size={13} /> Tab switches: {tabSwitchCount}/{activeSecurity.maxTabSwitches || 3}
               </div>

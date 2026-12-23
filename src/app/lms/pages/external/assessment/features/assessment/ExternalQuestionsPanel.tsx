@@ -54,6 +54,7 @@ import DifficultyPicker, { type Level } from './questions/DifficultyPicker';
 import AssessmentDetailsModal from './AssessmentDetailsModal';
 import { questionProgress, sourceQuotas, isLevelBased, levelSlots } from './questions/quota';
 import type { ExternalQuestionOrigin } from '@/app/lms/pages/external/assessment/api/externalAssessment';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // The picker's route keys → the `autoOpenSource` value AddQuestionForm reads
 // to land the author on the right authoring surface instead of a blank editor.
@@ -504,7 +505,7 @@ export default function ExternalQuestionsPanel({
         <div
           className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
           style={{ background: 'rgba(30,41,59,0.55)', backdropFilter: 'blur(4px)' }}
-          onMouseDown={(e) => { if (e.target === e.currentTarget) setConfirmDelete(null); }}
+          onMouseDown={blinkOutside}
         >
           <div className="w-full max-w-sm rounded-2xl bg-surface p-5 shadow-2xl">
             <h3 className="text-sm font-bold text-heading">Delete this question?</h3>

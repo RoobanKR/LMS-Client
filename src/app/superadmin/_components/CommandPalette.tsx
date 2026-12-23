@@ -53,7 +53,7 @@ export default function CommandPalette() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-lg gap-0 overflow-hidden p-0" showCloseButton={false}>
+      <DialogContent className="max-w-lg gap-0 overflow-hidden p-0" showCloseButton={false} dismissOnOutsideClick>
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <DialogDescription className="sr-only">Search and jump to any module</DialogDescription>
         <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">

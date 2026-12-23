@@ -24,6 +24,7 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import DOMPurify from 'dompurify';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 // Previously defined in questionbank/ProgrammingFields.tsx, which was the old
@@ -760,7 +761,7 @@ const ProgrammingWorkspace: React.FC<ProgrammingWorkspaceProps> = ({
               <Save className="h-4 w-4" /> <span className="hidden sm:inline">Save as Draft</span>
             </button>
           )}
-          <button
+          <button data-modal-close="own"
             type="button"
             onClick={requestClose}
             title="Close"
@@ -1391,7 +1392,7 @@ const ProgrammingWorkspace: React.FC<ProgrammingWorkspaceProps> = ({
       {confirmClose && (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4"
-          onClick={() => setConfirmClose(false)}
+          onClick={blinkOutside}
         >
           <div
             className="w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-700 dark:bg-gray-900"
@@ -1547,7 +1548,7 @@ const ModalShell: React.FC<{
           <h3 className="break-words text-base font-bold text-gray-900 dark:text-gray-100">{title}</h3>
           {hint && <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{hint}</p>}
         </div>
-        <button
+        <button data-modal-close
           type="button"
           onClick={onClose}
           className="flex-shrink-0 rounded-lg p-2 text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800 sm:p-1.5"
@@ -1702,7 +1703,7 @@ const PreviewModal: React.FC<{
       hint={`${category} · ${f.label} · ${draft.difficulty}`}
       onClose={onClose}
       footer={
-        <button
+        <button data-modal-dismiss
           type="button"
           onClick={onClose}
           className="rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white hover:bg-violet-700"

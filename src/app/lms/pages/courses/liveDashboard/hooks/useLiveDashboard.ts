@@ -6,7 +6,14 @@ import type {
   StudentProgress,
   DashboardStudentUpdate,
   DashboardStudentJoined,
+  DashboardStudentTabSwitch,
+  DashboardStudentSecurityViolation,
+  SecurityAlert,
 } from "../types/liveDashboard.types";
+import type { ActivityEntry } from "../api/activityLogApi";
+
+/** An Activity log entry older than this is not an alert (sent late). */
+const ALERT_FRESH_MS = 60 * 1000;
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://lmsserver-yeve.onrender.com";
 
@@ -37,6 +44,10 @@ interface UseLiveDashboardResult {
   error: string | null;
   /** The list is a trainer's own batches only (see getLiveDashboard). */
   batchScoped: boolean;
+  /** Security alerts just now — a tab switch, or another security setting —
+   *  newest first, one per learner and kind. */
+  securityAlerts: SecurityAlert[];
+  dismissSecurityAlert: (key: string) => void;
 }
 
 export function useLiveDashboard({
@@ -73,6 +84,16 @@ export function useLiveDashboard({
   //    listeners never read stale closures. ──────────────────────────────────
   const onUpdateRef = useRef<(p: DashboardStudentUpdate) => void>(() => {});
   const onJoinedRef = useRef<(p: DashboardStudentJoined) => void>(() => {});
+  const onTabSwitchRef = useRef<(p: DashboardStudentTabSwitch) => void>(() => {});
+  const onViolationRef = useRef<(p: DashboardStudentSecurityViolation) => void>(() => {});
+  const onActivityRef = useRef<(e: ActivityEntry) => void>(() => {});
+  const studentsRef = useRef<StudentProgress[]>([]);
+  useEffect(() => { studentsRef.current = students; }, [students]);
+  const [securityAlerts, setSecurityAlerts] = useState<SecurityAlert[]>([]);
+  // One card per learner and kind, the newest on top, six at most.
+  const pushAlert = useCallback((a: SecurityAlert) => {
+    setSecurityAlerts(prev => [a, ...prev.filter(x => x.key !== a.key)].slice(0, 6));
+  }, []);
 
   // Update ONLY the matching row (functional update keeps other rows' refs).
   const handleStudentUpdate = useCallback((p: DashboardStudentUpdate) => {
@@ -88,8 +109,19 @@ export function useLiveDashboard({
       if (Object.entries(patch).every(([k, v]) => row[k] === v)) return prev;
       const next = prev.slice();
       next[idx] = { ...next[idx], ...patch };
+      // A new attempt is under way: how the last one ended is over.
+      if (patch.attemptStatus === "active") {
+        next[idx].misuseEnd = null;
+        next[idx].awaitingRetake = false;
+      }
       return next;
     });
+    // Online again, or the attempt ended: its Offline alert has gone stale.
+    if (p.isOnline === true || (p.attemptStatus && p.attemptStatus !== "active")) {
+      setSecurityAlerts(prev => prev.some(a => a.key === `${p.studentId}:net` && a.kind === "offline")
+        ? prev.filter(a => !(a.key === `${p.studentId}:net` && a.kind === "offline"))
+        : prev);
+    }
   }, []);
 
   const handleStudentJoined = useCallback((p: DashboardStudentJoined) => {
@@ -108,8 +140,106 @@ export function useLiveDashboard({
     });
   }, []);
 
+  // A learner left the test tab: count it on their row (which flashes) and
+  // raise an alert.
+  const handleTabSwitch = useCallback((p: DashboardStudentTabSwitch) => {
+    const row = studentsRef.current.find(s => s.id === p.studentId);
+    // Not on this list (another trainer's batch, or left out): nothing to show.
+    if (!row) return;
+    setStudents(prev => {
+      const idx = prev.findIndex(s => s.id === p.studentId);
+      if (idx === -1) return prev;
+      const next = prev.slice();
+      next[idx] = {
+        ...next[idx],
+        tabSwitchCount: p.tabSwitchCount,
+        tabSwitchLimit: p.tabSwitchLimit,
+        lastTabSwitchAt: p.lastTabSwitchAt,
+      };
+      return next;
+    });
+    const limit = p.tabSwitchLimit;
+    pushAlert({
+      key: `${p.studentId}:tabSwitch`,
+      studentId: p.studentId,
+      studentName: row.studentName || "A learner",
+      kind: "tabSwitch",
+      how: p.away === "window" || p.away === "fullscreen" ? p.away : "tab",
+      afterOffline: !!p.afterOffline,
+      count: p.tabSwitchCount,
+      limit,
+      limitReached: limit != null && limit > 0 && p.tabSwitchCount >= limit,
+      at: Date.now(),
+    });
+  }, [pushAlert]);
+
+  // A learner tried what another security setting blocks, or failed a face
+  // check: the same — their row's counts, and an alert.
+  const handleViolation = useCallback((p: DashboardStudentSecurityViolation) => {
+    const row = studentsRef.current.find(s => s.id === p.studentId);
+    if (!row) return;
+    setStudents(prev => {
+      const idx = prev.findIndex(s => s.id === p.studentId);
+      if (idx === -1) return prev;
+      const next = prev.slice();
+      next[idx] = {
+        ...next[idx],
+        securityViolations: p.securityViolations,
+        lastViolationAt: p.lastViolationAt,
+        lastViolationType: p.type,
+      };
+      return next;
+    });
+    pushAlert({
+      key: `${p.studentId}:${p.type}`,
+      studentId: p.studentId,
+      studentName: row.studentName || "A learner",
+      kind: p.type,
+      count: p.count,
+      limit: p.limit,
+      limitReached: !!p.ended,
+      at: Date.now(),
+    });
+  }, [pushAlert]);
+
+  // The Activity log as it is written: a learner's test page went offline or
+  // came back, or the test was opened on a second system. Tab switches and
+  // the other security tries have their own events (above). Only what just
+  // happened: entries sent late by a page that was offline are not alerts.
+  const handleActivity = useCallback((e: ActivityEntry) => {
+    if (!e || !e.studentId) return;
+    const row = studentsRef.current.find(s => s.id === e.studentId);
+    if (!row) return;
+    const happenedAt = Date.parse(e.at);
+    if (!Number.isFinite(happenedAt) || Date.now() - happenedAt > ALERT_FRESH_MS) return;
+    const base = {
+      studentId: e.studentId, studentName: row.studentName || "A learner",
+      count: 1, limit: null, limitReached: false, at: Date.now(), happenedAt, ip: e.ip || undefined,
+    };
+    if (e.type === "connection_lost") {
+      pushAlert({ ...base, key: `${e.studentId}:net`, kind: "offline" });
+    } else if (e.type === "connection_back") {
+      pushAlert({ ...base, key: `${e.studentId}:net`, kind: "online", seconds: e.seconds });
+    } else if (e.type === "attempt_resumed") {
+      // Reopened the test after it went offline (a reload, the system back
+      // on): the Offline card turns into Back online.
+      setSecurityAlerts(prev => prev.some(a => a.key === `${e.studentId}:net` && a.kind === "offline")
+        ? [{ ...base, key: `${e.studentId}:net`, kind: "online" as const, seconds: e.seconds }, ...prev.filter(a => a.key !== `${e.studentId}:net`)]
+        : prev);
+    } else if (e.type === "blocked_other_system") {
+      pushAlert({ ...base, key: `${e.studentId}:otherSystem`, kind: "otherSystem" });
+    }
+  }, [pushAlert]);
+
+  const dismissSecurityAlert = useCallback((key: string) => {
+    setSecurityAlerts(prev => prev.filter(a => a.key !== key));
+  }, []);
+
   useEffect(() => { onUpdateRef.current = handleStudentUpdate; }, [handleStudentUpdate]);
   useEffect(() => { onJoinedRef.current = handleStudentJoined; }, [handleStudentJoined]);
+  useEffect(() => { onTabSwitchRef.current = handleTabSwitch; }, [handleTabSwitch]);
+  useEffect(() => { onViolationRef.current = handleViolation; }, [handleViolation]);
+  useEffect(() => { onActivityRef.current = handleActivity; }, [handleActivity]);
 
   // ── Timer + Present refresh ───────────────────────────────────────────────
   // Every student's clock reading and "I've read the instructions" tick, read
@@ -233,6 +363,9 @@ export function useLiveDashboard({
     // A learner opening or leaving the test → read the clocks again soon.
     const updateListener = (p: DashboardStudentUpdate) => {
       onUpdateRef.current(p);
+      // Just terminated: the row turns at once, and the re-read adds how
+      // (tab, other app, fullscreen), which only the server's log knows.
+      if (p.misuseEnd) reload();
       const q = p as unknown as Record<string, unknown>;
       if (q.inProgress === false || q.isOnline === false) scheduleTimerRefresh();
     };
@@ -240,6 +373,8 @@ export function useLiveDashboard({
       onJoinedRef.current(p);
       scheduleTimerRefresh();
     };
+    const tabSwitchListener = (p: DashboardStudentTabSwitch) => onTabSwitchRef.current(p);
+    const violationListener = (p: DashboardStudentSecurityViolation) => onViolationRef.current(p);
 
     let reloadTimer: ReturnType<typeof setTimeout> | undefined;
     const reload = () => {
@@ -260,6 +395,10 @@ export function useLiveDashboard({
     socket.on("disconnect", onDisconnect);
     socket.on("dashboard:student_update", updateListener);
     socket.on("dashboard:student_joined", joinedListener);
+    socket.on("dashboard:student_tab_switch", tabSwitchListener);
+    socket.on("dashboard:student_security_violation", violationListener);
+    const activityListener = (e: ActivityEntry) => onActivityRef.current(e);
+    socket.on("dashboard:activity", activityListener);
     // A trainer unlocked a student (retest.js): their row starts over.
     socket.on("dashboard:student_reset", reload);
 
@@ -270,11 +409,17 @@ export function useLiveDashboard({
       socket.off("disconnect", onDisconnect);
       socket.off("dashboard:student_update", updateListener);
       socket.off("dashboard:student_joined", joinedListener);
+      socket.off("dashboard:student_tab_switch", tabSwitchListener);
+      socket.off("dashboard:student_security_violation", violationListener);
+      socket.off("dashboard:activity", activityListener);
       socket.off("dashboard:student_reset", reload);
     };
   }, [assessmentId, scheduleTimerRefresh]);
 
-  return { students, totalStudents, assessmentName, courseName, startDate, endDate, isLoading, error, batchScoped };
+  return {
+    students, totalStudents, assessmentName, courseName, startDate, endDate, isLoading, error, batchScoped,
+    securityAlerts, dismissSecurityAlert,
+  };
 }
 
 function stripStudentId(p: DashboardStudentUpdate): Partial<StudentProgress> {

@@ -1,12 +1,14 @@
 // app/lms/pages/feedback/page.tsx
 //
 // Student feedback list — the "Feedback" sidebar item on the student shell.
-// Lists every active + published feedback form on the courses the student
-// is enrolled in. The action opens the existing student attend route
+// Lists every active + published feedback form of the student's own batch on
+// the courses they are enrolled in — the same forms the course cards' Feedback
+// button offers (see useStudentFeedbackForms). The action opens the existing student attend route
 //   /lms/pages/courses/feedback?courseId=<id>
 // in a NEW TAB (matches how the course-list Feedback button already works)
-// so the list stays open behind the form. Once the student has already
-// submitted a response for a form, the action flips to a green "Done" chip.
+// so the list stays open behind the form. After a submission the action offers
+// another attempt while the form's Max Attempts allow one, then flips to a
+// green "Submitted" chip.
 //
 // The LISTING is a mirror of User Management (/lms/pages/usermanagement):
 // same slim heading, same compact search + Filter toolbar, same inline filter
@@ -29,8 +31,7 @@ import {
     CheckCircle2, ExternalLink, Filter, MessageCircle, RotateCcw, Search, SearchX, X,
 } from "lucide-react";
 import { StudentLayout } from "../../component/student/student-layout";
-import { useGetAllFeedback } from "../coursestructure/feedback/hooks/useFeedback";
-import { readStoredUserData } from "../../shared/ui/navItems";
+import { useStudentFeedbackForms } from "./components/useStudentFeedbackForms";
 import { EmptyState, pageEnter } from "../../shared/ui";
 import TableFooter from "../../shared/listing/TableFooter";
 import { FeedbackTable } from "./components/FeedbackTable";
@@ -40,47 +41,6 @@ import type { FeedbackRow, SortDir, SortKey } from "./components/types";
 const PAGE_SIZE = 10;
 
 type StatusFilter = "all" | "pending" | "done";
-
-// ─── Helpers ────────────────────────────────────────────────────────────
-// Look at the student's `courses` array on the stored user doc and return
-// a Map<courseId, courseName> so the list can label each feedback with the
-// course the student knows it by. Courses on user docs are shaped
-// { courseId, courseName?, name?, title? } across the codebase — we accept
-// any of the labels and fall back to the raw id when none is set.
-const buildEnrolledCourseMap = (userCourses: any[]): Map<string, string> => {
-    const map = new Map<string, string>();
-    for (const c of Array.isArray(userCourses) ? userCourses : []) {
-        const id = String(c?.courseId || c?._id || c?.id || "");
-        if (!id) continue;
-        const name = c?.courseName || c?.name || c?.title || "";
-        if (!map.has(id)) map.set(id, name || "");
-    }
-    return map;
-};
-
-// A feedback is "for this student" when its courseId matches one of the
-// student's enrolled courses, and the form is both published and active.
-const filterForStudent = (
-    feedbacks: any[] | undefined,
-    enrolled: Map<string, string>,
-): any[] => {
-    if (!Array.isArray(feedbacks)) return [];
-    const hasEnrollments = enrolled.size > 0;
-    return feedbacks.filter((fb) => {
-        if (!fb) return false;
-        if (!fb.isPublished || !fb.isActive) return false;
-        if (!hasEnrollments) return true; // fall through if the user doc has no courses cached
-        const cid = String(fb.courseId || "");
-        return enrolled.has(cid);
-    });
-};
-
-// True when the student has a response document on this feedback form.
-const isSubmittedByStudent = (fb: any, studentId: string): boolean => {
-    if (!studentId) return false;
-    const rs = Array.isArray(fb?.studentResponses) ? fb.studentResponses : [];
-    return rs.some((r: any) => String(r?.studentId || "") === studentId);
-};
 
 // ─── Route entry ─────────────────────────────────────────────────────────
 export default function StudentFeedbackListPage() {
@@ -94,29 +54,9 @@ export default function StudentFeedbackListPage() {
 }
 
 function StudentFeedbackList() {
-    const user = readStoredUserData() as any;
-    const studentId = String(user?._id || "");
-    const enrolled = useMemo(() => buildEnrolledCourseMap(user?.courses || []), [user]);
-
-    // Fetch every feedback the endpoint returns for this user (no courseId
-    // arg → server returns the caller-scoped list). Filtering happens
-    // client-side against the enrolled course set.
-    const { data, isLoading, isError } = useGetAllFeedback();
-    const rows: FeedbackRow[] = useMemo(() => {
-        const filtered = filterForStudent(data as any, enrolled);
-        return filtered.map((fb: any) => ({
-            id: String(fb._id || ""),
-            title: String(fb.feedbackTitle || "Feedback"),
-            course: enrolled.get(String(fb.courseId || "")) || fb.courseName || "—",
-            courseId: String(fb.courseId || ""),
-            trainer: String(fb.trainerName || "Course-level"),
-            batch: String(fb.batchName || "—"),
-            startISO: String(fb.startDate || ""),
-            endISO: String(fb.endDate || ""),
-            active: !!fb.isActive,
-            submitted: isSubmittedByStudent(fb, studentId),
-        }));
-    }, [data, enrolled, studentId]);
+    // The student's open forms, one request per enrolled course, scoped by
+    // the server to their own batch — the same source as the course cards.
+    const { rows, isLoading, isError } = useStudentFeedbackForms();
 
     const [searchTerm, setSearchTerm] = useState("");
     const [showFilters, setShowFilters] = useState(false);
@@ -199,45 +139,70 @@ function StudentFeedbackList() {
         }
     };
 
-    const statusLabel = selectedStatus === "pending" ? "Pending" : "Done";
+    const statusLabel = selectedStatus === "pending" ? "Pending" : "Submitted";
     const activeFilterCount = selectedStatus === "all" ? 0 : 1;
     const hasActiveFilters = activeFilterCount > 0 || !!searchTerm.trim();
     const clearAllFilters = () => { setSelectedStatus("all"); setSearchTerm(""); };
 
-    const openInNewTab = (courseId: string) => {
+    const openInNewTab = (courseId: string, feedbackId?: string) => {
         if (!courseId) return;
-        const url = `/lms/pages/courses/feedback?courseId=${encodeURIComponent(courseId)}`;
+        // feedbackId opens THIS row's form — a course can have several open.
+        const url = `/lms/pages/courses/feedback?${new URLSearchParams({ courseId, ...(feedbackId ? { feedbackId } : {}) })}`;
         // window.open with _blank matches the course-list Feedback button so
         // the student always keeps the list behind the form (never navigates
         // away from the list they were browsing).
         window.open(url, "_blank", "noopener,noreferrer");
     };
 
-    // Row action — the Done chip and the Give feedback button, both opening
-    // the same route (the form shows the student's own answers once they have
-    // submitted, so "Done" stays useful as a review link).
-    const renderActions = (r: FeedbackRow) =>
-        r.submitted ? (
-            <button
-                type="button"
-                onClick={() => openInNewTab(r.courseId)}
-                title="You've already submitted this feedback — click to review"
-                className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-control border border-success-500/20 bg-success-50 text-xs font-semibold text-success-700 hover:bg-success-50/70 transition-colors duration-150"
+    // A submitted form can be answered again until its Max Attempts run out or
+    // it ends. After that the action is only a status.
+    const canAttemptAgain = (r: FeedbackRow) => {
+        const end = Date.parse(r.endISO);
+        return r.attemptsUsed < r.maxAttempts && (Number.isNaN(end) || end > Date.now());
+    };
+    const renderActions = (r: FeedbackRow) => {
+        const count = r.maxAttempts > 1 && (
+            <span className="tabular-nums opacity-80">{r.attemptsUsed}/{r.maxAttempts}</span>
+        );
+        if (!r.submitted) {
+            return (
+                <button
+                    type="button"
+                    onClick={() => openInNewTab(r.courseId, r.id)}
+                    title={r.maxAttempts > 1 ? `You can submit this feedback ${r.maxAttempts} times` : "Open the feedback form in a new tab"}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 whitespace-nowrap rounded-control bg-brand-strong text-xs font-semibold text-white shadow-sm hover:bg-brand-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                >
+                    Give feedback
+                    {count}
+                    <ExternalLink size={13} strokeWidth={2.2} />
+                </button>
+            );
+        }
+        if (canAttemptAgain(r)) {
+            return (
+                <button
+                    type="button"
+                    onClick={() => openInNewTab(r.courseId, r.id)}
+                    title={`Submitted ${r.attemptsUsed} of ${r.maxAttempts} times. A new attempt replaces your previous answers.`}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 whitespace-nowrap rounded-control border border-brand-500/40 bg-brand-wash text-xs font-semibold text-brand-strong hover:border-brand transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                >
+                    <RotateCcw size={13} strokeWidth={2.2} />
+                    Attempt again
+                    {count}
+                </button>
+            );
+        }
+        return (
+            <span
+                title={r.maxAttempts > 1 ? `You used ${r.attemptsUsed} of ${r.maxAttempts} attempts` : undefined}
+                className="inline-flex items-center gap-1.5 h-7 px-2.5 whitespace-nowrap rounded-control border border-success-500/20 bg-success-50 text-xs font-semibold text-success-700"
             >
                 <CheckCircle2 size={13} strokeWidth={2.2} />
-                Done
-            </button>
-        ) : (
-            <button
-                type="button"
-                onClick={() => openInNewTab(r.courseId)}
-                title="Open the feedback form in a new tab"
-                className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-control bg-brand-strong text-xs font-semibold text-white shadow-sm hover:bg-brand-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-            >
-                Give feedback
-                <ExternalLink size={13} strokeWidth={2.2} />
-            </button>
+                Submitted
+                {count}
+            </span>
         );
+    };
 
     const feedbackEmptyState = isError ? (
         <EmptyState
@@ -287,7 +252,7 @@ function StudentFeedbackList() {
                     <span className="h-3 w-px bg-hairline-strong" aria-hidden />
                     <span>Pending <b className="font-semibold text-warn-700">{pending}</b></span>
                     <span className="h-3 w-px bg-hairline-strong" aria-hidden />
-                    <span>Done <b className="font-semibold text-success-700">{done}</b></span>
+                    <span>Submitted <b className="font-semibold text-success-700">{done}</b></span>
                 </div>
             </div>
 
@@ -382,7 +347,7 @@ function StudentFeedbackList() {
                                 >
                                     <option value="all">All feedback</option>
                                     <option value="pending">Pending — not submitted yet</option>
-                                    <option value="done">Done — already submitted</option>
+                                    <option value="done">Submitted</option>
                                 </select>
                             </div>
                         </div>

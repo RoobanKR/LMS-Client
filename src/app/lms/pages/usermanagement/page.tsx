@@ -1597,7 +1597,7 @@ export default function UserManagementPage() {
           title={`Delete ${visibleSelectedIds.length} user${visibleSelectedIds.length > 1 ? 's' : ''}?`}
           footer={
             <>
-              <button
+              <button data-modal-dismiss
                 type="button"
                 onClick={() => setShowBulkDeleteModal(false)}
                 disabled={bulkBusy}
@@ -1646,7 +1646,7 @@ export default function UserManagementPage() {
               </button>
             ) : (
               <>
-                <button
+                <button data-modal-dismiss
                   type="button"
                   onClick={closeSendCredentials}
                   disabled={!!credsProgress}

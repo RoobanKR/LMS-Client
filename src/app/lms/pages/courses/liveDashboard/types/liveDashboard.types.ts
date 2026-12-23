@@ -33,8 +33,24 @@ export interface StudentProgress {
    *  was started but not submitted, and the assessment's window has closed,
    *  so it is shown as Completed. */
   closedByWindow?: boolean;
+  /** A security rule ended the attempt, and which one: the row reads
+   *  Terminated. Null for a submit, a time-up and an attempt under way. */
+  misuseEnd?: MisuseEnd | null;
+  /** Unlocked by a trainer, the new attempt not started yet: the row reads
+   *  Not Started, though the previous attempt's answers are still stored. */
+  awaitingRetake?: boolean;
   /** Why a `terminated`/`submitted` attempt ended. Null while active. */
   terminationReason?: 'submit' | 'timer' | 'security' | null;
+  /** Security › Prevent Tab Switching: how often the test tab was left, the
+   *  test's "Allow up to" and when it last happened (ISO). */
+  tabSwitchCount?: number;
+  tabSwitchLimit?: number | null;
+  lastTabSwitchAt?: string | null;
+  /** The other security settings: how often the learner tried what an
+   *  enabled one blocks, or failed a face check, by kind, and the latest. */
+  securityViolations?: Partial<Record<SecurityViolationType, number>>;
+  lastViolationAt?: string | null;
+  lastViolationType?: SecurityViolationType | null;
   /** Resume permission-gate state (see attemptController.js). Drives the
    *  Approve / Reject action in the dashboard row's kebab. */
   resumeState?: 'active' | 'awaiting_approval' | 'approved_for_resume' | 'rejected';
@@ -91,6 +107,18 @@ export interface StudentProgress {
   timerAt?: number;
 }
 
+/** The security rule that ended a test (Server utils/misuseEnd.js). */
+export interface MisuseEnd {
+  code: 'tabSwitch' | 'noFace' | 'multipleFaces' | 'other';
+  /** The reason as the test page worded it. */
+  reason?: string;
+  count?: number | null;
+  limit?: number | null;
+  at?: string | null;
+  /** Tab switches: how often each way, off the Activity log. */
+  how?: { tab: number; window: number; fullscreen: number };
+}
+
 /**
  * Row-status used by the Dashboard table.
  *
@@ -101,9 +129,8 @@ export interface StudentProgress {
  *                      (browser closed / crashed / lost Wi-Fi) but attempt is
  *                      still `active` on the server. Distinct from `started`
  *                      because there's no live presence to show.
- *   - `terminated`   → server ended the attempt without an explicit submit —
- *                      timer expiry OR a security violation. Kept separate
- *                      from `submitted` so trainers can spot enforcement.
+ *   - `terminated`   → a security rule ended the attempt (`misuseEnd`). A
+ *                      time-up reads as `submitted`.
  */
 export type TestStatus = 'not-started' | 'started' | 'disconnected' | 'awaiting-approval' | 'submitted' | 'terminated';
 
@@ -179,6 +206,7 @@ export interface DashboardStudentUpdate {
    *  grace timer (`scheduleOfflineFlip`). */
   isOnline?: boolean;
   attemptStatus?: 'active' | 'submitted' | 'terminated';
+  misuseEnd?: MisuseEnd | null;
   terminationReason?: 'submit' | 'timer' | 'security' | null;
   resumeState?: 'active' | 'awaiting_approval' | 'approved_for_resume' | 'rejected';
   resumeRequestedAt?: string | null;
@@ -192,6 +220,72 @@ export interface DashboardStudentUpdate {
   elapsedSeconds?: number | null;
   clockRunning?: boolean;
   endedAt?: string | null;
+}
+
+/** "dashboard:student_tab_switch" — a learner left the test tab just now. */
+export interface DashboardStudentTabSwitch {
+  studentId: string;
+  tabSwitchCount: number;
+  tabSwitchLimit: number | null;
+  lastTabSwitchAt: string;
+  /** "window": another app came on top of the test (the page lost focus);
+   *  "tab": the page was hidden (both sent since 18 Dec 2026); "fullscreen":
+   *  they left fullscreen, which uses the same allowance (19 Dec 2026). */
+  away?: "tab" | "window" | "fullscreen";
+  /** Went out while offline and did not come back once the network was. */
+  afterOffline?: boolean;
+}
+
+/** The security settings other than tab switching, as the test page
+ *  reports them (useAssessmentSecurity's AssessmentViolationType) and the
+ *  server counts them on the attempt. */
+export type SecurityViolationType =
+  | "copyPaste" | "devTools" | "print" | "refresh" | "screenshot"
+  | "backNavigation" | "fullscreenExit" | "multipleFaces" | "noFace";
+
+/** "dashboard:student_security_violation" — a learner just tried what an
+ *  enabled security setting blocks, or failed a face check. */
+export interface DashboardStudentSecurityViolation {
+  studentId: string;
+  type: SecurityViolationType;
+  /** This attempt's tries of this kind, this one included. */
+  count: number;
+  /** Face checks: the warnings allowed. Else null. */
+  limit: number | null;
+  /** Face checks: past the limit, so the test ends. */
+  ended?: boolean;
+  securityViolations: Partial<Record<SecurityViolationType, number>>;
+  lastViolationAt: string;
+}
+
+/** One alert card on the dashboard (useLiveDashboard): a tab switch or
+ *  another security setting, one card per learner and kind. */
+export interface SecurityAlert {
+  /** `${studentId}:${kind}`; `${studentId}:net` for Offline / Back online,
+   *  so the one replaces the other. */
+  key: string;
+  studentId: string;
+  studentName: string;
+  /** offline / online: the test page's connection (from the Activity log);
+   *  otherSystem: the test was opened on a second system and blocked. */
+  kind: "tabSwitch" | SecurityViolationType | "offline" | "online" | "otherSystem";
+  count: number;
+  limit: number | null;
+  /** The limit is used up. */
+  limitReached: boolean;
+  /** When the dashboard heard of it (ms). */
+  at: number;
+  /** offline / online / otherSystem: when it happened, by the server (ms). */
+  happenedAt?: number;
+  /** online: how long the page was offline. */
+  seconds?: number | null;
+  /** The system's IP address, when known. */
+  ip?: string;
+  /** tabSwitch: "window" when another app came on top of the test,
+   *  "fullscreen" when they left fullscreen. */
+  how?: "tab" | "window" | "fullscreen";
+  /** tabSwitch: stayed out of the test once the network was back. */
+  afterOffline?: boolean;
 }
 
 /** "dashboard:student_joined" — a full new student row. */

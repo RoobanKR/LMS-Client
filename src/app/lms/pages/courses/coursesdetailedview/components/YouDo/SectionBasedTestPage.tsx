@@ -1,6 +1,6 @@
 "use client"
 import { getToken } from "@/lib/session";
-import { useAttemptSession } from "./useAttemptSession";
+import { useAttemptSession, serverEndMessage } from "./useAttemptSession";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react"
 import {
@@ -20,6 +20,7 @@ import { useFaceProctor } from "./useFaceProctor"
 import { toast } from "react-toastify"
 import { useExamLiveEmitter } from "../useExamLiveEmitter"
 import ConnectionStatusBanner from "./ConnectionStatusBanner";
+import { isConnectionLost } from "./connectionPause";
 
 // ─── EmbeddedMCQ ──────────────────────────────────────────────────────────────
 // MCQ's root div is position:fixed / inset:0.  A CSS transform on a parent
@@ -297,6 +298,8 @@ export default function SectionBasedTestPage({
     // Mode B), so the hook only fires the timeout warning — never a second
     // submit on top of the one the timers below already do.
     externalSecondsLeft: hasSectionDurations ? sectionTimeLeft : totalTimeLeft,
+    // A reload carries on from the switches this attempt already used.
+    initialTabSwitches: attemptSession.tabSwitchesAtOpen,
     // The parent terminates, not the children: child components suppress their
     // own tab handling while embedded, so without this nothing enforced the
     // limit on a section test.
@@ -404,8 +407,9 @@ export default function SectionBasedTestPage({
   // Called when a section is submitted (MCQ via onCloseExercise, others via button)
   const handleSectionComplete = useCallback(() => {
     // Exit browser-native fullscreen that a sub-component (e.g. code-editor)
-    // may have requested, so it doesn't bleed into the next section.
-    if (document.fullscreenElement) {
+    // may have requested, so it doesn't bleed into the next section. A test
+    // that requires fullscreen stays in it to the end.
+    if (document.fullscreenElement && !securityConfig.requireFullscreen) {
       document.exitFullscreen().catch(() => {})
     }
 
@@ -417,7 +421,7 @@ export default function SectionBasedTestPage({
       // Last section — open the final submit confirmation
       setShowSubmitConfirm(true)
     }
-  }, [currentSectionKey, activeSectionIndex, sections.length])
+  }, [currentSectionKey, activeSectionIndex, sections.length, securityConfig.requireFullscreen])
 
   // ── Final submit ──────────────────────────────────────────────────────────
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -484,7 +488,7 @@ export default function SectionBasedTestPage({
       }
 
       // Recovery hook: mark attempt terminal so a reopen doesn't resume.
-      try { await attemptSession.submit({ submitType: autoReasonRef.current ? "AUTO" : "USER" }); } catch {}
+      try { await attemptSession.submit({ submitType: autoReasonRef.current ? "AUTO" : "USER", autoSubmitReason: autoReasonRef.current || undefined }); } catch {}
       live.submitted()
       onSubmit(payload)
       setShowSubmitConfirm(false)
@@ -494,6 +498,19 @@ export default function SectionBasedTestPage({
       setIsSubmitting(false)
     }
   }
+
+  // The server ended the attempt (a security limit this page's own count
+  // missed, or its time-up sweep): leave the test the way a submit does, so
+  // the list shows it done. The page's own submit leaves it `submitted`.
+  const serverEnded = attemptSession.attempt?.status === "terminated"
+  const serverEndText = serverEndMessage(attemptSession.attempt)
+  const serverEndHandledRef = useRef(false)
+  useEffect(() => {
+    if (!serverEnded || !isYouDo || !securityAgreed || serverEndHandledRef.current) return
+    serverEndHandledRef.current = true
+    toast.error(`${serverEndText} — your test has ended.`, { toastId: "sec-server-end" })
+    onSubmit({})
+  }, [serverEnded, serverEndText, isYouDo, securityAgreed, onSubmit])
 
   // ── Reopened attempt: same section, with the time that was left ──────────
   // The clock runs only while the test is open (useAttemptSession). Set once
@@ -510,7 +527,8 @@ export default function SectionBasedTestPage({
     if (secs <= 0) return
     if (sectionResume && sectionResume.index === activeSectionIndex) secs = Math.max(1, secs - sectionResume.used)
     setSectionTimeLeft(secs)
-    const iv = setInterval(() => setSectionTimeLeft(p => Math.max(0, p - 1)), 1000)
+    // Both timers stand still while the connection is lost (connectionPause.ts).
+    const iv = setInterval(() => { if (!isConnectionLost()) setSectionTimeLeft(p => Math.max(0, p - 1)) }, 1000)
     return () => clearInterval(iv)
   }, [activeSectionIndex, hasSectionDurations, sectionResume]) // eslint-disable-line
 
@@ -540,7 +558,7 @@ export default function SectionBasedTestPage({
     const secs = (exercise.exerciseInformation?.totalDuration ?? 0) * 60
     if (secs <= 0) return
     setTotalTimeLeft(secs)
-    const iv = setInterval(() => setTotalTimeLeft(p => Math.max(0, p - 1)), 1000)
+    const iv = setInterval(() => { if (!isConnectionLost()) setTotalTimeLeft(p => Math.max(0, p - 1)) }, 1000)
     return () => clearInterval(iv)
   }, [hasSectionDurations]) // eslint-disable-line
 

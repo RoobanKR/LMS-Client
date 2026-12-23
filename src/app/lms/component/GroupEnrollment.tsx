@@ -1135,7 +1135,7 @@ const handleConfirmSetLeader = () => {
           </div>
           
           <DialogFooter className="gap-2">
-            <Button
+            <Button data-modal-dismiss
               variant="outline"
               onClick={() => {
                 setIsCreateGroupModalOpen(false)
@@ -1429,7 +1429,7 @@ const handleConfirmSetLeader = () => {
                 {selectedGroupForDetails?.members.length || 0} user(s) in this group
               </div>
               <div className="flex gap-2">
-                <Button
+                <Button data-modal-dismiss
                   variant="outline"
                   onClick={() => setShowGroupDetailsModal(false)}
                 >
@@ -1897,7 +1897,7 @@ const handleConfirmSetLeader = () => {
                 {selectedUsersToAdd.length} user(s) selected
               </div>
               <div className="flex gap-2 ml-auto">
-                <Button
+                <Button data-modal-dismiss
                   variant="outline"
                   onClick={() => {
                     setIsAddToGroupModalOpen(false)
@@ -1944,7 +1944,7 @@ const handleConfirmSetLeader = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
-            <Button
+            <Button data-modal-dismiss
               variant="outline"
               onClick={() => setShowBulkRemoveConfirm(false)}
               disabled={removeUsersFromGroupMutation.isPending}
@@ -2024,7 +2024,7 @@ const handleConfirmSetLeader = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
-            <Button
+            <Button data-modal-dismiss
               variant="outline"
               onClick={() => setShowSetLeaderModal(false)}
               disabled={setGroupLeaderMutation.isPending}
@@ -2062,7 +2062,7 @@ const handleConfirmSetLeader = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
-            <Button
+            <Button data-modal-dismiss
               variant="outline"
               onClick={() => setShowRemoveLeaderConfirm(false)}
               disabled={removeGroupLeaderMutation.isPending}

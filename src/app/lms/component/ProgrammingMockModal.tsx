@@ -49,6 +49,7 @@ import {
   SkipForward
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // Dynamic imports
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
@@ -614,7 +615,7 @@ const ImageModal = ({ image, onClose }: { image: { url: string; alt: string } | 
     return (
         <div
             className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/70 backdrop-blur-sm"
-            onClick={onClose}
+            onClick={blinkOutside}
         >
             <div
                 className="relative flex flex-col rounded-xl shadow-2xl border overflow-hidden"
@@ -649,7 +650,7 @@ const ImageModal = ({ image, onClose }: { image: { url: string; alt: string } | 
                             <Maximize2 size={10} />
                             Full
                         </button>
-                        <button
+                        <button data-modal-close
                             onClick={onClose}
                             className="h-6 w-6 flex items-center justify-center rounded transition-colors hover:bg-red-100"
                             style={{ color: colors.textSecondary }}
@@ -867,7 +868,7 @@ const renderDescriptionBlocks = (description: any): string => {
                 >
                   <ChevronRight size={16} />
                 </button>
-                <button
+                <button data-modal-close
                   onClick={onClose}
                   className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42] rounded transition-colors"
                   style={{ color: theme === 'dark' ? '#858585' : '#666666' }}
@@ -890,7 +891,7 @@ const renderDescriptionBlocks = (description: any): string => {
               <div className="text-xs font-medium transform -rotate-90 whitespace-nowrap" style={{ color: theme === 'dark' ? '#858585' : '#666666' }}>
                 Q{currentIndex + 1}/{totalQuestions}
               </div>
-              <button
+              <button data-modal-close
                 onClick={onClose}
                 className="p-2 hover:bg-[#d5d5d5] dark:hover:bg-[#3e3e42] rounded transition-colors mt-auto"
                 style={{ color: theme === 'dark' ? '#858585' : '#666666' }}

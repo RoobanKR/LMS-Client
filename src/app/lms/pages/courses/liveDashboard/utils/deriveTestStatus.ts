@@ -1,20 +1,24 @@
 import type { StudentProgress, TestStatus } from "../types/liveDashboard.types";
 
 /**
- * Row status — the trainer sees exactly three buckets on the Live Dashboard:
+ * Row status — the trainer sees four buckets on the Live Dashboard:
  *
  *   • `started`      — the learner is attending right now (in the test, or
  *                      has the assignment editor open), or began and has not
  *                      finished yet.
  *   • `submitted`    — finished, and not working in it right now. Rendered
  *                      as the "Completed" chip.
- *   • `not-started`  — has not begun.
+ *   • `terminated`   — a security rule ended the test (too many tab switches,
+ *                      a failed face check): `misuseEnd`, which the server
+ *                      sends for exactly those. What the learner had was
+ *                      handed in. It read as Completed until 23 Dec 2026.
+ *   • `not-started`  — has not begun, or was unlocked and has not begun the
+ *                      new attempt (`awaitingRetake`).
  *
- * Trainer feedback: earlier extra states ("terminated", "awaiting approval",
- * "disconnected") added noise without changing what the trainer could do
- * next. They're all collapsed here — a terminated attempt without an
- * explicit submit reads as `not-started` or `started` by its answers, an
- * in-flight approval reads as `started`.
+ * Trainer feedback: "awaiting approval" and "disconnected" added noise
+ * without changing what the trainer could do next, so both read as
+ * `started`. An attempt the server closed at time-up (`attemptStatus`
+ * "terminated" with no `misuseEnd`) reads as Completed.
  *
  * Attending wins over stored completion. Saving one answer of a multi-question
  * or multi-file assignment is not finishing it, and a learner who re-opens a
@@ -22,14 +26,26 @@ import type { StudentProgress, TestStatus } from "../types/liveDashboard.types";
  * re-entered, and the server never reports one as attending.
  */
 export function deriveTestStatus(s: StudentProgress): TestStatus {
-  // Attending right now → Started.
+  // Ended by a security rule → Terminated. Ended by the server at time-up →
+  // Completed. Neither can be re-entered (an Unlock starts a new attempt), so
+  // a stale "attending" flag doesn't count.
+  if (s.misuseEnd && s.attemptStatus !== "active") return "terminated";
+  if (s.attemptStatus === "terminated") return "submitted";
+
+  // Attending right now → Started. So is an attempt under way whose page is
+  // offline (network down, the system off, the test closed): it began, its
+  // clock is paused, and it carries on when they are back. It used to read
+  // as Not Started when no answer was saved yet, which also hid its Offline
+  // mark (18 Dec 2026).
   if (s.inProgress) return "started";
-  if (s.attemptStatus === "active" && s.isOnline !== false) return "started";
+  if (s.attemptStatus === "active") return "started";
 
   // Finished → Completed. `attemptStatus` is the server's word (the You Do
   // exam session, or a We Do assignment's Finish); `parentSubmitted` is the
   // stored answer's own final status from the course payload.
-  if (s.attemptStatus === "submitted" || s.parentSubmitted) return "submitted";
+  if (s.attemptStatus === "submitted") return "submitted";
+  if (s.awaitingRetake) return "not-started";
+  if (s.parentSubmitted) return "submitted";
 
   // Began but neither attending nor finished → still Started.
   if ((s.completed || 0) > 0 || s.submitted) return "started";
@@ -44,7 +60,8 @@ export function deriveTestStatus(s: StudentProgress): TestStatus {
  * exports — agree). A learner who never clicked Start stays Not Started.
  *
  * Display only — nothing is written. Move the end date later and these rows
- * read as Started again. Already submitted rows are left exactly as they are.
+ * read as Started again. Already submitted rows, and attempts a security
+ * limit ended, are left exactly as they are.
  *
  * One exception keeps "Started": a learner writing right now — their test
  * clock is running (`clockRunning`, which the server reads off the test page's
@@ -56,8 +73,8 @@ export function deriveTestStatus(s: StudentProgress): TestStatus {
  */
 export function closeUnfinishedAttempts(students: StudentProgress[]): StudentProgress[] {
   return students.map((s) => {
-    if (s.attemptStatus === "submitted") return s;
-    if (s.clockRunning) return s;
+    if (s.attemptStatus === "submitted" || s.attemptStatus === "terminated") return s;
+    if (s.clockRunning || s.awaitingRetake || s.misuseEnd) return s;
     // Clicked Start = an exam session exists (attemptStatus), or answers exist.
     const began = Boolean(s.attemptStatus) || (s.completed || 0) > 0 || s.submitted || s.parentSubmitted;
     if (!began) return s;

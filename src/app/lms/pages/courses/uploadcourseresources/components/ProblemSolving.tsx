@@ -1,14 +1,14 @@
 import { ToolbarSelect } from './ToolbarSelect';
-import { activityNoun, capitalizeNoun, isAssignmentStyle } from '@/lib/activityKind';
+import { activityNoun, capitalizeNoun, isAssignmentStyle, isPractice } from '@/lib/activityKind';
 import { skillLabel } from '@/lib/skillLabels';
 import { getToken } from "@/lib/session";
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
-  Plus, FileCode, RefreshCw, Loader2, Trash2,
+  Plus, FileCode, RefreshCw, Loader2, Trash2, Download,
   ChevronLeft, ChevronRight, MoreVertical, Calendar, Code,
   AlertTriangle, X, Zap, CheckCircle, Edit3, BarChart3, Clock, ClipboardCheck,
   Laptop, Code2, Search,
-  FileText, Database, Eye, PlayCircle, CheckCircle2, Check,
+  FileText, Database, Eye, EyeOff, PlayCircle, CheckCircle2, Check,
   ArrowLeft, GraduationCap, Award, HelpCircle, Info, XCircle,
   Terminal as TerminalIcon, RotateCcw, Flag, AlertCircle, ArrowRight,
   Maximize2, Minimize2, File as FileIcon, FolderPlus, FilePlus,
@@ -40,6 +40,7 @@ import ExerciseSettings from '../../components/ExerciseSettings';
 // The three-method entry screen (template / command / scratch). It only builds
 // a seed document — every rule still runs inside ExerciseSettings.
 import CreateExerciseLauncher from '../../../../component/CreateExerciseLauncher';
+import DownloadFilesModal, { hasStudentUploads } from './DownloadFilesModal';
 import Questions from '../../components/QuestionsView';
 import { exerciseApi, EntityType } from '@/app/lms/pages/courses/api/exercise';
 import { resubmitExerciseForApproval } from '@/apiServices/userService';
@@ -56,6 +57,12 @@ import StudentMultiFilePreview from './StudentMultiFilePreview';
 import StudentDbPreview from './StudentDbPreview';
 import ExerciseDetailsModal from './ExerciseDetailsModal';
 import StudentFrontendPreview from './StudentFrontendPreview';
+import StudentOthersPreview from './StudentOthersPreview';
+import StudentMcqPreview from './StudentMcqPreview';
+import { CountdownPill } from '../../coursesdetailedview/components/multi-file/CountdownPill';
+import { HiddenFromStudentsBadge, HideFromStudentsConfirm } from './HideFromStudents';
+import { isHiddenFromStudents } from '@/lib/hiddenFromStudents';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens (parity with QuestionsView) ────────────────────────────────
 const JKT: React.CSSProperties = {
@@ -286,6 +293,7 @@ interface Exercise {
   updatedAt?: string;
   questions?: Question[];
   approvalWorkflow?: any;
+  hiddenFromStudents?: boolean | string;
 }
 
 interface ProblemSolvingProps {
@@ -1284,7 +1292,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
         <div style={{flexShrink:0,height:56,background:T.bg,borderBottom:`1px solid ${T.border}`,display:'flex',flexDirection:'column',zIndex:50}}>
           <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0 24px',gap:12}}>
             <div style={{display:'flex',alignItems:'center',gap:0,minWidth:0,flex:1}}>
-              <button onClick={onClose} className="mock-btn-prev" style={{display:'flex',alignItems:'center',gap:6,padding:'6px 12px',borderRadius:8,border:`1.5px solid ${T.border}`,background:'transparent',color:T.textSub,fontSize:12,fontWeight:600,cursor:'pointer',fontFamily:MCQ_FONT,transition:'all 0.13s',flexShrink:0,marginRight:14}}>
+              <button data-modal-dismiss onClick={onClose} className="mock-btn-prev" style={{display:'flex',alignItems:'center',gap:6,padding:'6px 12px',borderRadius:8,border:`1.5px solid ${T.border}`,background:'transparent',color:T.textSub,fontSize:12,fontWeight:600,cursor:'pointer',fontFamily:MCQ_FONT,transition:'all 0.13s',flexShrink:0,marginRight:14}}>
                 <ArrowLeft size={13}/> Back
               </button>
               <div style={{display:'flex',alignItems:'center',gap:7,flexShrink:0,marginRight:14}}>
@@ -1751,7 +1759,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
               style={{ fontFamily: FONT, fontSize: 11, fontWeight: 600, border: `1px solid ${T2.border}`, borderRadius: 6, padding: '4px 8px', background: T2.bg, color: T2.textMain, cursor: 'pointer', outline: 'none' }}>
               {availableLanguages.map(l => <option key={l} value={l.toLowerCase()}>{skillLabel(l)}</option>)}
             </select>
-            <button onClick={onClose} title="Close"
+            <button data-modal-close onClick={onClose} title="Close"
               style={{ width: 28, height: 28, borderRadius: 6, border: `1px solid ${T2.border}`, background: '#f8f8f8', color: T2.textSub, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <X size={13}/>
             </button>
@@ -2101,13 +2109,13 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
 
         {/* Exercise Info modal */}
         {showProgInfoModal && (
-          <div onClick={() => setShowProgInfoModal(false)}
+          <div onClick={blinkOutside}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <div onClick={(e) => e.stopPropagation()}
               style={{ width: 440, maxWidth: '90vw', background: T2.bg, borderRadius: 10, boxShadow: '0 20px 50px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
               <div style={{ padding: '14px 18px', borderBottom: `1px solid ${T2.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: 14, fontWeight: 700, color: T2.textMain }}>Exercise Information</span>
-                <button onClick={() => setShowProgInfoModal(false)}
+                <button data-modal-close onClick={() => setShowProgInfoModal(false)}
                   style={{ width: 26, height: 26, borderRadius: 5, border: 'none', background: T2.pageBg, color: T2.textSub, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <X size={13}/>
                 </button>
@@ -2124,13 +2132,13 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
         )}
         {/* Score Overview modal */}
         {showProgScoreModal && (
-          <div onClick={() => setShowProgScoreModal(false)}
+          <div onClick={blinkOutside}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <div onClick={(e) => e.stopPropagation()}
               style={{ width: 440, maxWidth: '90vw', background: T2.bg, borderRadius: 10, boxShadow: '0 20px 50px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
               <div style={{ padding: '14px 18px', borderBottom: `1px solid ${T2.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: 14, fontWeight: 700, color: T2.textMain }}>Score Overview</span>
-                <button onClick={() => setShowProgScoreModal(false)}
+                <button data-modal-close onClick={() => setShowProgScoreModal(false)}
                   style={{ width: 26, height: 26, borderRadius: 5, border: 'none', background: T2.pageBg, color: T2.textSub, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <X size={13}/>
                 </button>
@@ -2180,7 +2188,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {langSelector}
           <span className="hidden sm:inline" style={{ padding: '4px 10px', borderRadius: 99, background: '#eef2ff', color: '#4338ca', fontSize: 11, fontWeight: 600 }}>{typeLabel}</span>
-          <button onClick={onClose} title="Close"
+          <button data-modal-close onClick={onClose} title="Close"
             style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid #e5e7eb', background: '#f8f8f8', color: '#6b7280', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <X size={13}/>
           </button>
@@ -2976,7 +2984,7 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
               {availableLanguages.map(l => <option key={l} value={l.toLowerCase()}>{skillLabel(l)}</option>)}
             </select>
           )}
-          <button onClick={onClose}
+          <button data-modal-close onClick={onClose}
             style={{
               width: 28, height: 28, borderRadius: 6, border: '1px solid #e5e5e5',
               background: '#f8f8f8', color: '#666', cursor: 'pointer',
@@ -3047,6 +3055,50 @@ const ExerciseMockPreviewModal: React.FC<ExerciseMockPreviewModalProps> = ({
 // ─────────────────────────────────────────────────────────────────────────────
 // Main Component
 // ─────────────────────────────────────────────────────────────────────────────
+
+// ── Mock Preview: the student's own screen where one exists ──────────────────
+// Used by this list's row menu and by the You Do assessment cards. Database →
+// DB compiler, Frontend → web compiler, Other / MCQ → their own screens, Core
+// Programming → multi-file editor (every You Do programming test opens in it);
+// Combined, section-based and single-file practice use the generic modal.
+export const StudentMockPreview: React.FC<{
+  exercise: any; courseId: string; nodeId: string; nodeName: string; nodeType: string;
+  activeTab: string; subcategory: string; hierarchyData?: Partial<HierarchyData>;
+  configuredLanguages?: ProblemSolvingProps['configuredLanguages'];
+  onClose: () => void;
+}> = ({ exercise, courseId, nodeId, nodeName, nodeType, activeTab, subcategory, hierarchyData, configuredLanguages, onClose }) => {
+  const h = hierarchyData;
+  const hierarchy = [h?.moduleName, h?.submoduleName, h?.topicName, h?.subtopicName].filter((n): n is string => !!n);
+  // A You Do test has no Visualize button; its clock is shown, not running.
+  const youDoTest = activeTab === 'You_Do' && !isPractice(activeTab, subcategory);
+  const minutes = exercise?.exerciseInformation?.isTimeBased === false ? 0 : Number(exercise?.exerciseInformation?.totalDuration) || 0;
+  const exam = useMemo(
+    () => (youDoTest ? { headerSlot: minutes > 0 ? <CountdownPill seconds={minutes * 60} /> : null } : undefined),
+    [youDoTest, minutes],
+  );
+  const selected = exercise?.programmingSettings?.selectedModule || '';
+  const type = exercise?.exerciseType;
+  const whole = type !== 'Combined' && !exercise?.isSectionBased;
+  const where = { exercise, courseId, nodeId, nodeType, category: activeTab, subcategory, onClose };
+
+  if (whole && type === 'Other') {
+    return <StudentOthersPreview {...where} nodeName={nodeName} courseName={h?.courseName || ''} hierarchy={hierarchy} />;
+  }
+  if (whole && type === 'MCQ') {
+    return <StudentMcqPreview {...where} youDo={youDoTest} nodeName={nodeName} courseName={h?.courseName || ''} hierarchy={hierarchy} />;
+  }
+  if (whole && selected === 'Database') {
+    return <StudentDbPreview {...where} nodeName={nodeName} trail={[h?.courseName, ...hierarchy].filter((n): n is string => !!n)} />;
+  }
+  if (whole && selected === 'Frontend') {
+    return <StudentFrontendPreview {...where} hierarchy={hierarchy} />;
+  }
+  if (whole && (!selected || selected === 'Core Programming')
+    && (youDoTest || exercise?.questionConfiguration?.programmingQuestionConfiguration?.compilerFileMode === 'multiple')) {
+    return <StudentMultiFilePreview {...where} nodeName={nodeName} courseName={h?.courseName} hierarchy={hierarchy} exam={exam} />;
+  }
+  return <ExerciseMockPreviewModal exercise={exercise} configuredLanguages={configuredLanguages} onClose={onClose} />;
+};
 
 const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
   const router = useRouter();
@@ -3326,6 +3378,8 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
   const [rejectionViewer, setRejectionViewer] = useState<Exercise | null>(null);
   // Row menu "View details": a read-only look at the whole record.
   const [detailsExercise, setDetailsExercise] = useState<Exercise | null>(null);
+  // Row menu › Download files (type Other): the exercise it is open for.
+  const [downloadExercise, setDownloadExercise] = useState<Exercise | null>(null);
   const [resubmittingId, setResubmittingId] = useState<string | null>(null);
   const handleResubmit = async (ex: Exercise) => {
     if (resubmittingId) return;
@@ -3545,6 +3599,28 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
     setCreatingExercise(false); setSeed(undefined); setSeedLabel(undefined);
     setShowSettingsModal(true);
   };
+  // Row menu Hide from students / Show to students → Yes / No first.
+  const [visibilityTarget, setVisibilityTarget] = useState<{ exercise: Exercise; hide: boolean } | null>(null);
+  const [visibilitySaving, setVisibilitySaving] = useState(false);
+  const handleVisibility = async () => {
+    if (!visibilityTarget || (activeTab !== 'We_Do' && activeTab !== 'You_Do')) return;
+    const { exercise, hide } = visibilityTarget;
+    setVisibilitySaving(true);
+    try {
+      await exerciseApi.setExerciseVisibility(
+        getEntityType(nodeType), nodeId, exercise._id, subcategory, !hide, activeTab
+      );
+      setExercises(prev => prev.map(e => e._id === exercise._id ? { ...e, hiddenFromStudents: hide } : e));
+      setVisibilityTarget(null);
+      toast.success(hide ? 'Hidden from students' : `Students can see this ${emptyNoun} again`);
+      await fetchExercises({ silent: true });
+    } catch (err: any) {
+      toast.error(err?.message || `Could not change who can see this ${emptyNoun}`);
+    } finally {
+      setVisibilitySaving(false);
+    }
+  };
+
   const handleDeleteConfirm = async () => {
     if (!exerciseToDelete) return;
     setDeleting(true);
@@ -4094,6 +4170,21 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
               </>
             )}
 
+            {/* Hide from students / Show to students — whatever the exercise's state. */}
+            {(activeTab === 'We_Do' || activeTab === 'You_Do') && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => setVisibilityTarget({ exercise, hide: !isHiddenFromStudents(exercise) })}
+                  className="cursor-pointer text-xs gap-2"
+                  style={{ color: '#1a1a2e', fontFamily: JKT.fontFamily }}>
+                  {isHiddenFromStudents(exercise)
+                    ? <><Eye className="h-3.5 w-3.5" style={{ color: '#059669' }} />Show to students</>
+                    : <><EyeOff className="h-3.5 w-3.5" style={{ color: '#475569' }} />Hide from students</>}
+                </DropdownMenuItem>
+                <div style={{ height: 1, background: 'rgba(15,23,42,0.06)', margin: '4px 0' }} aria-hidden />
+              </>
+            )}
+
             {/* Manage Questions - Only show when exercise is complete */}
             {exerciseComplete && (
               <>
@@ -4107,6 +4198,22 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                     style={{ background: 'rgba(242,119,87,0.1)', color: '#e0623f', border: '1px solid rgba(242,119,87,0.2)' }}>
                     {exercise.questions?.length ?? 0}
                   </span>
+                </DropdownMenuItem>
+                <div style={{ height: 1, background: 'rgba(15,23,42,0.06)', margin: '4px 0' }} aria-hidden />
+              </>
+            )}
+
+            {/* Download files — type Other with an upload question: every
+                student's uploads in one ZIP. The dialog says so when nobody
+                has uploaded yet. */}
+            {hasStudentUploads(exercise) && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => setDownloadExercise(exercise)}
+                  className="cursor-pointer text-xs gap-2"
+                  style={{ color: '#1a1a2e', fontFamily: JKT.fontFamily }}>
+                  <Download className="h-3.5 w-3.5" style={{ color: '#2563eb' }} />
+                  Download files
                 </DropdownMenuItem>
                 <div style={{ height: 1, background: 'rgba(15,23,42,0.06)', margin: '4px 0' }} aria-hidden />
               </>
@@ -4169,36 +4276,14 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
         {/* Mock Preview: the student's own screen where one exists — the DB
             compiler for Database exercises, the multi-file editor for
             multi-file Core Programming — else the generic preview modal. */}
-        {showMockPreview && exercise?.programmingSettings?.selectedModule === 'Database' && exercise?.exerciseType !== 'Combined' ? (
-          <StudentDbPreview
+        {showMockPreview && (
+          <StudentMockPreview
             exercise={exercise} courseId={courseId} nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}
-            category={activeTab} subcategory={subcategory}
-            trail={[hierarchyData?.courseName, hierarchyData?.moduleName, hierarchyData?.submoduleName, hierarchyData?.topicName, hierarchyData?.subtopicName].filter((name): name is string => !!name)}
-            onClose={() => setShowMockPreview(false)}
-          />
-        ) : showMockPreview && exercise?.programmingSettings?.selectedModule === 'Frontend' && exercise?.exerciseType !== 'Combined' ? (
-          <StudentFrontendPreview
-            exercise={exercise} courseId={courseId} nodeId={nodeId} nodeType={nodeType}
-            category={activeTab} subcategory={subcategory}
-            hierarchy={[hierarchyData?.moduleName, hierarchyData?.submoduleName, hierarchyData?.topicName, hierarchyData?.subtopicName].filter((name): name is string => !!name)}
-            onClose={() => setShowMockPreview(false)}
-          />
-        ) : showMockPreview && exercise?.questionConfiguration?.programmingQuestionConfiguration?.compilerFileMode === 'multiple' &&
-          (!exercise?.programmingSettings?.selectedModule || exercise.programmingSettings.selectedModule === 'Core Programming') ? (
-          <StudentMultiFilePreview
-            exercise={exercise} courseId={courseId} nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}
-            category={activeTab} subcategory={subcategory} courseName={hierarchyData?.courseName}
-            hierarchy={[hierarchyData?.moduleName, hierarchyData?.submoduleName, hierarchyData?.topicName, hierarchyData?.subtopicName].filter((name): name is string => !!name)}
-            onClose={() => setShowMockPreview(false)}
-          />
-        ) : showMockPreview && (
-          <ExerciseMockPreviewModal
-            exercise={exercise}
+            activeTab={activeTab} subcategory={subcategory} hierarchyData={hierarchyData}
             configuredLanguages={configuredLanguages}
             onClose={() => setShowMockPreview(false)}
           />
         )}
-
 
 
       </>
@@ -4321,7 +4406,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                     Choose how to add MCQ questions
                   </p>
                 </div>
-                <button
+                <button data-modal-close
                   onClick={closeOpts}
                   style={{
                     cursor: "pointer",
@@ -4393,7 +4478,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
 
             {/* Cancel */}
             <div className="px-4 pb-4">
-              <button
+              <button data-modal-dismiss
                 onClick={closeOpts}
                 className="w-full py-2.5 rounded-xl text-[12px] font-medium transition-all"
                 style={{
@@ -4753,6 +4838,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                             <span className="truncate" title={ex.exerciseInformation.exerciseName}>
                               {ex.exerciseInformation.exerciseName}
                             </span>
+                            {isHiddenFromStudents(ex) && <HiddenFromStudentsBadge />}
                             {(() => {
                               const a = getApprovalInfo(ex);
                               if (!a.status) return null;
@@ -5065,6 +5151,13 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
         />
       )}
 
+      <HideFromStudentsConfirm
+        target={visibilityTarget ? { name: visibilityTarget.exercise.exerciseInformation.exerciseName, hide: visibilityTarget.hide } : null}
+        saving={visibilitySaving}
+        onNo={() => setVisibilityTarget(null)}
+        onYes={handleVisibility}
+      />
+
       {/* Delete Modal */}
       {/* Delete Modal */}
       {showDeleteModal && exerciseToDelete && (
@@ -5176,7 +5269,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                   </div>
                   <h3 className="text-base font-bold" style={{ color: '#1a1a2e' }}>Rejection message</h3>
                 </div>
-                <button onClick={() => setRejectionViewer(null)} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+                <button data-modal-close onClick={() => setRejectionViewer(null)} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
                   <X size={16} style={{ color: '#8b8b9e' }} />
                 </button>
               </div>
@@ -5195,7 +5288,7 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
                 </p>
               </div>
               <div className="flex items-center justify-end gap-3 p-4" style={{ borderTop: '1px solid #e4e4ed', background: '#fafafa' }}>
-                <button
+                <button data-modal-dismiss
                   onClick={() => setRejectionViewer(null)}
                   className="px-4 py-2 rounded-lg text-sm font-semibold transition-all"
                   style={{ color: '#6b6b7e', background: '#fff', border: '1px solid #e4e4ed' }}
@@ -5227,6 +5320,12 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
             ? { label: 'Complete', tone: 'success' }
             : { label: 'Incomplete', tone: 'danger' })
           : null}
+      />
+
+      <DownloadFilesModal
+        exercise={downloadExercise}
+        courseId={courseId} nodeId={nodeId} nodeType={nodeType} category={activeTab}
+        onClose={() => setDownloadExercise(null)}
       />
     </div>
   );

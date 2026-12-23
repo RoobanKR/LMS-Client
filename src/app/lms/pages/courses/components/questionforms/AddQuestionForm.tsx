@@ -885,7 +885,7 @@ const DiffPopup = () => {
                 <span className="font-medium text-gray-600">{modeLabel}</span>
               </p>
             </div>
-            <button onClick={() => onClose()} className="p-1.5 hover:bg-gray-100 rounded-lg shrink-0" aria-label="Close">
+            <button data-modal-close onClick={() => onClose()} className="p-1.5 hover:bg-gray-100 rounded-lg shrink-0" aria-label="Close">
               <X size={14} className="text-gray-500" />
             </button>
           </div>
@@ -1067,7 +1067,7 @@ const DiffPopup = () => {
         <div className="bg-white rounded-xl shadow-xl max-w-md w-full max-h-[90dvh] overflow-y-auto">
           <div className="flex items-center justify-between p-4 border-b">
             <h2 className="text-base font-semibold text-gray-900">Add Question</h2>
-            <button onClick={() => onClose()} className="p-1 hover:bg-gray-100 rounded-lg">
+            <button data-modal-close onClick={() => onClose()} className="p-1 hover:bg-gray-100 rounded-lg">
               <X className="h-4 w-4 text-gray-500" />
             </button>
           </div>
@@ -1406,6 +1406,7 @@ if (isCombined && !isEditing && !selectedType && !isInSaveAndContinueFlow.curren
         initialData={initialData}  // ← ADD THIS LINE
         isEditing={isEditing}       // ← ADD THIS LINE
         {...formProps}
+        initialDifficulty={initialDifficulty}
         onEditExercise={() => setShowExerciseSettings(true)}
       />
     );

@@ -80,7 +80,7 @@ export default function AttendanceReportModalCanvas({
                                 )}
                             </div>
                             )}
-                            <button
+                            <button data-modal-close
                                 type="button"
                                 onClick={onClose}
                                 aria-label="Close"

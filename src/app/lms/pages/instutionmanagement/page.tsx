@@ -31,6 +31,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { institutionApi, Institution } from '@/app/lms/pages/instutionmanagement/api/institutionService';
 import AddInstitutionForm from '@/app/lms/pages/instutionmanagement/components/AddInstitutionForm';
 import DashboardLayout from '@/app/lms/component/layout';
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 // Custom Dropdown Component
 interface CustomDropdownProps {
@@ -223,7 +224,7 @@ const FullDetailsOverlay: React.FC<FullDetailsOverlayProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
+          onClick={blinkOutside}
         >
           <motion.div
             className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] max-h-[90dvh] overflow-hidden flex flex-col"
@@ -252,7 +253,7 @@ const FullDetailsOverlay: React.FC<FullDetailsOverlayProps> = ({
                   </div>
                 </div>
               </div>
-              <Button
+              <Button data-modal-close
                 variant="ghost"
                 size="icon"
                 onClick={onClose}
@@ -467,7 +468,7 @@ const FullDetailsOverlay: React.FC<FullDetailsOverlayProps> = ({
                   </code>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                  <Button
+                  <Button data-modal-dismiss
                     variant="outline"
                     onClick={onClose}
                     className="text-sm h-10 font-medium"
@@ -1205,7 +1206,7 @@ export default function InstitutionManagementPage() {
                   </div>
 
                   <DialogFooter className="mt-4 gap-2 flex-col sm:flex-row">
-                    <Button
+                    <Button data-modal-dismiss
                       variant="outline"
                       onClick={() => setShowDeleteModal(false)}
                       className="flex-1 text-sm h-9 font-medium w-full sm:w-auto"

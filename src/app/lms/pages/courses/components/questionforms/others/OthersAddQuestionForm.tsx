@@ -1,5 +1,11 @@
 import { getToken } from "@/lib/session";
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import DocQuestionPicker from '../DocQuestionPicker';
+import type { SelectionQuota } from '../mcq/QuestionBankSelector';
+import { DOC_ACCEPT } from '../docTextExtract';
+import { questionAllocation } from '../questionAllocation';
+import { parseOthersFile, type ParsedOthersDoc } from './parseOthersDoc';
 import { QuestionApprovalBanner, RequestApproveButton, deriveApprovalContext } from '@/app/lms/pages/courses/components/questionforms/QuestionApprovalBanner';
 
 // ─── FONT INJECTION ───────────────────────────────────────────────────────────
@@ -186,6 +192,7 @@ import { exerciseApi } from '@/app/lms/pages/courses/api/exercise';
 import { questionApi } from '@/apiServices/question';
 import ExerciseSettings from "@/app/lms/pages/courses/components/ExerciseSettings";
 import { API_ORIGIN } from '@/lib/apiBase'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── TYPES ────────────────────────────────────────────────────────────────────
 type OthersQuestionType = 'notion' | 'file-upload' | '';
@@ -224,6 +231,9 @@ const SUPPORTED_FILE_TYPES = [
   { key: 'mp4', label: 'Video', ext: '.mp4,.mov,.avi', icon: '🎥' },
 ];
 
+// The server takes at most 100 MB per file (uploadQuestionFile).
+const MAX_FILE_SIZE_MB = 100;
+
 interface FileUploadSettings {
   allowMultiple: boolean;
   maxFiles: number;
@@ -251,6 +261,8 @@ interface OthersQuestionBlock {
   notionSettings: NotionSettings;
   fileUploadSettings: FileUploadSettings;
   attachments: OthersAttachment[];
+  /** How the question was made ('scratch-manual'), for the source quotas. */
+  source?: string | null;
 }
 
 interface OthersAddQuestionFormProps {
@@ -270,6 +282,10 @@ interface OthersAddQuestionFormProps {
   approval?: any;
   approvalContext?: { entityType: string; entityId: string; tabType: 'We_Do' | 'You_Do'; subcategory: string; exerciseId: string; questionId: string };
   onQueryResolved?: () => void;
+  /** Questions read from a document in the Add Question chooser: the form opens on its picker. */
+  initialBankQuestions?: any[];
+  /** Level already picked in the Add Question chooser. */
+  initialDifficulty?: 'easy' | 'medium' | 'hard';
 }
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
@@ -301,6 +317,7 @@ const makeDefaultBlock = (difficulty: 'easy' | 'medium' | 'hard' | '' = ''): Oth
   notionSettings: defaultNotionSettings(),
   fileUploadSettings: defaultFileUploadSettings(),
   attachments: [],
+  source: 'scratch-manual',
 });
 
 // Helper: derive plain-text description string from questionContent (for save payload + search)
@@ -315,6 +332,38 @@ const migrateDescription = (desc: string, imgUrl?: string, imgAlign?: string, im
     blocks.push({ id: generateId('cb-text'), type: 'text', value: '' });
   }
   return blocks;
+};
+
+/** A new question the trainer has not put anything in yet. */
+const isBlankBlock = (b: OthersQuestionBlock): boolean =>
+  b.origin === 'new' && !b.title.trim() && !b.attachments.length
+  && !deriveDescription(b.questionContent || [])
+  && !(b.questionContent || []).some(c => c.type === 'image' || /<img/i.test(c.value || ''));
+
+/** The picker's rows: what a document's reader returned, plus the id the picker ticks by. */
+const toPickerRows = (questions: any[]): any[] =>
+  questions.map((q, i) => ({ ...q, _previewId: q._previewId || `doc-${i}` }));
+
+/** Reads a document and tells the trainer what could not come across. `null` = nothing usable (already told). */
+export const readOthersDocument = async (file: File): Promise<ParsedOthersDoc['questions'] | null> => {
+  try {
+    const { questions, pictures, equations } = await parseOthersFile(file);
+    if (!questions.length) {
+      toast.error(pictures
+        ? `No "Problem 1: …" headings found, and the document's ${pictures} picture${pictures === 1 ? '' : 's'} cannot be imported. Add these questions here by hand.`
+        : 'No questions found in that document. Start each one with a heading like "Problem 1: …" or "Question 1: …", or number them 1. 2. 3.', { duration: 7000 });
+      return null;
+    }
+    const check = [
+      pictures ? `${pictures} picture${pictures === 1 ? ' is' : 's are'} not imported — add ${pictures === 1 ? 'it' : 'them'} to the question here` : '',
+      equations ? `${equations} equation${equations === 1 ? ' is' : 's are'} imported as plain text — check ${equations === 1 ? 'it' : 'them'}` : '',
+    ].filter(Boolean);
+    if (check.length) toast(`${check.join('. ')}.`, { icon: '⚠️', duration: 8000 });
+    return questions;
+  } catch (err: any) {
+    toast.error(err?.message || 'Could not read the document');
+    return null;
+  }
 };
 
 const diffConfig: Record<string, { label: string; dot: string; color: string; border: string }> = {
@@ -872,12 +921,12 @@ const FileUploadSettingsPanel: React.FC<{
             <button type="button" onClick={() => onChange({ ...settings, maxFileSizeMB: Math.max(1, settings.maxFileSizeMB - 1) })}
               className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-base transition-all"
               style={{ background: 'var(--lms-bg-surface2)', border: '1.5px solid var(--lms-border)', color: 'var(--lms-text-sec)', cursor: 'pointer' }}>−</button>
-            <input type="number" min={1} max={500} value={settings.maxFileSizeMB}
-              onChange={e => onChange({ ...settings, maxFileSizeMB: Math.max(1, Math.min(500, parseInt(e.target.value) || 1)) })}
+            <input type="number" min={1} max={MAX_FILE_SIZE_MB} value={settings.maxFileSizeMB}
+              onChange={e => onChange({ ...settings, maxFileSizeMB: Math.max(1, Math.min(MAX_FILE_SIZE_MB, parseInt(e.target.value) || 1)) })}
               className="w-14 text-center text-[13px] font-bold rounded-lg py-1"
               style={{ border: '1.5px solid var(--lms-border)', background: '#fff', color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)', outline: 'none' }} />
             <span className="text-[12px] font-semibold" style={{ color: 'var(--lms-text-sec)', fontFamily: 'var(--lms-font)' }}>MB</span>
-            <button type="button" onClick={() => onChange({ ...settings, maxFileSizeMB: Math.min(500, settings.maxFileSizeMB + 1) })}
+            <button type="button" onClick={() => onChange({ ...settings, maxFileSizeMB: Math.min(MAX_FILE_SIZE_MB, settings.maxFileSizeMB + 1) })}
               className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-base transition-all"
               style={{ background: 'var(--lms-orange)', border: '1.5px solid transparent', color: '#fff', cursor: 'pointer' }}>+</button>
           </div>
@@ -958,7 +1007,7 @@ const DeleteDialog: React.FC<{ isOpen: boolean; title: string; onConfirm: () => 
         Are you sure you want to delete <strong>"{title || 'Untitled question'}"</strong>? This cannot be undone.
       </p>
       <div className="flex gap-2">
-        <button onClick={onCancel} disabled={isDeleting} className="flex-1 lms-btn lms-btn-slate justify-center">Cancel</button>
+        <button data-modal-dismiss onClick={onCancel} disabled={isDeleting} className="flex-1 lms-btn lms-btn-slate justify-center">Cancel</button>
         <button onClick={onConfirm} disabled={isDeleting}
           className="flex-1 lms-btn justify-center"
           style={{ background: 'var(--lms-danger)', color: '#fff', borderColor: 'transparent' }}>
@@ -1084,7 +1133,7 @@ const DifficultyPickerModal: React.FC<{
         {/* Only show Cancel when not mandatory */}
         {onClose && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-            <button onClick={onClose} className="lms-btn lms-btn-slate">Cancel</button>
+            <button data-modal-dismiss onClick={onClose} className="lms-btn lms-btn-slate">Cancel</button>
           </div>
         )}
         {/* Mandatory hint */}
@@ -1143,11 +1192,11 @@ const OthersImageUploadModal: React.FC<{
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.45)' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      onClick={blinkOutside}>
       <div style={{ background: 'var(--lms-bg-white)', borderRadius: 14, boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 380, margin: '0 16px', overflow: 'hidden', border: '1.5px solid var(--lms-border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px 0' }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
+          <button data-modal-close type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
             <X style={{ width: 16, height: 16, color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -1251,11 +1300,11 @@ const OthersFileUploadModal: React.FC<{
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.45)' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      onClick={blinkOutside}>
       <div style={{ background: 'var(--lms-bg-white)', borderRadius: 14, boxShadow: '0 20px 60px rgba(0,0,0,0.2)', width: '100%', maxWidth: 380, margin: '0 16px', overflow: 'hidden', border: '1.5px solid var(--lms-border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px 12px' }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Attach File</span>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
+          <button data-modal-close type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}>
             <X style={{ width: 16, height: 16, color: 'var(--lms-text-muted)' }} />
           </button>
         </div>
@@ -1773,7 +1822,7 @@ const OthersPreviewModal: React.FC<{
       {/* Exercise Details Modal */}
       {sidebarTab === 'details' && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-          onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+          onClick={blinkOutside}>
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: '80dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-bg-surface)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -1840,7 +1889,7 @@ const OthersPreviewModal: React.FC<{
       {/* Exercise Overview Modal */}
       {sidebarTab === 'overview' && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-          onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+          onClick={blinkOutside}>
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-info-bg)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -1941,7 +1990,7 @@ const OthersPreviewModal: React.FC<{
       {/* Section Details Modal */}
       {sidebarTab === 'section' && sectionData && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-          onClick={e => { if (e.target === e.currentTarget) setSidebarTab(null); }}>
+          onClick={blinkOutside}>
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 420, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-violet-bg)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -2034,7 +2083,7 @@ const OthersPreviewModal: React.FC<{
       <div
         className="fixed inset-0 z-[150] flex items-center justify-center p-3"
         style={{ background: 'rgba(26,26,46,0.5)', backdropFilter: 'blur(3px)' }}
-        onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+        onClick={blinkOutside}
       >
         <div
           className="flex flex-col overflow-hidden"
@@ -2099,7 +2148,7 @@ const OthersPreviewModal: React.FC<{
             </div>
 
             <div className="flex items-center gap-2.5 flex-shrink-0 ml-2 sm:ml-4">
-              <button
+              <button data-modal-close
                 onClick={onClose}
                 className="p-2 rounded-lg transition-colors"
                 style={{ background: 'var(--lms-danger-bg)', border: '1.5px solid var(--lms-danger-bdr)' }}
@@ -2434,7 +2483,7 @@ const OthersPreviewModal: React.FC<{
               style={{ color: 'var(--lms-text-muted)', fontFamily: 'var(--lms-font)' }}>
               <Edit2 className="h-3 w-3" />Click the edit icon on any question to load it in the editor
             </span>
-            <button onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
+            <button data-modal-dismiss onClick={onClose} className="lms-btn lms-btn-slate">Close Preview</button>
           </div>
         </div>
 
@@ -2515,6 +2564,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
   onEditExercise,
   sectionData,
   approval, approvalContext, onQueryResolved,
+  initialBankQuestions, initialDifficulty,
 }) => {
   useEffect(() => { injectFonts(); }, []);
 
@@ -2527,26 +2577,30 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
   const exerciseDbId = fullEx?._id || exerciseData?.exerciseId || exerciseData?._id || '';
   const finishTriggeredRef = useRef(false);
 
+  // The question setup decides general vs level-based; the server stores both
+  // level kinds with scoreType 'levelBasedMarks'.
   const rawScoreType = progCfg?.scoreSettings?.scoreType || 'equalDistribution';
   const scoringType: string =
-    rawScoreType === 'evenMarks' || rawScoreType === 'equalDistribution'
-      ? 'equalDistribution'
-      : rawScoreType === 'levelBased' || rawScoreType === 'levelBasedMarks'
-        ? 'levelBased'
-        : rawScoreType === 'selectionLevel'
-          ? 'selectionLevel'
+    rawScoreType === 'levelBased' || rawScoreType === 'levelBasedMarks'
+      ? 'levelBased'
+      : rawScoreType === 'selectionLevel' || cfgType === 'selectionLevel'
+        ? 'selectionLevel'
+        : cfgType === 'levelBased'
+          ? 'levelBased'
           : 'equalDistribution';
 
   // ── Per-level question counts ──────────────────────────────────────────────
-  const levelBasedCounts: Record<'easy' | 'medium' | 'hard', number> = {
-    easy: progCfg?.levelBasedCounts?.easy || progCfg?.scoreSettings?.levelScoringConfiguration?.easy?.questionCount || 0,
-    medium: progCfg?.levelBasedCounts?.medium || progCfg?.scoreSettings?.levelScoringConfiguration?.medium?.questionCount || 0,
-    hard: progCfg?.levelBasedCounts?.hard || progCfg?.scoreSettings?.levelScoringConfiguration?.hard?.questionCount || 0,
-  };
   const selectionLevelCounts: Record<'easy' | 'medium' | 'hard', number> = {
     easy: progCfg?.selectionLevelCounts?.easy || 0,
     medium: progCfg?.selectionLevelCounts?.medium || 0,
     hard: progCfg?.selectionLevelCounts?.hard || 0,
+  };
+  // A Selection Level exercise keeps its counts in selectionLevelCounts only.
+  const levelCounts = cfgType === 'selectionLevel' ? progCfg?.selectionLevelCounts : progCfg?.levelBasedCounts;
+  const levelBasedCounts: Record<'easy' | 'medium' | 'hard', number> = {
+    easy: levelCounts?.easy || progCfg?.scoreSettings?.levelScoringConfiguration?.easy?.questionCount || 0,
+    medium: levelCounts?.medium || progCfg?.scoreSettings?.levelScoringConfiguration?.medium?.questionCount || 0,
+    hard: levelCounts?.hard || progCfg?.scoreSettings?.levelScoringConfiguration?.hard?.questionCount || 0,
   };
   // Marks per difficulty — prefer levelBasedMarks, fall back to levelScoringConfiguration.marksPerQuestion
   const levelBasedMarks: Record<'easy' | 'medium' | 'hard', number> = {
@@ -2615,12 +2669,26 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
   const [showDiffMenu, setShowDiffMenu] = useState(false);
   const [showDiffPicker, setShowDiffPicker] = useState(false);
   const [diffPickerMandatory, setDiffPickerMandatory] = useState(false);
-  const [activeDifficulty, setActiveDifficulty] = useState<'easy' | 'medium' | 'hard' | null>(null);
+  const [activeDifficulty, setActiveDifficulty] = useState<'easy' | 'medium' | 'hard' | null>(initialDifficulty ?? null);
   const pickerShownOnMountRef = useRef(false);
   const [validationAttempted, setValidationAttempted] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, any>>({});
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [mainSidebarTab, setMainSidebarTab] = useState<'details' | 'overview' | 'section' | null>(null);
+
+  // ── Upload via Document ────────────────────────────────────────────────────
+  const docInputRef = useRef<HTMLInputElement>(null);
+  const [readingDoc, setReadingDoc] = useState(false);
+  const [docPickerQs, setDocPickerQs] = useState<any[] | null>(
+    () => (!isEditing && initialBankQuestions?.length ? toPickerRows(initialBankQuestions) : null));
+
+  // The blocks as last rendered, for the loader below (it runs in an effect).
+  const blocksRef = useRef(questionBlocks);
+  blocksRef.current = questionBlocks;
+  const currentIdRef = useRef<string | undefined>(undefined);
+  currentIdRef.current = questionBlocks[currentIndex]?.id;
+  const loadedRef = useRef(false);
+  const deletedIdsRef = useRef<Set<string>>(new Set());
 
   const mainScrollRef = useRef<HTMLDivElement>(null);
   const isLevelBound = scoringType === 'levelBased' || scoringType === 'selectionLevel';
@@ -2629,6 +2697,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
   useEffect(() => {
     if (!isLevelBound || pickerShownOnMountRef.current) return;
     pickerShownOnMountRef.current = true;
+    if (docPickerQs) return; // the document's questions bring their own level
 
     // Check if there are ANY existing saved questions with difficulty
     const existingQuestions = exerciseData?.fullExerciseData?.questions || [];
@@ -2648,69 +2717,89 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     }
   }, []);
 
+  const editId: string | undefined = isEditing ? (initialQuestionId || initialData?._id) : undefined;
+
+  // Put the exercise's saved questions in the form. Add opens on a new blank
+  // question after them; Edit opens on the chosen one, with the others beside
+  // it, so Prev / Next / Save & Next walk through all of them.
   useEffect(() => {
-    const loadLatestData = () => {
-      const existingQuestions = exerciseData?.fullExerciseData?.questions || [];
-      const othersQuestions = existingQuestions.filter((q: any) => q.questionType === 'others');
-
-      if (othersQuestions.length > 0) {
-        console.log('🔄 Loading latest Others questions from exerciseData:', othersQuestions);
-
-        const loadedBlocks: OthersQuestionBlock[] = othersQuestions.map((q: any, idx: number) => ({
-          id: generateId('oq'),
-          dbId: q._id,
-          origin: 'db',
-          isDirty: false,
-          questionType: q.othersQuestionType || q.questionSubType || 'file-upload',
-          title: typeof q.title === 'string' ? q.title : (q.title?.text || q.title?.html || ''),
-          questionContent: Array.isArray(q.questionContent) && q.questionContent.length > 0
-            ? q.questionContent
-            : migrateDescription(
-              extractDescriptionStr(q.othersDescription) || extractDescriptionStr(q.description),
-              q.descriptionImageUrl, q.descriptionImageAlignment, q.descriptionImageSizePercent,
-            ),
-          difficulty: q.difficulty || '',
-          score: q.score,
-          isRequired: q.isRequired !== undefined ? q.isRequired : true,
-          notionSettings: q.notionSettings || defaultNotionSettings(),
-          fileUploadSettings: q.fileUploadSettings || defaultFileUploadSettings(),
-          attachments: Array.isArray(q.attachments) ? q.attachments : [],
-        }));
-
-        if (!isEditing && !initialQuestionId) {
-          const emptyBlock = makeDefaultBlock();
-          loadedBlocks.push(emptyBlock);
-        }
-
-        setQuestionBlocks(loadedBlocks);
-        setSavedQuestionIds(new Set(othersQuestions.map((q: any) => q._id)));
-
-        if (initialQuestionId && isEditing) {
-          const targetIndex = loadedBlocks.findIndex(b => b.dbId === initialQuestionId);
-          if (targetIndex >= 0) {
-            setCurrentIndex(targetIndex);
-            // Set activeDifficulty from the target block
-            const targetBlock = loadedBlocks[targetIndex];
-            if (isLevelBound && targetBlock?.difficulty) {
-              setActiveDifficulty(targetBlock.difficulty as 'easy' | 'medium' | 'hard');
-            }
-          }
-        } else if (!isEditing && !initialQuestionId) {
-          setCurrentIndex(loadedBlocks.length - 1);
-          // Set activeDifficulty from the first saved question if not already set
-          if (isLevelBound && !activeDifficulty) {
-            const firstSaved = loadedBlocks.find(b => b.origin === 'db' && b.difficulty);
-            if (firstSaved?.difficulty) {
-              setActiveDifficulty(firstSaved.difficulty as 'easy' | 'medium' | 'hard');
-            }
-          }
-        }
-      }
+    const toBlock = (q: any): OthersQuestionBlock => ({
+      id: generateId('oq'),
+      dbId: q._id || q.id || editId,
+      origin: 'db',
+      isDirty: false,
+      questionType: q.othersQuestionType || q.questionSubType || 'file-upload',
+      title: typeof q.title === 'string' ? q.title : (q.title?.text || q.title?.html || ''),
+      questionContent: Array.isArray(q.questionContent) && q.questionContent.length > 0
+        ? q.questionContent
+        : migrateDescription(
+          extractDescriptionStr(q.othersDescription) || extractDescriptionStr(q.description),
+          q.descriptionImageUrl, q.descriptionImageAlignment, q.descriptionImageSizePercent,
+        ),
+      difficulty: q.difficulty || '',
+      score: q.score,
+      isRequired: q.isRequired !== undefined ? q.isRequired : true,
+      notionSettings: q.notionSettings || defaultNotionSettings(),
+      fileUploadSettings: q.fileUploadSettings || defaultFileUploadSettings(),
+      attachments: Array.isArray(q.attachments) ? q.attachments : [],
+      source: q.source || null,
+    });
+    const show = (blocks: OthersQuestionBlock[], index: number) => {
+      blocksRef.current = blocks;
+      currentIdRef.current = blocks[index]?.id;
+      setQuestionBlocks(blocks);
+      setCurrentIndex(index);
+      // Block ids, like every other entry of the set (not the DB ids).
+      setSavedQuestionIds(prev => {
+        const next = new Set(prev);
+        blocks.forEach(b => { if (b.origin === 'db') next.add(b.id); });
+        return next;
+      });
     };
 
-    loadLatestData();
+    // A deactivated question gives its slot back, so it is not listed.
+    const stored: any[] = (exerciseData?.fullExerciseData?.questions || []).filter(
+      (q: any) => q.questionType === 'others' && (q.isActive !== false || (editId && q._id === editId)));
+
+    if (loadedRef.current) {
+      // A later refresh of the exercise only adds questions the form does not
+      // have yet. What is typed, imported or saved here stays as it is.
+      const have = blocksRef.current;
+      const unseen = stored.filter(q => !have.some(b => b.dbId === q._id) && !deletedIdsRef.current.has(q._id)).map(toBlock);
+      if (!unseen.length) return;
+      const firstNew = have.findIndex(b => b.origin === 'new');
+      const at = firstNew < 0 ? have.length : firstNew;
+      const merged = [...have.slice(0, at), ...unseen, ...have.slice(at)];
+      show(merged, Math.max(0, merged.findIndex(b => b.id === currentIdRef.current)));
+      return;
+    }
+
+    if (isEditing) {
+      const target = stored.findIndex(q => (q._id || q.id) === editId);
+      if (target >= 0) {
+        loadedRef.current = true;
+        show(stored.map(toBlock), target);
+      } else if (initialData && Object.keys(initialData).length > 0) {
+        loadedRef.current = true;
+        show([toBlock(initialData)], 0);
+      }
+      return;
+    }
+    loadedRef.current = true;
+    if (!stored.length) return;
+
+    const loaded = stored.map(toBlock);
+    // Open on a level that still has room (the one picked in the chooser first).
+    const usedAt = (d: 'easy' | 'medium' | 'hard') => loaded.filter(b => b.difficulty === d).length;
+    const levelOpen = (d: 'easy' | 'medium' | 'hard') => usedAt(d) < getDifficultyLimit(d);
+    const level = isLevelBound
+      ? [activeDifficulty, 'easy' as const, 'medium' as const, 'hard' as const].find(d => d && levelOpen(d)) || null
+      : null;
+    const full = totalQuestions > 0 && (isLevelBound ? !level : loaded.length >= totalQuestions);
+    if (level) setActiveDifficulty(level);
+    show(full ? loaded : [...loaded, makeDefaultBlock(level || '')], full ? loaded.length - 1 : loaded.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exerciseData?.fullExerciseData?.questions, isEditing, initialQuestionId]);
+  }, [exerciseData?.fullExerciseData?.questions, isEditing, editId, initialData]);
 
   // Auto-assign scores on new blocks whenever the scoring config changes
   useEffect(() => {
@@ -2726,78 +2815,6 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marksPerQuestion, scoringType, questionBlocks.length]);
-
-  useEffect(() => {
-    const loadExistingQuestion = () => {
-      if (!isEditing) return;
-
-      const existingQuestions = exerciseData?.fullExerciseData?.questions || [];
-      const existingQuestion = existingQuestions.find(
-        (q: any) => (q._id === initialQuestionId || q.id === initialQuestionId) && q.questionType === 'others'
-      );
-
-      if (existingQuestion) {
-        console.log('📝 Loading from latest exerciseData.questions:', existingQuestion);
-
-        const loadedBlock: OthersQuestionBlock = {
-          id: generateId('oq'),
-          dbId: existingQuestion._id || initialQuestionId,
-          origin: 'db',
-          isDirty: false,
-          questionType: existingQuestion.othersQuestionType || existingQuestion.questionSubType || 'file-upload',
-          title: typeof existingQuestion.title === 'string' ? existingQuestion.title : (existingQuestion.title?.text || existingQuestion.title?.html || ''),
-          questionContent: Array.isArray(existingQuestion.questionContent) && existingQuestion.questionContent.length > 0
-            ? existingQuestion.questionContent
-            : migrateDescription(
-              extractDescriptionStr(existingQuestion.othersDescription) || extractDescriptionStr(existingQuestion.description),
-              existingQuestion.descriptionImageUrl, existingQuestion.descriptionImageAlignment, existingQuestion.descriptionImageSizePercent,
-            ),
-          difficulty: existingQuestion.difficulty || '',
-          score: existingQuestion.score,
-          isRequired: existingQuestion.isRequired !== undefined ? existingQuestion.isRequired : true,
-          notionSettings: existingQuestion.notionSettings || defaultNotionSettings(),
-          fileUploadSettings: existingQuestion.fileUploadSettings || defaultFileUploadSettings(),
-          attachments: Array.isArray(existingQuestion.attachments) ? existingQuestion.attachments : [],
-        };
-
-        setQuestionBlocks([loadedBlock]);
-        setSavedQuestionIds(new Set([loadedBlock.id]));
-        setCurrentIndex(0);
-        return;
-      }
-
-      if (initialData && Object.keys(initialData).length > 0) {
-        console.log('📝 Loading from initialData:', initialData);
-
-        const loadedBlock: OthersQuestionBlock = {
-          id: generateId('oq'),
-          dbId: initialData._id || initialQuestionId,
-          origin: 'db',
-          isDirty: false,
-          questionType: initialData.othersQuestionType || initialData.questionSubType || 'file-upload',
-          title: typeof initialData.title === 'string' ? initialData.title : (initialData.title?.text || initialData.title?.html || ''),
-          questionContent: Array.isArray(initialData.questionContent) && initialData.questionContent.length > 0
-            ? initialData.questionContent
-            : migrateDescription(
-              extractDescriptionStr(initialData.othersDescription) || extractDescriptionStr(initialData.description),
-              initialData.descriptionImageUrl, initialData.descriptionImageAlignment, initialData.descriptionImageSizePercent,
-            ),
-          difficulty: initialData.difficulty || '',
-          score: initialData.score,
-          isRequired: initialData.isRequired !== undefined ? initialData.isRequired : true,
-          notionSettings: initialData.notionSettings || defaultNotionSettings(),
-          fileUploadSettings: initialData.fileUploadSettings || defaultFileUploadSettings(),
-          attachments: Array.isArray(initialData.attachments) ? initialData.attachments : [],
-        };
-
-        setQuestionBlocks([loadedBlock]);
-        setSavedQuestionIds(new Set([loadedBlock.id]));
-        setCurrentIndex(0);
-      }
-    };
-
-    loadExistingQuestion();
-  }, [isEditing, initialData, initialQuestionId, exerciseData?.fullExerciseData?.questions]);
 
   const currentBlock = questionBlocks[currentIndex] ?? null;
   const isBlockSaved = useCallback((b: OthersQuestionBlock) =>
@@ -2819,6 +2836,11 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDifficulty, currentIndex]);
+
+  // The level badge follows the question on screen.
+  useEffect(() => {
+    if (isLevelBound && currentBlock?.difficulty) setActiveDifficulty(currentBlock.difficulty);
+  }, [isLevelBound, currentBlock?.id, currentBlock?.difficulty]);
 
   // ── Per-difficulty limit helpers ───────────────────────────────────────────
   /** Returns the configured quota for a difficulty level (0 = not applicable). */
@@ -2871,7 +2893,19 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     return false;
   })();
 
+  /** Holds something the trainer would lose: a new question with content, or an edited one. */
+  const isPending = (b: OthersQuestionBlock): boolean =>
+    isBlockSaved(b) ? !!b.isDirty : !isBlankBlock(b);
+
+  /** The question count the exercise plans: "3 / 10" from the first question on. */
+  const plannedCount = Math.max(totalQuestions, questionBlocks.length);
+
   const isSaveAndFinish = (() => {
+    // Questions after this one, or imported ones not saved yet: keep walking.
+    if (questionBlocks.some((b, i) => i !== currentIndex && (i > currentIndex ? !isBlankBlock(b) : isPending(b)))) return false;
+    // No count set in the exercise: there is always room for one more.
+    if (totalQuestions <= 0) return false;
+
     const savedBlocks = questionBlocks.filter(isBlockSaved);
     const savedCount = savedBlocks.length;
     const currentIsSaved = currentBlock ? isBlockSaved(currentBlock) : false;
@@ -2894,7 +2928,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
       });
     }
 
-    return savedCount > 0;
+    return false;
   })();
 
   const updateBlock = useCallback((id: string, patch: Partial<OthersQuestionBlock>) => {
@@ -2912,8 +2946,8 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
       setActiveDifficulty(targetBlock.difficulty as 'easy' | 'medium' | 'hard');
     }
 
-    // 🔥 If target block has a difficulty that is full, clear it and show popup
-    if (targetBlock && targetBlock.difficulty && targetBlock.origin !== 'db') {
+    // 🔥 If target block (not saved yet) has a difficulty that is full, clear it and show popup
+    if (targetBlock && targetBlock.difficulty && !isBlockSaved(targetBlock)) {
       const diff = targetBlock.difficulty as 'easy' | 'medium' | 'hard';
       const limit = getDifficultyLimit(diff);
       const used = getDifficultyUsedCount(diff);
@@ -2935,7 +2969,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     setCurrentIndex(idx);
     setShowDiffMenu(false);
     setTimeout(() => mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' }), 50);
-  }, [questionBlocks, isLevelBound, updateBlock, getDifficultyLimit, getDifficultyUsedCount]);
+  }, [questionBlocks, isLevelBound, updateBlock, getDifficultyLimit, getDifficultyUsedCount, isBlockSaved]);
 
 
   useEffect(() => {
@@ -2947,8 +2981,9 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     const limit = getDifficultyLimit(diff);
     const used = getDifficultyUsedCount(diff);
 
-    // If this is a NEW/unsaved question AND its difficulty quota is already full
-    if (currentBlock.origin !== 'db' && limit > 0 && used >= limit) {
+    // If this is a NEW/unsaved question AND its difficulty quota is already full.
+    // A question already saved counts in `used` itself — never clear its level.
+    if (!isBlockSaved(currentBlock) && limit > 0 && used >= limit) {
       // 🔥 Clear the difficulty from current block first (so it doesn't stay as Easy)
       updateBlock(currentBlock.id, { difficulty: '' });
 
@@ -2965,11 +3000,44 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
         }
       }));
     }
-  }, [currentBlock, isLevelBound, getDifficultyLimit, getDifficultyUsedCount, updateBlock]);
+  }, [currentBlock, isLevelBound, getDifficultyLimit, getDifficultyUsedCount, updateBlock, isBlockSaved]);
 
+
+  /**
+   * Where Next / Save & Next goes: the next question of the form, else one left
+   * unsaved further up, else a new blank question while the exercise has room.
+   * `savedId` is a question saved a moment ago, before the state shows it.
+   */
+  const moveOn = (savedId?: string) => {
+    const scrollTop = () => setTimeout(() => mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' }), 50);
+    if (currentIndex < questionBlocks.length - 1) { goToIndex(currentIndex + 1); return; }
+    const left = questionBlocks.findIndex((b, i) => i !== currentIndex && b.id !== savedId && (isPending(b) || isBlankBlock(b)));
+    if (left >= 0) { goToIndex(left); return; }
+
+    const isSavedNow = (b: OthersQuestionBlock) => b.id === savedId || isBlockSaved(b);
+    let level: OthersQuestionBlock['difficulty'] = '';
+    if (isLevelBound) {
+      const open = (['easy', 'medium', 'hard'] as const).filter(d =>
+        questionBlocks.filter(b => isSavedNow(b) && b.difficulty === d).length < getDifficultyLimit(d));
+      const now = questionBlocks[currentIndex]?.difficulty || '';
+      if (now && open.includes(now)) level = now;
+      else if (open.length) {
+        // This level is full: ask which one comes next.
+        setDiffPickerMandatory(true);
+        setShowDiffPicker(true);
+        return;
+      } else return;
+    } else if (totalQuestions > 0 && questionBlocks.filter(isSavedNow).length >= totalQuestions) return;
+
+    setQuestionBlocks(bs => [...bs, makeDefaultBlock(level)]);
+    setCurrentIndex(questionBlocks.length);
+    scrollTop();
+  };
 
   const handlePrev = () => goToIndex(currentIndex - 1);
-  const handleNext = () => goToIndex(currentIndex + 1);
+  const handleNext = () => moveOn();
+  const canGoNext = currentIndex < questionBlocks.length - 1
+    || (!!currentBlock && isBlockSaved(currentBlock) && !limitReached);
 
   const validateBlock = useCallback((b: OthersQuestionBlock): Record<string, string> => {
     const e: Record<string, string> = {};
@@ -3012,7 +3080,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     if (!currentBlock) return;
 
     // 🔥 VALIDATION 1: Check if difficulty quota is already full (for NEW questions)
-    if (currentBlock.difficulty && currentBlock.origin !== 'db') {
+    if (currentBlock.difficulty && !isBlockSaved(currentBlock)) {
       const diff = currentBlock.difficulty as 'easy' | 'medium' | 'hard';
       const limit = getDifficultyLimit(diff);
       const used = getDifficultyUsedCount(diff);
@@ -3041,6 +3109,13 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     if (Object.keys(errs).length > 0) return;
 
     if (finishAfter) {
+      // Finish closes the form: never over a question that is still unsaved.
+      const unsavedAt = questionBlocks.findIndex(b => b.id !== currentBlock.id && isPending(b));
+      if (unsavedAt >= 0) {
+        toast(`Question ${unsavedAt + 1} is not saved yet. Save it, then Finish.`, { icon: '⚠️' });
+        goToIndex(unsavedAt);
+        return;
+      }
       finishTriggeredRef.current = true;
     }
 
@@ -3109,6 +3184,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
         notionSettings: currentBlock.questionType === 'notion' ? currentBlock.notionSettings : undefined,
         fileUploadSettings: currentBlock.questionType === 'file-upload' ? currentBlock.fileUploadSettings : undefined,
         attachments: atts,
+        ...(currentBlock.origin === 'new' ? { source: currentBlock.source || 'scratch-manual' } : {}),
         scoringType,
         ...(derivedQuestionCounts ? { questionCountPerLevel: derivedQuestionCounts } : {}),
         totalMarks: scoringType === 'equalDistribution'
@@ -3126,7 +3202,15 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
         response = await questionApi.updateQuestion(entityType, exerciseData.nodeId, exerciseId, currentBlock.dbId, payload, tabType, subcategory);
       } else {
         response = await questionApi.addQuestion(entityType, exerciseData.nodeId, exerciseId, payload, tabType, subcategory);
-        const newDbId = response?.data?.question?._id || response?.data?._id || response?._id;
+        // The server replies { data: { addedQuestions: [{ questionId }] } } (as
+        // MCQQuestionForm reads it). Without this id the block stayed "new"
+        // after saving: the quota check then took the saved question for an
+        // extra one, cleared its difficulty (every level read 0/N) and asked
+        // for another level, and saving it again added a duplicate.
+        const newDbId = response?.data?.addedQuestions?.[0]?.questionId
+          || response?.data?.question?._id
+          || response?.data?._id
+          || response?._id;
         if (newDbId) {
           savedId = newDbId;
           setQuestionBlocks(bs => bs.map(b =>
@@ -3148,76 +3232,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
         return;
       }
 
-      if (goNext) {
-        if (isLevelBound) {
-          const savedDiff = currentBlock.difficulty as 'easy' | 'medium' | 'hard' | '';
-          if (savedDiff) {
-            // 🔥 Calculate counts AFTER this save (including the current block)
-            const diffLimit = getDifficultyLimit(savedDiff as 'easy' | 'medium' | 'hard');
-
-            // Count saved questions of this difficulty INCLUDING this block
-            const diffUsedAfterSave = questionBlocks.filter(
-              qb => (savedQuestionIds.has(qb.id) || qb.id === currentBlock.id) && qb.difficulty === savedDiff
-            ).length;
-
-            const currentDiffNowFull = diffLimit > 0 && diffUsedAfterSave >= diffLimit;
-
-            // Check other difficulties for remaining slots
-            const diffs = ['easy', 'medium', 'hard'] as const;
-            const remainingDiffs = diffs
-              .filter(d => d !== savedDiff)
-              .map(d => {
-                const limit = getDifficultyLimit(d);
-                const used = questionBlocks.filter(qb => savedQuestionIds.has(qb.id) && qb.difficulty === d).length;
-                return { diff: d, remaining: Math.max(0, limit - used) };
-              })
-              .filter(({ remaining }) => remaining > 0);
-
-            console.log('🔍 Debug Save:', {
-              savedDiff,
-              diffLimit,
-              diffUsedAfterSave,
-              currentDiffNowFull,
-              remainingDiffs,
-              savedQuestionIdsSize: savedQuestionIds.size,
-              currentBlockId: currentBlock.id
-            });
-
-            if (currentDiffNowFull && remainingDiffs.length > 0) {
-              // Show mandatory popup to pick next difficulty
-              setDiffPickerMandatory(true);
-              setShowDiffPicker(true);
-              return; // Don't create new block or navigate
-            } else if (!currentDiffNowFull) {
-              // Same difficulty still has slots - add new block for same diff
-              const fresh = makeDefaultBlock(savedDiff as 'easy' | 'medium' | 'hard');
-              setQuestionBlocks(bs => [...bs, fresh]);
-              setCurrentIndex(questionBlocks.length);
-            } else {
-              // currentDiffNowFull && no remaining diffs → all quotas full
-              setCurrentIndex(Math.min(currentIndex + 1, questionBlocks.length - 1));
-            }
-          } else {
-            // No difficulty set - just navigate
-            if (currentIndex === questionBlocks.length - 1 && !limitReached) {
-              const fresh = makeDefaultBlock();
-              setQuestionBlocks(bs => [...bs, fresh]);
-              setCurrentIndex(questionBlocks.length);
-            } else {
-              setCurrentIndex(currentIndex + 1);
-            }
-          }
-        } else {
-          // equalDistribution logic
-          if (currentIndex === questionBlocks.length - 1 && !limitReached) {
-            const fresh = makeDefaultBlock();
-            setQuestionBlocks(bs => [...bs, fresh]);
-            setCurrentIndex(questionBlocks.length);
-          } else {
-            setCurrentIndex(currentIndex + 1);
-          }
-        }
-      }
+      if (goNext) moveOn(currentBlock.id);
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Failed to save';
       setErrors(prev => ({ ...prev, [currentBlock.id]: { ...prev[currentBlock.id], api: `Save failed: ${msg}` } }));
@@ -3228,10 +3243,11 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
       isSavingRef.current = false;
       setIsSavingQuestion(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentBlock, validateBlock, currentIndex, questionBlocks, limitReached, isLevelBound,
     scoringType, marksPerQuestion, levelBasedMarks, levelBasedCounts, selectionLevelCounts,
     totalQuestions, maxMarks, exerciseDbId, entityType, exerciseData, subcategory, tabType, onSave,
-    isSavingQuestion, getDifficultyLimit, getDifficultyUsedCount, savedQuestionIds,
+    isSavingQuestion, getDifficultyLimit, getDifficultyUsedCount, savedQuestionIds, isBlockSaved,
     canCreateQuestionForDifficulty, finishTriggeredRef]);
 
 
@@ -3303,6 +3319,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     try {
       if (block.origin === 'db' && block.dbId) {
         await questionApi.deleteQuestion(entityType, exerciseData.nodeId, exerciseDbId, block.dbId, tabType, subcategory);
+        deletedIdsRef.current.add(block.dbId);
       }
       const newBlocks = questionBlocks.filter((_, i) => i !== deleteTarget);
       if (newBlocks.length === 0) {
@@ -3322,6 +3339,73 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     }
   }, [deleteTarget, questionBlocks, entityType, exerciseData, exerciseDbId, tabType, subcategory]);
 
+  // ── Upload via Document: read → pick → each pick waits here for Save & Next ──
+  // Slots are counted as the server counts them (Scratch share included), and
+  // questions waiting in the form already hold theirs.
+  const docAllocation = questionAllocation(
+    fullEx || {},
+    questionBlocks.filter(b => isBlockSaved(b) || !isBlankBlock(b))
+      .map(b => ({ questionType: 'others', difficulty: b.difficulty || undefined, source: b.source })),
+  );
+  const docRoomAt = (level: 'easy' | 'medium' | 'hard' | null) =>
+    docAllocation.rows.find(r => r.level === level)?.buckets.find(b => b.key === 'scratch')?.remaining || 0;
+  const docQuota: SelectionQuota | undefined = totalQuestions <= 0
+    ? undefined
+    : docAllocation.levelBased
+      ? { mode: 'difficulty', remainingByDifficulty: { easy: docRoomAt('easy'), medium: docRoomAt('medium'), hard: docRoomAt('hard') } }
+      : { mode: 'general', remainingTotal: docRoomAt(null) };
+  const docRoom = totalQuestions <= 0 || docAllocation.rows.some(r => docRoomAt(r.level) > 0);
+
+  // A question the document gives no level fills the level being added.
+  const docLevelFor = (q: any): 'easy' | 'medium' | 'hard' =>
+    q.difficultyDeclared || !isLevelBound
+      ? q.difficulty
+      : activeDifficulty || (['easy', 'medium', 'hard'] as const).find(d => docRoomAt(d) > 0) || 'medium';
+
+  const handleDocumentSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow picking the same file again
+    if (!file) return;
+    setReadingDoc(true);
+    const found = await readOthersDocument(file);
+    setReadingDoc(false);
+    if (found) setDocPickerQs(toPickerRows(found));
+  };
+
+  const closeDocPicker = () => {
+    setDocPickerQs(null);
+    if (isLevelBound && !activeDifficulty && !hasSavedQuestions) {
+      setDiffPickerMandatory(true);
+      setShowDiffPicker(true);
+    }
+  };
+
+  const importDocQuestions = (picked: any[]) => {
+    setDocPickerQs(null);
+    if (!picked.length) return;
+    // Same answer type and file rules as the question before them.
+    const like = [...questionBlocks].reverse().find(b => b.questionType);
+    const added = picked.map((q): OthersQuestionBlock => {
+      const block = makeDefaultBlock(q.difficulty);
+      return {
+        ...block,
+        questionType: like?.questionType || 'file-upload',
+        title: q.title,
+        questionContent: [{ id: generateId('cb-text'), type: 'text', value: q.description }],
+        score: getAutoScore(q.difficulty) || q.marks || 0,
+        ...(like ? {
+          isRequired: like.isRequired,
+          fileUploadSettings: { ...like.fileUploadSettings, allowedTypes: [...like.fileUploadSettings.allowedTypes] },
+          notionSettings: { ...like.notionSettings },
+        } : {}),
+      };
+    });
+    const kept = questionBlocks.filter(b => !isBlankBlock(b));
+    setQuestionBlocks([...kept, ...added]);
+    setCurrentIndex(kept.length);
+    toast.success(`${added.length} question${added.length === 1 ? '' : 's'} ready — check each one and click Save & Next.`, { duration: 5000 });
+  };
+
   const handleEditExercise = useCallback(async () => {
     // If parent (AddQuestionForm) owns the ExerciseSettings panel, delegate to it
     // so it can properly refresh exercise data and keep the form mounted.
@@ -3336,7 +3420,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
   }, [onEditExercise, entityType, exerciseData, exerciseDbId, fullEx]);
 
   const handleCloseClick = useCallback(() => {
-    const unsaved = questionBlocks.filter(b => b.origin === 'new' && (b.title.trim() || deriveDescription(b.questionContent || []))).length;
+    const unsaved = questionBlocks.filter(b => b.origin === 'new' && !isBlankBlock(b)).length;
     const dirty = questionBlocks.filter(b => b.isDirty).length;
     if (unsaved > 0 || dirty > 0) { setShowCloseConfirm(true); return; }
     onClose();
@@ -3366,6 +3450,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
     try {
       if (block.origin === 'db' && block.dbId) {
         await questionApi.deleteQuestion(entityType, exerciseData.nodeId, exerciseDbId, block.dbId, tabType, subcategory);
+        deletedIdsRef.current.add(block.dbId);
       }
       const newBlocks = questionBlocks.filter((_, i) => i !== idx);
       if (newBlocks.length === 0) {
@@ -3409,6 +3494,8 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
           }
         }
         if (!effApproval || !effContext) return null;
+        // The query is about the question Edit was opened on.
+        if (editId && currentBlock?.dbId !== editId) return null;
         return (
           <div className="px-4 pt-2">
             <QuestionApprovalBanner
@@ -3448,6 +3535,18 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
               <Edit2 className="h-2.5 w-2.5" />{questionBlocks.filter(b => b.isDirty).length} edited
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => docInputRef.current?.click()}
+            disabled={!docRoom || readingDoc}
+            title={docRoom ? 'Read the questions from a Word, PDF or text file' : 'All question slots are filled'}
+            className="lms-btn lms-btn-ghost-orange mr-2"
+            style={!docRoom || readingDoc ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
+          >
+            {readingDoc ? <Loader className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            {readingDoc ? 'Reading…' : 'Upload via Document'}
+          </button>
+          <input ref={docInputRef} type="file" accept={DOC_ACCEPT} className="hidden" onChange={handleDocumentSelected} />
           <button onClick={handleEditExercise} className="lms-btn lms-btn-ghost-orange mr-2">
             <Settings2 className="h-3.5 w-3.5" />Edit Exercise
           </button>
@@ -3459,7 +3558,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
           >
             <Eye className="h-3.5 w-3.5" />Preview
           </button>
-          <button onClick={handleCloseClick}
+          <button data-modal-close="own" onClick={handleCloseClick}
             className="p-2 rounded-lg transition-colors cursor-pointer bg-red-100 hover:bg-red-200">
             <X className="h-4 w-4 text-red-600" />
           </button>
@@ -4029,10 +4128,10 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
                   style={{ color: 'var(--lms-text-sec)', fontFamily: 'var(--lms-font)', whiteSpace: 'nowrap' }}>
                   <span style={{ color: 'var(--lms-orange)', fontWeight: 700 }}>{currentIndex + 1}</span>
                   <span style={{ color: 'var(--lms-text-hint)' }}> / </span>
-                  {questionBlocks.length}
+                  {plannedCount}
                 </span>
-                <button onClick={() => goToIndex(currentIndex + 1)}
-                  disabled={currentIndex >= questionBlocks.length - 1}
+                <button onClick={handleNext}
+                  disabled={!canGoNext}
                   className="lms-nav-btn flex-shrink-0">
                   Next <ChevronRight className="h-3.5 w-3.5" />
                 </button>
@@ -4049,13 +4148,13 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
                 {(() => {
                   const ap = approval || initialData?.approval || null;
                   const ctx = approvalContext || deriveApprovalContext(initialData, exerciseData, tabType);
-                  if (!ap || !ctx) return null;
+                  if (!ap || !ctx || (editId && currentBlock?.dbId !== editId)) return null;
                   return (
                     <RequestApproveButton approval={ap} context={ctx} onResolved={onQueryResolved || onClose} />
                   );
                 })()}
 
-                {currentBlock && isSaveAndFinish && (
+                {currentBlock && (isSaveAndFinish || isEditing) && (
                   <>
                     <button onClick={() => handleSaveCurrentQuestion(false, false)} disabled={isSavingQuestion}
                       className="lms-btn flex-shrink-0"
@@ -4323,7 +4422,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
 
       <CloseDialog
         isOpen={showCloseConfirm}
-        unsavedCount={questionBlocks.filter(b => b.origin === 'new' && (b.title.trim() || deriveDescription(b.questionContent || []))).length + questionBlocks.filter(b => b.isDirty).length}
+        unsavedCount={questionBlocks.filter(b => b.origin === 'new' && !isBlankBlock(b)).length + questionBlocks.filter(b => b.isDirty).length}
         onConfirm={() => { setShowCloseConfirm(false); onClose(); }}
         onCancel={() => setShowCloseConfirm(false)}
       />
@@ -4372,6 +4471,23 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
 
       {showDiffMenu && <div className="fixed inset-0 z-40" onClick={() => setShowDiffMenu(false)} />}
 
+      {docPickerQs && (
+        <DocQuestionPicker
+          questions={docPickerQs.map(q => ({ ...q, difficulty: docLevelFor(q) }))}
+          selectionQuota={docQuota}
+          slotWord=""
+          existingQuestions={questionBlocks.filter(b => !isBlankBlock(b)).map(b => ({
+            title: b.title,
+            description: (b.questionContent || []).filter(c => c.type === 'text').map(c => c.value || '').join(''),
+          }))}
+          limitInfo={!isLevelBound && fullEx?.questionSource !== 'custom'
+            ? { configured: totalQuestions, used: docAllocation.rows[0]?.added || 0 }
+            : undefined}
+          onClose={closeDocPicker}
+          onConfirm={importDocQuestions}
+        />
+      )}
+
       {showDiffPicker && (() => {
         const diffs: ('easy' | 'medium' | 'hard')[] = ['easy', 'medium', 'hard'];
         const allDiffs = diffs
@@ -4398,7 +4514,9 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
             title={diffPickerMandatory ? 'Select Difficulty' : 'Switch Difficulty'}
             subtitle={
               diffPickerMandatory
-                ? 'Current difficulty is full. Select another to continue adding questions.'
+                ? (hasSavedQuestions
+                  ? 'Current difficulty is full. Select another to continue adding questions.'
+                  : 'Choose a difficulty for your first question.')
                 : 'Switch to a different difficulty to edit or add questions.'
             }
             onSelect={d => {
@@ -4419,7 +4537,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
       {/* ── Exercise Details overlay modal ── */}
       {mainSidebarTab === 'details' && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-          onClick={e => { if (e.target === e.currentTarget) setMainSidebarTab(null); }}>
+          onClick={blinkOutside}>
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: '80dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-bg-surface)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -4492,7 +4610,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
           : _configuredDiffs.reduce((s, d) => s + getDifficultyUsedCount(d) * (levelBasedMarks[d] || 0), 0);
         return (
           <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-            onClick={e => { if (e.target === e.currentTarget) setMainSidebarTab(null); }}>
+            onClick={blinkOutside}>
             <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 420, maxWidth: 'calc(100vw - 32px)', maxHeight: '88dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-info-bg)', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -4615,7 +4733,7 @@ const OthersAddQuestionForm: React.FC<OthersAddQuestionFormProps> = ({
       {/* ── Section Details overlay modal (main form) ── */}
       {mainSidebarTab === 'section' && sectionData && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-          onClick={e => { if (e.target === e.currentTarget) setMainSidebarTab(null); }}>
+          onClick={blinkOutside}>
           <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 420, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-violet-bg)', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>

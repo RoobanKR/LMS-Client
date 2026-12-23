@@ -17,6 +17,7 @@ import {
     type ImportResult,
     type ParsedWorkbook,
 } from "./importStructure"
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
 const key = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase()
@@ -126,7 +127,7 @@ export default function UploadStructureDialog({
     const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0
 
     return (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={close}>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={blinkOutside}>
             <div
                 role="dialog"
                 aria-modal="true"
@@ -142,7 +143,7 @@ export default function UploadStructureDialog({
                             <p className="text-[11px] text-gray-500">Course-structure Excel → modules, topics, levels and I Do / We Do / You Do hours.</p>
                         </div>
                     </div>
-                    <button type="button" onClick={close} disabled={busy} aria-label="Close" className="rounded-md p-1 text-gray-500 hover:bg-gray-100 disabled:opacity-40"><X className="h-4 w-4" /></button>
+                    <button data-modal-close type="button" onClick={close} disabled={busy} aria-label="Close" className="rounded-md p-1 text-gray-500 hover:bg-gray-100 disabled:opacity-40"><X className="h-4 w-4" /></button>
                 </div>
 
                 <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
@@ -339,7 +340,7 @@ export default function UploadStructureDialog({
                         </button>
                     ) : (
                         <>
-                            <button type="button" onClick={close} disabled={busy} className="h-8 rounded-md border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-50">Cancel</button>
+                            <button data-modal-dismiss type="button" onClick={close} disabled={busy} className="h-8 rounded-md border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-50">Cancel</button>
                             <button
                                 type="button"
                                 onClick={runImport}

@@ -10,11 +10,11 @@ import ContentSkeleton from "@/components/ContentSkeleton";
 import ReactDOM from "react-dom";
 import {
   FileText, CheckCircle, Clock, BarChart2,
-  ChevronRight, MoreVertical, Plus, Edit2, Trash2,
+  ChevronRight, MoreVertical, Plus, Edit2, Trash2, Download,
   List, Code, Layers, Brain, FlaskConical, PenLine, Settings,
   X, AlertTriangle, ChevronLeft, ChevronsLeft, ChevronRight as ChevronRightIcon, ChevronsRight,
   Check, Calendar, Search, RefreshCw, Activity, Users, ClipboardCheck,
-  GraduationCap, ChevronDown, CalendarClock, Eye, EyeOff, Info,
+  GraduationCap, ChevronDown, CalendarClock, Eye, EyeOff, Info, PlayCircle,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useQuery } from "@tanstack/react-query";
@@ -23,9 +23,12 @@ import { getCurrentUser } from "@/apiServices/tokenVerify";
 import type { YouDoProps } from "./TestYourSkills";
 import CreateAssessmentModal from "./CreateAssessmentModal";
 import ExerciseDetailsModal from "../ExerciseDetailsModal";
+import { StudentMockPreview } from "../ProblemSolving";
 import { exerciseApi, EntityType } from "@/app/lms/pages/courses/api/exercise";
+import { HiddenFromStudentsBadge, HideFromStudentsConfirm } from '../HideFromStudents';
 import { resubmitExerciseForApproval } from "@/app/lms/pages/usermanagement/api/userService";
 import { useYouDoExercises } from "@/app/lms/pages/courses/hooks/useYouDoExercises";
+import DownloadFilesModal, { hasStudentUploads } from "../DownloadFilesModal";
 // Unified with We_Do — see QuestionsTest.tsx for context.
 import AddQuestionForm from "@/app/lms/pages/courses/components/questionforms/AddQuestionForm";
 import QuestionsTest from "./QuestionsTest";
@@ -41,6 +44,7 @@ import { groupKeyForExercise, type AssessmentGroup } from "@/apiServices/moduleA
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 // Brand palette. Keys are named `blue*` for historical reasons — this file
@@ -458,83 +462,6 @@ const transformExerciseToAssessment = (ex: any): AssessmentRecord => {
   };
 };
 
-// ─── Hidden from students: card pill + Yes / No ──────────────────────────────
-// Same look as Course Resources' Hide / Show (Coursecontent.tsx), which can't
-// be imported here: Coursecontent imports this file.
-const HiddenFromStudentsBadge: React.FC = () => (
-  <span
-    className="flex-shrink-0 inline-flex items-center gap-1"
-    title="Hidden from students"
-    style={{
-      fontSize: 9.5, fontWeight: 800, padding: "2px 7px", borderRadius: 4,
-      textTransform: "uppercase", letterSpacing: "0.07em",
-      background: "rgba(100,116,139,0.12)", color: "#475569",
-      border: "1px solid rgba(100,116,139,0.28)",
-    }}
-  >
-    <EyeOff size={9} />
-    Hidden
-  </span>
-);
-
-const HideFromStudentsConfirm: React.FC<{
-  target: { name: string; hide: boolean } | null;
-  saving: boolean;
-  onNo: () => void;
-  onYes: () => void;
-}> = ({ target, saving, onNo, onYes }) => {
-  if (!target) return null;
-  const { hide, name } = target;
-  return (
-    <div className="fixed inset-0 backdrop-blur-sm flex items-center justify-center z-[1000]"
-      style={{ background: "rgba(0,0,0,0.5)" }}
-      role="dialog" aria-modal="true"
-      aria-label={hide ? "Hide from students" : "Show to students"}>
-      <div className="mx-4 p-6 rounded-2xl"
-        style={{ background: "#ffffff", border: "1.5px solid #eef0f4", width: "100%", maxWidth: "360px", boxShadow: "0 20px 50px rgba(0,0,0,0.15)" }}>
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
-            style={{ background: hide ? "rgba(100,116,139,0.12)" : "rgba(5,150,105,0.10)" }}>
-            {hide
-              ? <EyeOff size={20} style={{ color: "#475569" }} />
-              : <Eye size={20} style={{ color: "#059669" }} />}
-          </div>
-          <div>
-            <h3 className="text-[14px] font-bold" style={{ color: "#0F172A" }}>
-              {hide ? "Hide from students?" : "Show to students?"}
-            </h3>
-            <p className="text-[12px] mt-0.5" style={{ color: "#475569" }}>
-              {hide ? "You can show it again any time" : "It will appear in their list again"}
-            </p>
-          </div>
-        </div>
-        <p className="text-[13px] mb-5" style={{ color: "#334155" }}>
-          {hide ? "Students will not see \"" : "Students will see \""}
-          <span style={{ color: "#0F172A", fontWeight: 700 }}>{name}</span>
-          {hide ? "\" in their list, and cannot open it." : "\" in their list."}
-        </p>
-        <div className="flex justify-end gap-3">
-          <button
-            onClick={onNo}
-            disabled={saving}
-            className="px-4 py-2 rounded-xl text-[12px] font-bold transition-all disabled:opacity-60"
-            style={{ background: "#f8fafc", color: "#334155", border: "1.5px solid #eef0f4" }}
-          >
-            No
-          </button>
-          <button
-            onClick={onYes}
-            disabled={saving}
-            className="px-4 py-2 rounded-xl text-[12px] font-bold text-white transition-all flex items-center gap-1.5 disabled:opacity-70 disabled:cursor-not-allowed"
-            style={{ background: hide ? "#475569" : "#059669" }}
-          >
-            {saving ? <><div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />Saving…</> : "Yes"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
 
 // ─── Delete Confirmation Modal ────────────────────────────────────────────────
 const DeleteConfirmModal: React.FC<{
@@ -556,7 +483,7 @@ const DeleteConfirmModal: React.FC<{
             </div>
             <h3 className="text-base font-bold" style={{ color: T.textMain }}>Delete Assessment</h3>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X size={16} style={{ color: T.textMuted }} />
           </button>
         </div>
@@ -569,7 +496,7 @@ const DeleteConfirmModal: React.FC<{
           </p>
         </div>
         <div className="flex items-center justify-end gap-3 p-4 border-t" style={{ borderColor: T.border, background: T.pageBg }}>
-          <button
+          <button data-modal-dismiss
             onClick={onClose}
             disabled={isDeleting}
             className="px-4 py-2 rounded-lg text-sm font-semibold transition-all"
@@ -822,7 +749,7 @@ const SectionPickerModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }} onClick={onClose}>
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }} onClick={blinkOutside}>
       <div className="bg-white rounded-2xl w-full max-w-lg overflow-hidden" style={{ boxShadow: '0 20px 56px rgba(0,0,0,0.25)' }} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b" style={{ borderColor: T.border, background: T.blueLight }}>
           <div className="flex items-center gap-2">
@@ -834,7 +761,7 @@ const SectionPickerModal: React.FC<{
               <p className="text-[10.5px]" style={{ color: T.textMuted }}>{exercise?.exerciseInformation?.exerciseName}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white"><X size={15} style={{ color: T.textMuted }} /></button>
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-white"><X size={15} style={{ color: T.textMuted }} /></button>
         </div>
         <div className="p-4 max-h-[60vh] overflow-y-auto" style={{ background: T.pageBg }}>
           {sections.length === 0 ? (
@@ -908,7 +835,7 @@ const TypePickerModal: React.FC<{
   const progLimit = section?.progLimit || 0;
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }} onClick={onClose}>
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" style={{ background: 'rgba(15,15,30,0.55)', backdropFilter: 'blur(3px)' }} onClick={blinkOutside}>
       <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden" style={{ boxShadow: '0 20px 56px rgba(0,0,0,0.25)' }} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b" style={{ borderColor: T.border, background: 'rgba(139,92,246,0.10)' }}>
           <div className="flex items-center gap-2">
@@ -919,7 +846,7 @@ const TypePickerModal: React.FC<{
               <p className="text-[10.5px]" style={{ color: T.textMuted }}>Section: {section?.name} (Combined)</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white"><X size={15} style={{ color: T.textMuted }} /></button>
+          <button data-modal-close onClick={onClose} className="p-1.5 rounded-lg hover:bg-white"><X size={15} style={{ color: T.textMuted }} /></button>
         </div>
         <div className="p-4 grid grid-cols-2 gap-3" style={{ background: T.pageBg }}>
           <button
@@ -1092,6 +1019,8 @@ export default function Assessment({
   const [rejectionViewer, setRejectionViewer] = useState<AssessmentRecord | null>(null);
   // Card menu "View details": a read-only look at the whole record.
   const [detailsAsm, setDetailsAsm] = useState<AssessmentRecord | null>(null);
+  // Card ⋮ "Mock Preview": the student's own test screen; nothing is saved.
+  const [previewEx, setPreviewEx] = useState<any>(null);
   // Source-of-truth for the list moved out of local state into React Query
   // (see `useYouDoExercises` hook below). `assessments` / `rawExercises` are
   // now derived via `useMemo` and stay referentially stable across renders
@@ -1101,6 +1030,8 @@ export default function Assessment({
 
   // ── CHANGED: openDrop now tracks id + anchor element ──
   const [openDrop, setOpenDrop] = useState<{ id: string; el: HTMLElement } | null>(null);
+  // Card menu "Download files" (type Other): the raw record it is open for.
+  const [downloadEx, setDownloadEx] = useState<any>(null);
 
   // ── React Query owns the exercises list ──
   // The parent page subscribes to the SAME query key during a restore-from-
@@ -1373,7 +1304,7 @@ export default function Assessment({
     const { asm, hide } = visibilityTarget;
     setVisibilitySaving(true);
     try {
-      await exerciseApi.setYouDoExerciseVisibility(getEntityType(nodeType), nodeId, asm._id || asm.id, subcategory, !hide);
+      await exerciseApi.setExerciseVisibility(getEntityType(nodeType), nodeId, asm._id || asm.id, subcategory, !hide);
       await refetchExercises();
       toast.success(hide ? 'Hidden from students' : 'Students can see this assessment again');
       setVisibilityTarget(null);
@@ -1672,6 +1603,9 @@ export default function Assessment({
         ? { key: "visibility", label: "Show to students", icon: <Eye size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: false }) }
         : { key: "visibility", label: "Hide from students", icon: <EyeOff size={15} />, onSelect: () => setVisibilityTarget({ asm, hide: true }) },
       { key: "info", label: "View details", icon: <Info size={15} />, onSelect: () => setDetailsAsm(asm) },
+      ...(slotRaw(card)?.questions?.length
+        ? [{ key: "preview", label: "Mock Preview", icon: <PlayCircle size={15} />, onSelect: () => setPreviewEx(slotRaw(card)) }]
+        : []),
       { key: "edit", label: "Edit", icon: <Edit2 size={15} />, onSelect: () => openSlotEditor(asm) },
       { key: "reschedule", label: "Reschedule", icon: <CalendarClock size={15} />, onSelect: () => openSlotEditor(asm, "Schedule") },
     ];
@@ -1688,6 +1622,10 @@ export default function Assessment({
           setGradeAssessment(asm);
         },
       });
+    }
+    const raw = slotRaw(card);
+    if (hasStudentUploads(raw)) {
+      items.push({ key: "files", label: "Download files", icon: <Download size={15} />, onSelect: () => setDownloadEx(raw) });
     }
     if (asm.approvalStatus === "rejected") {
       items.push({ key: "rejection", label: "See rejection", icon: <AlertTriangle size={15} />, onSelect: () => setRejectionViewer(asm) });
@@ -2047,6 +1985,14 @@ export default function Assessment({
 
       {/* Card menu › View details — reads the list's record, changes nothing.
           Status is the card's own Complete / Incomplete badge. */}
+      {previewEx && (
+        <StudentMockPreview
+          exercise={previewEx} courseId={courseId || ""} nodeId={nodeId} nodeName={nodeName} nodeType={nodeType}
+          activeTab="You_Do" subcategory={subcategory} hierarchyData={hierarchyData as any}
+          configuredLanguages={configuredLanguages as any}
+          onClose={() => setPreviewEx(null)}
+        />
+      )}
       <ExerciseDetailsModal
         exercise={detailsAsm ? (rawExercises.find((e) => String(e._id || e.id) === String(detailsAsm._id || detailsAsm.id)) ?? null) : null}
         onClose={() => setDetailsAsm(null)}
@@ -2057,6 +2003,12 @@ export default function Assessment({
             ? { label: 'Complete', tone: 'success' }
             : { label: 'Incomplete', tone: 'danger' })
           : null}
+      />
+
+      <DownloadFilesModal
+        exercise={downloadEx}
+        courseId={courseId} nodeId={nodeId} nodeType={nodeType} category="You_Do"
+        onClose={() => setDownloadEx(null)}
       />
 
       <HideFromStudentsConfirm
@@ -2123,7 +2075,7 @@ export default function Assessment({
                 </div>
                 <h3 className="text-base font-bold" style={{ color: T.textMain }}>Rejection message</h3>
               </div>
-              <button onClick={() => setRejectionViewer(null)} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+              <button data-modal-close onClick={() => setRejectionViewer(null)} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
                 <X size={16} style={{ color: T.textMuted }} />
               </button>
             </div>
@@ -2140,7 +2092,7 @@ export default function Assessment({
               </p>
             </div>
             <div className="flex items-center justify-end gap-3 p-4 border-t" style={{ borderColor: T.border, background: T.pageBg }}>
-              <button
+              <button data-modal-dismiss
                 onClick={() => setRejectionViewer(null)}
                 className="px-4 py-2 rounded-lg text-sm font-semibold transition-all"
                 style={{ color: T.textSub, background: T.bg, border: `1px solid ${T.border}` }}

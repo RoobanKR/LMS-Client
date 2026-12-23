@@ -6,6 +6,7 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { useCourseBatchGroupsQuery, useAttendanceRecordsQuery, useCourseRosterInfoQuery } from "@/app/lms/pages/attendancemanagement/queries/attendance";
 import { downloadAttendanceWorkbook } from "@/app/lms/pages/attendancemanagement/features/attendanceWorkbook";
+import { attendanceApi } from "@/app/lms/pages/attendancemanagement/api/attendanceApi";
 import { courseStructuresSummaryQuery } from "@/app/lms/pages/coursestructure/api/createCourseStucture";
 import type { CourseStructure } from "@/app/lms/pages/coursestructure/coursestructurecomponents/types";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -259,6 +260,8 @@ export function useAttendanceReportModal({
     // The hand-kept "Attendance Summary" workbook (attendanceWorkbook.ts) for
     // the students and dates in scope.
     const downloadExcel = async () => {
+        const batchIds = batchSel === ALL_BATCHES ? [] : [batchSel];
+        const moduleSchedule = await attendanceApi.moduleSchedule(courseId, batchIds).catch(() => null);
         await downloadAttendanceWorkbook({
             courseName: course?.courseName || "Course",
             clientName: rosterInfo?.clientName,
@@ -266,7 +269,7 @@ export function useAttendanceReportModal({
             studentType: rosterInfo?.studentType,
             batchGroups,
             students,
-            batchIds: batchSel === ALL_BATCHES ? [] : [batchSel],
+            batchIds,
             from,
             to,
             days: workingDays,
@@ -276,6 +279,7 @@ export function useAttendanceReportModal({
                 status: r.status,
                 reason: r.reason,
             })),
+            moduleSchedule,
         });
         setDownloadOpen(false);
     };

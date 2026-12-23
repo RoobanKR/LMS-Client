@@ -6,6 +6,7 @@ import type { Feedback } from "@/app/lms/pages/coursestructure/feedback/types/fe
 import { useGetAllFeedback } from "@/app/lms/pages/coursestructure/feedback/hooks/useFeedback";
 import { useReportFilters } from "@/app/lms/pages/coursestructure/feedback/report/ReportFilters";
 import { buildWorkbook } from "@/app/lms/pages/coursestructure/feedback/report/workbookShared";
+import { dateTimeOf, feedbackDetails } from "@/app/lms/pages/coursestructure/feedback/report/feedbackReportDetails";
 import { GeneratedReportBody } from "@/app/lms/pages/coursestructure/feedback/report/feedbackReportShared";
 import {
     FilterLabel, ReportActionRow, ReportEmptyState, ReportHeading, ReportShowingRow,
@@ -36,7 +37,9 @@ type Snapshot = {
     section: string;
     semester: string;
     isDegree: boolean;
-    generated: string;
+    courseName: string;
+    feedbackName: string;
+    trainerNames: string;
 };
 
 type ChipKey = "batch" | "trainer" | "section" | "semester";
@@ -103,7 +106,9 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
             section: rf.secSel,
             semester: rf.semSel,
             isDegree: rf.isDegree,
-            generated: new Date().toLocaleString(),
+            courseName: rf.courseName,
+            feedbackName: rf.feedbackName,
+            trainerNames: rf.trainerNames,
         });
         markGenerated(draft);
     };
@@ -153,13 +158,30 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
 
     const scopeLine = snapshot
         ? [
+            snapshot.courseName,
             snapshot.batch && `Batch ${snapshot.batch}`,
             `Trainer: ${snapshot.trainerLabel}`,
             snapshot.isDegree && snapshot.section !== "all" && `Section ${snapshot.section}`,
             snapshot.isDegree && snapshot.semester !== "all" && `Sem ${snapshot.semester}`,
-            `Generated ${snapshot.generated}`,
+            `Start: ${dateTimeOf(snapshot.feedback.startDate)}`,
+            snapshot.feedback.endDate && `End: ${dateTimeOf(snapshot.feedback.endDate)}`,
         ].filter(Boolean).join("  ·  ")
         : "";
+    const details = snapshot && wb
+        ? feedbackDetails({
+            course: snapshot.courseName,
+            feedback: snapshot.feedbackName,
+            trainer: snapshot.trainerNames,
+            batch: snapshot.batch,
+            responses: `${wb.responses.length} of ${snapshot.audienceCount} responded`,
+            start: snapshot.feedback.startDate,
+            end: snapshot.feedback.endDate,
+            filters: [
+                snapshot.isDegree && snapshot.section !== "all" && `Section ${snapshot.section}`,
+                snapshot.isDegree && snapshot.semester !== "all" && `Sem ${snapshot.semester}`,
+            ].filter(Boolean).join("  ·  "),
+        })
+        : [];
 
     const nudge = isFresh && Boolean(snapshot?.feedback.studentResponses?.length) && !seen;
     const fields = rf.isDegree ? 6 : 2;
@@ -238,7 +260,7 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
                                 <ReportShowingRow chips={chips} onRemove={clearChip} loading={false} />
                                 <p className="mb-3 text-xs text-subtle">
                                     <b className="font-semibold tabular-nums text-heading">{wb.responses.length}</b> of{" "}
-                                    <b className="font-semibold tabular-nums text-heading">{snapshot.audienceCount}</b> students responded
+                                        <b className="font-semibold tabular-nums text-heading">{snapshot.audienceCount}</b> students responded
                                 </p>
                             </div>
                             {snapshot.anonymousExcluded > 0 && (
@@ -265,6 +287,7 @@ export default function FeedbackReportTab({ feedback, feedbackId, courseId }: {
                     wb={wb}
                     audienceCount={snapshot.audienceCount}
                     notSubmitted={snapshot.notSubmitted}
+                    details={details}
                     scopeLine={scopeLine}
                 />
             )}

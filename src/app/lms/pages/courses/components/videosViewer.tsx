@@ -3,15 +3,19 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { fetchFileMcqs } from "./fileMcqList";
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm";
 import { TEACHER_TOOLS_CSS, CornerBadges } from "../coursesdetailedview/components/TeacherSlideTools";
+import { StrictSwitch, useStrictClass } from "../coursesdetailedview/components/strictMode"
+import { LivePollWindow, pollQuestionsOf } from "../coursesdetailedview/components/livePoll";
+import { useSlidePolls } from "../coursesdetailedview/components/slidePolls";
+import FileReport from "../coursesdetailedview/components/file-report/FileReport"
 import { useSlideExercises, clock, type ConfiguredLanguages } from "../coursesdetailedview/components/slide-exercise/slideExercises";
 import ManageSlideExercise from "../coursesdetailedview/components/slide-exercise/ManageSlideExercise";
 import {
   X, Play, Pause, Volume2, VolumeX, Maximize, Minimize,
-  FileText, Sparkles, HelpCircle,
+  FileText, Sparkles, HelpCircle, BarChart3,
   Plus, Trash2, AlertCircle, Loader, Copy, ChevronUp, ChevronDown,
   List, CheckSquare, AlignLeft, Bold, Italic, Underline, Image,
   ZoomIn, ZoomOut, Check, Save,
-  BookOpen, ChevronRight, SlidersHorizontal, Code2,
+  BookOpen, ChevronRight, SlidersHorizontal, Code2, ClipboardList,
 } from "lucide-react";
 import { API_ORIGIN } from '@/lib/apiBase'
 
@@ -102,7 +106,7 @@ function ImageToolbar({ alignment, sizePercent, onAlignmentChange, onSizeChange,
       </div>
       <div className="flex items-center gap-0.5 px-2 py-2">
         <button onClick={onRemove} className="p-1.5 hover:bg-red-50 rounded-lg text-slate-400 hover:text-red-500 transition-colors" title="Remove image"><Trash2 className="h-3.5 w-3.5"/></button>
-        <button onClick={onClose}  className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 transition-colors" title="Close"><X className="h-3.5 w-3.5"/></button>
+        <button data-modal-close onClick={onClose}  className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 transition-colors" title="Close"><X className="h-3.5 w-3.5"/></button>
       </div>
     </div>
   );
@@ -868,7 +872,7 @@ const handleSave = async (e) => {
               onExpandAll={expandAll}
             />
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
+          <button data-modal-close onClick={onClose} className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
             <X className="h-4 w-4 text-slate-400"/>
           </button>
         </div>
@@ -1108,7 +1112,7 @@ const handleSave = async (e) => {
           {blocks.length} question{blocks.length !== 1 ? "s" : ""} ready
         </span>
         <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
-          <button onClick={onClose} className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition-all">
+          <button data-modal-dismiss onClick={onClose} className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition-all">
             Cancel
           </button>
           <button onClick={handleSave} disabled={isSaving}
@@ -1153,6 +1157,9 @@ export default function VideoViewer({
   exerciseEnabled = false,
   // The node's languages — which question forms an exercise may use
   configuredLanguages = null as ConfiguredLanguages | null,
+  // Course Setup → Resource Type → Video → Strict mode: in class students can't
+  // watch past the trainer's place; the switch is in the top bar (strictMode.tsx)
+  strictMode = false,
 }) {
   const videoRef        = useRef(null);
   const playerRef       = useRef(null);
@@ -1170,6 +1177,9 @@ export default function VideoViewer({
   const [showControls, setShowControls] = useState(true);
   const [buffering,    setBuffering]    = useState(false);
   const [videoError,   setVideoError]   = useState("");
+
+  const strict = useStrictClass({ enabled: strictMode, courseId, fileId, kind: "video" },
+    duration > 0 ? Math.floor(currentTime) : null, isPlaying);
 
   // Quality selector state
   const [selectedQuality, setSelectedQuality] = useState("auto");
@@ -1302,13 +1312,20 @@ export default function VideoViewer({
   }, [apiBaseUrl, entityType, entityId, tabType, subcategory, folderKey, fileId])
   useEffect(() => { reloadSavedMcqs() }, [reloadSavedMcqs])
   const [showMcqList,  setShowMcqList]  = useState(false);
+  // The moment whose live poll is open (see pollOnTime), and the one being edited
+  const [pollAt,       setPollAt]       = useState<number | null>(null);
+  const [pollEditAt,   setPollEditAt]   = useState<number | null>(null);
+  const [reportOpen,   setReportOpen]   = useState(false);
+  const polledAt        = useRef<Set<number>>(new Set());
+  const resumeAfterPoll = useRef(false);
+  const pollTimeRef     = useRef(0);
   const [showAnnotationModal, setShowAnnotationModal] = useState(false);
   const [annotationTimestamp, setAnnotationTimestamp] = useState(0);
 
   // ── Exercises at moments of the video (Course Setup → Video → Exercise):
   // right-click → Add / Manage Exercise at that moment, or the bar's button at
   // the current time; blue marks on the timeline and a blinking badge while
-  // playback is at one. Students get it in a code editor pop-up there
+  // playback is at one. Students get it in a small practice window there
   // (video-player.tsx). Stored at whole seconds.
   const exTarget = {
     apiBaseUrl, entityType, entityId, tabType: tabType || "", subcategory: subcategory || "",
@@ -1328,10 +1345,10 @@ export default function VideoViewer({
     setExerciseEditAt(near ? near.position : Math.max(0, Math.floor(t)));
   };
   const toolsHint = mcqEnabled && canExercise
-    ? "Right-click anywhere on the video to add an MCQ question or a coding exercise"
+    ? "Right-click anywhere on the video to create a poll, an MCQ or a coding exercise"
     : mcqEnabled
-      ? "Right-click anywhere on the video to add an MCQ question"
-      : "Right-click anywhere on the video to add a coding exercise";
+      ? "Right-click anywhere on the video to create a poll or an MCQ"
+      : "Right-click anywhere on the video to create a coding exercise";
   const atExercise = canExercise ? exerciseNear(currentTime) : undefined;
 
   // ── Playback ────────────────────────────────────────────────────────────────
@@ -1386,8 +1403,8 @@ export default function VideoViewer({
 
 
   useEffect(()=>{
-    // Not while a question / exercise editor is open, nor while typing
-    if (showMcqForm || showAnnotationModal || exerciseEditAt !== null) return;
+    // Not while a question / exercise editor or the live poll is open, nor while typing
+    if (showMcqForm || showAnnotationModal || exerciseEditAt !== null || pollAt !== null || pollEditAt !== null || reportOpen) return;
     const h=(e)=>{
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.isContentEditable || t.tagName === "TEXTAREA" ||
@@ -1403,7 +1420,7 @@ export default function VideoViewer({
     };
     document.addEventListener("keydown",h);
     return ()=>document.removeEventListener("keydown",h);
-  },[isPlaying,currentTime,duration,showMcqForm,showAnnotationModal,exerciseEditAt]);
+  },[isPlaying,currentTime,duration,showMcqForm,showAnnotationModal,exerciseEditAt,pollAt,pollEditAt,reportOpen]);
 
   useEffect(()=>{
     const h=()=>setIsFullscreen(!!document.fullscreenElement);
@@ -1445,6 +1462,44 @@ const openMcqForm = () => {
   const mcqMarkers = savedMcqs.filter((m,i,arr)=>arr.findIndex(x=>Math.abs(x.timestamp-m.timestamp)<0.5)===i);
   const progress   = duration>0?(currentTime/duration)*100:0;
 
+  // ── The polls at moments of the video (Create Poll; livePoll.tsx), at whole
+  // seconds. Playing on past the moment pauses the video and opens the poll
+  // window; the video plays on when it closes. The bar's Live poll button opens
+  // the poll of the last moment passed. Students get nothing of it.
+  const { pollsOn, byPosition: pollsBy, save: savePoll } = useSlidePolls(exTarget, mcqEnabled);
+  const pollTimes = [...pollsBy.keys()].sort((a, b) => a - b);
+  const pollNear = (t: number) => pollTimes.find(p => Math.abs(p - t) <= 1);
+  const openPollEditor = (t: number) => {
+    setContextMenu({ x: 0, y: 0, show: false });
+    if (isPlaying) safePause();
+    setPollEditAt(pollNear(t) ?? Math.max(0, Math.floor(t)));
+  };
+  const openPoll = (t: number) => {
+    polledAt.current.add(t);
+    const v = videoRef.current as HTMLVideoElement | null;
+    resumeAfterPoll.current = !!v && !v.paused;
+    if (resumeAfterPoll.current) safePause();
+    setPollAt(t);
+  };
+  const closePoll = () => {
+    setPollAt(null);
+    if (resumeAfterPoll.current) safePlay();
+    resumeAfterPoll.current = false;
+  };
+  const pollOnTime = (time: number, paused: boolean) => {
+    const from = pollTimeRef.current;
+    pollTimeRef.current = time;
+    // Only playing forward counts, not a jump
+    if (!mcqEnabled || pollAt !== null || pollEditAt !== null || paused || time < from || time - from > 3) return;
+    const due = pollTimes.find(t => t > from - 0.05 && t <= time + 0.1 && !polledAt.current.has(t));
+    if (due !== undefined) openPoll(due);
+  };
+  const pollNow = () => {
+    const passed = pollTimes.filter(t => t <= currentTime + 0.5);
+    const t = passed.length ? passed[passed.length - 1] : pollTimes[0];
+    if (t !== undefined) openPoll(t);
+  };
+
   return (
     <div className="fixed inset-0 z-40 bg-black">
       {canExercise && <style>{TEACHER_TOOLS_CSS}</style>}
@@ -1454,9 +1509,11 @@ const openMcqForm = () => {
         {!videoError ? (
           <>
             <video ref={videoRef} src={activeVideoUrl} className="w-full h-full object-contain"
-              onTimeUpdate={()=>{ if(videoRef.current) setCurrentTime(videoRef.current.currentTime); }}
+              onTimeUpdate={e=>{ const v = e.currentTarget; setCurrentTime(v.currentTime); pollOnTime(v.currentTime, v.paused); }}
               onLoadedMetadata={()=>{ if(videoRef.current){ setDuration(videoRef.current.duration); setVideoError(""); } }}
               onWaiting={()=>setBuffering(true)} onCanPlay={()=>setBuffering(false)}
+              // Also when a media key or a headset plays or pauses it
+              onPlaying={()=>setIsPlaying(true)} onPause={()=>setIsPlaying(false)}
               onEnded={()=>setIsPlaying(false)}
               onError={()=>setVideoError("Failed to load video.")}
               preload="metadata"/>
@@ -1472,7 +1529,7 @@ const openMcqForm = () => {
               <div className="text-red-400 text-5xl mb-4">⚠️</div>
               <p className="text-white font-semibold mb-1">Could not load video</p>
               <p className="text-white/50 text-sm mb-5">{videoError}</p>
-              {onClose && <button onClick={onClose} className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white text-sm rounded-xl transition-colors">Close</button>}
+              {onClose && <button data-modal-dismiss onClick={onClose} className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white text-sm rounded-xl transition-colors">Close</button>}
             </div>
           </div>
         )}
@@ -1485,17 +1542,24 @@ const openMcqForm = () => {
               At <span className="font-mono text-yellow-400">{formatTime(menuTimestamp)}</span>
             </div>
             {mcqEnabled && (
+              <button onClick={() => openPollEditor(menuTimestamp)}
+                className="w-full px-3 py-2.5 text-left text-sm text-white hover:bg-gray-800 flex items-center gap-2 transition-colors">
+                <BarChart3 className="w-4 h-4 text-orange-400"/>
+                <span>{pollNear(menuTimestamp) !== undefined ? `Edit Poll (${pollsOn(pollNear(menuTimestamp)!).length})` : "Create Poll"}</span>
+              </button>
+            )}
+            {mcqEnabled && (
               <button onClick={openMcqForm}
                 className="w-full px-3 py-2.5 text-left text-sm text-white hover:bg-gray-800 flex items-center gap-2 transition-colors">
                 <HelpCircle className="w-4 h-4 text-violet-400"/>
-                <span>Add MCQ Question</span>
+                <span>Create MCQ</span>
               </button>
             )}
             {canExercise && (
               <button onClick={() => openExerciseEditor(menuTimestamp)}
                 className="w-full px-3 py-2.5 text-left text-sm text-white hover:bg-gray-800 flex items-center gap-2 transition-colors">
                 <Code2 className="w-4 h-4 text-blue-400"/>
-                <span>{exerciseNear(menuTimestamp) ? `Manage Exercise (${exerciseNear(menuTimestamp)!.questions.length})` : "Add Exercise"}</span>
+                <span>{exerciseNear(menuTimestamp) ? `Manage Exercise (${exerciseNear(menuTimestamp)!.questions.length})` : "Create Exercise"}</span>
               </button>
             )}
             {!mcqEnabled && !canExercise && (
@@ -1528,6 +1592,20 @@ const openMcqForm = () => {
                 <div className="text-white/60 text-xs bg-black/40 px-2 py-1 rounded">Right-click to add MCQ</div>
               </div> */}
               <div className="flex items-center gap-1.5">
+                {mcqEnabled && pollTimes.length>0 && (
+                  <button onClick={pollNow}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm bg-white text-gray-900 hover:bg-gray-100 transition-colors"
+                    title="Show the poll of the last moment passed with its QR code">
+                    <BarChart3 className="w-4 h-4 text-orange-600"/>Live poll
+                  </button>
+                )}
+                {(mcqEnabled || canExercise) && (
+                  <button onClick={() => { if (isPlaying) safePause(); setReportOpen(true); }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-white hover:bg-white/20 transition-colors"
+                    title="How students did on the MCQs and coding exercises of this video">
+                    <ClipboardList className="w-4 h-4 text-orange-400"/>Report
+                  </button>
+                )}
                 {mcqEnabled && savedMcqs.length>0 && (
                   <button onClick={()=>setShowMcqList(!showMcqList)}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors ${showMcqList?"bg-yellow-500 text-black":"text-white hover:bg-white/20"}`}>
@@ -1552,6 +1630,8 @@ const openMcqForm = () => {
                     <Code2 className="w-4 h-4 text-blue-400"/>{atExercise ? "Manage Exercise" : "+ Add Exercise"}
                   </button>
                 )}
+                <StrictSwitch strict={strict} kind="video"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm text-white hover:bg-white/20 transition-colors cursor-pointer"/>
                 {notesEnabled && (
                   <button onClick={()=>{ setNotesOpen(!notesOpen); setAiOpen(false); }}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors ${notesOpen?"bg-blue-600 text-white":"text-white hover:bg-white/20"}`}>
@@ -1567,7 +1647,7 @@ const openMcqForm = () => {
                   </button>
                 )}
                 {onClose && (
-                  <button onClick={()=>{ safePause(); onClose(); }} className="ml-2 text-white/70 hover:text-white hover:bg-white/20 p-2 rounded-lg transition-colors">
+                  <button data-modal-close onClick={()=>{ safePause(); onClose(); }} className="ml-2 text-white/70 hover:text-white hover:bg-white/20 p-2 rounded-lg transition-colors">
                     <X className="w-5 h-5"/>
                   </button>
                 )}
@@ -1809,6 +1889,40 @@ const openMcqForm = () => {
           hierarchy={hierarchy}
           onChanged={reloadExercises}
           onClose={() => { setExerciseEditAt(null); reloadExercises(); }}
+        />
+      )}
+
+      {pollEditAt !== null && (
+        <FileMCQAnnotationForm
+          positionValue={pollEditAt}
+          positionLabel={clock(pollEditAt)}
+          positionField="videoTimestamp"
+          entityType={entityType}
+          entityId={entityId}
+          tabType={tabType}
+          subcategory={subcategory}
+          folderPath={folderPath}
+          fileId={fileId}
+          apiBaseUrl={apiBaseUrl}
+          initialQuestions={pollsOn(pollEditAt)}
+          onQuestionsChanged={() => {}}
+          savePoll={questions => savePoll(pollEditAt, questions)}
+          onClose={() => setPollEditAt(null)}
+        />
+      )}
+      {reportOpen && (
+        <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={canExercise}
+          onGo={t => { if (videoRef.current) (videoRef.current as HTMLVideoElement).currentTime = t; }}
+          onClose={() => setReportOpen(false)} />
+      )}
+
+      {/* The live poll at a moment */}
+      {pollAt !== null && (
+        <LivePollWindow
+          fileId={fileId}
+          label={`At ${clock(pollAt)}`}
+          questions={pollQuestionsOf(pollsOn(pollAt), fileId, pollAt)}
+          onClose={closePoll}
         />
       )}
     </div>

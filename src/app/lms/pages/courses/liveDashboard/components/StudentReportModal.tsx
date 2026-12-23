@@ -9,6 +9,7 @@ import {
 import type { StudentProgress } from "../types/liveDashboard.types";
 import type { QuestionBreakdownRow } from "../utils/computeStudentMarks";
 import ShareReportDialog, { type Recipient } from "./ShareReportDialog";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ── Individual student report modal (Screen 7) ──────────────────────────────
 //
@@ -157,7 +158,7 @@ export default function StudentReportModal({
     <div
       className="fixed inset-0 z-40 flex items-center justify-center p-6 bg-black/40"
       role="presentation"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onMouseDown={blinkOutside}
     >
       <div
         ref={containerRef}
@@ -208,7 +209,7 @@ export default function StudentReportModal({
                 Review Submission
               </button>
             )}
-            <button
+            <button data-modal-close
               ref={closeRef}
               type="button"
               onClick={onClose}

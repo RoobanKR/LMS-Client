@@ -44,6 +44,7 @@ import { assessmentExercises, buildAssessmentReport, type ScoreMode } from "./as
 import { buildModuleReport, courseModules, loadModuleModel } from "./moduleReport";
 import { AssessmentReportView, ModuleReportView } from "./ConsolidatedReports";
 import { exportAssessmentWorkbook, exportModuleWorkbook } from "./consolidatedReportExcel";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Course Report ──────────────────────────────────────────────────────────
 //
@@ -1865,7 +1866,7 @@ function StudentDrawer({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
-          onMouseDown={onClose}
+          onMouseDown={blinkOutside}
         >
           <motion.aside
             role="dialog"
@@ -1884,7 +1885,7 @@ function StudentDrawer({
                 <h3 className="mt-0.5 truncate text-base font-semibold text-heading">{student.name}</h3>
                 <p className="break-words text-2xs text-faint">{[student.regNo && `Reg No ${student.regNo}`, student.email, student.batch].filter(Boolean).join(" · ")}</p>
               </div>
-              <button type="button" onClick={onClose} aria-label="Close" className="shrink-0 rounded-md p-1.5 text-subtle hover:bg-row-hover hover:text-heading sm:p-1">
+              <button data-modal-close type="button" onClick={onClose} aria-label="Close" className="shrink-0 rounded-md p-1.5 text-subtle hover:bg-row-hover hover:text-heading sm:p-1">
                 <X size={18} />
               </button>
             </div>
@@ -1901,7 +1902,7 @@ function StudentDrawer({
               <QuestionTable rows={questionsOf(exercise, student)} graded={exercise.graded} />
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-hairline bg-canvas px-4 py-3 sm:px-5">
-              <button type="button" onClick={onClose} className="inline-flex h-9 items-center rounded-control border border-hairline-strong bg-surface px-3.5 text-xs font-medium text-body hover:bg-row-hover">
+              <button data-modal-dismiss type="button" onClick={onClose} className="inline-flex h-9 items-center rounded-control border border-hairline-strong bg-surface px-3.5 text-xs font-medium text-body hover:bg-row-hover">
                 Close
               </button>
               <PrintMenu

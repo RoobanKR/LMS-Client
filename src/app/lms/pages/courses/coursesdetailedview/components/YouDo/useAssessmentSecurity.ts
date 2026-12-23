@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
+import { isConnectionLost } from './connectionPause';
+import { startAwayWatch, noteAwayCount, TEST_AWAY_EVENT, type AwayHow, type TestAwayDetail } from './testAway';
+import { startFullscreenGuard } from './testFullscreen';
 
 // ─── Testing/dev kill-switch ──────────────────────────────────────────────────
 // When NEXT_PUBLIC_DISABLE_ASSESSMENT_LOCK is 'true' (or '1'), proctoring
@@ -14,9 +17,77 @@ export const ASSESSMENT_LOCK_DISABLED =
   process.env.NEXT_PUBLIC_DISABLE_ASSESSMENT_LOCK === '1';
 
 // ─── Canonical security config (matches backend securitySettings shape) ────────
+/**
+ * Fired on `window` each time the student leaves the test while Prevent Tab
+ * Switching is on: the tab hidden, another app on top of it, or fullscreen
+ * left when the test needs it (testAway.ts).
+ * `detail` = { count, max, stamp, how }. useExamLiveEmitter sends it to the
+ * trainer's live dashboard. `stamp` is the same for every listener, so one
+ * switch is sent once even when a page runs this hook twice.
+ */
+export const ASSESSMENT_TAB_SWITCH_EVENT = "assessment:tab-switch";
+export interface AssessmentTabSwitchDetail {
+  count: number; max: number; stamp: number; how?: AwayHow;
+  /** Went out while offline and did not come back once the network was. */
+  afterOffline?: boolean;
+}
+
+// Keys that open the browser's own windows over the test: help, find, caret
+// browsing (F7), the address bar, the menu, save / open / downloads / history
+// / bookmarks; and that open, close or change tabs and windows. Blocked in
+// every test. Only the browser's action is stopped: an editor on the page
+// (Monaco's find, Ctrl+S) still gets the key. The browser keeps the tab and
+// window keys to itself outside fullscreen; in fullscreen the page gets them.
+const BROWSER_KEYS = new Set(['F1', 'F3', 'F6', 'F7', 'F10', 'F11', 'ContextMenu']);
+const BROWSER_CTRL_KEYS = new Set([
+  'f', 'g', 'h', 'j', 'd', 'o', 's', 'e', 'k', 'l',
+  't', 'n', 'w', 'tab', 'pageup', 'pagedown', 'f4', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+]);
+const BROWSER_CTRL_SHIFT_KEYS = new Set(['delete', 'o', 'b', 'a', 'm', 't', 'n', 'w', 'tab']);
+const isBrowserKey = (e: KeyboardEvent, ctrl: boolean) => {
+  const k = e.key.toLowerCase();
+  if (BROWSER_KEYS.has(e.key)) return true;
+  if (e.altKey && !ctrl && (k === 'f' || k === 'e' || k === 'home' || k === 'd')) return true;
+  if (ctrl && !e.altKey && !e.shiftKey && BROWSER_CTRL_KEYS.has(k)) return true;
+  return ctrl && e.shiftKey && !e.altKey && BROWSER_CTRL_SHIFT_KEYS.has(k);
+};
+
+/**
+ * Fired on `window` each time the student tries something an enabled
+ * security setting blocks, or a face check fails. useExamLiveEmitter sends it
+ * to the trainer's live dashboard, which raises an alert and highlights the
+ * row, as it does for a tab switch (that one keeps its own event, above).
+ */
+export const ASSESSMENT_VIOLATION_EVENT = "assessment:violation";
+export type AssessmentViolationType =
+  | "copyPaste"       // Prevent Copy & Paste
+  | "devTools"        // Prevent Developer Tools: F12, Ctrl+Shift+I / J / C, Ctrl+U
+  | "print"           // Prevent Printing: Ctrl+P
+  | "refresh"         // Prevent Page Refresh: F5, Ctrl+R
+  | "screenshot"      // Prevent Screenshot: the Print Screen key
+  | "backNavigation"  // Prevent Back Navigation
+  | "fullscreenExit"  // Require Fullscreen Mode
+  | "multipleFaces"   // Multiple Face Detection
+  | "noFace";         // Face Monitoring Detection
+export interface AssessmentViolationDetail {
+  type: AssessmentViolationType;
+  /** The browser event's own time: the same for every listener of one event. */
+  stamp: number;
+  /** Face checks only: this warning's number, and the warnings allowed. */
+  count?: number;
+  limit?: number;
+  /** Face checks only: past the limit, so the page ends the test. */
+  ended?: boolean;
+}
+export function reportAssessmentViolation(detail: AssessmentViolationDetail): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(ASSESSMENT_VIOLATION_EVENT, { detail }));
+}
+
 export interface AssessmentSecurityConfig {
   // Content protection
   preventCopyPaste?: boolean;
+  /** Retired: always false (see normalizeSecurityConfig). */
   preventRightClick?: boolean;
   preventPrinting?: boolean;
   preventScreenshot?: boolean;
@@ -25,6 +96,7 @@ export interface AssessmentSecurityConfig {
   // Navigation locks
   requireFullscreen?: boolean;
   preventTabSwitch?: boolean;
+  /** Retired: always false (see normalizeSecurityConfig). */
   preventBrowserClose?: boolean;
   preventDevTools?: boolean;
   preventBackNavigation?: boolean;
@@ -92,13 +164,15 @@ export function normalizeSecurityConfig(raw: Record<string, any> = {}): Assessme
   return {
     // ── Student-restriction flags ──────────────────────────────────────────
     preventCopyPaste:         raw.preventCopyPaste         ?? raw.disableClipboard        ?? false,
-    preventRightClick:        raw.preventRightClick        ?? false,
+    // Retired: Prevent Right Click and Prevent Browser Close are no longer
+    // offered, and a test saved with either on no longer applies it.
+    preventRightClick:        false,
     preventPrinting:          raw.preventPrinting          ?? false,
     preventScreenshot:        raw.preventScreenshot        ?? false,
     preventScreenRecording:   raw.preventScreenRecording   ?? false,   // block student captures
     requireFullscreen:        raw.requireFullscreen        ?? raw.fullScreenMode           ?? false,
     preventTabSwitch:         raw.preventTabSwitch         ?? (raw.tabSwitchAllowed === false) ?? false,
-    preventBrowserClose:      raw.preventBrowserClose      ?? false,
+    preventBrowserClose:      false,
     preventDevTools:          raw.preventDevTools          ?? false,
     preventBackNavigation:    raw.preventBackNavigation    ?? false,
     preventRefresh:           raw.preventRefresh           ?? false,
@@ -159,7 +233,17 @@ interface UseAssessmentSecurityOptions {
    * submit the same attempt.
    */
   externalSecondsLeft?: number | null;
-  /** Called every time the tab-switch count increases. */
+  /**
+   * Tab switches the attempt had already used before this page opened
+   * (useAttemptSession.tabSwitchesAtOpen). The count goes on from here, so a
+   * reload doesn't give a fresh allowance. May arrive after the hook is active.
+   */
+  initialTabSwitches?: number;
+  /**
+   * Called every time the tab-switch count increases. Also called once, with
+   * no new switch, when `initialTabSwitches` is already at the limit, so the
+   * page ends the test the way it ends one at the limit.
+   */
   onTabSwitchViolation?: (count: number, max: number) => void;
   /** Called when the hook-owned timer expires. */
   onTimeUp?: () => void;
@@ -181,6 +265,7 @@ export function useAssessmentSecurity({
   durationMinutes,
   secondsUsed,
   externalSecondsLeft,
+  initialTabSwitches,
   onTabSwitchViolation,
   onTimeUp,
   onTimeWarning,
@@ -188,6 +273,8 @@ export function useAssessmentSecurity({
   const tabCountRef  = useRef(0);
   const timerRef     = useRef<NodeJS.Timeout | null>(null);
   const warnedRef    = useRef(false);
+  const usedUpFiredRef = useRef(false);
+  const tabSeed = Math.max(0, Math.floor(Number(initialTabSwitches) || 0));
 
   // Latest-value refs for callbacks — keep deps stable so effects don't restart
   const onTabSwitchRef  = useRef(onTabSwitchViolation);
@@ -200,7 +287,10 @@ export function useAssessmentSecurity({
   // ── Copy / Cut / Paste ────────────────────────────────────────────────────
   useEffect(() => {
     if (!isActive || !config.preventCopyPaste) return;
-    const block = (e: ClipboardEvent) => { e.preventDefault(); };
+    const block = (e: ClipboardEvent) => {
+      e.preventDefault();
+      reportAssessmentViolation({ type: 'copyPaste', stamp: e.timeStamp });
+    };
     document.addEventListener('copy',  block);
     document.addEventListener('cut',   block);
     document.addEventListener('paste', block);
@@ -211,23 +301,20 @@ export function useAssessmentSecurity({
     };
   }, [isActive, config.preventCopyPaste]);
 
-  // ── Right-click ───────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!isActive || !config.preventRightClick) return;
-    const block = (e: MouseEvent) => { e.preventDefault(); };
-    document.addEventListener('contextmenu', block);
-    return () => document.removeEventListener('contextmenu', block);
-  }, [isActive, config.preventRightClick]);
-
   // ── Keyboard guards (print / refresh / devtools / screenshot) ─────────────
   useEffect(() => {
     if (!isActive) return;
     const onKey = (e: KeyboardEvent) => {
       const ctrl = e.ctrlKey || e.metaKey;
+      // A key held down repeats: it is one try.
+      const report = (type: AssessmentViolationType) => {
+        if (!e.repeat) reportAssessmentViolation({ type, stamp: e.timeStamp });
+      };
 
       if (config.preventPrinting && ctrl && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault();
         e.stopPropagation();
+        report('print');
       }
       if (config.preventRefresh && (
         e.key === 'F5' ||
@@ -235,6 +322,7 @@ export function useAssessmentSecurity({
       )) {
         e.preventDefault();
         e.stopPropagation();
+        report('refresh');
       }
       if (config.preventDevTools && (
         e.key === 'F12' ||
@@ -243,10 +331,13 @@ export function useAssessmentSecurity({
       )) {
         e.preventDefault();
         e.stopPropagation();
+        report('devTools');
       }
       if (config.preventScreenshot && e.key === 'PrintScreen') {
         e.preventDefault();
+        report('screenshot');
       }
+      if (isBrowserKey(e, ctrl)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey, true); // capture phase
     return () => window.removeEventListener('keydown', onKey, true);
@@ -258,22 +349,14 @@ export function useAssessmentSecurity({
     config.preventScreenshot,
   ]);
 
-  // ── Before-unload warning ─────────────────────────────────────────────────
-  useEffect(() => {
-    if (!isActive || !config.preventBrowserClose) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = 'Assessment in progress — are you sure you want to leave?';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [isActive, config.preventBrowserClose]);
-
   // ── Back-navigation lock ──────────────────────────────────────────────────
   useEffect(() => {
     if (!isActive || !config.preventBackNavigation) return;
     window.history.pushState(null, '', window.location.href);
-    const handler = () => window.history.pushState(null, '', window.location.href);
+    const handler = (e: PopStateEvent) => {
+      window.history.pushState(null, '', window.location.href);
+      reportAssessmentViolation({ type: 'backNavigation', stamp: e.timeStamp });
+    };
     window.addEventListener('popstate', handler);
     return () => window.removeEventListener('popstate', handler);
   }, [isActive, config.preventBackNavigation]);
@@ -282,42 +365,60 @@ export function useAssessmentSecurity({
   useEffect(() => {
     if (!isActive || !config.requireFullscreen) return;
 
-    const requestFs = () => {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => {});
-      }
-    };
-    requestFs();
-
-    const onChange = () => {
-      if (!document.fullscreenElement) {
-        setTimeout(requestFs, 800);
-      }
-    };
-    document.addEventListener('fullscreenchange', onChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', onChange);
-      // Exit fullscreen when assessment ends
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
-      }
-    };
-  }, [isActive, config.requireFullscreen]);
+    // Leaving it counts as a tab switch when those are limited (the handler
+    // below); else it is reported on its own.
+    return startFullscreenGuard({
+      countsAsSwitch: !!config.preventTabSwitch,
+      onExit: (stamp) => reportAssessmentViolation({ type: 'fullscreenExit', stamp }),
+    });
+  }, [isActive, config.requireFullscreen, config.preventTabSwitch]);
 
   // ── Tab-switch detection ──────────────────────────────────────────────────
   useEffect(() => {
     if (!isActive || !config.preventTabSwitch) return;
     const max = config.maxTabSwitches ?? 3;
 
-    const handler = () => {
-      if (!document.hidden) return;
+    // Left the test: another tab, another app on top of it (the Start menu,
+    // Notepad, a Windows panel), or out of fullscreen. testAway.ts tells,
+    // once each time.
+    const stopAway = startAwayWatch();
+    const handler = (e: Event) => {
+      const away = (e as CustomEvent<TestAwayDetail>).detail;
+      // Out to fix the network while the test is offline: not a switch (the
+      // Activity log notes it, testActivityLog.ts).
+      if (away?.offline) return;
       tabCountRef.current += 1;
+      noteAwayCount(tabCountRef.current, max);
       onTabSwitchRef.current?.(tabCountRef.current, max);
+      const detail: AssessmentTabSwitchDetail = {
+        count: tabCountRef.current, max, stamp: away?.stamp ?? e.timeStamp, how: away?.how ?? 'tab',
+        ...(away?.afterOffline ? { afterOffline: true } : {}),
+      };
+      window.dispatchEvent(new CustomEvent(ASSESSMENT_TAB_SWITCH_EVENT, { detail }));
     };
-    document.addEventListener('visibilitychange', handler);
-    return () => document.removeEventListener('visibilitychange', handler);
+    window.addEventListener(TEST_AWAY_EVENT, handler);
+    return () => {
+      window.removeEventListener(TEST_AWAY_EVENT, handler);
+      stopAway();
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive, config.preventTabSwitch, config.maxTabSwitches]);
+
+  // ── Switches used before this page opened (a reload) ──────────────────────
+  // Never lowers the count: switches made here since it opened stay counted.
+  useEffect(() => {
+    if (tabSeed > tabCountRef.current) tabCountRef.current = tabSeed;
+  }, [tabSeed]);
+
+  // Already at the limit when it opened: end the test the way the page ends
+  // one at the limit — once, and without counting (or sending) a new switch.
+  useEffect(() => {
+    if (!isActive || !config.preventTabSwitch || usedUpFiredRef.current) return;
+    const max = config.maxTabSwitches ?? 3;
+    if (tabSeed <= 0 || tabSeed < max) return;
+    usedUpFiredRef.current = true;
+    onTabSwitchRef.current?.(Math.max(tabCountRef.current, tabSeed), max);
+  }, [isActive, config.preventTabSwitch, config.maxTabSwitches, tabSeed]);
 
   // ── Countdown, mode A: the hook owns it ───────────────────────────────────
   // Only for pages with no timer of their own (currently the SQL/DB editor).
@@ -334,6 +435,7 @@ export function useAssessmentSecurity({
     warnedRef.current = false;
 
     timerRef.current = setInterval(() => {
+      if (isConnectionLost()) return; // stands still while offline (connectionPause.ts)
       secs -= 1;
       if (
         config.warnBeforeTimeout &&

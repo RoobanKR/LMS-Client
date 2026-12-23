@@ -4,7 +4,8 @@
 // delete / publish mutations and the per-form modals, and shows one of two
 // levels laid out like Client Management:
 //  - FeedbackBatchTable — one row per batch, with a "Manage" button;
-//  - FeedbackBatchView  — that batch's own forms (cards, list, Report).
+//  - FeedbackBatchView  — that batch's own forms (cards, list, Report), and
+//    the only place a form is added, updated or deleted.
 // The open batch is the page's ?batch= when the page drives it (so refresh
 // and browser Back work), else local state. Every print goes through the
 // shared Print / Preview modal via FeedbackPrintPreview.
@@ -192,7 +193,6 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
           loading={loading}
           refreshing={isFetching}
           onRefresh={() => refetch()}
-          onCreate={onCreate}
           onManage={(r) => changeBatch(r.key)}
           onReport={(rs, filtersText) => setPrintSpec(buildBatchesPrintSpec(rs, { courseLabel, filtersText }))}
         />
@@ -211,7 +211,7 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
               </h3>
             </div>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
-              Are you sure you want to delete "<span className="font-medium text-gray-900 dark:text-white">{selectedFeedback.feedbackTitle}</span>"? This action cannot be undone.
+              Are you sure you want to delete &ldquo;<span className="font-medium text-gray-900 dark:text-white">{selectedFeedback.feedbackTitle}</span>&rdquo;? This action cannot be undone.
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -234,6 +234,7 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
       {/* View Modal */}
       <FeedbackViewModal
         feedback={selectedFeedback}
+        courseName={roster?.courseName}
         isOpen={showViewModal}
         onClose={() => {
           setShowViewModal(false);
@@ -241,9 +242,14 @@ export const FeedbackList: React.FC<FeedbackListProps> = ({
         }}
       />
 
-      {/* Responses Modal */}
+      {/* Responses Modal — the live copy of the form, so reminders sent from it
+          (and new responses) show without reopening it. */}
       <FeedbackResponsesModal
-        feedback={selectedFeedback}
+        feedback={
+          selectedFeedback && Array.isArray(feedbacks)
+            ? (feedbacks as Feedback[]).find((f) => f._id === selectedFeedback._id) ?? selectedFeedback
+            : selectedFeedback
+        }
         isOpen={showResponsesModal}
         onClose={() => {
           setShowResponsesModal(false);

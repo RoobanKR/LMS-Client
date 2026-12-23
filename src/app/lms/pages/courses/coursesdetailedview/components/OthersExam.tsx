@@ -1,19 +1,25 @@
 "use client";
 import { getToken } from "@/lib/session";
-import { useAttemptSession } from "./YouDo/useAttemptSession";
+import { count as queuedCount, enqueue, newClientEventId } from "./YouDo/attemptStorage";
+import { useAttemptSession, type SavedAnswer } from "./YouDo/useAttemptSession";
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
-  ChevronLeft, ChevronRight, Upload, X, Loader2, CheckCircle2,
+  AlertTriangle, ArrowUpDown, Award, Check, CheckCircle, ChevronRight, CloudUpload, Info, Paperclip,
+  CloudCheck, CloudOff, Lock, PenLine, RefreshCw, Trash2, Upload, X, Loader2, CheckCircle2,
   AlertCircle, Download, FileText, Eye,
-  Timer
 } from 'lucide-react';
 import OthersNotionEditor, { PageData } from '../../reviewSubmission/components/OthersNotionEditor';
-import ExerciseInfoModals, { ExerciseInfoButtons } from './ExerciseInfoModals';
+import ExerciseInfoModals from './ExerciseInfoModals';
+import ProblemNavigator from './ProblemNavigator';
+import { CountdownPill } from './multi-file/CountdownPill';
+import { activityNoun, capitalizeNoun } from '@/lib/activityKind';
 import toast from 'react-hot-toast';
 import ConnectionStatusBanner from "./YouDo/ConnectionStatusBanner";
+import { isConnectionLost } from "./YouDo/connectionPause";
 import UploadedPdfPreview from "./UploadedPdfPreview";
 import { API_ORIGIN } from '@/lib/apiBase'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,12 +56,50 @@ interface StudentAnswer {
   notionPages?: PageData[];
   files?: StudentFileAnswer[];
 }
+// ─── Student "Other" exercise (file upload / written response) ───────────────
+// Every answer is saved to the server as soon as it changes — a file the moment
+// it is uploaded or removed, a written answer a moment after typing stops — and
+// a copy is kept on this device. Opening the exercise again shows what was
+// saved, so nothing is lost when a student leaves before Finish. Finish sends
+// each answer once more as the final copy, then the final-submission flag.
 interface OthersExamProps {
   exercise: any; courseId: string; courseName: string;
   nodeId: string; nodeName: string; nodeType: string;
   studentId: string; category: string; subcategory: string;
   hierarchy: string[]; onClose: () => void;
+  /** Trainer's Mock Preview: this same screen inside a dialog. Nothing is
+   *  saved, no attempt is opened, and a picked file stays in the browser. */
+  preview?: boolean;
 }
+
+type SaveStatus = 'saving' | 'saved' | 'queued' | 'error';
+interface SaveInfo { status: SaveStatus; at?: number }
+type SendResult = 'saved' | 'queued' | 'locked' | 'error';
+
+const NOTION_SAVE_DELAY_MS = 1200;
+
+// The multi-file code editor's look (multi-file-code-editor.tsx), so an Other
+// exercise and a coding exercise feel like one workspace.
+const FONT = "'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
+const UI = {
+  page: '#FBFAF7', panel: '#FFFFFF', border: '#E7E5DF', hairline: '#EFEDE8', navy: '#101B3B', text: '#344054',
+  muted: '#667085', teal: '#009F9A', tealDark: '#0F766E', tealBorder: '#7FD0C4', mint: '#E8F6F3', soft: '#F7F6F3',
+} as const;
+const DIFF_BADGE: Record<string, { bg: string; fg: string; label: string }> = {
+  easy: { bg: '#E7F7EE', fg: '#157F3C', label: 'Easy' },
+  medium: { bg: '#FFF4D6', fg: '#8A6100', label: 'Medium' },
+  hard: { bg: '#FDECEC', fg: '#B42318', label: 'Hard' },
+};
+const toolBtn: React.CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, padding: '0 12px', borderRadius: 6,
+  border: `1px solid ${UI.border}`, background: UI.panel, color: UI.navy, fontSize: 12.5, fontWeight: 600,
+  fontFamily: FONT, cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap',
+};
+const toolIconBtn = (active: boolean): React.CSSProperties => ({
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 6,
+  border: `1px solid ${active ? UI.tealBorder : UI.border}`, background: active ? UI.mint : UI.panel,
+  color: active ? UI.tealDark : UI.text, cursor: 'pointer', flexShrink: 0,
+});
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -79,7 +123,7 @@ const MIME_TYPE_MAP: Record<string, string[]> = {
   docx: ['application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
   xlsx: ['application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
   pptx: ['application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
-  image: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'],
+  image: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
   zip: ['application/zip', 'application/x-zip-compressed', 'application/x-rar-compressed'],
   txt: ['text/plain'],
   csv: ['text/csv', 'application/csv'],
@@ -118,6 +162,22 @@ function getFileIcon(mimeType: string): string {
   return '📎';
 }
 
+/** A file's kind as a small coloured tile: PDF, DOC, XLS … */
+const FileTile: React.FC<{ name: string; mimeType?: string }> = ({ name, mimeType = '' }) => {
+  const ext = (name.includes('.') ? name.split('.').pop() || '' : '').toLowerCase();
+  const [bg, fg] = ext === 'pdf' || mimeType.includes('pdf') ? ['#FDECEC', '#B42318']
+    : /^docx?$/.test(ext) ? ['#EAF2FF', '#1D4ED8']
+      : /^(xlsx?|csv)$/.test(ext) ? ['#E7F7EE', '#157F3C']
+        : /^pptx?$/.test(ext) ? ['#FFF1E6', '#C2410C']
+          : mimeType.startsWith('image/') ? ['#F3EEFF', '#6D28D9']
+            : ['#F2F4F7', '#475467'];
+  return (
+    <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 8, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: bg, color: fg, fontSize: 10, fontWeight: 700, letterSpacing: 0.2 }}>
+      {ext && ext.length <= 4 ? ext.toUpperCase() : <Paperclip size={15} />}
+    </span>
+  );
+};
+
 function parseDescription(desc: string | OthersDescription | undefined): OthersDescription {
   if (!desc) return {};
   if (typeof desc === 'string') return { text: desc, html: desc };
@@ -139,33 +199,18 @@ const STYLES = `
   .oe-fmt-btn { padding: 5px 9px; border: none; background: transparent; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 700; color: #6b7280; transition: background 0.12s, color 0.12s; line-height: 1; }
   .oe-fmt-btn:hover { background: #f3f4f6; color: #111827; }
   .oe-fmt-btn.active { background: #fef3c7; color: #92400e; }
-  .oe-nav-btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 20px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; border: 1.5px solid #e5e7eb; background: #fff; color: #374151; transition: all 0.15s; font-family: inherit; }
-  .oe-nav-btn:hover:not(:disabled) { background: #f9fafb; border-color: #d1d5db; }
-  .oe-nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-  .oe-submit-btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 22px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; border: none; background: #16a34a; color: #fff; transition: all 0.15s; font-family: inherit; box-shadow: 0 2px 8px rgba(22,163,74,0.25); }
-  .oe-submit-btn:hover:not(:disabled) { background: #15803d; }
-  .oe-submit-btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
-  .oe-q-dot { width: 30px; height: 30px; border-radius: 7px; border: 1.5px solid #e5e7eb; background: #fff; color: #6b7280; font-size: 11px; font-weight: 700; cursor: pointer; transition: all 0.12s; font-family: inherit; }
-  .oe-q-dot:hover { border-color: #f97316; color: #f97316; background: #fff7ed; }
-  .oe-q-dot.active { border-color: #f97316; background: #f97316; color: #fff; }
-  .oe-q-dot.answered { border-color: #16a34a; background: #f0fdf4; color: #16a34a; }
-  .oe-q-dot.answered.active { background: #16a34a; color: #fff; }
-  .oe-upload-zone { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 20px; border-radius: 10px; cursor: pointer; border: 2px dashed #e5e7eb; background: #fafafa; transition: all 0.15s; }
-  .oe-upload-zone:hover, .oe-upload-zone.drag { border-color: #f97316; background: #fff7ed; }
-  .oe-file-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 8px; background: #f0fdf4; border: 1px solid #bbf7d0; }
-  .oe-att-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; background: #fff7ed; border: 1px solid #fed7aa; font-size: 11.5px; font-weight: 600; color: #f97316; text-decoration: none; max-width: 220px; }
-  /* Responsive: below lg the question / answer split stacks vertically. */
+  .oe-upload-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 220px; padding: 32px 20px; border-radius: 10px; cursor: pointer; border: 1.5px dashed #C9C6BD; background: #FFFFFF; text-align: center; transition: border-color 0.15s, background 0.15s; }
+  .oe-upload-zone.compact { min-height: 0; padding: 18px 20px; }
+  .oe-upload-zone:not(.off):hover, .oe-upload-zone.drag { border-color: #009F9A; background: #F3FBF9; }
+  .oe-upload-zone:focus-visible { outline: 2px solid #009F9A; outline-offset: 2px; }
+  .oe-att:hover { border-color: #7FD0C4 !important; background: #E8F6F3 !important; }
+  .oe-att-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; background: #E8F6F3; border: 1px solid #7FD0C4; font-size: 11.5px; font-weight: 600; color: #0F766E; text-decoration: none; max-width: 220px; }
+  /* Below lg the question stacks above the answer. */
   @media (max-width: 1023px) {
     .oe-body { flex-direction: column !important; }
-    .oe-body > .oe-question { width: auto !important; flex-shrink: 1 !important; max-height: 45%; padding: 20px 16px !important; border-bottom: 1px solid #f0f0f0; }
+    .oe-body > .oe-question { width: auto !important; max-height: 45%; border-right: none !important; border-bottom: 1px solid #E7E5DF; }
     .oe-body > .oe-resizer { display: none !important; }
     .oe-body > .oe-answer { min-height: 0; }
-  }
-  @media (max-width: 640px) {
-    .oe-topbar { padding: 0 12px !important; gap: 8px !important; }
-    .oe-topbar .oe-progress, .oe-topbar .oe-divider { display: none !important; }
-    .oe-bottombar { padding: 10px 12px !important; }
-    .oe-nav-btn, .oe-submit-btn { padding: 9px 14px; }
   }
 `;
 
@@ -184,40 +229,22 @@ const QuestionAttachments: React.FC<{ attachments: OthersQuestionAttachment[] }>
   const [previewAtt, setPreviewAtt] = useState<OthersQuestionAttachment | null>(null);
   return (
     <>
-      <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <p style={{
-          fontSize: 11, fontWeight: 700, color: '#9ca3af',
-          textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 4px',
-        }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <h3 style={{ fontSize: 14.5, fontWeight: 700, color: UI.navy, margin: 0 }}>
           Attachments
-        </p>
+        </h3>
         {attachments.map((att, idx) => (
-          <button key={idx} type="button"
+          <button key={idx} type="button" className="oe-att"
             onClick={() => setPreviewAtt(att)}
+            title={`Open ${att.name}`}
             style={{
-              display: 'flex', alignItems: 'center', gap: 8,
-              padding: '8px 12px', borderRadius: 8, textAlign: 'left',
-              background: '#f8fafc', border: '1.5px solid #e2e8f0',
-              cursor: 'pointer', width: '100%',
-              transition: 'border-color 0.15s, background 0.15s',
-              fontFamily: 'inherit',
-            }}
-            onMouseEnter={e => {
-              (e.currentTarget as HTMLElement).style.borderColor = '#f97316';
-              (e.currentTarget as HTMLElement).style.background = '#fff7ed';
-            }}
-            onMouseLeave={e => {
-              (e.currentTarget as HTMLElement).style.borderColor = '#e2e8f0';
-              (e.currentTarget as HTMLElement).style.background = '#f8fafc';
+              display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 8, textAlign: 'left',
+              background: UI.panel, border: `1px solid ${UI.border}`, cursor: 'pointer', width: '100%', fontFamily: 'inherit',
             }}
           >
-            <span style={{ fontSize: 18, flexShrink: 0 }}>{getFileIcon(att.mimeType || '')}</span>
-            <span style={{
-              flex: 1, fontSize: 13, fontWeight: 600, color: '#f97316',
-              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              textDecoration: 'underline', textUnderlineOffset: 2,
-            }}>{att.name}</span>
-            <Eye style={{ width: 13, height: 13, color: '#94a3b8', flexShrink: 0 }} />
+            <FileTile name={att.name} mimeType={att.mimeType} />
+            <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: UI.navy, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{att.name}</span>
+            <Eye style={{ width: 15, height: 15, color: UI.muted, flexShrink: 0 }} />
           </button>
         ))}
       </div>
@@ -276,87 +303,151 @@ const DescriptionBlock: React.FC<{ description: string | OthersDescription | und
   );
 };
 
-// ─── Notion Editor ────────────────────────────────────────────────────────────
+const uid = () => Math.random().toString(36).slice(2, 10);
+const plainText = (html: string) => String(html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').trim();
 
-const NotionAnswerEditor: React.FC<{
-  value: string; onChange: (html: string) => void;
-  notionSettings?: NotionSettings; disabled?: boolean;
-}> = ({ value, onChange, notionSettings = {}, disabled }) => {
-  const editRef = useRef<HTMLDivElement>(null);
-  const lastHtml = useRef('');
-  const [fmt, setFmt] = useState({ bold: false, italic: false, underline: false });
+/** True when the answer holds something the student made. */
+function answerFilled(a?: StudentAnswer | null): boolean {
+  if (!a) return false;
+  if (a.type === 'file-upload') return (a.files?.length || 0) > 0;
+  if (a.notionPages?.length) {
+    // A page renamed by the student counts too ("Page 1" is the editor's own).
+    return a.notionPages.some(p => !/^\s*(Page \d+|Untitled)?\s*$/i.test(plainText(p.title || '')) || (p.blocks || []).some((b: any) => {
+      if (b?.type === 'image') return !!b.content;
+      if (b?.type === 'table') return Array.isArray(b.metadata?.data) && b.metadata.data.some((r: any[]) => (r || []).some(c => String(c ?? '').trim()));
+      return !!plainText(b?.content || '');
+    }));
+  }
+  return !!plainText(a.html || '');
+}
 
-  useEffect(() => {
-    const el = editRef.current;
-    if (!el || lastHtml.current === value) return;
-    el.innerHTML = value || '';
-    lastHtml.current = value || '';
+/** A saved server answer → the page's answer for that question (null = nothing saved). */
+function answerFromSaved(q: OthersQuestion, s: SavedAnswer | undefined): StudentAnswer | null {
+  if (!s) return null;
+  if (q.othersQuestionType === 'file-upload') {
+    const files = (Array.isArray(s.othersFiles) ? s.othersFiles : [])
+      .filter((f: any) => f && typeof f.url === 'string' && f.url)
+      .map((f: any) => ({
+        name: String(f.name || decodeURIComponent(String(f.url).split('/').pop() || '') || 'File'),
+        url: String(f.url),
+        mimeType: String(f.mimeType || ''),
+      }));
+    return files.length ? { type: 'file-upload', files } : null;
+  }
+  if (Array.isArray(s.notionPages) && s.notionPages.length) return { type: 'notion', notionPages: s.notionPages as PageData[] };
+  const code = typeof s.code === 'string' ? s.code : '';
+  if (plainText(code) && !code.trim().startsWith('{')) {
+    // An older written answer stored as HTML: shown as the first page.
+    return { type: 'notion', notionPages: [{ id: uid(), title: 'Page 1', blocks: [{ _uid: uid(), type: 'text', content: code } as any] }] };
+  }
+  return null;
+}
+
+// ── This device's copy of the answers (fills the gap while a save is pending) ─
+interface DraftEntry { answer: StudentAnswer | null; at: number; synced: boolean }
+const draftKeyOf = (studentId: string, exerciseId: string) => `others_draft_${studentId || 'me'}_${exerciseId}`;
+function readDrafts(key: string): Record<string, DraftEntry> {
+  try {
+    const raw = localStorage.getItem(key);
+    const v = raw ? JSON.parse(raw) : {};
+    return v && typeof v === 'object' ? v : {};
+  } catch { return {}; }
+}
+function writeDraft(key: string, qId: string, entry: DraftEntry) {
+  try {
+    const all = readDrafts(key);
+    all[qId] = entry;
+    localStorage.setItem(key, JSON.stringify(all));
+  } catch { /* storage full / blocked — the server copy still counts */ }
+}
+function clearDrafts(key: string) {
+  try { localStorage.removeItem(key); } catch { /* ignore */ }
+}
+
+const messageOf = (json: any): string => {
+  const m = json?.message;
+  if (typeof m === 'string') return m;
+  if (Array.isArray(m) && m[0]?.value) return String(m[0].value);
+  return '';
+};
+
+/** POST one file to question storage, reporting upload progress. */
+function uploadQuestionFile(
+  file: File, onProgress: (pct: number) => void,
+): Promise<{ ok: true; url: string; name?: string; mimeType?: string } | { ok: false; message: string }> {
+  return new Promise(resolve => {
+    try {
+      const token = getToken() || localStorage.getItem('token') || '';
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_ORIGIN}/upload/question-file`);
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100))); };
+      xhr.onload = () => {
+        let json: any = {};
+        try { json = JSON.parse(xhr.responseText || '{}'); } catch { /* not JSON */ }
+        if (xhr.status >= 200 && xhr.status < 300 && json?.success && json?.url) {
+          resolve({ ok: true, url: json.url, name: json.name, mimeType: json.mimeType });
+        } else {
+          resolve({ ok: false, message: messageOf(json) || (xhr.status === 413 ? 'the file is too large' : `upload failed (${xhr.status || 'network'})`) });
+        }
+      };
+      xhr.onerror = () => resolve({ ok: false, message: 'network error — check your connection and try again' });
+      const fd = new FormData();
+      fd.append('file', file);
+      xhr.send(fd);
+    } catch (e: any) {
+      resolve({ ok: false, message: e?.message || 'upload failed' });
+    }
   });
+}
 
-  const trackFmt = () => setFmt({
-    bold: document.queryCommandState('bold'),
-    italic: document.queryCommandState('italic'),
-    underline: document.queryCommandState('underline'),
-  });
+/** One answer write to /courses/answers/submit (multipart, as the server expects). */
+async function postAnswer(body: Record<string, any>): Promise<{ ok: boolean; status: number }> {
+  try {
+    const token = getToken() || localStorage.getItem('token') || '';
+    const fd = new FormData();
+    Object.entries(body).forEach(([k, v]) => { if (v !== undefined && v !== null) fd.append(k, String(v)); });
+    const res = await fetch(`${API_ORIGIN}/courses/answers/submit`, {
+      method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: fd,
+    });
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
 
-  const applyFmt = (cmd: string) => {
-    document.execCommand(cmd);
-    trackFmt();
-    const el = editRef.current;
-    if (el) { lastHtml.current = el.innerHTML; onChange(el.innerHTML); }
-  };
+/** The student's saved answers for this exercise in a category other than You Do
+ *  (the attempt hook reads the You Do bucket). Needs the attempt the hook started. */
+async function fetchSavedAnswers(p: { exerciseId: string; courseId: string; category: string; subcategory: string }): Promise<SavedAnswer[]> {
+  try {
+    const token = getToken() || localStorage.getItem('token') || '';
+    const qs = new URLSearchParams({ exerciseId: p.exerciseId, courseId: p.courseId, category: p.category, subcategory: p.subcategory || '' });
+    const res = await fetch(`${API_ORIGIN}/courses/attempt/state?${qs.toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) return [];
+    const j = await res.json().catch(() => ({}));
+    return Array.isArray(j?.savedAnswers) ? j.savedAnswers : [];
+  } catch {
+    return [];
+  }
+}
 
-  const handleInput = () => {
-    const el = editRef.current;
-    if (!el) return;
-    lastHtml.current = el.innerHTML;
-    onChange(el.innerHTML);
-    trackFmt();
-  };
 
-  const showBold = notionSettings.allowBold !== false;
-  const showItalic = notionSettings.allowItalic !== false;
-  const showUnderline = notionSettings.allowUnderline !== false;
-  const hasToolbar = !disabled && (showBold || showItalic || showUnderline);
-
-  return (
-    <div style={{ border: '1.5px solid #e5e7eb', borderRadius: 10, overflow: 'hidden', background: '#fff' }}>
-      {hasToolbar && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2, padding: '6px 8px', borderBottom: '1px solid #f3f4f6', background: '#f9fafb' }}>
-          {showBold && (
-            <button type="button" className={`oe-fmt-btn${fmt.bold ? ' active' : ''}`}
-              onMouseDown={e => { e.preventDefault(); applyFmt('bold'); }}
-              style={{ fontWeight: 900 }}>B</button>
-          )}
-          {showItalic && (
-            <button type="button" className={`oe-fmt-btn${fmt.italic ? ' active' : ''}`}
-              onMouseDown={e => { e.preventDefault(); applyFmt('italic'); }}
-              style={{ fontStyle: 'italic' }}>I</button>
-          )}
-          {showUnderline && (
-            <button type="button" className={`oe-fmt-btn${fmt.underline ? ' active' : ''}`}
-              onMouseDown={e => { e.preventDefault(); applyFmt('underline'); }}
-              style={{ textDecoration: 'underline' }}>U</button>
-          )}
-        </div>
-      )}
-      <div
-        ref={editRef}
-        contentEditable={!disabled}
-        suppressContentEditableWarning
-        className="oe-editor"
-        onInput={handleInput}
-        onKeyUp={trackFmt}
-        onMouseUp={trackFmt}
-        data-placeholder="Type your answer here…"
-        style={{
-          minHeight: 160, padding: '14px 16px',
-          fontSize: 14, color: '#111827', lineHeight: 1.75,
-          whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-        }}
-      />
-    </div>
+/** Saved / Saving… / Not saved, for the question on screen. */
+const SaveState: React.FC<{ status: SaveStatus | 'readonly' | 'empty' | 'answered'; onRetry: () => void }> = ({ status, onRetry }) => {
+  const base: React.CSSProperties = { marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' };
+  if (status === 'readonly') return <span style={{ ...base, color: UI.text }}><Lock size={13} /> Submitted</span>;
+  if (status === 'saving') return <span style={{ ...base, color: UI.muted }}><Loader2 size={13} className="animate-spin" /> Saving…</span>;
+  if (status === 'saved') return <span style={{ ...base, color: '#157F3C' }}><CloudCheck size={14} /> Saved</span>;
+  if (status === 'answered') return <span style={{ ...base, color: '#157F3C' }}><CheckCircle size={14} /> Answered</span>;
+  if (status === 'queued') return <span style={{ ...base, color: '#B54708' }} title="Kept on this device. It is sent as soon as the connection is back."><CloudOff size={14} /> Waiting for connection</span>;
+  if (status === 'error') return (
+    <span style={{ ...base, color: '#B42318' }}><AlertCircle size={14} /> Not saved
+      <button type="button" onClick={onRetry} style={{ ...toolBtn, height: 26, padding: '0 8px', fontSize: 12, marginLeft: 4 }}><RefreshCw size={12} /> Try again</button>
+    </span>
   );
+  return <span style={{ ...base, color: UI.muted }}>Not answered yet</span>;
 };
 
 // ─── File Upload Answer ───────────────────────────────────────────────────────
@@ -412,7 +503,7 @@ const FilePreviewModal: React.FC<{
       position: 'fixed', inset: 0, zIndex: 9999,
       background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-    }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    }} onClick={blinkOutside}>
       <div style={{
         background: '#fff', borderRadius: 14, width: '100%', maxWidth: 920,
         maxHeight: '92vh', display: 'flex', flexDirection: 'column',
@@ -439,7 +530,7 @@ const FilePreviewModal: React.FC<{
             }}>
             <Download style={{ width: 13, height: 13 }} /> Download
           </a>
-          <button onClick={onClose} style={{
+          <button data-modal-close onClick={onClose} style={{
             background: 'none', border: 'none', cursor: 'pointer', padding: 6,
             borderRadius: 8, display: 'flex', color: '#6b7280', flexShrink: 0,
           }}>
@@ -539,20 +630,26 @@ const FilePreviewModal: React.FC<{
 const FileUploadAnswerArea: React.FC<{
   settings: FileUploadSettings; files: StudentFileAnswer[];
   onFilesChange: (files: StudentFileAnswer[]) => void;
-  disabled?: boolean; questionId: string;
-}> = ({ settings, files, onFilesChange, disabled }) => {
+  /** Submitted: the files are only shown. */
+  readOnly?: boolean;
+  disabled?: boolean; questionId: string; preview?: boolean;
+}> = ({ settings, files, onFilesChange, disabled, readOnly, preview }) => {
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [errors, setErrors] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const [previewFile, setPreviewFile] = useState<StudentFileAnswer | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const maxFiles = settings.allowMultiple ? (settings.maxFiles || 5) : 1;
-  const maxSizeMB = settings.maxFileSizeMB || 10;
+  // The server takes at most 100 MB per file, whatever an older question says.
+  const maxSizeMB = Math.min(settings.maxFileSizeMB || 10, 100);
   const allowedTypes = settings.allowedTypes || [];
   const atLimit = files.length >= maxFiles;
 
-  const doUpload = async (file: File): Promise<string | null> => {
+  // `kept` = the files so far: several files picked at once are added one by
+  // one, and the `files` prop doesn't change until the screen is drawn again.
+  const doUpload = async (file: File, kept: StudentFileAnswer[]): Promise<string | null> => {
     // ── Validate type ──────────────────────────────────────────────────────────
     if (allowedTypes.length && !isFileTypeAllowed(file, allowedTypes)) {
       return `"${file.name}" is not allowed. Accepted: ${getTypeLabel(allowedTypes)}.`;
@@ -562,34 +659,33 @@ const FileUploadAnswerArea: React.FC<{
       return `"${file.name}" exceeds the ${maxSizeMB} MB limit.`;
     }
     // ── Validate count ─────────────────────────────────────────────────────────
-    if (files.length >= maxFiles) {
+    if (kept.length >= maxFiles) {
       return `Maximum ${maxFiles} file${maxFiles > 1 ? 's' : ''} allowed.`;
     }
-    // ── Upload ─────────────────────────────────────────────────────────────────
-    try {
-      const token = getToken() || localStorage.getItem('token') || '';
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch(`${API_ORIGIN}/upload/question-file`, {
-        method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd,
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) return json.message || 'Upload failed';
-      onFilesChange([...files, { name: json.name || file.name, url: json.url, mimeType: json.mimeType || file.type }]);
-      return null; // no error
-    } catch (e: any) {
-      return e.message || 'Upload failed. Please try again.';
+    // Mock Preview: the file stays in this browser.
+    if (preview) {
+      kept.push({ name: file.name, url: URL.createObjectURL(file), mimeType: file.type });
+      onFilesChange([...kept]);
+      return null;
     }
+    // ── Upload ─────────────────────────────────────────────────────────────────
+    setProgress(0);
+    const r = await uploadQuestionFile(file, setProgress);
+    if (!r.ok) return `"${file.name}": ${r.message}`;
+    kept.push({ name: r.name || file.name, url: r.url, mimeType: r.mimeType || file.type });
+    onFilesChange([...kept]);
+    return null; // no error
   };
 
   const handleFiles = async (fileList: FileList | null) => {
-    if (!fileList || disabled || atLimit) return;
+    if (!fileList?.length || disabled || atLimit || uploading) return;
     setErrors([]);
     setUploading(true);
     const picked = settings.allowMultiple ? Array.from(fileList) : [fileList[0]];
     const errs: string[] = [];
+    const kept = [...files];
     for (const f of picked) {
-      const err = await doUpload(f);
+      const err = await doUpload(f, kept);
       if (err) errs.push(err);
     }
     setErrors(errs);
@@ -601,89 +697,71 @@ const FileUploadAnswerArea: React.FC<{
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
 
-      {/* ── Upload zone (always shown, dimmed when at limit) ── */}
+      {/* ── Upload zone — gives way to the file list once the limit is reached ── */}
+      {!atLimit && !readOnly && (
       <div
-        className={`oe-upload-zone${dragging ? ' drag' : ''}`}
-        style={{ opacity: atLimit || disabled ? 0.5 : 1, cursor: atLimit || disabled ? 'not-allowed' : 'pointer' }}
-        onDragOver={e => { if (atLimit || disabled) return; e.preventDefault(); setDragging(true); }}
+        className={`oe-upload-zone${dragging ? ' drag' : ''}${files.length ? ' compact' : ''}${disabled ? ' off' : ''}`}
+        role="button" tabIndex={disabled ? -1 : 0} aria-label="Upload your answer file" aria-disabled={disabled}
+        style={{ opacity: disabled ? 0.5 : 1, cursor: disabled ? 'not-allowed' : 'pointer' }}
+        onDragOver={e => { e.preventDefault(); if (!disabled) setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={e => { e.preventDefault(); setDragging(false); handleFiles(e.dataTransfer.files); }}
-        onClick={() => { if (!atLimit && !disabled) inputRef.current?.click(); }}
+        onClick={() => { if (!disabled && !uploading) inputRef.current?.click(); }}
+        onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !disabled && !uploading) { e.preventDefault(); inputRef.current?.click(); } }}
       >
         {uploading ? (
           <>
-            <Loader2 style={{ width: 26, height: 26, color: '#f97316' }} className="animate-spin" />
-            <span style={{ fontSize: 13, color: '#6b7280' }}>Uploading…</span>
+            <Loader2 style={{ width: 26, height: 26, color: UI.teal }} className="animate-spin" />
+            <span style={{ fontSize: 13.5, fontWeight: 600, color: UI.navy }}>Uploading…{progress > 0 ? ` ${progress}%` : ''}</span>
           </>
         ) : (
           <>
-            <Upload style={{ width: 26, height: 26, color: dragging ? '#f97316' : '#9ca3af' }} />
-            <p style={{ fontSize: 13, fontWeight: 600, color: '#374151', margin: 0 }}>
-              {atLimit ? `Maximum ${maxFiles} file${maxFiles > 1 ? 's' : ''} reached` : 'Drag & drop or click to upload'}
-            </p>
-            <p style={{ fontSize: 11, color: '#9ca3af', margin: 0 }}>
-              Max {maxSizeMB} MB
-              {allowedTypes.length ? ` · ${getTypeLabel(allowedTypes)}` : ''}
-              {settings.allowMultiple && maxFiles > 1 ? ` · Up to ${maxFiles} files` : ''}
-            </p>
+            {!files.length && (
+              <span aria-hidden="true" style={{ width: 48, height: 48, borderRadius: 12, marginBottom: 6, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: UI.mint, color: UI.tealDark }}>
+                <CloudUpload size={24} />
+              </span>
+            )}
+            <span style={{ fontSize: 14, fontWeight: 600, color: UI.navy }}>
+              {files.length ? 'Add another file' : <>Drop your file here, or <span style={{ color: UI.tealDark, textDecoration: 'underline', textUnderlineOffset: 3 }}>choose a file</span></>}
+            </span>
+            <span style={{ fontSize: 12, color: UI.muted }}>
+              {allowedTypes.length ? `${getTypeLabel(allowedTypes)} · ` : ''}up to {maxSizeMB} MB
+              {maxFiles > 1 ? ` · ${files.length} of ${maxFiles} files` : ''}
+            </span>
           </>
         )}
-        <input ref={inputRef} type="file"
-          accept={buildAcceptString(allowedTypes)}
-          multiple={!!(settings.allowMultiple)}
-          style={{ display: 'none' }}
-          onChange={e => handleFiles(e.target.files)} />
       </div>
+      )}
+      <input ref={inputRef} type="file"
+        accept={buildAcceptString(allowedTypes)}
+        multiple={!!(settings.allowMultiple)}
+        style={{ display: 'none' }}
+        onChange={e => handleFiles(e.target.files)} />
 
       {/* ── Uploaded files list ── */}
       {files.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ order: -1, border: `1px solid ${UI.border}`, borderRadius: 10, background: UI.panel, overflow: 'hidden' }}>
           {files.map((f, idx) => (
-            <div key={idx} style={{
-              display: 'flex', alignItems: 'center', gap: 10,
-              padding: '10px 14px', borderRadius: 10,
-              background: '#f0fdf4', border: '1.5px solid #bbf7d0',
-            }}>
-              {/* Icon */}
-              <span style={{ fontSize: 20, flexShrink: 0 }}>{getFileIcon(f.mimeType)}</span>
-
-              {/* Clickable filename → preview modal */}
-              <button
-                type="button"
-                onClick={() => setPreviewFile(f)}
-                style={{
-                  flex: 1, background: 'none', border: 'none', padding: 0,
-                  cursor: 'pointer', textAlign: 'left', minWidth: 0,
-                  display: 'flex', alignItems: 'center', gap: 6,
-                }}>
-                <span style={{
-                  fontSize: 13, fontWeight: 600, color: '#15803d',
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                  textDecoration: 'underline', textUnderlineOffset: 2,
-                }}>
-                  {f.name}
-                </span>
-                <Eye style={{ width: 13, height: 13, color: '#16a34a', flexShrink: 0 }} />
-              </button>
-
-              {/* Remove button */}
-              {!disabled && (
-                <button
-                  type="button"
+            <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderTop: idx ? `1px solid ${UI.hairline}` : undefined }}>
+              <FileTile name={f.name} mimeType={f.mimeType} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div title={f.name} style={{ fontSize: 13.5, fontWeight: 600, color: UI.navy, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: '#157F3C' }}><Check size={13} /> Added</div>
+              </div>
+              <button type="button" onClick={() => setPreviewFile(f)} style={toolBtn}><Eye size={14} /> View</button>
+              {!disabled && !readOnly && (
+                <button type="button" aria-label={`Remove ${f.name}`} title="Remove"
                   onClick={() => { onFilesChange(files.filter((_, i) => i !== idx)); setErrors([]); }}
-                  style={{
-                    background: '#fee2e2', border: '1px solid #fecaca',
-                    borderRadius: 6, cursor: 'pointer', padding: '3px 6px',
-                    display: 'flex', alignItems: 'center', gap: 3,
-                    fontSize: 11, fontWeight: 600, color: '#dc2626', flexShrink: 0,
-                  }}>
-                  <X style={{ width: 12, height: 12 }} /> Remove
+                  style={{ ...toolIconBtn(false), color: '#B42318' }}>
+                  <Trash2 size={15} />
                 </button>
               )}
             </div>
           ))}
         </div>
       )}
+
+      {readOnly && files.length === 0 && <div style={{ fontSize: 13, color: UI.muted }}>No file was uploaded for this question.</div>}
 
       {/* ── Validation errors ── */}
       {errors.length > 0 && (
@@ -709,19 +787,41 @@ const FileUploadAnswerArea: React.FC<{
 
 const OthersExam: React.FC<OthersExamProps> = ({
   exercise, courseId, nodeId, nodeName, nodeType,courseName,
-  category, subcategory, hierarchy = [], onClose,
+  studentId, category, subcategory, hierarchy = [], onClose, preview = false,
 }) => {
   useEffect(() => { injectStyles(); }, []);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, StudentAnswer>>({});
+  const [saveInfo, setSaveInfo] = useState<Record<string, SaveInfo>>({});
+  const [hydrated, setHydrated] = useState(preview);
+  const [hydrateKey, setHydrateKey] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [lockedByServer, setLockedByServer] = useState(false);
+  // Finish asks first, listing what is still unanswered.
+  const [showFinish, setShowFinish] = useState(false);
+  const [showDescription, setShowDescription] = useState(true);
+  const [zoomImg, setZoomImg] = useState<string | null>(null);
+
+  // Exercise Info / Overview modals
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [showOverviewModal, setShowOverviewModal] = useState(false);
+
+  const questions: OthersQuestion[] = useMemo(
+    () => (exercise?.questions || []).filter((q: any) => q?.questionType === 'others'),
+    [exercise],
+  );
+  const exerciseInfo = exercise.exerciseInformation || exercise;
+  const exerciseName = exerciseInfo.exerciseName || exercise.title || 'Exercise';
+  const exerciseId = String(exercise._id || '');
+  const currentQuestion = questions[currentIndex] ?? null;
 
   // Recovery & Resume — idempotent /start on mount, offline queue for the
-  // final-submit loop. `enabled` false when we don't have the routing
-  // info yet — the hook waits for it via its own useEffect deps.
+  // answer writes. `enabled` false when we don't have the routing info yet.
   const attemptSession = useAttemptSession({
-    exerciseId: ((exercise as any)?._id) || "",
+    exerciseId,
     courseId: courseId || "",
     nodeId: nodeId || "",
     nodeType: nodeType || "topics",
@@ -729,54 +829,260 @@ const OthersExam: React.FC<OthersExamProps> = ({
     category: "You_Do",
     totalQuestions: Array.isArray((exercise as any)?.questions) ? (exercise as any).questions.length : undefined,
     durationMinutesHint: (exercise as any)?.exerciseInformation?.totalDuration || (exercise as any)?.totalDuration || undefined,
-    enabled: !!((exercise as any)?._id) && !!courseId,
+    enabled: !preview && !!exerciseId && !!courseId,
   });
+  const attemptRef = useRef(attemptSession);
+  attemptRef.current = attemptSession;
 
-  // Resizable split panel
-  const [leftPct, setLeftPct] = useState(40);
-  const isDragging = useRef(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  
-  // Timer state
+  // A You Do attempt the server has closed takes no more answers (410): shown read-only.
+  const attemptClosed = category === 'You_Do' && !!attemptSession.attempt && attemptSession.attempt.status !== 'active';
+  const readOnly = attemptClosed || lockedByServer;
+
+  // ── Saving ────────────────────────────────────────────────────────────────
+  const draftKey = draftKeyOf(studentId, exerciseId);
+  const latestRef = useRef<Record<string, StudentAnswer | undefined>>({});
+  const runningRef = useRef<Record<string, Promise<SendResult> | undefined>>({});
+  const dirtyRef = useRef<Record<string, boolean>>({});
+  const timersRef = useRef<Record<string, number>>({});
+  const touchedRef = useRef<Set<string>>(new Set());
+  const chainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const questionsRef = useRef(questions);
+  questionsRef.current = questions;
+
+  const setInfo = useCallback((qId: string, info: SaveInfo) => {
+    setSaveInfo(prev => ({ ...prev, [qId]: info }));
+  }, []);
+
+  const buildBody = useCallback((q: OthersQuestion, ans: StudentAnswer | undefined, status: string) => {
+    const body: Record<string, any> = {
+      courseId, exerciseId, questionId: q._id, category, subcategory, nodeId,
+      nodeName: nodeName || exerciseName, score: '0', status,
+    };
+    if (q.othersQuestionType === 'notion') {
+      body.nodeType = 'others_notion';
+      body.language = 'html';
+      const pages = ans?.type === 'notion' ? ans.notionPages : undefined;
+      // Full multi-page Notion answer — stored as JSON
+      body.code = pages?.length ? JSON.stringify({ type: 'notionPages', pages }) : (ans?.type === 'notion' ? ans.html || '' : '');
+    } else {
+      body.nodeType = 'others_file';
+      body.language = 'json';
+      body.code = '';
+      body.othersFiles = JSON.stringify(ans?.type === 'file-upload' ? ans.files || [] : []);
+    }
+    return body;
+  }, [courseId, exerciseId, category, subcategory, nodeId, nodeName, exerciseName]);
+
+  /** One write of the question's latest answer. Network / server trouble keeps it
+   *  in the attempt's offline queue (sent again later); 410 = attempt closed. */
+  const sendOnce = useCallback(async (q: OthersQuestion, status: string): Promise<SendResult> => {
+    const body = buildBody(q, latestRef.current[q._id], status);
+    const attemptId = attemptRef.current.attempt?.id;
+    // Kept in the attempt's queue, which goes out oldest first.
+    const queueIt = async (): Promise<SendResult> => {
+      await enqueue({
+        clientEventId: newClientEventId(), attemptId: attemptId!, exerciseId, questionId: q._id,
+        endpoint: '/courses/answers/submit', payload: body, createdAt: Date.now(),
+      });
+      return 'queued';
+    };
+    // An older answer still waiting is sent before this one, never after it:
+    // sent later it would replace the newer answer.
+    if (attemptId && await queuedCount(attemptId) > 0) {
+      const sent = await attemptRef.current.flushPending();
+      if (!sent.ok && await queuedCount(attemptId) > 0) return queueIt();
+    }
+    // One write at a time: the server rewrites the student's whole record on
+    // each save, so two at once could lose one.
+    const turn = chainRef.current.then(() => postAnswer(body));
+    chainRef.current = turn.catch(() => undefined);
+    const r = await turn;
+    if (r.ok) return 'saved';
+    if (r.status === 410) return 'locked';
+    const retriable = r.status === 0 || r.status === 401 || r.status >= 500;
+    if (retriable && attemptId) return queueIt();
+    return 'error';
+  }, [buildBody, exerciseId]);
+
+  /** Autosave of one question — one request at a time per question, always its latest answer. */
+  const saveQuestion = useCallback((q: OthersQuestion): Promise<SendResult> => {
+    const id = q._id;
+    const running = runningRef.current[id];
+    if (running) { dirtyRef.current[id] = true; return running; }
+    setInfo(id, { status: 'saving' });
+    const p = (async () => {
+      let result: SendResult = 'error';
+      do {
+        dirtyRef.current[id] = false;
+        result = await sendOnce(q, 'attempted');
+      } while (dirtyRef.current[id] && result !== 'locked');
+      return result;
+    })();
+    runningRef.current[id] = p;
+    void p.then(result => {
+      runningRef.current[id] = undefined;
+      const at = Date.now();
+      if (result === 'saved') {
+        setInfo(id, { status: 'saved', at });
+        writeDraft(draftKey, id, { answer: latestRef.current[id] ?? null, at, synced: true });
+      } else if (result === 'queued') {
+        setInfo(id, { status: 'queued', at });
+      } else if (result === 'locked') {
+        setLockedByServer(true);
+        setInfo(id, { status: 'error' });
+      } else {
+        setInfo(id, { status: 'error' });
+      }
+    });
+    return p;
+  }, [sendOnce, setInfo, draftKey]);
+
+  const flushTimers = useCallback(() => {
+    Object.keys(timersRef.current).forEach(id => {
+      window.clearTimeout(timersRef.current[id]);
+      delete timersRef.current[id];
+      const q = questionsRef.current.find(x => x._id === id);
+      if (q) void saveQuestion(q);
+    });
+  }, [saveQuestion]);
+
+  const updateAnswer = useCallback((q: OthersQuestion, ans: StudentAnswer, mode: 'now' | 'debounce') => {
+    if (readOnly) return;
+    touchedRef.current.add(q._id);
+    latestRef.current = { ...latestRef.current, [q._id]: ans };
+    setAnswers(prev => ({ ...prev, [q._id]: ans }));
+    if (preview) return;
+    writeDraft(draftKey, q._id, { answer: ans, at: Date.now(), synced: false });
+    const t = timersRef.current[q._id];
+    if (t) window.clearTimeout(t);
+    if (mode === 'now') {
+      delete timersRef.current[q._id];
+      void saveQuestion(q);
+    } else {
+      setInfo(q._id, { status: 'saving' });
+      timersRef.current[q._id] = window.setTimeout(() => {
+        delete timersRef.current[q._id];
+        void saveQuestion(q);
+      }, NOTION_SAVE_DELAY_MS);
+    }
+  }, [preview, readOnly, draftKey, saveQuestion, setInfo]);
+
+  // Written answers waiting for their autosave go out when the page hides or closes.
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flushTimers(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => { document.removeEventListener('visibilitychange', onHide); flushTimers(); };
+  }, [flushTimers]);
+
+  // Warn before closing the tab while an answer is still on its way.
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const pending = Object.keys(timersRef.current).length > 0 || Object.values(runningRef.current).some(Boolean);
+      if (!pending || submitted) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [submitted]);
+
+  // Answers the offline queue delivered later count as saved.
+  useEffect(() => {
+    if (attemptSession.queueCount !== 0 || attemptSession.netStatus !== 'online') return;
+    setSaveInfo(prev => {
+      let changed = false;
+      const next = { ...prev };
+      Object.entries(prev).forEach(([id, v]) => {
+        if (v.status === 'queued') {
+          next[id] = { status: 'saved', at: Date.now() };
+          writeDraft(draftKey, id, { answer: latestRef.current[id] ?? null, at: Date.now(), synced: true });
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [attemptSession.queueCount, attemptSession.netStatus, draftKey]);
+
+  // ── Opening: what was saved before ────────────────────────────────────────
+  // The server's saved answers (the attempt state), and this device's copy for
+  // an answer that never reached the server. A question the student already
+  // changed on this page is left as it is.
+  const hydratedRef = useRef(false);
+  const serverHydratedRef = useRef(false);
+  const hydrate = useCallback((saved: SavedAnswer[]) => {
+    const qs = questionsRef.current;
+    const drafts = readDrafts(draftKey);
+    const cur = latestRef.current;
+    const nextAnswers: Record<string, StudentAnswer | undefined> = { ...cur };
+    const nextInfo: Record<string, SaveInfo> = {};
+    const resend: OthersQuestion[] = [];
+    for (const q of qs) {
+      if (touchedRef.current.has(q._id)) continue;
+      if (hydratedRef.current && answerFilled(cur[q._id])) continue;
+      const s = saved.find(a => String(a?.questionId) === String(q._id));
+      const fromServer = answerFromSaved(q, s);
+      const serverAt = s?.submittedAt ? Date.parse(String(s.submittedAt)) : NaN;
+      const d = drafts[q._id];
+      const draftIsNewer = !!d && !d.synced && (!s || Number.isNaN(serverAt) || d.at > serverAt);
+      if (draftIsNewer && !readOnly && (answerFilled(d!.answer) || fromServer)) {
+        if (d!.answer) nextAnswers[q._id] = d!.answer; else delete nextAnswers[q._id];
+        resend.push(q);
+      } else if (fromServer) {
+        nextAnswers[q._id] = fromServer;
+        nextInfo[q._id] = { status: 'saved', at: Number.isNaN(serverAt) ? undefined : serverAt };
+      }
+    }
+    latestRef.current = nextAnswers;
+    const clean: Record<string, StudentAnswer> = {};
+    Object.entries(nextAnswers).forEach(([k, v]) => { if (v) clean[k] = v; });
+    setAnswers(clean);
+    setSaveInfo(prev => ({ ...nextInfo, ...prev }));
+    hydratedRef.current = true;
+    setHydrated(true);
+    setHydrateKey(k => k + 1);
+    resend.forEach(q => { void saveQuestion(q); });
+  }, [draftKey, readOnly, saveQuestion]);
+
+  const hookReady = !attemptSession.loading || !(exerciseId && courseId);
+  useEffect(() => {
+    if (preview || !hookReady || serverHydratedRef.current || questions.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      let saved: SavedAnswer[] = [];
+      if (exerciseId && courseId) {
+        saved = !category || category === 'You_Do'
+          ? (attemptSession.savedAnswers || [])
+          : (attemptSession.attempt ? await fetchSavedAnswers({ exerciseId, courseId, category, subcategory }) : []);
+      }
+      if (cancelled) return;
+      serverHydratedRef.current = true;
+      hydrate(saved);
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the attempt has loaded
+  }, [hookReady, questions.length]);
+  // The attempt never answered: open with this device's copy (a later server
+  // answer still fills the questions left empty).
+  useEffect(() => {
+    if (preview || questions.length === 0) return;
+    const t = window.setTimeout(() => { if (!hydratedRef.current) hydrate([]); }, 15000);
+    return () => window.clearTimeout(t);
+  }, [preview, questions.length, hydrate]);
+
+  // ── Timer ─────────────────────────────────────────────────────────────────
   const [timeLeft, setTimeLeft] = useState(0);
   const [totalDuration, setTotalDuration] = useState(0);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
-
-  const handleResizerMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    isDragging.current = true;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const onMouseMove = (ev: MouseEvent) => {
-      if (!isDragging.current || !containerRef.current) return;
-      const rect = containerRef.current.getBoundingClientRect();
-      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
-      setLeftPct(Math.min(65, Math.max(25, pct)));
-    };
-
-    const onMouseUp = () => {
-      isDragging.current = false;
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-    };
-
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-  }, []);
-
   useEffect(() => {
-    const exerciseInfo = exercise.exerciseInformation || exercise;
-    const duration = exerciseInfo.totalDuration || 0;
-    
+    const info = exercise.exerciseInformation || exercise;
+    const duration = info.totalDuration || 0;
     if (duration > 0) {
       setTotalDuration(duration);
       setTimeLeft(duration * 60); // Convert minutes to seconds
-      
       timerRef.current = setInterval(() => {
+        // Stands still while the connection is lost (connectionPause.ts).
+        if (isConnectionLost()) return;
         setTimeLeft(prev => {
           if (prev <= 1) {
             if (timerRef.current) clearInterval(timerRef.current);
@@ -789,51 +1095,12 @@ const OthersExam: React.FC<OthersExamProps> = ({
         });
       }, 1000);
     }
-
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [exercise]);
 
-  // Keep the auto-submit handler fresh so the timer reads current answers.
-  const timeUpRef = useRef<() => void>(() => {});
-  useEffect(() => {
-    timeUpRef.current = () => {
-      if (submitted || isSubmitting) return;
-      handleSubmit(undefined, { auto: true });
-    };
-  });
-
-  const formatTime = (seconds: number): string => {
-    if (seconds <= 0) return '00:00';
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    const secs = seconds % 60;
-    
-    if (hours > 0) {
-      return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-    }
-    return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  };
-
-
-  const [submitted, setSubmitted] = useState(false);
-  const [submitError, setSubmitError] = useState('');
-
-  // Exercise Info / Overview modals
-  const [showDetailsModal, setShowDetailsModal] = useState(false);
-  const [showOverviewModal, setShowOverviewModal] = useState(false);
-
-  const questions: OthersQuestion[] = (exercise.questions || []).filter((q: any) => q.questionType === 'others');
-  const exerciseInfo = exercise.exerciseInformation || exercise;
-  const exerciseName = exerciseInfo.exerciseName || exercise.title || 'Exercise';
-  const exerciseId = exercise._id;
-  const currentQuestion = questions[currentIndex] ?? null;
-
   // ── Reopened attempt: the time that was left, at the same question ────────
-  // The clock runs only while the test is open (useAttemptSession): a test
-  // closed and opened again counts down from what was left, and opens the
-  // question the student was on.
   const resumeAppliedRef = useRef(false);
   useEffect(() => {
     if (resumeAppliedRef.current || attemptSession.loading || !attemptSession.attempt || questions.length === 0) return;
@@ -854,123 +1121,93 @@ const OthersExam: React.FC<OthersExamProps> = ({
     setAttemptQuestion(String(shownQuestionId));
   }, [shownQuestionId, setAttemptQuestion]);
 
-  const setNotionPages = useCallback((qId: string, pages: PageData[]) => {
-    setAnswers(prev => ({ ...prev, [qId]: { type: 'notion', notionPages: pages } }));
+  // ── Resizable split ───────────────────────────────────────────────────────
+  const [leftPct, setLeftPct] = useState(42);
+  const isDragging = useRef(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const handleResizerMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isDragging.current = true;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    const onMouseMove = (ev: MouseEvent) => {
+      if (!isDragging.current || !containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
+      setLeftPct(Math.min(65, Math.max(28, pct)));
+    };
+    const onMouseUp = () => {
+      isDragging.current = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+    };
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
   }, []);
 
-  const setNotionAnswer = useCallback((qId: string, html: string) => {
-    setAnswers(prev => ({ ...prev, [qId]: { type: 'notion', html } }));
-  }, []);
-
-  const setFileAnswer = useCallback((qId: string, files: StudentFileAnswer[]) => {
-    setAnswers(prev => ({ ...prev, [qId]: { type: 'file-upload', files } }));
-  }, []);
-
-  const isAnswered = (q: OthersQuestion) => {
-    const a = answers[q._id];
-    if (!a) return false;
-    if (a.type === 'notion') {
-      if (a.notionPages?.length) return a.notionPages.some(p => p.blocks.some(b => b.content.trim()));
-      return !!(a.html?.trim());
-    }
-    if (a.type === 'file-upload') return (a.files?.length || 0) > 0;
-    return false;
-  };
-
+  // ── Counts ────────────────────────────────────────────────────────────────
+  const isAnswered = (q: OthersQuestion) => answerFilled(answers[q._id]);
   const answeredCount = questions.filter(isAnswered).length;
-
-  // Indices of answered questions (drives the Score Overview "answered" count)
-  const solvedQuestions = new Set<number>(
-    questions.map((q, i) => (isAnswered(q) ? i : -1)).filter(i => i >= 0)
-  );
+  const solvedQuestions = new Set<number>(questions.map((q, i) => (isAnswered(q) ? i : -1)).filter(i => i >= 0));
   // Exercise object whose `questions` match the indices above, so the
   // ExerciseInfo / Overview modals compute totals & per-difficulty marks correctly.
   const infoExercise = { ...exercise, questions };
   const isGraded = (exercise as any)?.isGraded !== false;
-
-  // Accepts optional override for the current question's notion pages
-  // (needed because React state update is async — called right before handleSubmit)
-  const handleSubmit = async (notionPagesOverride?: { qId: string; pages: PageData[] }, opts?: { auto?: boolean }) => {
-    if (submitted) return;
-    setIsSubmitting(true); setSubmitError('');
+  // ── Submit ────────────────────────────────────────────────────────────────
+  const submittingRef = useRef(false);
+  const handleSubmit = async (opts?: { auto?: boolean }) => {
+    if (submitted || submittingRef.current || readOnly) return;
+    if (preview) {
+      setShowFinish(false);
+      toast.success(opts?.auto ? "Time's up. In the real test the answers are submitted now." : 'Mock preview completed. No student submission saved.');
+      return;
+    }
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    setSubmitError('');
     try {
-      const token = getToken() || localStorage.getItem('token') || '';
+      // Autosaves still on their way first, then every answer once more as the final copy.
+      Object.keys(timersRef.current).forEach(id => { window.clearTimeout(timersRef.current[id]); delete timersRef.current[id]; });
+      await Promise.all(Object.values(runningRef.current).filter(Boolean) as Promise<SendResult>[]);
+
+      let offline = false;
+      let closed = false;
       for (const q of questions) {
-        // Use override pages if provided for this question, otherwise use state
-        let ans = answers[q._id];
-        if (notionPagesOverride && notionPagesOverride.qId === q._id) {
-          ans = { type: 'notion', notionPages: notionPagesOverride.pages };
-        }
-        if (!ans) continue;
-        const fd = new FormData();
-        fd.append('courseId', courseId);
-        fd.append('exerciseId', exerciseId);
-        fd.append('questionId', q._id);
-        fd.append('category', category);
-        fd.append('subcategory', subcategory);
-        fd.append('nodeId', nodeId);
-        fd.append('nodeName', nodeName || exerciseName);
-        fd.append('score', '0');
-        fd.append('status', 'submitted');
-        if (ans.type === 'notion') {
-          fd.append('nodeType', 'others_notion');
-          fd.append('language', 'html');
-          if (ans.notionPages?.length) {
-            // Full multi-page Notion answer — store as JSON
-            fd.append('code', JSON.stringify({ type: 'notionPages', pages: ans.notionPages }));
-          } else {
-            fd.append('code', ans.html || '');
-          }
-        } else {
-          fd.append('nodeType', 'others_file');
-          fd.append('language', 'json');
-          fd.append('code', '');
-          fd.append('othersFiles', JSON.stringify(ans.files || []));
-        }
-        // Enqueue via recovery hook for offline safety, then direct write.
-        if (attemptSession.attempt) {
-          const body: Record<string, any> = {};
-          fd.forEach((v, k) => { (body as any)[k] = v; });
-          try { await attemptSession.saveAnswer({ questionId: body.questionId, body }); }
-          catch { /* fall through */ }
-        }
-        await fetch(`${(process.env.NEXT_PUBLIC_API_URL || 'https://lmsserver-yeve.onrender.com')}/courses/answers/submit`, {
-          method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd,
-        });
+        const ans = latestRef.current[q._id];
+        if (!ans || !answerFilled(ans)) continue;
+        const r = await sendOnce(q, 'submitted');
+        if (r === 'locked') { closed = true; break; }
+        if (r === 'queued') { offline = true; setInfo(q._id, { status: 'queued', at: Date.now() }); }
+        else if (r === 'error') { setInfo(q._id, { status: 'error' }); throw new Error('Some answers could not be saved. Please try again.'); }
+        else setInfo(q._id, { status: 'saved', at: Date.now() });
+      }
+      if (offline) {
+        throw new Error("You're offline. Your answers are kept on this device — press Finish again when the connection is back.");
       }
 
       // ── Final submission flag — increments testSubmissions on the backend
-      // so exercises.tsx can detect this exercise as "Submitted" (same as MCQ does)
+      // so the exercise list shows this exercise as "Submitted" (same as MCQ does)
       const lastQ = questions[questions.length - 1];
-      if (lastQ) {
-        const fd = new FormData();
-        fd.append('courseId', courseId);
-        fd.append('exerciseId', exerciseId);
-        fd.append('questionId', lastQ._id);
-        fd.append('category', category);
-        fd.append('subcategory', subcategory);
-        fd.append('nodeId', nodeId);
-        fd.append('nodeName', nodeName || exerciseName);
-        fd.append('nodeType', nodeType || 'others_notion');
-        fd.append('language', 'text');
-        fd.append('code', '');
-        fd.append('score', '0');
-        fd.append('status', 'submitted');
-        fd.append('isTestSubmission', 'true');
-        // Enqueue via recovery hook for offline safety, then direct write.
-        if (attemptSession.attempt) {
-          const body: Record<string, any> = {};
-          fd.forEach((v, k) => { (body as any)[k] = v; });
-          try { await attemptSession.saveAnswer({ questionId: body.questionId, body }); }
-          catch { /* fall through */ }
-        }
-        await fetch(`${(process.env.NEXT_PUBLIC_API_URL || 'https://lmsserver-yeve.onrender.com')}/courses/answers/submit`, {
-          method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd,
+      if (lastQ && !closed) {
+        const flag = await postAnswer({
+          courseId, exerciseId, questionId: lastQ._id, category, subcategory, nodeId,
+          nodeName: nodeName || exerciseName, nodeType: nodeType || 'others_notion',
+          language: 'text', code: '', score: '0', status: 'submitted', isTestSubmission: 'true',
+          submitType: opts?.auto ? 'AUTO' : 'USER',
         });
+        // 410: the attempt was already closed by the server — nothing left to send.
+        if (!flag.ok && flag.status !== 410) {
+          throw new Error(flag.status
+            ? `The submission did not go through (error ${flag.status}). Please try again.`
+            : 'Network error — the submission did not go through. Please try again.');
+        }
       }
 
       // Recovery hook: mark attempt terminal.
-      try { await attemptSession.submit({ submitType: opts?.auto ? "AUTO" : "USER" }); } catch {}
+      try { await attemptSession.submit({ submitType: opts?.auto ? "AUTO" : "USER" }); } catch { /* the flag above is what counts */ }
+      clearDrafts(draftKey);
       setSubmitted(true);
       // Hand the toast to the list page so it shows reliably after the redirect.
       try {
@@ -978,21 +1215,34 @@ const OthersExam: React.FC<OthersExamProps> = ({
           ? `Time's up! "${exerciseName}" submitted successfully.`
           : `"${exerciseName}" submitted successfully`);
       } catch { /* ignore */ }
-      setTimeout(() => onClose(), 600);
+      setTimeout(() => onClose(), 900);
     } catch (e: any) {
-      setSubmitError(e.message || 'Submission failed. Please try again.');
-      if (opts?.auto) toast.error('Auto-submit failed. Please submit manually.');
-    } finally { setIsSubmitting(false); }
+      const msg = e?.message || 'Submission failed. Please try again.';
+      setSubmitError(msg);
+      toast.error(opts?.auto ? 'Auto-submit failed. Please submit manually.' : msg);
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
   };
+
+  // Keep the auto-submit handler fresh so the timer reads current answers.
+  const timeUpRef = useRef<() => void>(() => { });
+  useEffect(() => {
+    timeUpRef.current = () => {
+      if (submitted || submittingRef.current || readOnly) return;
+      void handleSubmit({ auto: true });
+    };
+  });
 
   // ── Submitted ──────────────────────────────────────────────────────────────
 
   if (submitted) {
     return (
-      <div className="oe-root" style={{ minHeight: 'calc(100vh * var(--ui-scale-inv, 1))', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f9fafb' }}>
+      <div className="oe-root" style={{ minHeight: 'calc(100vh * var(--ui-scale-inv, 1))', display: 'flex', alignItems: 'center', justifyContent: 'center', background: UI.page }}>
         <div style={{ textAlign: 'center', padding: 40 }}>
-          <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#dcfce7', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
-            <CheckCircle2 style={{ width: 32, height: 32, color: '#16a34a' }} />
+          <div style={{ width: 64, height: 64, borderRadius: '50%', background: UI.mint, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
+            <CheckCircle2 style={{ width: 32, height: 32, color: UI.tealDark }} />
           </div>
           <h2 style={{ fontSize: 22, fontWeight: 800, color: '#111827', margin: '0 0 8px' }}>Submitted Successfully</h2>
           <p style={{ fontSize: 14, color: '#6b7280', margin: '0 0 4px' }}>Your responses have been saved.</p>
@@ -1012,196 +1262,102 @@ const OthersExam: React.FC<OthersExamProps> = ({
 
   const isLast = currentIndex === questions.length - 1;
   const currentAns = answers[currentQuestion._id];
-  const diffColors: Record<string, { color: string; bg: string }> = {
-    easy: { color: '#16a34a', bg: '#f0fdf4' },
-    medium: { color: '#d97706', bg: '#fffbeb' },
-    hard: { color: '#e53e3e', bg: '#fff5f5' },
-  };
-  const diff = currentQuestion.difficulty?.toLowerCase() || '';
-  const dc = diffColors[diff];
+  const diffBadge = DIFF_BADGE[currentQuestion.difficulty?.toLowerCase() || ''];
+  const isWritten = currentQuestion.othersQuestionType === 'notion';
+  const answered = isAnswered(currentQuestion);
+  const saveStatus = saveInfo[currentQuestion._id]?.status;
+  const answerState = readOnly ? 'readonly' as const
+    : saveStatus && saveStatus !== 'saved' ? saveStatus
+      : !answered ? 'empty' as const : preview ? 'answered' as const : 'saved' as const;
+  const finishNoun = capitalizeNoun(activityNoun(category, subcategory));
+  const badge: React.CSSProperties = { fontSize: 12, fontWeight: 600, padding: '3px 10px', borderRadius: 6 };
 
   return (
-    <div className="oe-root" style={{ height: 'calc(100vh * var(--ui-scale-inv, 1))', display: 'flex', flexDirection: 'column', background: '#fff', overflow: 'hidden' }}>
+    <div className="oe-root" style={{ height: preview ? '100%' : 'calc(100vh * var(--ui-scale-inv, 1))', display: 'flex', flexDirection: 'column', background: UI.page, color: UI.text, overflow: 'hidden' }}>
       {/* Recovery banner */}
-      <ConnectionStatusBanner netStatus={attemptSession.netStatus} queueCount={attemptSession.queueCount} />
+      {!preview && <ConnectionStatusBanner netStatus={attemptSession.netStatus} queueCount={attemptSession.queueCount} />}
 
-      {/* ── FIXED TOP BAR ── */}
+      {/* A question picture at full size: click anywhere or the × closes it. */}
+      {zoomImg && (
+        <div role="dialog" aria-modal="true" aria-label="Question image" onClick={() => setZoomImg(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 100000, background: 'rgba(15,23,42,0.82)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, cursor: 'zoom-out' }}>
+          <img src={zoomImg} alt="Question image" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', background: '#fff', borderRadius: 8 }} />
+          <button type="button" aria-label="Close image" style={{ ...toolIconBtn(false), position: 'absolute', top: 14, right: 18 }}><X size={16} /></button>
+        </div>
+      )}
 
-      {/* ── FIXED TOP BAR ── */}
-{/* ── FIXED TOP BAR ── */}
-<div className="oe-topbar" style={{
-  flexShrink: 0,
-  borderBottom: '1px solid #f0f0f0', 
-  background: '#fff', 
-  padding: '0 24px', 
-  height: 56, 
-  display: 'flex', 
-  alignItems: 'center', 
-  gap: 12 
-}}>
-  
-  {/* Breadcrumb navigation - matching MCQ style */}
-  <nav style={{ 
-    display: 'flex', 
-    alignItems: 'center', 
-    gap: 0, 
-    minWidth: 0, 
-    overflow: 'hidden', 
-    flex: 1 
-  }}>
-    {[
-      { label: courseName !== 'Course' && courseName ? courseName : null },
-      // Node hierarchy (e.g. Module → Topic) passed from the course view
-      ...hierarchy.map(seg => ({ label: seg })),
-      { label: category && category !== 'Course'
-          ? (category === 'We_Do' ? 'We Do' : category === 'I_Do' ? 'I Do' : category === 'You_Do' ? 'You Do' : category.replace(/_/g, ' '))
-          : null },
-      { label: exerciseName, active: true }
-    ].filter(b => b.label).map((b, i, arr) => (
-      <React.Fragment key={i}>
-        <span style={{
-          fontSize: 12,
-          fontWeight: b.active ? 700 : 500,
-          color: b.active ? '#f97316' : '#6b7280',
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          maxWidth: b.active ? 200 : 110
-        }}>
-          {b.label}
-        </span>
-        {i < arr.length - 1 && (
-          <ChevronRight size={12} style={{ color: '#e5e7eb', margin: '0 5px', flexShrink: 0 }} />
-        )}
-      </React.Fragment>
-    ))}
-  </nav>
-
-  {/* Exercise Info / Score Overview buttons */}
-  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginRight: 4 }}>
-    <ExerciseInfoButtons
-      onDetailsClick={() => setShowDetailsModal(true)}
-      onOverviewClick={() => setShowOverviewModal(true)}
-      isGraded={isGraded}
-      detailsActive={showDetailsModal}
-      overviewActive={showOverviewModal}
-    />
-  </div>
-
-  <div className="oe-divider" style={{ width: 1, height: 18, background: '#e5e7eb', flexShrink: 0 }} />
-
-  {/* Right side - Timer and Progress */}
-  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-    
-    {/* Timer Display */}
-    {totalDuration > 0 && (
-      <div style={{ 
-        display: 'flex', 
-        alignItems: 'center', 
-        gap: 7, 
-        padding: '5px 11px', 
-        borderRadius: 99, 
-        background: timeLeft < 60 ? '#fef2f2' : timeLeft < 300 ? '#fffbeb' : '#fff7ed',
-        border: `1.5px solid ${timeLeft < 60 ? '#ef4444' : timeLeft < 300 ? '#f59e0b' : '#f97316'}28`,
-        animation: timeLeft < 60 ? 'pulse 1s ease-in-out infinite' : 'none'
-      }}>
-        <Timer size={12} style={{ 
-          color: timeLeft < 60 ? '#ef4444' : timeLeft < 300 ? '#f59e0b' : '#f97316'
-        }} />
-        <span style={{ 
-          fontFamily: 'monospace', 
-          fontWeight: 800, 
-          fontSize: 13, 
-          color: timeLeft < 60 ? '#ef4444' : timeLeft < 300 ? '#f59e0b' : '#f97316',
-          letterSpacing: '0.04em'
-        }}>
-          {formatTime(timeLeft)}
-        </span>
-        <div style={{ 
-          width: 36, 
-          height: 3, 
-          borderRadius: 99, 
-          background: `${timeLeft < 60 ? '#ef4444' : timeLeft < 300 ? '#f59e0b' : '#f97316'}22`,
-          overflow: 'hidden'
-        }}>
-          <div style={{ 
-            height: '100%', 
-            width: `${totalDuration > 0 ? Math.max(0, (timeLeft / (totalDuration * 60)) * 100) : 0}%`,
-            background: timeLeft < 60 ? '#ef4444' : timeLeft < 300 ? '#f59e0b' : '#f97316',
-            borderRadius: 99,
-            transition: 'width 1s linear'
-          }} />
+      {/* ── TOP TOOLBAR — name · Score / Info / time left; second row: Hide description, Questions ── */}
+      <div className="flex items-center gap-x-3 gap-y-2 flex-wrap flex-shrink-0 max-sm:px-3! lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" style={{ background: UI.panel, borderBottom: `1px solid ${UI.border}`, padding: '8px 16px', minHeight: 56 }}>
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <span aria-hidden="true" className="max-sm:hidden!" style={{ width: 34, height: 34, borderRadius: 8, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: '#0F9D94', color: '#fff' }}>
+            <FileText style={{ width: 18, height: 18 }} />
+          </span>
+          <span title={[courseName !== 'Course' ? courseName : '', ...hierarchy, exerciseName].filter(Boolean).join(' › ')}
+            style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35, color: UI.navy, minWidth: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word' }}>
+            {exerciseName}
+          </span>
+        </div>
+        <div className="flex items-center justify-center gap-2 flex-shrink-0">
+          <button type="button" onClick={() => setShowOverviewModal(true)} aria-label={isGraded ? 'Score' : 'Overview'} title={isGraded ? 'Score' : 'Overview'} style={toolIconBtn(showOverviewModal)}>
+            <Award size={15} />
+          </button>
+          <button type="button" onClick={() => setShowDetailsModal(true)} aria-label={`${finishNoun} info`} title={`${finishNoun} info`} style={toolIconBtn(showDetailsModal)}>
+            <Info size={15} />
+          </button>
+          {totalDuration > 0 && !readOnly && <CountdownPill seconds={timeLeft} font={FONT} />}
+        </div>
+        <div className="flex items-center gap-2 flex-shrink-0 lg:justify-self-end">
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: UI.muted, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+            {answeredCount} of {questions.length} answered
+          </span>
+          {preview && (
+            <button type="button" onClick={onClose} title="Close preview" aria-label="Close preview" style={toolIconBtn(false)}><X size={16} /></button>
+          )}
+        </div>
+        <div className="lg:col-span-3" style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => setShowDescription(v => !v)} aria-pressed={showDescription}
+            title={showDescription ? 'Hide the question' : 'Show the question'} style={toolBtn}>
+            <FileText size={14} />{showDescription ? 'Hide description' : 'Show description'}
+          </button>
+          <ProblemNavigator
+            title={exerciseName}
+            problems={questions.map((q, i) => ({ id: q._id ?? i, title: q.title || `Question ${i + 1}`, difficulty: q.difficulty }))}
+            currentIndex={currentIndex} solved={solvedQuestions} freeFlow
+            onSelect={setCurrentIndex}
+            onPrev={() => setCurrentIndex(i => Math.max(0, i - 1))}
+            onNext={() => setCurrentIndex(i => Math.min(questions.length - 1, i + 1))}
+            noun="question" doneWord="answered" doneTitle="Answered" notDoneTitle="Not answered" font={FONT}
+          />
         </div>
       </div>
-    )}
 
-    <div className="oe-divider" style={{ width: 1, height: 18, background: '#e5e7eb' }} />
-
-    {/* Progress indicators */}
-    <div className="oe-progress" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: '#6b7280' }}>{questions.length}</span>
-        <span style={{ fontSize: 11, color: '#9ca3af', fontWeight: 500 }}>Total</span>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: '#16a34a' }}>{answeredCount}</span>
-        <span style={{ fontSize: 11, color: '#9ca3af', fontWeight: 500 }}>Done</span>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: '#9ca3af' }}>{questions.length - answeredCount}</span>
-        <span style={{ fontSize: 11, color: '#9ca3af', fontWeight: 500 }}>Left</span>
-      </div>
-    </div>
-  </div>
-</div>
-      {/* ── BODY — resizable split panel ────────────────────────────────────── */}
-      <div ref={containerRef} className="oe-body" style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+      {/* ── BODY — question | answer ── */}
+      <div ref={containerRef} className="oe-body" style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
 
         {/* LEFT — question panel */}
-        <div className="oe-scroll oe-question" style={{ width: `${leftPct}%`, flexShrink: 0, overflowY: 'auto', padding: '32px 28px' }}>
+        {showDescription && (<>
+        <div className="oe-scroll oe-question [&_img]:cursor-zoom-in" key={currentQuestion._id}
+          onClick={e => { const t = e.target as HTMLElement; if (t.tagName === 'IMG' && (t as HTMLImageElement).src) setZoomImg((t as HTMLImageElement).src); }}
+          style={{ width: `${leftPct}%`, flexShrink: 0, overflowY: 'auto', padding: '16px 20px 20px', background: UI.panel, display: 'flex', flexDirection: 'column', gap: 18 }}>
 
-          {/* Question number + badges */}
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-            <span style={{
-              width: 28, height: 28, borderRadius: 7, flexShrink: 0,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 12, fontWeight: 800,
-              background: isAnswered(currentQuestion) ? '#dcfce7' : '#fff7ed',
-              color: isAnswered(currentQuestion) ? '#16a34a' : '#f97316',
-              border: `1.5px solid ${isAnswered(currentQuestion) ? '#bbf7d0' : '#fed7aa'}`,
-            }}>
-              {isAnswered(currentQuestion) ? '✓' : currentIndex + 1}
-            </span>
-            <span style={{
-              fontSize: 10.5, fontWeight: 700, padding: '3px 9px', borderRadius: 20, textTransform: 'uppercase', letterSpacing: '0.04em',
-              background: currentQuestion.othersQuestionType === 'notion' ? '#f5f3ff' : '#f0fdf4',
-              color: currentQuestion.othersQuestionType === 'notion' ? '#7c3aed' : '#16a34a',
-            }}>
-              {currentQuestion.othersQuestionType === 'notion' ? 'Written Response' : 'File Upload'}
-            </span>
-            {dc && (
-              <span style={{ fontSize: 10.5, fontWeight: 700, padding: '3px 9px', borderRadius: 20, background: dc.bg, color: dc.color, textTransform: 'capitalize' }}>
-                {diff}
-              </span>
-            )}
-            {currentQuestion.isRequired && (
-              <span style={{ fontSize: 11, fontWeight: 700, color: '#ef4444' }}>* Required</span>
-            )}
-            {currentQuestion.score != null && currentQuestion.score > 0 && (
-              <span style={{ fontSize: 12, fontWeight: 700, color: '#f97316' }}>
-                {currentQuestion.score} marks
-              </span>
-            )}
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: UI.navy, marginBottom: 6 }}>Description</div>
+            <h2 style={{ fontSize: 21, fontWeight: 700, color: UI.navy, margin: '0 0 10px', lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+              {currentQuestion.title}
+            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {diffBadge && <span style={{ ...badge, background: diffBadge.bg, color: diffBadge.fg }}>{diffBadge.label}</span>}
+              {isGraded && currentQuestion.score != null && currentQuestion.score > 0 && (
+                <span style={{ ...badge, background: '#E7F7EE', color: '#157F3C' }}>{currentQuestion.score} {currentQuestion.score === 1 ? 'mark' : 'marks'}</span>
+              )}
+              <span style={{ ...badge, background: '#F2F4F7', color: '#475467' }}>{isWritten ? 'Written answer' : 'File upload'}</span>
+              {currentQuestion.isRequired && <span style={{ ...badge, background: '#FDECEC', color: '#B42318' }}>Required</span>}
+            </div>
           </div>
-
-          {/* Title */}
-          <h2 style={{ fontSize: 18, fontWeight: 700, color: '#111827', margin: '0 0 12px', lineHeight: 1.5 }}>
-            {currentQuestion.title}
-          </h2>
 
           {/* ── Question content blocks (text + image) ── */}
           {currentQuestion.questionContent && currentQuestion.questionContent.length > 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {currentQuestion.questionContent.map((cb, i) => {
                 if (cb.type === 'text' && cb.value) {
                   // Spaces and line breaks kept as the teacher typed them
@@ -1209,7 +1365,7 @@ const OthersExam: React.FC<OthersExamProps> = ({
                   // spaced-out text reads here as it did there.
                   return (
                     <div key={cb.id || i}
-                      style={{ fontSize: 14, color: '#4b5563', lineHeight: 1.75, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowX: 'auto' }}
+                      style={{ fontSize: 14, color: UI.text, lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowX: 'auto' }}
                       dangerouslySetInnerHTML={{ __html: cb.value }}
                     />
                   );
@@ -1264,121 +1420,144 @@ const OthersExam: React.FC<OthersExamProps> = ({
             return merged.length > 0 ? <QuestionAttachments attachments={merged} /> : null;
           })()}
 
-          {/* Submit error */}
-          {submitError && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 20, padding: '10px 14px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', fontSize: 13, color: '#dc2626' }}>
-              <AlertCircle style={{ width: 14, height: 14, flexShrink: 0 }} />{submitError}
+        </div>
+
+        {/* ── RESIZER — the editor's strip with a centred chip ── */}
+        <div className="oe-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the question" title="Drag to resize"
+          onMouseDown={handleResizerMouseDown}
+          style={{ width: 6, flexShrink: 0, cursor: 'col-resize', display: 'flex', alignItems: 'center', justifyContent: 'center', background: UI.page, borderLeft: `1px solid ${UI.border}`, borderRight: `1px solid ${UI.border}`, zIndex: 10 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 14, height: 34, borderRadius: 6, flexShrink: 0, background: UI.panel, border: `1px solid ${UI.border}`, color: UI.muted, pointerEvents: 'none' }}>
+            <ArrowUpDown size={11} style={{ transform: 'rotate(90deg)' }} />
+          </span>
+        </div>
+        </>)}
+
+        {/* RIGHT — answer panel */}
+        <div className="oe-answer" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: UI.page }}>
+          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, height: 40, padding: '0 16px', borderBottom: `1px solid ${UI.border}`, background: UI.panel }}>
+            {isWritten ? <PenLine size={15} style={{ color: UI.tealDark }} /> : <Upload size={15} style={{ color: UI.tealDark }} />}
+            <span style={{ fontSize: 13, fontWeight: 600, color: UI.navy }}>Your answer</span>
+            {hydrated && <SaveState status={answerState} onRetry={() => { void saveQuestion(currentQuestion); }} />}
+          </div>
+
+          {readOnly && (
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '9px 16px', background: UI.mint, borderBottom: `1px solid ${UI.border}`, fontSize: 12.5, color: UI.tealDark }}>
+              <Lock size={14} style={{ flexShrink: 0 }} /> This {finishNoun.toLowerCase()} is submitted. Your answers can no longer be changed.
             </div>
           )}
 
-          {/* Question dot navigator */}
-          {/* {questions.length > 1 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 32 }}>
-              {questions.map((q, i) => (
-                <button key={q._id} onClick={() => setCurrentIndex(i)}
-                  className={`oe-q-dot${i === currentIndex ? ' active' : ''}${isAnswered(q) ? ' answered' : ''}`}>
-                  {i + 1}
-                </button>
-              ))}
+          {!hydrated ? (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, fontSize: 13, fontWeight: 600, color: UI.muted }}>
+              <Loader2 size={16} className="animate-spin" style={{ color: UI.teal }} /> Loading your saved answer…
             </div>
-          )} */}
-        </div>
-
-        {/* ── RESIZER ── */}
-        <div
-          className="oe-resizer"
-          onMouseDown={handleResizerMouseDown}
-          style={{
-            width: 5, flexShrink: 0, cursor: 'col-resize', position: 'relative',
-            background: 'transparent', zIndex: 10,
-          }}
-        >
-          <div className="oe-resizer-line" style={{
-            position: 'absolute', inset: 0,
-            borderLeft: '1px solid #e5e7eb',
-            transition: 'border-color 0.15s',
-          }} />
-          <div className="oe-resizer-handle" style={{
-            position: 'absolute', top: '50%', left: '50%',
-            transform: 'translate(-50%, -50%)',
-            width: 4, height: 32, borderRadius: 99,
-            background: '#d1d5db',
-            transition: 'background 0.15s, height 0.15s',
-            pointerEvents: 'none',
-          }} />
-          {/* Wider invisible hit-zone */}
-          <div style={{ position: 'absolute', inset: '0 -4px', cursor: 'col-resize' }} onMouseDown={handleResizerMouseDown} />
-        </div>
-
-        {/* RIGHT — Answer panel */}
-        <div className="oe-answer" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#fafafa' }}>
-
-          {/* "Your Answer" label strip */}
-          <div style={{ flexShrink: 0, padding: '12px 20px', borderBottom: '1px solid #f0f0f0', background: '#fff' }}>
-            <p style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.07em', margin: 0 }}>
-              Your Answer
-            </p>
-          </div>
-
-          {/* Answer content */}
-          {currentQuestion.othersQuestionType === 'notion' ? (
-            /* Notion editor fills remaining height */
+          ) : isWritten ? (
+            /* key: each question has its own editor. Without it the next written
+               question kept showing (and overwriting with) this one's text. */
             <div style={{ flex: 1, overflow: 'hidden' }}>
               <OthersNotionEditor
+                key={`${currentQuestion._id}-${hydrateKey}`}
                 notionSettings={currentQuestion.notionSettings}
                 initialPages={currentAns?.type === 'notion' && currentAns.notionPages?.length ? currentAns.notionPages : undefined}
-                onChange={pages => setNotionPages(currentQuestion._id, pages)}
-                disabled={isSubmitting}
+                onChange={pages => updateAnswer(currentQuestion, { type: 'notion', notionPages: pages }, 'debounce')}
+                disabled={isSubmitting || readOnly}
               />
             </div>
           ) : (
-            /* File upload — scrollable */
-            <div className="oe-scroll" style={{ flex: 1, overflowY: 'auto', padding: '28px 24px' }}>
-              <FileUploadAnswerArea
-                settings={currentQuestion.fileUploadSettings || {}}
-                files={currentAns?.type === 'file-upload' ? (currentAns.files || []) : []}
-                onFilesChange={files => setFileAnswer(currentQuestion._id, files)}
-                disabled={isSubmitting}
-                questionId={currentQuestion._id}
-              />
+            <div className="oe-scroll" style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
+              <div style={{ maxWidth: 760, margin: '0 auto' }}>
+                <FileUploadAnswerArea
+                  key={currentQuestion._id}
+                  settings={currentQuestion.fileUploadSettings || {}}
+                  files={currentAns?.type === 'file-upload' ? (currentAns.files || []) : []}
+                  onFilesChange={files => updateAnswer(currentQuestion, { type: 'file-upload', files }, 'now')}
+                  readOnly={readOnly}
+                  disabled={isSubmitting}
+                  questionId={currentQuestion._id}
+                  preview={preview}
+                />
+              </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* ── FIXED BOTTOM NAV ── */}
-      <div className="oe-bottombar" style={{
-        flexShrink: 0, borderTop: '1px solid #f0f0f0', background: '#fff',
-        padding: '12px 32px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-      }}>
-        <button
-          className="oe-nav-btn"
-          onClick={() => setCurrentIndex(i => Math.max(0, i - 1))}
-          disabled={currentIndex === 0}>
-          <ChevronLeft style={{ width: 15, height: 15 }} /> Previous
-        </button>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {/* Submit visible on last question or when all answered */}
-          {(isLast || answeredCount === questions.length) && (
-            <button className="oe-submit-btn" onClick={() => handleSubmit()}
-              disabled={isSubmitting || answeredCount === 0}>
-              {isSubmitting
-                ? <><Loader2 style={{ width: 14, height: 14 }} className="animate-spin" />Submitting…</>
-                : `Finish ${category === 'You_Do' ? 'Assessment' : 'Assignment'}`}
+      {/* ── BOTTOM BAR — Question N of M · Next / Finish ── */}
+      <div className="flex items-center gap-x-4 gap-y-2 flex-wrap flex-shrink-0 max-sm:px-3!" style={{ background: UI.panel, borderTop: `1px solid ${UI.border}`, padding: '10px 20px', minHeight: 57 }}>
+        <span style={{ fontSize: 13.5, fontWeight: 700, color: UI.navy, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+          Question {currentIndex + 1} of {questions.length}
+        </span>
+        {submitError && !showFinish && (
+          <span role="alert" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#B42318' }}><AlertCircle size={14} /> {submitError}</span>
+        )}
+        <div className="ml-auto flex items-center gap-3">
+          {!isLast && (
+            <button type="button" onClick={() => setCurrentIndex(i => Math.min(questions.length - 1, i + 1))}
+              style={{ ...toolBtn, height: 36, padding: '0 16px', fontSize: 13.5, border: `1px solid ${UI.teal}`, background: answered ? UI.teal : UI.panel, color: answered ? '#fff' : UI.tealDark }}>
+              Next question <ChevronRight size={16} />
             </button>
           )}
-
-          {!isLast && (
-            <button
-              className="oe-nav-btn"
-              onClick={() => setCurrentIndex(i => Math.min(questions.length - 1, i + 1))}
-              style={{ background: '#f97316', borderColor: '#f97316', color: '#fff' }}>
-              Next <ChevronRight style={{ width: 15, height: 15 }} />
+          {readOnly ? (
+            <button type="button" onClick={onClose} style={{ ...toolBtn, height: 36, padding: '0 16px', fontSize: 13.5, border: `1px solid ${UI.teal}`, background: UI.teal, color: '#fff' }}>Back to course</button>
+          ) : (isLast || answeredCount === questions.length) && (
+            <button type="button" onClick={() => { setSubmitError(''); setShowFinish(true); }} disabled={isSubmitting}
+              style={{ ...toolBtn, height: 36, minWidth: 168, justifyContent: 'center', padding: '0 18px', border: '1px solid transparent', background: '#F97316', color: '#fff', fontSize: 13.5, fontWeight: 700, opacity: isSubmitting ? 0.6 : 1 }}>
+              {isSubmitting && <Loader2 size={14} className="animate-spin" />}Finish {finishNoun}
             </button>
           )}
         </div>
       </div>
+
+      {/* ── Finish? — the editor's dialog: how far along, and what is unanswered ── */}
+      {showFinish && (() => {
+        const left = questions.map((q, i) => ({ q, i })).filter(({ q }) => !isAnswered(q));
+        const pct = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0;
+        return (
+          <div onClick={blinkOutside} style={{ position: 'fixed', inset: 0, zIndex: 99999, background: 'rgba(15,23,42,0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <div role="dialog" aria-modal="true" aria-labelledby="oe-finish-title" style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 560, maxHeight: 'calc(100dvh - 40px)', overflowY: 'auto', boxShadow: '0 24px 60px rgba(15,23,42,0.24)', border: '1px solid #E4E7EC' }}>
+              <div style={{ padding: '14px 20px 4px', display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 999, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: '#FFF4EC', border: '1px solid #FFE0CC', color: '#FF641A' }}><CheckCircle size={17} /></span>
+                <h2 id="oe-finish-title" style={{ fontSize: 17, fontWeight: 700, color: '#101828', margin: 0, flex: 1 }}>{isSubmitting ? 'Finishing…' : `Finish ${finishNoun}?`}</h2>
+                <button type="button" onClick={() => setShowFinish(false)} disabled={isSubmitting} aria-label="Close" title="Close" style={{ ...toolIconBtn(false), opacity: isSubmitting ? 0.5 : 1 }}><X size={16} /></button>
+              </div>
+              <div style={{ padding: '4px 20px 0' }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: '#101828', wordBreak: 'break-word' }}>{exerciseName}</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#667085', marginTop: 4 }}>
+                  <span>{answeredCount} of {questions.length} questions answered</span><span>{pct}%</span>
+                </div>
+                <div style={{ marginTop: 4, height: 5, borderRadius: 999, background: '#F1F1F3', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${pct}%`, background: '#FF641A', transition: 'width .3s ease' }} />
+                </div>
+              </div>
+              {left.length > 0 ? (
+                <div style={{ padding: '14px 20px 0' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: '#B54708' }}><AlertTriangle size={14} /> Not answered ({left.length})</div>
+                  <div style={{ maxHeight: 240, overflowY: 'auto', marginTop: 4 }}>
+                    {left.map(({ q, i }) => (
+                      <div key={q._id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: '1px solid #F1F1F3' }}>
+                        <span title={q.title} style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: '#101828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Question {i + 1}{q.title ? ` · ${q.title}` : ''}</span>
+                        <button type="button" disabled={isSubmitting} onClick={() => { setCurrentIndex(i); setShowFinish(false); }}
+                          style={{ ...toolBtn, height: 30, padding: '0 10px', border: '1px solid #FFD2B8', color: '#C2410C' }}>Open <ChevronRight size={13} /></button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div style={{ margin: '14px 20px 0', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#157F3C' }}><CheckCircle size={15} /> Every question is answered.</div>
+              )}
+              {submitError && <div role="alert" style={{ margin: '12px 20px 0', padding: '9px 12px', borderRadius: 8, background: '#FEF3F2', border: '1px solid #FECDCA', fontSize: 12.5, color: '#B42318' }}>{submitError}</div>}
+              <div style={{ marginTop: 14, padding: '10px 16px 14px', borderTop: '1px solid #E4E7EC', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+                <span style={{ flex: 1, minWidth: 180, fontSize: 12, color: '#667085' }}>
+                  {answeredCount === 0 ? 'Answer at least one question to finish.' : 'You can’t change your answers after this.'}
+                </span>
+                <button type="button" onClick={() => handleSubmit()} disabled={isSubmitting || answeredCount === 0}
+                  style={{ ...toolBtn, height: 36, padding: '0 16px', borderRadius: 8, border: 'none', background: isSubmitting || answeredCount === 0 ? '#94A3B8' : '#FF641A', color: '#fff', fontWeight: 700, cursor: isSubmitting || answeredCount === 0 ? 'not-allowed' : 'pointer' }}>
+                  {isSubmitting && <Loader2 size={13} className="animate-spin" />}{isSubmitting ? 'Finishing…' : `Finish ${finishNoun}`}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── Exercise Info / Score Overview modals ── */}
       <ExerciseInfoModals

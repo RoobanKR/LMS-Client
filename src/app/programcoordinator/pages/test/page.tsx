@@ -892,7 +892,7 @@
                 >
                   Add Element
                 </button>
-                <button
+                <button data-modal-dismiss
                   onClick={() => setShowAddElement(false)}
                   className="flex-1 px-3 py-2 border border-gray-300 text-gray-700 rounded hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700 text-sm"
                 >

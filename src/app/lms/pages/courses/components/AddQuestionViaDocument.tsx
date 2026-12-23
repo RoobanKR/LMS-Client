@@ -31,6 +31,7 @@ import {
 import { bulkUploadApi } from "../../../../../apiServices/bulkUploadApi";
 import { extractDocumentText } from "@/app/lms/pages/courses/components/questionforms/docTextExtract";
 import { parseQuestionsTxt } from "@/app/lms/pages/courses/components/questionforms/parseQuestionsTxt";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 // ─── Design tokens (match ProblemSolving / MCQQuestionForm) ───────────────────
 const JKT: React.CSSProperties = {
@@ -110,6 +111,9 @@ interface Props {
   // stamped 'scratch-manual'). When set, it further caps the server-computed
   // overall capacity so a bulk upload can't blow past the Manual allocation.
   sliceRemaining?: number;
+  /** A file the trainer already picked (e.g. a JSON / CSV question file from
+   *  the MCQ "Import from document" link): opens with it chosen. */
+  initialFile?: File | null;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -484,12 +488,13 @@ const AddQuestionViaDocument: React.FC<Props> = ({
   onInserted,
   breadcrumbs = [],
   sliceRemaining,
+  initialFile = null,
 }) => {
   // ── State ──────────────────────────────────────────────────────────────────
   type Stage = "upload" | "preview" | "inserting" | "done";
   const [stage, setStage]             = useState<Stage>("upload");
   const [dragOver, setDragOver]       = useState(false);
-  const [file, setFile]               = useState<File | null>(null);
+  const [file, setFile]               = useState<File | null>(initialFile);
   const [parsing, setParsing]         = useState(false);
   const [parseError, setParseError]   = useState<string | null>(null);
   const [parseResult, setParseResult] = useState<ParseResult | null>(null);
@@ -1346,7 +1351,7 @@ const selectAllValid = () => {
           background: "rgba(26,26,46,0.45)",
           backdropFilter: "blur(4px)",
         }}
-        onClick={stage !== "inserting" ? onClose : undefined}
+        onClick={blinkOutside}
       />
 
       {/* Modal */}
@@ -1424,7 +1429,7 @@ const selectAllValid = () => {
             </div>
 
             {stage !== "inserting" && (
-              <button
+              <button data-modal-close
                 onClick={onClose}
                 style={{
                   background: "none",

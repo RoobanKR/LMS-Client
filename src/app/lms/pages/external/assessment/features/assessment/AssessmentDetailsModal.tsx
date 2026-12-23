@@ -31,6 +31,7 @@ import {
 import { D } from './wizard/ui';
 import type { ExternalAssessment, ExternalQuestion } from '@/app/lms/pages/external/assessment/api/externalAssessment';
 import { questionProgress } from './questions/quota';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ── Formatting ─────────────────────────────────────────────────────────────
 
@@ -258,7 +259,7 @@ export default function AssessmentDetailsModal({
         transition={{ duration: 0.15 }}
         className="fixed inset-0 z-[1000] flex items-center justify-center p-3 sm:p-4"
         style={{ background: 'rgba(30,41,59,0.55)', backdropFilter: 'blur(6px)' }}
-        onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+        onMouseDown={blinkOutside}
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.98, y: 8 }}
@@ -309,7 +310,7 @@ export default function AssessmentDetailsModal({
                 </span>
               </div>
             </div>
-            <button
+            <button data-modal-close
               type="button"
               onClick={onClose}
               aria-label="Close"
@@ -485,7 +486,7 @@ export default function AssessmentDetailsModal({
               {fmtDuration(a.durationMinutes)} · {p.total} question{p.total === 1 ? '' : 's'} · {p.marks.total} marks
             </span>
             <div className="ml-auto flex items-center gap-2">
-              <button
+              <button data-modal-dismiss
                 type="button"
                 onClick={onClose}
                 className="h-8 px-3.5 rounded-lg border text-[12.5px] font-semibold transition-colors hover:bg-white"

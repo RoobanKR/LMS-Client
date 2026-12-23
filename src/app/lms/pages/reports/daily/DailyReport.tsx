@@ -412,7 +412,7 @@ export default function DailyReport({ staff, backHref, backLabel = "Back to Repo
                       {f.items ? (
                         <>
                           <span className="font-semibold text-heading">{s.solved} {f.slots.solved}</span> of {f.slots.questions}
-                          {" "}({pctText(f.slots.solved, f.slots.questions)}) · {s.submitted} {f.slots.submitted}
+                          {" "}({pctText(f.slots.solved, f.slots.questions)}){s.submitted !== s.solved && ` · ${s.submitted} ${f.slots.submitted}`}
                         </>
                       ) : "—"}
                     </div>
@@ -570,9 +570,9 @@ export default function DailyReport({ staff, backHref, backLabel = "Back to Repo
             )}
             <p className="border-t border-hairline px-4 py-2.5 text-2xs leading-relaxed text-faint">
               {tab === "students"
-                ? "Completed = questions the student submitted (slide quiz: answered), up to now, out of the questions of the exercises and quizzes they attended — submitted at least one question in, Submit Exercise not needed (two exercises of 10 attended = 20); % = completed out of those. — = attended none. "
-                : "Submitted = questions the student answered; Solved = every test case passed (slide quiz: the latest answer is correct), up to now. "}
-              We Do / You Do exercises with a schedule fall on their start day; exercises without one, slide exercises and slide quizzes fall on the days students answered them.
+                ? "Completed = questions the student submitted (slide quiz: answered; slide exercise: run), up to now, out of the questions of the exercises and quizzes they attended — submitted at least one question in, Submit Exercise not needed (two exercises of 10 attended = 20); % = completed out of those. — = attended none. "
+                : "Submitted = questions the student answered; Solved = every test case passed (slide quiz: the latest answer is correct), up to now. A slide exercise question counts as both once the student has run it. "}
+              We Do / You Do exercises with a schedule fall on their start day; exercises without one, slide exercises and slide quizzes fall on the days students worked on them.
             </p>
           </Panel>
         </div>
@@ -658,7 +658,7 @@ function DoneCells({ t, label, strong }: { t: StudentTally; label: string; stron
   );
 }
 const BAR_PARTS = [
-  { key: "solved", label: "Solved / correct", swatch: "bg-success-500" },
+  { key: "solved", label: "Solved / correct / attended", swatch: "bg-success-500" },
   { key: "submitted", label: "Submitted, not solved", swatch: "bg-warn-500" },
   { key: "open", label: "Not done", swatch: "bg-ink-200" },
 ] as const;

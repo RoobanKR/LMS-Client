@@ -1,6 +1,7 @@
 "use client";
-import React from "react";
+import React, { useRef, useState } from "react";
 import { motion } from "framer-motion";
+import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { ChevronUp, ChevronDown, ChevronsUpDown, Star } from "lucide-react";
 import { StatusPill } from "../../../shared/ui";
 import type { FeedbackRow, SortDir, SortKey } from "./types";
@@ -27,23 +28,21 @@ interface FeedbackTableProps {
 
 // Per-column widths. `table-layout: fixed`, so these widths ARE the layout:
 // cells clip and ellipsize instead of stretching, which keeps every row exactly
-// one line tall and the table inside its container with no horizontal
-// scrollbar — the User Management / Client Management arrangement.
+// one line tall.
 //
 // The percentages sum to exactly 100. Batch drops out below `lg` (it is the
 // least load-bearing column and is "—" on most rows), the same way User
 // Management sheds its Phone column.
 const COL = {
-  form: "w-[22%] pl-4 sm:pl-5 pr-3 text-left",
-  course: "w-[16%] px-3 text-left",
-  trainer: "w-[12%] px-3 text-left",
+  form: "w-[19%] pl-4 sm:pl-5 pr-3 text-left",
+  course: "w-[14%] px-3 text-left",
+  trainer: "w-[11%] px-3 text-left",
   batch: "w-[9%] px-3 text-left hidden lg:table-cell",
-  start: "w-[8%] px-3 text-left whitespace-nowrap",
-  end: "w-[8%] px-3 text-left whitespace-nowrap",
-  status: "w-[8%] px-3 text-right whitespace-nowrap",
-  // Wide enough for the "Give feedback" button at its longest — under ~15%
-  // the button wraps and the row loses its 48px.
-  action: "w-[17%] pl-2 pr-4 sm:pr-5 text-right",
+  start: "w-[10%] px-3 text-left whitespace-nowrap",
+  end: "w-[10%] px-3 text-left whitespace-nowrap",
+  status: "w-[9%] px-3 text-right whitespace-nowrap",
+  // Wide enough for "Give feedback" / "Attempt again" with its attempt count.
+  action: "w-[18%] pl-2 pr-4 sm:pr-5 text-right",
 };
 
 const HEAD_CELL =
@@ -61,6 +60,65 @@ const fmtDate = (iso: string | undefined | null): string => {
     year: "numeric",
   });
 };
+
+// Start / End in the hover tooltip: the full date with its time.
+const fmtDateTime = (iso: string | undefined | null): string => {
+  if (!iso) return "—";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return String(iso);
+  return new Date(t).toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+};
+
+// A cell's text that ellipsizes in its fixed-width column, with the full
+// value in a hover tooltip (the sidebar's tooltip style). The tooltip opens
+// only when the text is actually cut off — a value shown whole needs none —
+// unless `always`, for a tooltip that says more than the cell (a date's time).
+function CellText({
+  children,
+  tip,
+  className,
+  always = false,
+}: {
+  children: React.ReactNode;
+  tip?: string;
+  className: string;
+  always?: boolean;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <TooltipPrimitive.Root
+      open={open}
+      onOpenChange={(next) => {
+        const el = ref.current;
+        setOpen(next && (always || (!!el && el.scrollWidth > el.clientWidth)));
+      }}
+    >
+      <TooltipPrimitive.Trigger asChild>
+        <span ref={ref} className={className}>
+          {children}
+        </span>
+      </TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Portal>
+        <TooltipPrimitive.Content
+          side="top"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-popover max-w-xs rounded-chip bg-ink-800 px-3 py-1.5 text-xs font-medium text-white shadow-md break-words select-none"
+        >
+          {tip ?? children}
+        </TooltipPrimitive.Content>
+      </TooltipPrimitive.Portal>
+    </TooltipPrimitive.Root>
+  );
+}
 
 function SortButton({
   label,
@@ -113,16 +171,21 @@ export function FeedbackTable({
   const COL_SPAN = 8;
 
   return (
+    // One provider for every cell's tooltip: after the first one opens,
+    // moving to the next cell shows its tooltip at once. Plain text has
+    // nothing to point at, so a tooltip closes the moment the pointer leaves
+    // its cell (disableHoverableContent).
+    <TooltipPrimitive.Provider delayDuration={200} skipDelayDuration={100} disableHoverableContent>
     <div
       // flex-1 min-h-0 absorbs the vertical space between the toolbar and the
       // pagination footer. overflow-y-auto (not hidden) because the page size
       // is a fixed 10: on a short viewport the last rows would otherwise be
       // dropped with no scrollbar and no other clue. The sticky header stays
-      // pinned inside the scroll container; overflow-x stays clipped because
-      // table-layout is fixed at 100% width.
-      className="flex-1 min-h-0 overflow-y-auto overflow-x-auto lg:overflow-x-hidden"
+      // pinned inside the scroll container. Below its min width the table
+      // scrolls sideways, so dates, status and the action are never cut off.
+      className="flex-1 min-h-0 overflow-auto"
     >
-      <table className="w-full min-w-[760px] lg:min-w-0 border-collapse" style={{ tableLayout: "fixed" }}>
+      <table className="w-full min-w-[1140px] border-collapse" style={{ tableLayout: "fixed" }}>
         <thead className="sticky top-0 z-sticky">
           <tr>
             <th className={`${HEAD_CELL} ${COL.form}`}>
@@ -203,29 +266,35 @@ export function FeedbackTable({
                     <Star size={14} className="text-brand flex-shrink-0" strokeWidth={2.2} />
                     {/* Long values ellipsize with the full value in the
                         tooltip, rather than stretching the row. */}
-                    <span className="truncate" title={r.title}>{r.title}</span>
+                    <CellText className="truncate">{r.title}</CellText>
                   </div>
                 </td>
                 <td className={`${COL.course} ${BODY_CELL}`}>
-                  <span className="text-base text-body truncate block" title={r.course}>{r.course}</span>
+                  <CellText className="text-base text-body truncate block">{r.course}</CellText>
                 </td>
                 <td className={`${COL.trainer} ${BODY_CELL}`}>
-                  <span className="text-base text-subtle truncate block" title={r.trainer}>{r.trainer}</span>
+                  <CellText className="text-base text-subtle truncate block">{r.trainer}</CellText>
                 </td>
                 <td className={`${COL.batch} ${BODY_CELL}`}>
-                  <span className="text-base text-subtle truncate block" title={r.batch}>{r.batch}</span>
+                  <CellText className="text-base text-subtle truncate block">{r.batch}</CellText>
                 </td>
                 <td className={`${COL.start} ${BODY_CELL}`}>
-                  <span className="text-base text-body tabular-nums truncate block">{fmtDate(r.startISO)}</span>
+                  <CellText always tip={fmtDateTime(r.startISO)} className="text-base text-body tabular-nums truncate block">
+                    {fmtDate(r.startISO)}
+                  </CellText>
                 </td>
                 <td className={`${COL.end} ${BODY_CELL}`}>
-                  <span className="text-base text-body tabular-nums truncate block">
+                  <CellText
+                    always
+                    tip={r.endISO ? fmtDateTime(r.endISO) : "No end date"}
+                    className="text-base text-body tabular-nums truncate block"
+                  >
                     {r.endISO ? fmtDate(r.endISO) : "Open-ended"}
-                  </span>
+                  </CellText>
                 </td>
                 <td className={`${COL.status} ${BODY_CELL}`}>
                   <StatusPill tone={r.active ? "success" : "neutral"} dot className="max-w-full">
-                    <span className="truncate">{r.active ? "Open" : "Closed"}</span>
+                    <CellText className="truncate">{r.active ? "Open" : "Closed"}</CellText>
                   </StatusPill>
                 </td>
                 <td className={`${COL.action} ${BODY_CELL}`}>
@@ -237,6 +306,7 @@ export function FeedbackTable({
         </tbody>
       </table>
     </div>
+    </TooltipPrimitive.Provider>
   );
 }
 

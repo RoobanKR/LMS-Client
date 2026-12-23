@@ -40,6 +40,7 @@ import { functionRunPlan, runFunctionPlan } from '@/lib/functionRun';
 import { firstSampleInput } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/sampleInput';
 import { API_ORIGIN } from '@/lib/apiBase'
 import { uploadRecordingToVps } from '@/lib/uploadRecording'
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 // Piston API configuration
 const PISTON_API_URL = process.env.NEXT_PUBLIC_PISTON_URL || "https://emkc.org/api/v2/piston/execute"
@@ -716,7 +717,7 @@ const InteractiveTerminal = ({
                     >
                         <Maximize2 className="w-3.5 h-3.5" />
                     </button>
-                    <button
+                    <button data-modal-close
                         onClick={onClose}
                         className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${theme === 'dark' ? 'text-slate-500 hover:text-red-400 hover:bg-slate-800' : 'text-gray-500 hover:text-red-600 hover:bg-gray-200'}`}
                         title="Close"
@@ -1205,7 +1206,7 @@ export default function CodeEditor({
         return (
             <div
                 className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm"
-                onClick={onClose}
+                onClick={blinkOutside}
             >
                 <div
                     className={`relative flex flex-col rounded-xl shadow-2xl border overflow-hidden ${theme === 'dark' ? 'bg-gray-900 border-gray-700' : 'bg-white border-gray-200'}`}
@@ -1228,7 +1229,7 @@ export default function CodeEditor({
                                 <Maximize2 className="w-3 h-3" />
                                 Full
                             </button>
-                            <button
+                            <button data-modal-close
                                 onClick={onClose}
                                 className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${theme === 'dark' ? 'hover:bg-red-900/50 text-gray-400 hover:text-red-400' : 'hover:bg-red-100 text-gray-500 hover:text-red-600'}`}
                             >
@@ -5023,14 +5024,14 @@ export default function CodeEditor({
             {false && showDetailsModal && exercise && (
                 <div
                     style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-                    onClick={e => { if (e.target === e.currentTarget) setShowDetailsModal(false); }}>
+                    onClick={blinkOutside}>
                     <div style={{ background: '#fff', borderRadius: 14, boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxHeight: '80vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1.5px solid #e4e4ed', fontFamily: FONT }}>
                         <div style={{ padding: '13px 16px', borderBottom: '1.5px solid #e4e4ed', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f7f7fb', flexShrink: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                                 <FileText size={14} style={{ color: '#3a3a52' }} />
                                 <span style={{ fontFamily: FONT, fontSize: 13, fontWeight: 700, color: '#1a1a2e' }}>Exercise Details</span>
                             </div>
-                            <button type="button" onClick={() => setShowDetailsModal(false)}
+                            <button data-modal-close type="button" onClick={() => setShowDetailsModal(false)}
                                 style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#9a9ab0', display: 'flex', padding: 4, borderRadius: 6 }}>
                                 <X size={15} />
                             </button>
@@ -5107,7 +5108,7 @@ export default function CodeEditor({
                             )}
                         </div>
                         <div style={{ padding: '10px 16px', borderTop: '1.5px solid #e4e4ed', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                            <button type="button" onClick={() => setShowDetailsModal(false)}
+                            <button data-modal-dismiss type="button" onClick={() => setShowDetailsModal(false)}
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 10, fontFamily: FONT, fontSize: 12, fontWeight: 600, border: '1.5px solid #e4e4ed', background: '#f7f7fb', color: '#3a3a52', cursor: 'pointer' }}>
                                 Close
                             </button>
@@ -5132,14 +5133,14 @@ export default function CodeEditor({
                 return (
                     <div
                         style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-                        onClick={e => { if (e.target === e.currentTarget) setShowOverviewModal(false); }}>
+                        onClick={blinkOutside}>
                         <div style={{ background: '#fff', borderRadius: 14, boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxHeight: '86vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1.5px solid #e4e4ed', fontFamily: FONT }}>
                             <div style={{ padding: '13px 16px', borderBottom: '1.5px solid #e4e4ed', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#FFF7ED', flexShrink: 0 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                                     <BarChart3 size={14} style={{ color: '#F97316' }} />
                                     <span style={{ fontFamily: FONT, fontSize: 13, fontWeight: 700, color: '#1a1a2e' }}>Question and Marks details</span>
                                 </div>
-                                <button type="button" onClick={() => setShowOverviewModal(false)}
+                                <button data-modal-close type="button" onClick={() => setShowOverviewModal(false)}
                                     style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#9a9ab0', display: 'flex', padding: 4, borderRadius: 6 }}>
                                     <X size={15} />
                                 </button>
@@ -5235,7 +5236,7 @@ export default function CodeEditor({
                                 )}
                             </div>
                             <div style={{ padding: '10px 16px', borderTop: '1.5px solid #e4e4ed', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                                <button type="button" onClick={() => setShowOverviewModal(false)}
+                                <button data-modal-dismiss type="button" onClick={() => setShowOverviewModal(false)}
                                     style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 10, fontFamily: FONT, fontSize: 12, fontWeight: 600, border: '1.5px solid #e4e4ed', background: '#f7f7fb', color: '#3a3a52', cursor: 'pointer' }}>
                                     Close
                                 </button>

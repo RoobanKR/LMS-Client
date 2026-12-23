@@ -564,7 +564,7 @@ const AutoCalendarSetup: React.FC<AutoCalendarSetupProps> = ({ course, onBack, o
             >
               Modify Settings
             </button>
-            <button
+            <button data-modal-dismiss
               onClick={onClose}
               className="flex-1 sm:flex-initial px-4 sm:px-6 py-3 border border-gray-300 text-gray-700 rounded-md hover:bg-gray-50 transition-colors"
             >

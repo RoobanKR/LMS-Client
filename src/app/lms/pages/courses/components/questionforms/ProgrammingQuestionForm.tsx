@@ -80,6 +80,7 @@ import {
   buildFunctionRunSource, buildFullProgramRunSource,
 } from './programming/utils/pistonHelpers';
 import { QuestionApprovalBanner, RequestApproveButton, deriveApprovalContext } from "@/app/lms/pages/courses/components/questionforms/QuestionApprovalBanner";
+import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
 /** The test's languages for this form: the exercise's own (programmingSettings,
  *  or exerciseInformation for tests saved by the You Do assessment form, where
@@ -3064,7 +3065,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
           <QuestionFormBreadcrumb variant="bar" onNavigate={handleCloseRequest}
             hierarchyData={hierarchyData} tabType={tabType} subcategory={subcategory} subcategoryLabel={subcategoryLabel}
             exerciseName={exerciseName} actionLabel={actionLabel} questionLabel={questionLabel} />
-          <button type="button" onClick={handleCloseRequest} className={authorStyles.closeBtn}
+          <button type="button" data-modal-close="own" onClick={handleCloseRequest} className={authorStyles.closeBtn}
             aria-label="Close question editor" title="Close">
             <X size={20} />
           </button>
@@ -4263,7 +4264,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
           {showDetailsModal && (
             <div
               style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-              onClick={e => { if (e.target === e.currentTarget) setShowDetailsModal(false); }}>
+              onClick={blinkOutside}>
               <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: '80dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
                 {/* Header */}
@@ -4272,7 +4273,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                     <FileText size={14} style={{ color: 'var(--lms-text-sec)' }} />
                     <span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: 'var(--lms-text-main)' }}>Exercise Details</span>
                   </div>
-                  <button type="button" onClick={() => setShowDetailsModal(false)}
+                  <button data-modal-close type="button" onClick={() => setShowDetailsModal(false)}
                     style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}>
                     <X size={15} />
                   </button>
@@ -4324,7 +4325,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
 
                 {/* Footer */}
                 <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                  <button type="button" onClick={() => setShowDetailsModal(false)}
+                  <button data-modal-dismiss type="button" onClick={() => setShowDetailsModal(false)}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 'var(--lms-radius-md)', fontFamily: 'var(--lms-font)', fontSize: 12, fontWeight: 600, border: '1.5px solid var(--lms-border)', background: 'var(--lms-bg-surface)', color: 'var(--lms-text-sec)', cursor: 'pointer' }}>
                     Close
                   </button>
@@ -4342,7 +4343,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
             return (
               <div
                 style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-                onClick={e => { if (e.target === e.currentTarget) setShowOverviewModal(false); }}>
+                onClick={blinkOutside}>
                 <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 400, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
                   {/* Header */}
@@ -4351,7 +4352,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                       <BarChart3 size={14} style={{ color: 'var(--lms-info)' }} />
                       <span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: 'var(--lms-text-main)' }}>Exercise Overview</span>
                     </div>
-                    <button type="button" onClick={() => setShowOverviewModal(false)}
+                    <button data-modal-close type="button" onClick={() => setShowOverviewModal(false)}
                       style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}>
                       <X size={15} />
                     </button>
@@ -4554,7 +4555,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
 
                   {/* Footer */}
                   <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                    <button type="button" onClick={() => setShowOverviewModal(false)}
+                    <button data-modal-dismiss type="button" onClick={() => setShowOverviewModal(false)}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 'var(--lms-radius-md)', fontFamily: 'var(--lms-font)', fontSize: 12, fontWeight: 600, border: '1.5px solid var(--lms-border)', background: 'var(--lms-bg-surface)', color: 'var(--lms-text-sec)', cursor: 'pointer' }}>
                       Close
                     </button>
@@ -4567,14 +4568,14 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
           {/* ── Section Details Modal ── */}
           {showSectionModal && sectionData && (
             <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,15,30,0.45)', backdropFilter: 'blur(2px)' }}
-              onClick={e => { if (e.target === e.currentTarget) setShowSectionModal(false); }}>
+              onClick={blinkOutside}>
               <div style={{ background: 'var(--lms-bg-white)', borderRadius: 'var(--lms-radius-lg)', boxShadow: '0 20px 56px rgba(0,0,0,0.20)', width: 420, maxWidth: 'calc(100vw - 32px)', maxHeight: '86dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div style={{ padding: '13px 16px', borderBottom: '1.5px solid var(--lms-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--lms-violet-bg)', flexShrink: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                     <Layers size={14} style={{ color: 'var(--lms-violet)' }} />
                     <span style={{ fontFamily: 'var(--lms-font)', fontSize: 13, fontWeight: 700, color: 'var(--lms-text-main)' }}>Section Details</span>
                   </div>
-                  <button type="button" onClick={() => setShowSectionModal(false)}
+                  <button data-modal-close type="button" onClick={() => setShowSectionModal(false)}
                     style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lms-text-muted)', display: 'flex', padding: 4, borderRadius: 6 }}>
                     <X size={15} />
                   </button>
@@ -4654,7 +4655,7 @@ const executeSave = async (localId: string, payload: any, isSaveAndNext: boolean
                   )}
                 </div>
                 <div style={{ padding: '10px 16px', borderTop: '1.5px solid var(--lms-border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-                  <button type="button" onClick={() => setShowSectionModal(false)}
+                  <button data-modal-dismiss type="button" onClick={() => setShowSectionModal(false)}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 'var(--lms-radius-md)', fontFamily: 'var(--lms-font)', fontSize: 12, fontWeight: 600, border: '1.5px solid var(--lms-border)', background: 'var(--lms-bg-surface)', color: 'var(--lms-text-sec)', cursor: 'pointer' }}>
                     Close
                   </button>

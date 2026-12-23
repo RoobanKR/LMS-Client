@@ -26,6 +26,8 @@ import MultiFileCodeEditor from "../components/multi-file-code-editor"
 import ZipViewer from "../components/zipViewer"
 import ImageViewer from "../components/ImageViewer"
 import WordViewer from "../components/word-viewer"
+import { strictOn } from "../components/strictMode"
+import { whiteboardOn } from "../components/whiteboard/Whiteboard"
 import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
 import ModuleAssessmentsStudent, { readAssessmentReturn } from "../components/ModuleAssessmentsStudent"
@@ -33,6 +35,7 @@ import { rememberStudentView, studentViewOf } from "../components/lib/studentVie
 import { useAssessmentGroups, useServerClockOffset, withAssessmentModuleGroups, isAssessmentModule, assessmentModuleKey } from "@/apiServices/moduleAssessments"
 import { useTheme as useNextTheme } from "next-themes"
 import DBQueryEditor from "@/app/lms/pages/courses/coursesdetailedview/components/db-queryEditor"
+import OneSystemGuard from "../components/OneSystemGuard"
 import { toast, ToastContainer } from 'react-toastify'
 import { toast as hotToast } from 'react-hot-toast'
 import 'react-toastify/dist/ReactToastify.css'
@@ -504,7 +507,7 @@ useEffect(() => {
   // there; off unless turned on).
   const slideToolsFor = (type: "ppt" | "pdf" | "video" | "word") => {
     const cfg = courseData?.resourcesType?.iDo?.[type] as { mcq?: boolean; exercise?: boolean } | undefined;
-    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true };
+    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true, strictMode: strictOn(courseData?.resourcesType, type) };
   };
 
   // The open file's Download button (inside every viewer): only when its Allow
@@ -3242,6 +3245,15 @@ const getExercisesForActivity = (): any[] => {
                         if (exs.length > 0 && selectedExercise) {
                           return ReactDOM.createPortal(
                             <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: '#fff', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                              {/* One system per test: on a second system the student is
+                                  logged in on, a blocked screen opens instead of the test. */}
+                              <OneSystemGuard
+                                key={String(selectedExercise?._id || '')}
+                                exerciseId={selectedExercise?._id}
+                                enabled={selectedMethod !== 'i-do'}
+                                context={{ courseId: String(courseId || ''), category: selectedMethod === 'you-do' ? 'You_Do' : 'We_Do', subcategory: selectedActivity || '' }}
+                                onBack={() => { setSelectedExercise(null); refreshCourseData() }}
+                              >
                               {selectedExercise?.programmingSettings?.selectedModule === 'Core Programming' && (
                                 (selectedExercise?.questionConfiguration?.programmingQuestionConfiguration?.compilerFileMode === 'multiple')
                                   ? <MultiFileCodeEditor exercise={selectedExercise} theme={resolvedTheme as "light" | "dark"} courseId={courseId} nodeId={selectedItem?.id || ""} nodeName={selectedItem?.title || ""} nodeType={selectedItem?.type || ""} subcategory={selectedActivity} category={selectedMethod === 'i-do' ? "I_Do" : selectedMethod === 'we-do' ? "We_Do" : "You_Do"} onBack={() => { setSelectedExercise(null); refreshCourseData() }} onCloseExercise={() => { setSelectedExercise(null); refreshCourseData() }} courseName={courseData?.courseName || ''} hierarchy={currentHierarchy} onNavigateToBreadcrumb={(level) => { setSelectedExercise(null); refreshCourseData(); if (level === 'course') { setSelectedItem(null); setSelectedMethod(''); setSelectedActivity(''); } else if (level === 'hierarchy') { setSelectedMethod(''); setSelectedActivity(''); } }} />
@@ -3250,6 +3262,7 @@ const getExercisesForActivity = (): any[] => {
                               {selectedExercise?.programmingSettings?.selectedModule === 'Database' && (
                                 <DBQueryEditor exercise={selectedExercise} theme={resolvedTheme as "light" | "dark"} courseId={courseId} nodeId={selectedItem?.id || ""} nodeName={selectedItem?.title || ""} nodeType={selectedItem?.type || ""} subcategory={selectedActivity} category={selectedMethod === 'i-do' ? "I_Do" : selectedMethod === 'we-do' ? "We_Do" : "You_Do"} onBack={() => { setSelectedExercise(null); refreshCourseData() }} onCloseExercise={() => { setSelectedExercise(null); refreshCourseData() }} />
                               )}
+                              </OneSystemGuard>
                             </div>,
                             document.body
                           )
@@ -3628,6 +3641,7 @@ const getExercisesForActivity = (): any[] => {
             showNotesPanel={showNotesPanel}
             {...viewerFeaturesFor("ppt")}
             {...slideToolsFor("ppt")}
+            whiteboard={whiteboardOn(courseData?.resourcesType, "ppt")}
             viewerMode={(courseData?.resourcesType?.iDo?.ppt as { viewer?: PptViewerMode } | undefined)?.viewer}
             hierarchy={viewerTrail("PPT")}
             currentItemTitle={selectedItem?.title}
@@ -3660,6 +3674,7 @@ const getExercisesForActivity = (): any[] => {
             courseId={courseId}
             {...viewerFeaturesFor("pdf")}
             {...slideToolsFor("pdf")}
+            whiteboard={whiteboardOn(courseData?.resourcesType, "pdf")}
             hierarchy={viewerTrail("PDF")}
             currentItemTitle={selectedItem?.title}
             onNotesClick={() => setShowNotesPanel(true)}

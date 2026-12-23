@@ -201,7 +201,7 @@ export const RunTestCasesModal: React.FC<{
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', borderBottom: '1px solid #E2E8F0' }}>
           <div style={{ fontWeight: 700, fontSize: 15, color: '#0F172A' }}>Run Test Cases — Results</div>
-          <button className="lms-cancel-btn" onClick={onClose}>Close</button>
+          <button data-modal-dismiss className="lms-cancel-btn" onClick={onClose}>Close</button>
         </div>
         <div style={{ padding: '14px 18px', overflowY: 'auto', flex: 1 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -327,7 +327,7 @@ export const RunTestCasesModal: React.FC<{
           })}
         </div>
         <div style={{ padding: '10px 18px', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <button className="lms-cancel-btn" onClick={onClose}>Close</button>
+          <button data-modal-dismiss className="lms-cancel-btn" onClick={onClose}>Close</button>
           <button className="lms-btn lms-btn-orange" onClick={() => { setResults([]); run(); }} disabled={running}>
             {running ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Run Again
           </button>

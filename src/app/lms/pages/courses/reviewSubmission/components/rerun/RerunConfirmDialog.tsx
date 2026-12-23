@@ -9,6 +9,7 @@
 
 import React from 'react';
 import { Zap, AlertTriangle } from 'lucide-react';
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 export interface RerunConfirmDialogProps {
   open: boolean;
@@ -26,7 +27,7 @@ export function RerunConfirmDialog({ open, studentName, onYes, onNo }: RerunConf
       role="dialog"
       aria-modal="true"
       aria-labelledby="rerun-confirm-title"
-      onClick={onNo}
+      onClick={blinkOutside}
       style={{
         position: 'fixed', inset: 0, zIndex: 9999,
         display: 'flex', alignItems: 'center', justifyContent: 'center',

@@ -729,7 +729,7 @@ export default function PedagogyManagementComponent() {
                 size="sm"
                 footer={
                     <>
-                        <Button
+                        <Button data-modal-dismiss
                             type="button"
                             variant="outline"
                             onClick={() => setShowElementForm(false)}

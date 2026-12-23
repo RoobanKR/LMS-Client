@@ -91,6 +91,14 @@ export type AttendanceSummary = {
   totalRecords: number;
 };
 
+/** Which modules the Program Calendar teaches on each day, per batch (its
+ *  actual calendar: holidays and cancelled days carry none). `modules` is in
+ *  teaching order; batchId "" is the common calendar (a student in no batch). */
+export type ModuleSchedule = {
+  modules: string[];
+  batches: { batchId: string; days: Record<string, string[]> }[];
+};
+
 export const attendanceApi = {
   /** Fetch attendance for a course between two dates (inclusive), optionally
    *  scoped to one batch. */
@@ -165,6 +173,17 @@ export const attendanceApi = {
     if (batchId) params.batchId = batchId;
     const { data } = await apiClient.get(`/attendance/window/${courseId}`, { params });
     return (data?.data as { exists: boolean; startDate?: string; endDate?: string | null }) || { exists: false };
+  },
+
+  /** The Program Calendar's module per day, for the attendance workbook's
+   *  Module Wise sheet. `batchIds` narrows to those batches (every batch of
+   *  the course when empty). */
+  async moduleSchedule(courseId: string, batchIds: string[] = []): Promise<ModuleSchedule> {
+    const params: Record<string, string> = {};
+    if (batchIds.length) params.batchIds = batchIds.join(",");
+    const { data } = await apiClient.get(`/attendance/module-schedule/${courseId}`, { params });
+    const d = data?.data as Partial<ModuleSchedule> | undefined;
+    return { modules: d?.modules || [], batches: d?.batches || [] };
   },
 
   /** The Attendance Management listing in one request: every course the

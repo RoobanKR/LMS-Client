@@ -1496,7 +1496,7 @@ function calculateDuration(startDate: string, endDate: string): string {
                   <UserPlus className="h-3.5 w-3.5" />
                   New User
                 </Button>
-                <button
+                <button data-modal-close="own"
                   type="button"
                   onClick={requestCloseAddModal}
                   title="Close"
@@ -1863,7 +1863,7 @@ function calculateDuration(startDate: string, endDate: string): string {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
-            <Button
+            <Button data-modal-dismiss
               variant="outline"
               onClick={() => setShowBulkRemoveConfirm(false)}
               disabled={removeParticipantsMutation.isPending}
@@ -2169,7 +2169,7 @@ function calculateDuration(startDate: string, endDate: string): string {
 
     <DialogFooter className="pt-4 border-t">
       <div className="flex gap-2 w-full">
-        <Button
+        <Button data-modal-dismiss
           variant="outline"
           onClick={handleCloseSettingsModal}
           disabled={updateEnrollmentMutation.isPending}

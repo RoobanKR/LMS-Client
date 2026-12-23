@@ -5,8 +5,9 @@
 // sits beside a caption panel explaining each colored bar; below is the
 // Consolidated Report sheet — per-parameter grade counts + percentage
 // (Excel: =(((C3*5)+(D3*4)+(E3*3)+(F3*2)+(G3*1))/(responses*5))*100).
-// The Master Data and Feedback sheets are shown on the Report Analysis page;
-// the Excel/PDF exports still include all three sheets.
+// The Master Data and Feedback sheets are shown on the Report Analysis page.
+// Print / Export opens the preview (PDF View / Excel View) of the Overall
+// report or of one report, and downloads from there.
 'use client';
 
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
@@ -21,9 +22,6 @@ import {
   ArrowLeft,
   AlertCircle,
   FileSpreadsheet,
-  Download,
-  FileText,
-  Loader2,
   Printer,
   ChevronDown,
 } from 'lucide-react';
@@ -41,12 +39,11 @@ import { useGetFeedbackById } from '../../hooks/useFeedback';
 import { useReportFilters, ReportFilterBar } from '../ReportFilters';
 import { getUserRole } from '../../../coursestructurecomponents/types/util';
 import { buildWorkbook, Workbook } from '../workbookShared';
-// The report body and its Excel / PDF exporters live in their own module so
-// the L&D console's Report tab produces the same report (a route file may
-// only export the page).
-import { exportReportExcel, exportReportPdf, GeneratedReportBody } from '../feedbackReportShared';
-// Print / Preview — the shared column-picker + letterhead print modal. The
-// Excel / PDF downloads above are untouched; this only replaces "print".
+// The report body lives in its own module so the L&D console's Report tab
+// shows the same report (a route file may only export the page).
+import { GeneratedReportBody } from '../feedbackReportShared';
+// Print / Export — the shared preview: columns, letterhead, PDF View, Excel
+// View, and the PDF / Excel downloads.
 import FeedbackPrintPreview, { type FeedbackPrintSpec } from '../FeedbackPrintPreview';
 import { FORM_SHEETS, buildFormSheetSpec, type FormSheetKind } from '../feedbackPrintSheets';
 import { filtersLine } from '../../feedbackComponts/feedbackListModel';
@@ -101,34 +98,10 @@ function GenerateReportContent() {
     [activeFeedback, batchNameByStudent]
   );
 
-  const [exportOpen, setExportOpen] = useState(false);
-  const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
-
-  const runExport = async (kind: 'excel' | 'pdf') => {
-    if (!activeFeedback || !wb) return;
-    setExportOpen(false);
-    setExporting(kind);
-    try {
-      if (kind === 'excel') {
-        await exportReportExcel(activeFeedback, wb, audience.length, notSubmitted);
-      } else {
-        await exportReportPdf(activeFeedback, wb, audience.length, notSubmitted);
-      }
-    } finally {
-      setExporting(null);
-    }
-  };
-
-  // Print / Preview — the sheet is built once per click and kept in state.
+  // Print / Export — the sheet is built once per click and kept in state.
   const [printMenuOpen, setPrintMenuOpen] = useState(false);
   const [printSpec, setPrintSpec] = useState<FeedbackPrintSpec | null>(null);
 
-  const trainerLabel =
-    rf.trainerSel === 'all'
-      ? rf.trainerOptions.length > 1
-        ? `All trainers (${rf.trainerOptions.length})`
-        : activeFeedback?.trainerName || 'All trainers'
-      : rf.trainerOptions.find((o) => o.feedbackId === rf.trainerSel)?.trainerName || 'Trainer';
   const filtersText = filtersLine(
     [
       rf.isDegree && rf.secSel !== 'all' ? `Section ${rf.secSel}` : '',
@@ -145,8 +118,10 @@ function GenerateReportContent() {
         wb,
         audience,
         notSubmitted,
+        courseName: rf.courseName,
+        feedbackName: rf.feedbackName,
         batchLabel: rf.batchSel,
-        trainerLabel,
+        trainerLabel: rf.trainerNames,
         filtersText,
       })
     );
@@ -233,7 +208,7 @@ function GenerateReportContent() {
               <>
                 Combined report —{' '}
                 <span className="text-gray-700 dark:text-gray-300 font-medium">
-                  {trainerOptions.length} trainers
+                  {trainerOptions.length} forms
                 </span>
               </>
             ) : (
@@ -274,11 +249,13 @@ function GenerateReportContent() {
             <button
               onClick={() => setPrintMenuOpen((v) => !v)}
               disabled={!wb || !activeFeedback}
-              title="Pick a sheet, choose its columns, preview and print"
-              className="inline-flex items-center gap-1.5 h-8 px-3.5 text-[12px] font-semibold border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+              title="Pick a report to preview, print or download"
+              aria-haspopup="menu"
+              aria-expanded={printMenuOpen}
+              className="inline-flex items-center gap-1.5 h-8 px-3.5 text-[12px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors disabled:opacity-50"
             >
               <Printer className="h-3.5 w-3.5" />
-              Print / Preview
+              Print / Export
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
             {printMenuOpen && (
@@ -295,41 +272,6 @@ function GenerateReportContent() {
                       <span className="text-[10.5px] text-gray-500 dark:text-gray-400">{sheet.hint}</span>
                     </button>
                   ))}
-                </div>
-              </>
-            )}
-          </div>
-          <div className="relative">
-            <button
-              onClick={() => setExportOpen((v) => !v)}
-              disabled={!wb || exporting !== null}
-              className="inline-flex items-center gap-1.5 h-8 px-3.5 text-[12px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-md transition-colors disabled:opacity-50"
-            >
-              {exporting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              {exporting ? 'Exporting…' : 'Export'}
-            </button>
-            {exportOpen && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setExportOpen(false)} />
-                <div className="absolute right-0 top-full mt-1 z-50 w-44 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg py-1">
-                  <button
-                    onClick={() => runExport('excel')}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-[12px] text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-                    Excel (.xlsx)
-                  </button>
-                  <button
-                    onClick={() => runExport('pdf')}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-[12px] text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"
-                  >
-                    <FileText className="h-3.5 w-3.5 text-red-600" />
-                    PDF
-                  </button>
                 </div>
               </>
             )}
@@ -369,8 +311,7 @@ function GenerateReportContent() {
         )}
       </div>
 
-      {/* Print / Preview — Print only; the Export menu keeps the Excel / PDF downloads. */}
-      <FeedbackPrintPreview spec={printSpec} onClose={() => setPrintSpec(null)} showExport={false} />
+      <FeedbackPrintPreview spec={printSpec} onClose={() => setPrintSpec(null)} showExport />
     </motion.div>
   );
 

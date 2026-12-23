@@ -48,6 +48,7 @@ import {
     toRowVM,
     toClientRowVM,
 } from './mappingPresentation'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink'
 
 // Stage 1 of Course Setup: the clients whose services have been mapped. Each row
 // is one mapping, and its Manage Course action drills into that mapping's
@@ -1146,7 +1147,7 @@ export default function MappingList({
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.14 }}
                         className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 backdrop-blur-[2px] p-4"
-                        onClick={(e) => { if (e.target === e.currentTarget) closePicker() }}
+                        onClick={blinkOutside}
                     >
                         <motion.div
                             initial={{ opacity: 0, scale: 0.97, y: 12 }}
@@ -1164,7 +1165,7 @@ export default function MappingList({
                                         Each selected client renders on its own page (client name · service · service model · year · courses).
                                     </p>
                                 </div>
-                                <button
+                                <button data-modal-close
                                     type="button"
                                     onClick={closePicker}
                                     disabled={pickerBusy}
@@ -1240,7 +1241,7 @@ export default function MappingList({
                             </ul>
 
                             <footer className="flex items-center justify-end gap-2 border-t border-hairline px-5 py-3">
-                                <button
+                                <button data-modal-dismiss
                                     type="button"
                                     onClick={closePicker}
                                     disabled={pickerBusy}

@@ -4,6 +4,7 @@ import React, { useState, useRef } from 'react';
 import { X, Loader, CloudUpload, AlertCircle } from 'lucide-react';
 import { getToken } from '@/lib/session';
 import { API_ORIGIN } from '@/lib/apiBase'
+import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
 
 // ─── IMAGE UPLOAD MODAL — extracted
 
@@ -65,12 +66,12 @@ export const ProgImageUploadModal: React.FC<{
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
       style={{ background: 'rgba(26,26,46,0.45)' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      onClick={blinkOutside}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4 overflow-hidden"
         style={{ border: '1px solid var(--lms-border)' }}>
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-sm font-bold" style={{ color: 'var(--lms-text-main)', fontFamily: 'var(--lms-font)' }}>Insert Image</span>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
+          <button data-modal-close type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="h-4 w-4" style={{ color: 'var(--lms-text-muted)' }} />
           </button>
         </div>

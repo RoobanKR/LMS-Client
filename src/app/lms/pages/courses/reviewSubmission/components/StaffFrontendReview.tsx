@@ -1414,7 +1414,7 @@ useEffect(() => {
             {/* Modal Header */}
             <div className="flex items-center justify-between px-4 py-2 border-b border-gray-200 dark:border-gray-700">
               <h2 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-white">Student Submission - Full View</h2>
-              <button
+              <button data-modal-close
                 onClick={() => setIsModalOpen(false)}
                 className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
               >

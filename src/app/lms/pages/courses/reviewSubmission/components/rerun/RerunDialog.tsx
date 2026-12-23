@@ -28,6 +28,9 @@ export interface RerunDialogProps {
   // Optional: constrain the rerun to a single student.
   singleUserId?: string;
   singleUserName?: string;
+  // Optional: constrain the rerun to these students (the Live Dashboard's
+  // checkbox selection). Ignored when singleUserId is given.
+  userIds?: string[];
   onCompleted?: () => void;
 }
 
@@ -35,8 +38,13 @@ export function RerunDialog(props: RerunDialogProps) {
   const {
     open, onClose,
     courseId, exerciseId, category, subcategory, nodeId, nodeType,
-    singleUserId, singleUserName, onCompleted,
+    singleUserId, singleUserName, userIds, onCompleted,
   } = props;
+  // The students this rerun is limited to — null = every student.
+  const onlyIds = useMemo(
+    () => (singleUserId ? [String(singleUserId)] : userIds?.length ? userIds.map(String) : null),
+    [singleUserId, userIds],
+  );
 
   const [mode, setMode] = useState<Mode>('idle');
   const [ctx, setCtx] = useState<RerunContext | null>(null);
@@ -78,11 +86,12 @@ export function RerunDialog(props: RerunDialogProps) {
     // Defensive: guard against a malformed server response where `submissions`
     // is missing or not an array — .filter would blow up otherwise.
     const list = Array.isArray(ctx.submissions) ? ctx.submissions : [];
+    const only = onlyIds ? new Set(onlyIds) : null;
     return list.filter(s =>
       qSet.has(String(s.questionId)) &&
-      (singleUserId ? String(s.userId) === String(singleUserId) : true)
+      (only ? only.has(String(s.userId)) : true)
     );
-  }, [ctx, questionsToRun, singleUserId]);
+  }, [ctx, questionsToRun, onlyIds]);
 
   const evaluationMethod = ctx?.evaluationMethod?.method ?? null;
 
@@ -97,7 +106,7 @@ export function RerunDialog(props: RerunDialogProps) {
       const batch = await runRerunBatch({
         context: ctx,
         questionIds: questionsToRun.map(q => String(q._id)),
-        userIds: singleUserId ? [singleUserId] : undefined,
+        userIds: onlyIds ?? undefined,
         onProgress: p => setProgress({ ...p }),
         signal: abortRef.current.signal,
       });
@@ -114,8 +123,9 @@ export function RerunDialog(props: RerunDialogProps) {
         courseId, exerciseId, category, subcategory, nodeId, nodeType,
         updates: batch.updates,
         // Only clear flags when rerunning "recently edited" for ALL students —
-        // a single-student rerun doesn't fully sync the question.
-        clearFlagsForQuestionIds: (!singleUserId && choice === 'recentlyEdited')
+        // a single-student (or selected-students) rerun doesn't fully sync
+        // the question.
+        clearFlagsForQuestionIds: (!onlyIds && choice === 'recentlyEdited')
           ? recentlyEditedQuestions.map(q => String(q._id))
           : undefined,
       };
@@ -171,12 +181,12 @@ export function RerunDialog(props: RerunDialogProps) {
             <div>
               <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A' }}>Rerun scoring</div>
               <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                {singleUserName ? `For ${singleUserName}` : 'For all students in this exercise'}
+                {singleUserName ? `For ${singleUserName}` : onlyIds ? `For ${onlyIds.length} selected student${onlyIds.length === 1 ? '' : 's'}` : 'For all students in this exercise'}
               </div>
             </div>
           </div>
           {mode !== 'running' && mode !== 'submitting' && (
-            <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+            <button data-modal-close onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
               <X size={18} />
             </button>
           )}
@@ -209,7 +219,7 @@ export function RerunDialog(props: RerunDialogProps) {
                       <div style={{ flex: 1 }}>
                         <div style={{ fontSize: 13, fontWeight: 600, color: '#0F172A' }}>Rerun all questions</div>
                         <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                          {allEligibleQuestions.length} question{allEligibleQuestions.length === 1 ? '' : 's'} × {singleUserId ? '1 student' : `${new Set((Array.isArray(ctx.submissions) ? ctx.submissions : []).map(s => s.userId)).size} students`}
+                          {allEligibleQuestions.length} question{allEligibleQuestions.length === 1 ? '' : 's'} × {singleUserId ? '1 student' : `${new Set((Array.isArray(ctx.submissions) ? ctx.submissions : []).filter(s => !onlyIds || onlyIds.includes(String(s.userId))).map(s => s.userId)).size} students`}
                         </div>
                       </div>
                     </label>
@@ -297,7 +307,7 @@ export function RerunDialog(props: RerunDialogProps) {
         <div style={{ padding: '14px 22px', borderTop: '1px solid #eef0f4', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           {mode === 'choose' && (
             <>
-              <button onClick={onClose} style={ghostBtn}>Cancel</button>
+              <button data-modal-dismiss onClick={onClose} style={ghostBtn}>Cancel</button>
               <button onClick={startRerun} disabled={!canRun} style={primaryBtn(!canRun)}>
                 <Zap size={13} /> Run
               </button>
@@ -307,7 +317,7 @@ export function RerunDialog(props: RerunDialogProps) {
             <button onClick={cancelRunning} style={ghostBtn}>Cancel</button>
           )}
           {mode === 'done' && (
-            <button onClick={onClose} style={primaryBtn(false)}>Close</button>
+            <button data-modal-dismiss onClick={onClose} style={primaryBtn(false)}>Close</button>
           )}
         </div>
       </div>
