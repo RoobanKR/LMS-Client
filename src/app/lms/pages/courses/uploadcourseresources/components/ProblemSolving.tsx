@@ -40,7 +40,7 @@ import ExerciseSettings from '../../components/ExerciseSettings';
 // The three-method entry screen (template / command / scratch). It only builds
 // a seed document — every rule still runs inside ExerciseSettings.
 import CreateExerciseLauncher from '../../../../component/CreateExerciseLauncher';
-import DownloadFilesModal, { hasStudentUploads } from './DownloadFilesModal';
+import DownloadFilesModal, { canDownloadFiles } from './DownloadFilesModal';
 import Questions from '../../components/QuestionsView';
 import { exerciseApi, EntityType } from '@/app/lms/pages/courses/api/exercise';
 import { resubmitExerciseForApproval } from '@/apiServices/userService';
@@ -4116,10 +4116,10 @@ const ProblemSolving: React.FC<ProblemSolvingProps> = (props) => {
               </>
             )}
 
-            {/* Download files — type Other with an upload question: every
+            {/* Download files — completed, type Other with an upload question: every
                 student's uploads in one ZIP. The dialog says so when nobody
                 has uploaded yet. */}
-            {hasStudentUploads(exercise) && (
+            {canDownloadFiles(exercise) && (
               <>
                 <DropdownMenuItem
                   onClick={() => setDownloadExercise(exercise)}
