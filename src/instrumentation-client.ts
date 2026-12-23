@@ -5,6 +5,9 @@
 //   • requests — JSON bodies leave sealed and JSON replies arrive sealed.
 import { installStorageEncryption } from "@/lib/storageEncryption"
 import { installPayloadEncryption } from "@/lib/payloadEncryption"
+import { installStudentView } from "@/lib/studentView"
 
 installStorageEncryption()
+// Reads the sealed storage; marks this tab before its first request.
+installStudentView()
 installPayloadEncryption()

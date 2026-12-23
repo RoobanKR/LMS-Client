@@ -16,6 +16,7 @@ import { notificationKeys } from "@/app/lms/pages/notifications/api/notification
 import { getCurrentUser } from "@/apiServices/tokenVerify"
 import { cn } from "@/lib/utils"
 import { clearAllStorage } from "@/lib/session"
+import { enterStudentView, exitStudentView, isStudentView, staffRoleLabel } from "@/lib/studentView"
 
 interface StudentNavbarProps {
   onMenuClick?: () => void
@@ -34,13 +35,6 @@ interface CurrentUser {
   role: { roleName: string; renameRole: string }
   institution: { institutionName: string }
   isActive: boolean
-}
-
-interface RoleSwitchState {
-  isDummyStudent: boolean
-  originalRole?: string
-  originalRenameRole?: string
-  switchTimestamp?: number
 }
 
 // Brand accent (matches reference dashboard design)
@@ -84,16 +78,9 @@ export function StudentNavbar({ onMenuClick, onAIClick, onSummaryClick, isSideba
   }, [])
 
   const checkDummyStudentStatus = () => {
-    try {
-      const storedRoleSwitch = localStorage.getItem('smartcliff_roleSwitch')
-      if (storedRoleSwitch) {
-        const roleSwitchData: RoleSwitchState = JSON.parse(storedRoleSwitch)
-        setIsDummyStudent(roleSwitchData.isDummyStudent || false)
-        if (roleSwitchData.originalRole || roleSwitchData.originalRenameRole) {
-          setOriginalRoleInfo({ roleName: roleSwitchData.originalRole || '', renameRole: roleSwitchData.originalRenameRole || '' })
-        }
-      }
-    } catch (error) {}
+    if (!isStudentView()) return
+    setIsDummyStudent(true)
+    setOriginalRoleInfo({ roleName: staffRoleLabel(), renameRole: staffRoleLabel() })
   }
 
   useEffect(() => {
@@ -260,41 +247,8 @@ const handleLogout = async () => {
     router.push("/lms/pages/profile")
   }
 
-  const handleSwitchToStudent = () => {
-    try {
-      const roleSwitchData: RoleSwitchState = {
-        isDummyStudent: true,
-        originalRole: user?.role?.roleName || '',
-        originalRenameRole: user?.role?.renameRole || '',
-        switchTimestamp: Date.now()
-      }
-      localStorage.setItem('smartcliff_roleSwitch', JSON.stringify(roleSwitchData))
-      localStorage.setItem('smartcliff_isDummyStudent', 'true')
-      setIsDummyStudent(true)
-      setOriginalRoleInfo({ roleName: user?.role?.roleName || '', renameRole: user?.role?.renameRole || '' })
-      setShowUserMenu(false)
-      toast.success("Switched to Student View")
-      router.push(studentRouteForCurrentCourse())
-      setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
-    } catch (error) {
-      toast.error("Failed to switch role")
-    }
-  }
-
-  const handleSwitchBackToOriginal = () => {
-    try {
-      localStorage.removeItem('smartcliff_roleSwitch')
-      localStorage.removeItem('smartcliff_isDummyStudent')
-      setIsDummyStudent(false)
-      setOriginalRoleInfo(null)
-      setShowUserMenu(false)
-      toast.success(`Switched back to ${originalRoleInfo?.renameRole || 'your original role'}`)
-      router.push(staffRouteForCurrentCourse() || staffHomeRoute(originalRoleInfo?.renameRole))
-      setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
-    } catch (error) {
-      toast.error("Failed to switch role")
-    }
-  }
+  const handleSwitchToStudent = () => enterStudentView(studentRouteForCurrentCourse())
+  const handleSwitchBackToOriginal = () => exitStudentView(staffRouteForCurrentCourse() || staffHomeRoute(staffRoleLabel()))
 
   const getUserInitials = () => {
     if (!user) return "SC"
@@ -541,7 +495,7 @@ const handleLogout = async () => {
                           <UserCheck2 className="w-3.5 h-3.5" />
                         </div>
                         <div>
-                          <p className="text-xs font-semibold text-orange-600 dark:text-orange-400">Switch to Student</p>
+                          <p className="text-xs font-semibold text-orange-600 dark:text-orange-400">Student View</p>
                           <p className="text-2xs text-gray-400">Preview student experience</p>
                         </div>
                       </button>

@@ -28,7 +28,7 @@ import { exerciseApi, EntityType } from "@/app/lms/pages/courses/api/exercise";
 import { HiddenFromStudentsBadge, HideFromStudentsConfirm } from '../HideFromStudents';
 import { resubmitExerciseForApproval } from "@/app/lms/pages/usermanagement/api/userService";
 import { useYouDoExercises } from "@/app/lms/pages/courses/hooks/useYouDoExercises";
-import DownloadFilesModal, { hasStudentUploads } from "../DownloadFilesModal";
+import DownloadFilesModal, { canDownloadFiles } from "../DownloadFilesModal";
 // Unified with We_Do — see QuestionsTest.tsx for context.
 import AddQuestionForm from "@/app/lms/pages/courses/components/questionforms/AddQuestionForm";
 import QuestionsTest from "./QuestionsTest";
@@ -1624,7 +1624,7 @@ export default function Assessment({
       });
     }
     const raw = slotRaw(card);
-    if (hasStudentUploads(raw)) {
+    if (canDownloadFiles(raw)) {
       items.push({ key: "files", label: "Download files", icon: <Download size={15} />, onSelect: () => setDownloadEx(raw) });
     }
     if (asm.approvalStatus === "rejected") {

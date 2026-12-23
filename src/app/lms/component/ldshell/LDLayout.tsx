@@ -700,7 +700,6 @@ function LDSearch() {
 function LDRailFoot() {
   const { user, getFullName, getUserInitials } = useAccountMenu({
     returnTo: "/lms/pages/lddashboard",
-    stayOnSwitch: true,
   });
   return (
     <div className="ldx-foot">

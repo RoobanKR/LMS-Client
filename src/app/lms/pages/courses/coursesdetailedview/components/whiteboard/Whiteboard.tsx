@@ -8,14 +8,17 @@
 //   • What is drawn belongs to its slide / page and comes back with it.
 //   • Students in the class see it live and can't draw (boardStore.ts). When
 //     the trainer writes on another slide than theirs, a note takes them there.
+//   • Closing the whiteboard (or the file) with something drawn asks: Save (it
+//     stays in this browser until 8 that night, localBoards.ts) or Don't save.
 // Off in Course Setup, nothing runs and nothing shows.
 import React, { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import {
   ArrowUpRight, ChevronLeft, ChevronRight, Circle, Eraser, GripVertical, Highlighter, MousePointer2, Move,
   PenLine, Plus, Presentation, Redo2, Slash, Square, Trash2, Type, Undo2, X, type LucideIcon,
 } from "lucide-react"
-import { BarButton } from "../ViewerBar"
+import { BarButton, ConfirmBox } from "../ViewerBar"
 import { BoardStore, blankKey, boundsOf, LINE_HEIGHT, MAX_BOARDS, MAX_POINTS, pageKey, strokePath, touches, type BoardItem, type BoardView, type ItemType } from "./boardStore"
+import { clearsAt } from "./localBoards"
 
 /** Whiteboard is on for this type in the course's settings. */
 export const whiteboardOn = (resourcesType: any, kind: "ppt" | "pdf"): boolean => {
@@ -43,6 +46,11 @@ export interface Whiteboard {
   place: number | null
   view: BoardView
   toggle: () => void
+  /** The trainer closes the whiteboard, or (`then`) the file: Save or not is being asked. */
+  asking: { then?: () => void } | null
+  setAsking: (asking: { then?: () => void } | null) => void
+  /** The question is answered: the drawing is let go; the next opening starts from what was saved. */
+  drop: () => void
   pens: Pens
   setPens: React.Dispatch<React.SetStateAction<Pens>>
   /** The page last drawn on: in a PDF two can be in view. */
@@ -68,7 +76,9 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
   const [wanted, setWanted] = useState(false) // the trainer pressed the button
   const [pens, setPens] = useState<Pens>({ tool: "pen", color: "#dc2626", hlColor: "#facc15", size: 1 })
   const [away, setAway] = useState(false)
+  const [asking, setAsking] = useState<Whiteboard["asking"]>(null)
   const drawnOn = useRef<string | null>(null)
+  const answered = useRef(false)
   const placeRef = useRef(place)
   placeRef.current = place
 
@@ -77,9 +87,14 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
     if (!running) return
     const s = new BoardStore({ courseId: courseId!, fileId: fileId!, kind }, teacher)
     if (teacher) s.setView(showing(s, placeRef.current))
+    answered.current = false
+    const night = teacher ? setInterval(() => s.nightly(), 60 * 1000) : undefined
     s.start()
     setStore(s)
-    return () => { s.stop(); setStore(null) }
+    // The browser's own question when the tab is closed with something unsaved
+    const onLeave = (e: BeforeUnloadEvent) => { if (s.needsSave()) e.preventDefault() }
+    window.addEventListener("beforeunload", onLeave)
+    return () => { clearInterval(night); window.removeEventListener("beforeunload", onLeave); s.stop(answered.current); setStore(null); setAsking(null) }
   }, [running, courseId, fileId, kind, teacher])
 
   // On to another slide: away from the blank board, back on the file
@@ -109,13 +124,22 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
 
   if (!on) return null
   return {
-    store, teacher, place, view, pens, setPens, drawnOn, away, setAway,
+    store, teacher, place, view, pens, setPens, drawnOn, away, setAway, asking, setAsking,
+    drop: () => { answered.current = true; setWanted(false) },
     word: kind === "ppt" ? "slide" : "page",
     toggle: () => {
       if (!store) setWanted(true)
-      else store.setView(store.view.shown ? { shown: false } : showing(store, place))
+      else if (!store.view.shown) store.setView(showing(store, place))
+      else if (store.needsSave()) setAsking({})
+      else store.setView({ shown: false })
     },
   }
+}
+
+/** Close the file: with something drawn and not saved, the trainer is asked first. */
+export const closeWithBoard = (wb: Whiteboard | null, close: () => void) => {
+  if (wb?.store?.needsSave()) wb.setAsking({ then: close })
+  else close()
 }
 
 // Office Online doesn't say which slide it shows, so a drawing on it would stay
@@ -514,12 +538,45 @@ const SIZE_NAMES = ["Thin", "Medium", "Thick", "Extra thick"]
 
 /** The trainer's floating toolbar; for a student, the note about the trainer's board. In the viewer's outer box. */
 export function WhiteboardTools({ wb, onGo }: { wb: Whiteboard | null; onGo: (place: number) => void }) {
-  if (!wb?.store || !wb.view.shown) return null
+  if (!wb?.store) return null
   return (
-    <div className="wb-space">
-      <style>{CSS}</style>
-      {wb.teacher ? <Toolbar wb={wb} store={wb.store} /> : <Note wb={wb} store={wb.store} onGo={onGo} />}
-    </div>
+    <>
+      {wb.view.shown && (
+        <div className="wb-space">
+          <style>{CSS}</style>
+          {wb.teacher ? <Toolbar wb={wb} store={wb.store} /> : <Note wb={wb} store={wb.store} onGo={onGo} />}
+        </div>
+      )}
+      {wb.asking && <SaveQuestion wb={wb} store={wb.store} />}
+    </>
+  )
+}
+
+/** Keep the drawing in this browser until 8 in the evening, or not: asked when the trainer closes the whiteboard or the file. */
+function SaveQuestion({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
+  const [failed, setFailed] = useState(false)
+  const then = wb.asking?.then
+  const today = new Date(clearsAt(Date.now())).getDate() === new Date().getDate()
+  const answer = (save: boolean) => {
+    if (save && !store.save()) return setFailed(true)
+    wb.setAsking(null)
+    wb.drop()
+    then?.()
+  }
+  return (
+    <ConfirmBox
+      title="Save this whiteboard?"
+      onEscape={() => wb.setAsking(null)}
+      text={failed ? <b role="alert">Could not save: this browser has no room for the drawing.</b>
+        : <>
+          <b>Save</b>: the drawing stays on this computer until 8 PM {today ? "today" : "tomorrow"}, then it is cleared.<br />
+          <b>Don&apos;t save</b>: {store.saved ? "only what you saved before stays." : "the drawing is removed."}
+        </>}
+    >
+      <button type="button" className="vb-cf-btn" onClick={() => wb.setAsking(null)}>Cancel</button>
+      <button type="button" className="vb-cf-btn" onClick={() => answer(false)}>Don&apos;t save</button>
+      <button type="button" className="vb-cf-btn vb-cf-save" onClick={() => answer(true)}>Save</button>
+    </ConfirmBox>
   )
 }
 
@@ -631,7 +688,7 @@ function Toolbar({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
           : "No connection to the class. They get the drawing when it is back"}>
         <i />{live ? "Live" : "Not live"}
       </span>
-      {B({ label: "Close the whiteboard — open it again to go on with this drawing", Icon: X, onClick: wb.toggle })}
+      {B({ label: "Close the whiteboard", Icon: X, onClick: wb.toggle })}
     </div>
   )
 }

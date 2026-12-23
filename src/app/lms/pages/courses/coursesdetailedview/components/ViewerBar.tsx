@@ -14,10 +14,10 @@
 // slide 10; now the two are apart, and for a student ✕ asks "Close this file?"
 // first (`confirmClose`). On a narrower viewer (under 820 px) the pager moves
 // under the name; under 480 px everything stacks. The pager's box takes a
-// number: Enter or leaving it goes to that slide or page. In full view of slides
-// the bar floats over the slide (`float`), so the slide fills the screen, and
-// fades away while the mouse rests (`away`).
-import React, { Fragment, useEffect, useRef, useState } from "react"
+// number: Enter or leaving it goes to that slide or page. In full view of a PPT or
+// PDF the bar floats over the file (`float`), so the file fills the screen, and
+// stays away (`away`) until the mouse goes to the top of the screen (useFullViewBar).
+import React, { Fragment, useCallback, useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, Maximize, Minimize, Minus, Plus, X } from "lucide-react"
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
@@ -25,7 +25,7 @@ const CSS = `
   .vb-wrap { container-type: inline-size; flex-shrink: 0; position: relative; z-index: 5; }
   .vb-wrap.vb-float { position: absolute; top: 0; left: 0; right: 0; z-index: 20; transition: opacity .3s ease; }
   .vb-wrap.vb-float.vb-away { opacity: 0; pointer-events: none; }
-  .vb-wake { position: absolute; top: 0; left: 0; right: 0; height: 32px; z-index: 21; }
+  .vb-wake { position: absolute; top: 0; left: 0; right: 0; z-index: -1; pointer-events: auto; }
   .vb-bar {
     display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
     align-items: center; column-gap: 12px; row-gap: 8px;
@@ -136,6 +136,45 @@ export interface ViewerPager {
   chips?: React.ReactNode
 }
 
+// How long the bar stays: after the mouse left it, and after a tap or Tab (no mouse on it)
+const LEAVE_MS = 400
+const TAP_MS = 3000
+
+/**
+ * The bar in full view (`on`): hidden, and only the mouse at the top edge of the
+ * screen brings it down, ✕ with it. Next, clicks, keys and drawing don't. It
+ * stays while the mouse is on it or a slide number is being typed. A tap at the
+ * top (touch) or the Tab key shows it for a moment. Spread `props` on ViewerBar.
+ */
+export function useFullViewBar(on: boolean) {
+  const [away, setAway] = useState(true)
+  const over = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const hideIn = useCallback((ms: number) => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      if (over.current) return
+      if (document.activeElement?.matches(".vb-input")) hideIn(LEAVE_MS)
+      else setAway(true)
+    }, ms)
+  }, [])
+  const onWake = useCallback(() => { setAway(false); hideIn(TAP_MS) }, [hideIn])
+  const onHover = useCallback((isOver: boolean, touch: boolean) => {
+    over.current = isOver && !touch
+    if (isOver) setAway(false)
+    hideIn(touch ? TAP_MS : LEAVE_MS)
+  }, [hideIn])
+  useEffect(() => {
+    if (!on) return
+    // Full view was just pressed: the bar goes once the mouse leaves that button
+    setAway(!over.current)
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Tab") onWake() }
+    window.addEventListener("keydown", onKey)
+    return () => { window.removeEventListener("keydown", onKey); clearTimeout(timer.current); setAway(true) }
+  }, [on, onWake])
+  return { shown: on && !away, props: { float: on, away, onHover } }
+}
+
 /** Full view (the file fills the screen): `on` while it does. */
 export interface FullView { on: boolean; onToggle: () => void }
 
@@ -148,6 +187,7 @@ export default function ViewerBar({
   float,
   away,
   onHover,
+  edge = 32,
   onClose,
   confirmClose,
   fullView,
@@ -158,12 +198,14 @@ export default function ViewerBar({
   subtitle?: string
   pager?: ViewerPager | null
   actions?: React.ReactNode
-  /** Full view of slides (as Kalvi): the bar lies over the top of the file, which fills the screen. */
+  /** Full view of a PPT / PDF: the bar lies over the top of the file, which fills the screen. */
   float?: boolean
-  /** With `float`: the bar has stepped aside (the mouse rested). */
+  /** With `float`: the bar is hidden, until the mouse goes to the top of the screen. */
   away?: boolean
-  /** The mouse came onto the bar (true) or left it (false), so it can stay while the mouse is on it. */
-  onHover?: (over: boolean) => void
+  /** The mouse came onto the bar, or the screen's top edge while it is away (true), or left it (false). */
+  onHover?: (over: boolean, touch: boolean) => void
+  /** With `float`: how high the edge that brings the bar back is, in px. Low while something at the top is in use (a panel's ✕, the whiteboard). */
+  edge?: number
   /** ✕ at the end of the crumbs' row. */
   onClose?: () => void
   /** Ask "Close this file?" (No / Yes) before closing — students, so a stray click doesn't lose their place. */
@@ -191,8 +233,12 @@ export default function ViewerBar({
   return (
     <>
       <div className={`vb-wrap${float ? " vb-float" : ""}${float && away ? " vb-away" : ""}`}
-        onPointerEnter={onHover && (() => onHover(true))} onPointerLeave={onHover && (() => onHover(false))}>
+        onPointerEnter={onHover && (e => onHover(true, e.pointerType !== "mouse"))} onPointerLeave={onHover && (e => onHover(false, e.pointerType !== "mouse"))}>
         <style>{CSS}</style>
+        {/* The top edge of the screen: it takes the mouse while the bar is away, also over a
+            slideshow's frame, which keeps the mouse's moves to itself. A tap there lands on
+            this strip, not on ✕ (and requestClose ignores a click in the moment after). */}
+        {float && <div className="vb-wake" aria-hidden="true" style={{ height: edge }} />}
         <header className="vb-bar">
           {(hasTrail || onClose) && (
             <div className="vb-top">
@@ -212,12 +258,6 @@ export default function ViewerBar({
           <div className="vb-actions">{actions}</div>
         </header>
       </div>
-      {/* While the bar is away: a strip along the top edge of the screen. A slideshow's frame keeps
-          the mouse's moves to itself, so this is where the mouse coming up is seen (its moves reach
-          the viewer's listeners), bringing the bar back. It lies over the crumbs' row, ✕ included,
-          so a tap that brings the bar back lands on the strip, not on ✕ (and requestClose ignores
-          a click in the moment after the bar came back). */}
-      {float && away && <div className="vb-wake" aria-hidden="true" />}
       {/* Outside vb-wrap: its container-type would hold a fixed box inside the bar */}
       {asking && onClose && (
         <CloseConfirm name={title} where={where}
@@ -356,6 +396,8 @@ const CONFIRM_CSS = `
   }
   .vb-cf-btn:hover { background: #f7f6f4; border-color: #d3d1cb; }
   .vb-cf-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(29,93,82,.25); }
+  .vb-cf-btn.vb-cf-save { background: #0f766e; border-color: #0f766e; color: #fff; }
+  .vb-cf-btn.vb-cf-save:hover { background: #115e59; border-color: #115e59; }
   .vb-cf-btn.vb-cf-yes { background: #b42318; border-color: #b42318; color: #fff; }
   .vb-cf-btn.vb-cf-yes:hover { background: #912018; border-color: #912018; }
 `
@@ -374,21 +416,37 @@ export function CloseConfirm({ name, where, onNo, onYes }: {
   onNo: () => void
   onYes: () => void
 }) {
+  return (
+    <ConfirmBox title="Close this file?" onEscape={onNo}
+      text={<>{name ? <><b>{name}</b> will close</> : "The file will close"}{where ? ` — you are on ${where}.` : "."}</>}>
+      <button type="button" className="vb-cf-btn" onClick={onNo}>No</button>
+      <button type="button" className="vb-cf-btn vb-cf-yes" onClick={onYes}>Yes</button>
+    </ConfirmBox>
+  )
+}
+
+/** The box itself: a question over the viewer. Its first button (in `children`) has the focus; Esc is `onEscape`. */
+export function ConfirmBox({ title, text, onEscape, children }: {
+  title: string
+  text: React.ReactNode
+  onEscape: () => void
+  children: React.ReactNode
+}) {
   const boxRef = useRef<HTMLDivElement>(null)
-  const noRef = useRef<HTMLButtonElement>(null)
-  const act = useRef({ onNo, onYes })
-  act.current = { onNo, onYes }
+  const escape = useRef(onEscape)
+  escape.current = onEscape
   useEffect(() => {
-    noRef.current?.focus()
+    const first = () => boxRef.current?.querySelector("button")?.focus()
+    first()
     // Caught on the way down, at the window: no key reaches the viewer while the dialog is open.
     // The viewers listen on the document, where React's own listener sits too, so stopping a key
     // in a React handler would come too late. What a key does by default still happens: Tab moves
-    // between No and Yes, Enter or Space presses the one in focus.
+    // between the buttons, Enter or Space presses the one in focus.
     const onKey = (e: KeyboardEvent) => {
       e.stopPropagation()
-      if (e.key === "Escape") { e.preventDefault(); act.current.onNo(); return }
-      // Focus left the box (a click beside it): bring it back to No
-      if (!boxRef.current?.contains(e.target as Node)) { e.preventDefault(); noRef.current?.focus() }
+      if (e.key === "Escape") { e.preventDefault(); escape.current(); return }
+      // Focus left the box (a click beside it): bring it back to the first button
+      if (!boxRef.current?.contains(e.target as Node)) { e.preventDefault(); first() }
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
@@ -398,14 +456,9 @@ export function CloseConfirm({ name, where, onNo, onYes }: {
       <style>{CONFIRM_CSS}</style>
       <div ref={boxRef} className="vb-cf" role="alertdialog" aria-modal="true"
         aria-labelledby="vb-cf-title" aria-describedby="vb-cf-text">
-        <h3 id="vb-cf-title" className="vb-cf-title">Close this file?</h3>
-        <p id="vb-cf-text" className="vb-cf-text">
-          {name ? <><b>{name}</b> will close</> : "The file will close"}{where ? ` — you are on ${where}.` : "."}
-        </p>
-        <div className="vb-cf-row">
-          <button ref={noRef} type="button" className="vb-cf-btn" onClick={() => act.current.onNo()}>No</button>
-          <button type="button" className="vb-cf-btn vb-cf-yes" onClick={() => act.current.onYes()}>Yes</button>
-        </div>
+        <h3 id="vb-cf-title" className="vb-cf-title">{title}</h3>
+        <p id="vb-cf-text" className="vb-cf-text">{text}</p>
+        <div className="vb-cf-row">{children}</div>
       </div>
     </div>
   )

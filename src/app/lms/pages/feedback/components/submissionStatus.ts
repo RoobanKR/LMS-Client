@@ -1,4 +1,5 @@
 import type { Feedback } from '../../coursestructure/feedback/types/feedback';
+import { isPreviewingAsStudent } from '@/lib/session';
 
 export const FEEDBACK_SUBMITTED_KEY = 'smartcliff_feedback_submitted';
 
@@ -24,7 +25,8 @@ export function feedbackAttempts(feedback: Feedback, studentId: string | null): 
 }
 
 export function readFeedbackSubmission(event: StorageEvent): { feedbackId: string; courseId: string; studentId: string } | null {
-    if (event.key !== FEEDBACK_SUBMITTED_KEY || !event.newValue) return null;
+    // Student View saves no response: the form stays open to try again.
+    if (event.key !== FEEDBACK_SUBMITTED_KEY || !event.newValue || isPreviewingAsStudent()) return null;
     try {
         const notice = JSON.parse(event.newValue);
         if (typeof notice?.feedbackId === 'string' && typeof notice?.courseId === 'string' && typeof notice?.studentId === 'string') {

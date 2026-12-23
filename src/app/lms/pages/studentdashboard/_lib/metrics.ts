@@ -14,6 +14,8 @@
 // instead of showing a confident wrong number.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { isPreviewingAsStudent } from "@/lib/session";
+
 /* ── generic helpers ─────────────────────────────────────────────────────── */
 
 export const idStr = (v: any): string => {
@@ -104,7 +106,7 @@ const isVisibleExercise = (ex: any) => {
     if (ex?.hiddenFromStudents === true || ex?.hiddenFromStudents === 'true') return false;
     const wf = ex?.approvalWorkflow;
     if (!wf || !Array.isArray(wf.steps) || wf.steps.length === 0) return true;
-    return wf.overallStatus === 'approved' || wf.studentVisible === true;
+    return wf.overallStatus === 'approved' || wf.studentVisible === true || isPreviewingAsStudent();
 };
 
 /** Flatten a pedagogy bucket (subcategory → exercise[]) into visible exercises. */

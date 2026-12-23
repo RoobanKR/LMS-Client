@@ -97,6 +97,8 @@ export interface ResolveOpts {
   now?: number;
   /** How close to the deadline counts as "due soon". Defaults to 48h. */
   dueSoonThresholdMs?: number;
+  /** Student View (lib/studentView.ts): it can be started whatever its dates. */
+  ignoreSchedule?: boolean;
 }
 
 const DEFAULT_DUE_SOON_MS = 48 * 60 * 60 * 1000;
@@ -316,7 +318,8 @@ export function resolveAssignmentState(
 ): ResolvedState {
   const now = opts?.now ?? Date.now();
   const dueSoonMs = opts?.dueSoonThresholdMs ?? DEFAULT_DUE_SOON_MS;
-  const availability = getAvailability(exercise, { now });
+  let availability = getAvailability(exercise, { now });
+  if (opts?.ignoreSchedule && !availability.canStart) availability = { ...availability, status: 'available', canStart: true };
   const attempt = getAttemptInfo(exercise, studentAnswers, method, subcategory, { now });
 
   // Highest priority: graded, then submitted. Both mean "final submission

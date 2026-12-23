@@ -1,5 +1,6 @@
 "use client"
 
+import { openInStudentView } from "@/lib/studentView"
 import { useState, useMemo, useEffect, useRef } from "react"
 import ReactDOM from "react-dom"
 import {
@@ -305,14 +306,14 @@ function getExerciseAvailability(exercise: SectionBasedExercise): {
     ? new Date(exercise.availabilityPeriod.cutOffDate) : null
 
   if (startDate && now < startDate)
-    return { status: "upcoming",      message: `Starts ${formatDateTime12(startDate)}`, canStart: false }
+    return openInStudentView({ status: "upcoming" as const, message: `Starts ${formatDateTime12(startDate)}`, canStart: false })
   if (graceDate && endDate && now > endDate && now <= graceDate)
     return { status: "grace-period",  message: `Grace until ${formatDateTime12(graceDate)}`, canStart: true }
   if (endDate && now <= endDate)
     return { status: "available",     message: `Ends ${formatDateTime12(endDate)}`, canStart: true }
   if (cutOffDate && endDate && now > endDate && now <= cutOffDate)
     return { status: "late-attempt",  message: `Late until ${formatDateTime12(cutOffDate)}`, canStart: true }
-  return { status: "expired", message: "Expired", canStart: false }
+  return openInStudentView({ status: "expired" as const, message: "Expired", canStart: false })
 }
 
 // ─── Start Popup (section-aware variant) ─────────────────────────────────────

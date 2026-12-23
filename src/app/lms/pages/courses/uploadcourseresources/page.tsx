@@ -50,7 +50,6 @@ import ContentSkeleton from "@/components/ContentSkeleton";
 import axios from "axios";
 import { getUploadErrorMessage } from "./components/uploadError";
 import { showErrorToast, showSuccessToast } from "@/components/ui/toastUtils";
-import { staffHomeRoute, studentRouteForCurrentCourse } from "../coursesdetailedview/components/useAccountMenu";
 // The trainer sees the student's PDF viewer in teacher mode (Teacher Mode
 // badge, right-click a page for MCQ / Live MCQ / Exercise).
 import PDFViewer from "../coursesdetailedview/components/pdf-viewer";
@@ -379,8 +378,8 @@ function UserMenuButton({
             {!isActualStudent() && !isDummyStudent && (
               <UMRow
                 icon={UserCheck2}
-                label="Switch to Student"
-                sub="Preview student experience"
+                label="Student View"
+                sub="Check it as a student, nothing is saved"
                 color="#fb923c"
                 hoverBg="#fff7ed"
                 onClick={handleSwitchToStudent}
@@ -1102,8 +1101,6 @@ export default function DynamicLMSCoordinator() {
   const parentSection = useParentSection()
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
-  const [isDummyStudent, setIsDummyStudent] = useState(false)
-  const [originalRoleInfo, setOriginalRoleInfo] = useState<{ roleName: string; renameRole: string } | null>(null)
   const userRef = useRef<HTMLDivElement>(null)
   const hasInitialized = useRef(false);
   const isFetchingRef = useRef<string | null>(null);
@@ -3917,26 +3914,6 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   })
   const user = userData?.user || null
 
-  const checkDummyStudentStatus = () => {
-    try {
-      const stored = localStorage.getItem('smartcliff_roleSwitch')
-      if (stored) {
-        const data = JSON.parse(stored)
-        setIsDummyStudent(data.isDummyStudent || false)
-        if (data.originalRole || data.originalRenameRole) {
-          setOriginalRoleInfo({ roleName: data.originalRole || '', renameRole: data.originalRenameRole || '' })
-        }
-      }
-    } catch { }
-  }
-
-  useEffect(() => {
-    checkDummyStudentStatus()
-    const handleStorage = () => checkDummyStudentStatus()
-    window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
-  }, [])
-
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (userRef.current && !userRef.current.contains(e.target as Node)) setShowUserMenu(false)
@@ -3977,34 +3954,6 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     router.push("/lms/pages/profile")
   }
 
-  const handleSwitchToStudent = () => {
-    try {
-      const data = { isDummyStudent: true, originalRole: user?.role?.roleName || '', originalRenameRole: user?.role?.renameRole || '', switchTimestamp: Date.now() }
-      localStorage.setItem('smartcliff_roleSwitch', JSON.stringify(data))
-      localStorage.setItem('smartcliff_isDummyStudent', 'true')
-      setIsDummyStudent(true)
-      setOriginalRoleInfo({ roleName: user?.role?.roleName || '', renameRole: user?.role?.renameRole || '' })
-      setShowUserMenu(false)
-      toast.success("Switched to Student View")
-      // Keep the course you were working on — the point of the preview is to
-      // see THIS course as the learner sees it, not the whole course list.
-      router.push(studentRouteForCurrentCourse())
-      setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
-    } catch { toast.error("Failed to switch role") }
-  }
-
-  const handleSwitchBackToOriginal = () => {
-    try {
-      localStorage.removeItem('smartcliff_roleSwitch')
-      localStorage.removeItem('smartcliff_isDummyStudent')
-      setIsDummyStudent(false)
-      setOriginalRoleInfo(null)
-      setShowUserMenu(false)
-      toast.success(`Switched back to ${originalRoleInfo?.renameRole || 'your original role'}`)
-      router.push(staffHomeRoute(originalRoleInfo?.renameRole))
-      setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
-    } catch { toast.error("Failed to switch role") }
-  }
   // LoadingSpinner removed — the app-wide route-change loader covers the
   // transition, and CourseContent renders its own "No content yet" empty
   // state while data is in flight. No more full-area spinner sitting in the
