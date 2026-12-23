@@ -15,7 +15,7 @@ import { getToken } from "@/lib/session"
 import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
-import { StrictChip, StrictSwitch, classPlace, strictDownload, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit } from "./strictMode"
+import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
@@ -303,7 +303,10 @@ export default function WordViewer({
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const classAt = classPlace(hold)
   const limit = classAt !== null && totalPages ? Math.min(classAt, totalPages) : null
-  const lastPage = limit ?? totalPages
+  // Between classes: up to the page the trainer closed the file at
+  const end = closedPlace(hold, totalPages)
+  const lastPage = limit ?? Math.min(totalPages, end ?? totalPages)
+  const [strictNotice, showStrictNotice] = useStrictNotice(end !== null ? strictEndTitle("word", end) : strictPagerTitle("word"))
 
   const [isFullscreen, setIsFullscreen] = useState(false)
 
@@ -424,9 +427,10 @@ export default function WordViewer({
 
   // ── Page navigation
   const goToPage = useCallback((n: number) => {
+    if (limit !== null ? n !== limit : end !== null && n > end) return showStrictNotice()
     setCurrentPage(limit ?? Math.max(1, Math.min(lastPage || 1, n)))
-  }, [lastPage, limit])
-  const shownInClass = useStayWithClass(limit, currentPage, goToPage)
+  }, [lastPage, limit, end, showStrictNotice])
+  const shownInClass = useStayWithClass(limit, currentPage, goToPage, end)
 
   const retryOpen = () => { docPdfCache.delete(fileUrl); setRetryCount(c => c + 1) }
 
@@ -726,6 +730,7 @@ export default function WordViewer({
   const { docFlex, aiFlexActual, notesFlexActual } = computeLayout()
 
   // ── The bar over the pages (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›, zoom.
+  const closeAsk = strictCloseAsk(strictClass, "word", totalPages)
   const pager: ViewerPager | null = preparing || pdfReady ? {
     word: "Page",
     page: currentPage,
@@ -736,16 +741,17 @@ export default function WordViewer({
     onNext: nextPage,
     atStart: limit !== null || currentPage <= 1,
     atEnd: currentPage >= lastPage && !pageWaiting,
-    nextTitle: limit !== null ? strictPagerTitle("word") : undefined,
+    nextTitle: limit !== null ? strictPagerTitle("word") : end !== null ? strictEndTitle("word", end) : undefined,
     prevTitle: limit !== null ? strictPagerTitle("word") : undefined,
     fixed: limit !== null,
+    onLocked: showStrictNotice,
     disabled: !pdfReady,
     zoom: pdfReady ? {
       value: pageScale, min: 0.5, max: 3,
       onIn: () => setPageScale(s => Math.min(3, s + 0.25)),
       onOut: () => setPageScale(s => Math.max(0.5, s - 0.25)),
     } : undefined,
-    chips: limit !== null ? <StrictChip limit={limit} kind="word" /> : undefined,
+    chips: limit !== null ? <StrictChip limit={limit} kind="word" /> : end !== null ? <StrictChip limit={end} kind="word" closed /> : undefined,
   } : null
 
   // Still getting the document ready, or its first page isn't drawn yet.
@@ -767,12 +773,14 @@ export default function WordViewer({
       >
         {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
             what to do with it. It stays in full view too. */}
+        {strictNotice}
         <ViewerBar
           trail={hierarchy}
           title={fileName}
           pager={pager}
-          onClose={handleClose}
+          onClose={() => { if (closeAsk) strictClass?.closing(); handleClose() }}
           confirmClose={!teacherMode}
+          closeAsk={closeAsk}
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
@@ -782,7 +790,7 @@ export default function WordViewer({
               )}
               <StrictSwitch strict={strictClass} kind="word" />
               {/* Download — only for a file whose Allow Download is on */}
-              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit)} />}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit, end)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
               {notesEnabled && (
                 <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}

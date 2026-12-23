@@ -59,8 +59,8 @@ const CSS = `
     font: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer; user-select: none;
     transition: background .1s, border-color .1s, color .1s;
   }
-  .vb-btn:hover:not(:disabled) { background: #f7f6f4; border-color: #d3d1cb; }
-  .vb-btn:disabled { cursor: not-allowed; opacity: .45; }
+  .vb-btn:hover:not(:disabled):not([aria-disabled=true]) { background: #f7f6f4; border-color: #d3d1cb; }
+  .vb-btn:disabled, .vb-btn[aria-disabled=true] { cursor: not-allowed; opacity: .45; }
   .vb-btn:focus-visible, .vb-close:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(29,93,82,.25); }
   .vb-btn.vb-on { background: #17181b; border-color: #17181b; color: #fff; }
   .vb-btn.vb-on:hover:not(:disabled) { background: #2a2b30; border-color: #2a2b30; }
@@ -133,6 +133,8 @@ export interface ViewerPager {
   prevTitle?: string
   /** The number can't be typed over (strict mode: the class's slide). */
   fixed?: boolean
+  /** Prev / Next with a title of its own, or the fixed number, pressed while off: say why. */
+  onLocked?: () => void
   /** Everything off, e.g. while a quiz is open or the file is still loading. */
   disabled?: boolean
   zoom?: { value: number; min: number; max: number; onIn: () => void; onOut: () => void }
@@ -194,6 +196,7 @@ export default function ViewerBar({
   edge = 32,
   onClose,
   confirmClose,
+  closeAsk,
   fullView,
 }: {
   /** Where the file is: Course › Module › Topic › I Do › Learning Resources › PPT. */
@@ -214,6 +217,8 @@ export default function ViewerBar({
   onClose?: () => void
   /** Ask "Close this file?" (No / Yes) before closing — students, so a stray click doesn't lose their place. */
   confirmClose?: boolean
+  /** Ask before closing, with this title and text in place of the usual ones. */
+  closeAsk?: { title: string; text: React.ReactNode } | null
   /** The Full view button, beside zoom (away from ✕). */
   fullView?: FullView
 }) {
@@ -229,7 +234,7 @@ export default function ViewerBar({
   }, [float, away])
   const requestClose = () => {
     if (!onClose || Date.now() - backAt.current < 500) return
-    if (confirmClose) setAsking(true)
+    if (confirmClose || closeAsk) setAsking(true)
     else onClose()
   }
   const hasTrail = trail.some(x => typeof x === "string" && !!x.trim())
@@ -264,7 +269,7 @@ export default function ViewerBar({
       </div>
       {/* Outside vb-wrap: its container-type would hold a fixed box inside the bar */}
       {asking && onClose && (
-        <CloseConfirm name={title} where={where}
+        <CloseConfirm name={title} where={where} ask={closeAsk}
           onNo={() => setAsking(false)} onYes={() => { setAsking(false); onClose() }} />
       )}
     </>
@@ -298,7 +303,7 @@ function Trail({ items, keep }: { items: Array<string | null | undefined | false
   )
 }
 
-function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, nextTitle, prevTitle, fixed, disabled, zoom, chips, full }: ViewerPager & { full?: FullView }) {
+function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, nextTitle, prevTitle, fixed, onLocked, disabled, zoom, chips, full }: ViewerPager & { full?: FullView }) {
   // What's being typed into the box, until Enter or leaving it.
   const [typed, setTyped] = useState<string | null>(null)
   const lower = word.toLowerCase()
@@ -307,11 +312,13 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, next
     if (typed && Number.isInteger(n) && n !== page) onPage(Math.max(1, total ? Math.min(total, n) : n))
     setTyped(null)
   }
+  const prevLocked = !disabled && atStart && !!prevTitle && !!onLocked
+  const nextLocked = !disabled && atEnd && !!nextTitle && !!onLocked
   return (
     <div className="vb-pager">
       <span aria-hidden="true" />
       <span className="vb-pager-main">
-        <button type="button" className="vb-btn" aria-label={`Previous ${lower}`} title={(atStart && prevTitle) || `Previous ${lower}`} disabled={disabled || atStart} onClick={onPrev}>
+        <button type="button" className="vb-btn" aria-label={`Previous ${lower}`} title={(atStart && prevTitle) || `Previous ${lower}`} disabled={disabled || (atStart && !prevLocked)} aria-disabled={prevLocked || undefined} onClick={prevLocked ? onLocked : onPrev}>
           <ChevronLeft size={14} /> Prev
         </button>
         <span className="vb-count">
@@ -321,6 +328,7 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, next
             inputMode="numeric"
             disabled={disabled || !total}
             readOnly={fixed}
+            onClick={fixed ? onLocked : undefined}
             value={typed ?? (total ? String(page) : "")}
             onChange={e => setTyped(e.target.value.replace(/\D/g, ""))}
             onBlur={jump}
@@ -332,7 +340,7 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, next
           <span>of {total || "…"}</span>
           <span className="vb-sr" aria-live="polite">{total ? `${word} ${page} of ${total}` : ""}</span>
         </span>
-        <button type="button" className="vb-btn" aria-label={`Next ${lower}`} title={(atEnd && nextTitle) || `Next ${lower}`} disabled={disabled || atEnd} onClick={onNext}>
+        <button type="button" className="vb-btn" aria-label={`Next ${lower}`} title={(atEnd && nextTitle) || `Next ${lower}`} disabled={disabled || (atEnd && !nextLocked)} aria-disabled={nextLocked || undefined} onClick={nextLocked ? onLocked : onNext}>
           Next <ChevronRight size={12} />
         </button>
       </span>
@@ -413,17 +421,19 @@ const CONFIRM_CSS = `
  * full view (F) or close (Esc). Esc or a click beside the box is No. Render it as a child of the
  * viewer's own full-screen box, so it also shows in full view.
  */
-export function CloseConfirm({ name, where, onNo, onYes }: {
+export function CloseConfirm({ name, where, ask, onNo, onYes }: {
   /** The file's name. */
   name?: string
   /** Where the student is, e.g. "slide 10 of 24". */
   where?: string
+  /** Its own title and text. */
+  ask?: { title: string; text: React.ReactNode } | null
   onNo: () => void
   onYes: () => void
 }) {
   return (
-    <ConfirmBox title="Close this file?" onEscape={onNo}
-      text={<>{name ? <><b>{name}</b> will close</> : "The file will close"}{where ? ` — you are on ${where}.` : "."}</>}>
+    <ConfirmBox title={ask ? ask.title : "Close this file?"} onEscape={onNo}
+      text={ask ? ask.text : <>{name ? <><b>{name}</b> will close</> : "The file will close"}{where ? ` — you are on ${where}.` : "."}</>}>
       <button type="button" className="vb-cf-btn" onClick={onNo}>No</button>
       <button type="button" className="vb-cf-btn vb-cf-yes" onClick={onYes}>Yes</button>
     </ConfirmBox>
