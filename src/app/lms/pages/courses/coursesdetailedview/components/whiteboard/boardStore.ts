@@ -2,7 +2,8 @@
 // One BoardStore per open viewer. The trainer's draws and sends every change on
 // the shared socket; a student's only listens. The server
 // (utils/whiteboard.js, controllers/courses/whiteboardController.js) keeps the
-// drawing while the class lasts and decides whose board a student sees.
+// drawing while the class lasts and decides whose board a student sees. Only
+// when the trainer says Save is it stored, for the next session.
 //
 // Places are in thousandths of the slide's / page's WIDTH, down as well as
 // across, so a drawing stays where it was made at any zoom or window size.
@@ -50,7 +51,11 @@ type Op =
   | { a: "reset" }
   | { a: "none" }
 
-interface BoardState { epoch: string; rev: number; view: BoardView; pages: Record<string, BoardItem[]> }
+interface BoardState {
+  epoch: string; rev: number; view: BoardView; pages: Record<string, BoardItem[]>
+  /** To the trainer only: a drawing is stored for the next session; it was changed since. */
+  saved?: boolean; unsaved?: boolean
+}
 
 const NONE: BoardItem[] = []
 const START: BoardView = { shown: false, board: 0, boards: 0, place: null }
@@ -67,6 +72,10 @@ export class BoardStore {
   view: BoardView = START
   /** live = the class sees it; off = no connection; refused = the server said no. */
   link: "off" | "live" | "refused" = "off"
+  /** This trainer's drawing on the file is stored for the next session. */
+  saved = false
+  /** Drawn since it was stored (or since the start). */
+  private unsaved = false
   private pages = new Map<string, BoardItem[]>()
   private undone: Step[] = []
   private done: Step[] = []
@@ -125,7 +134,28 @@ export class BoardStore {
     this.remember(page, all, [])
   }
 
+  /** Something would be lost on closing: ask Save / Don't save. */
+  needsSave = () => this.trainer && this.unsaved && (this.saved || [...this.pages.values()].some(items => items.length > 0))
+  /**
+   * Store the drawing for the next session, or throw away what was drawn since
+   * the last time it was stored. False: the server could not be reached.
+   */
+  settle(how: "save" | "discard"): Promise<boolean> {
+    if (this.link !== "live" || !this.socket) return Promise.resolve(false)
+    this.flush()
+    const s = this.socket
+    return new Promise(done => {
+      const late = setTimeout(() => done(false), 10000)
+      s.emit(`board:${how}`, { courseId: this.file.courseId, fileId: this.file.fileId }, (r: { ok: boolean; saved?: boolean }) => {
+        clearTimeout(late)
+        if (r?.ok) { this.unsaved = false; this.saved = !!r.saved }
+        done(!!r?.ok)
+      })
+    })
+  }
+
   private change(op: Op) {
+    if (op.a !== "view") this.unsaved = true
     this.apply(op)
     this.send(op)
   }
@@ -220,6 +250,7 @@ export class BoardStore {
         return this.tell()
       }
       if (!r.state) return
+      this.saved = !!r.state.saved
       this.epoch = r.state.epoch
       this.rev = r.state.rev
       if (first) {
@@ -227,6 +258,7 @@ export class BoardStore {
         // and add what was drawn while this was on its way.
         this.missed = false
         const mine = [...this.pages], view = this.view
+        this.unsaved = !!r.state.unsaved || mine.some(([, items]) => items.length > 0)
         this.pages = new Map(Object.entries(r.state.pages))
         this.view = { ...view, boards: Math.max(view.boards, r.state.view.boards) }
         for (const [page, items] of mine) if (items.length) { this.apply({ a: "put", page, items }); this.sendItems(page, items) }
@@ -241,7 +273,14 @@ export class BoardStore {
   private onOp = (d: { fileId: string; op: Op }) => {
     if (String(d?.fileId) !== this.file.fileId || this.link !== "live") return
     this.rev += 1
+    if (d.op.a !== "view" && d.op.a !== "none") this.unsaved = true
     this.apply(d.op)
+  }
+  // The trainer's other tab saved the drawing, or threw it away
+  private onKept = (d: { fileId: string; saved: boolean }) => {
+    if (String(d?.fileId) !== this.file.fileId) return
+    this.unsaved = false
+    this.saved = d.saved
   }
   private onState = (d: { fileId: string; state: BoardState | null }) => {
     if (!this.trainer && String(d?.fileId) === this.file.fileId) this.take(d.state)
@@ -261,6 +300,7 @@ export class BoardStore {
     if (!s) return
     s.on("board:op", this.onOp)
     s.on("board:state", this.onState)
+    s.on("board:kept", this.onKept)
     s.on("connect", this.ask)
     s.on("disconnect", this.onDown)
     this.ask()
@@ -275,6 +315,7 @@ export class BoardStore {
     if (!s) return
     s.off("board:op", this.onOp)
     s.off("board:state", this.onState)
+    s.off("board:kept", this.onKept)
     s.off("connect", this.ask)
     s.off("disconnect", this.onDown)
     if (s.connected) s.emit(this.trainer ? "board:leave" : "board:unwatch", { courseId: this.file.courseId, fileId: this.file.fileId })

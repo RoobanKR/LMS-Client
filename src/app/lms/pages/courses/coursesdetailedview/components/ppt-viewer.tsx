@@ -13,7 +13,7 @@ import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
 import { API_ORIGIN } from '@/lib/apiBase'
 import PptShowFrame, { usePptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "../../components/PptShowFrame"
-import ViewerBar, { BarButton, NoteChip, type ViewerPager } from "./ViewerBar"
+import ViewerBar, { BarButton, NoteChip, useFullViewBar, type ViewerPager } from "./ViewerBar"
 import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
@@ -25,6 +25,7 @@ import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithi
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { BlankBoard, DrawLayer, useWhiteboard, WhiteboardButton, WhiteboardTools } from "./whiteboard/Whiteboard"
 import { pageKey } from "./whiteboard/boardStore"
+import { closeWithBoard } from "./whiteboard/Whiteboard"
 
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -945,32 +946,9 @@ export default function PPTViewer({
   ) : null
   const mcqsHere = teacherMode && mcqEnabled ? teacherMcqsOn(currentSlide).length : 0
 
-  // ── Full view (as Kalvi): the slides fill the screen. Kept on top of the page, the bar
-  // left a strip of the screen wider than 16:9 under it, so the slide stood between two
-  // black bands. Now the bar lies over the slide's top and steps aside once the mouse has
-  // rested 2.5 s; a move (over the slideshow's frame: up at the screen's top edge), a click
-  // or a key brings it back, and it stays while the mouse is on it. With notes, the AI or
-  // a quiz open it keeps its place above them.
-  const floatBar = isFullscreen && !notesOpen && !aiOpen && !activeMcqGroup && !teacherBusy
-  const [barAway, setBarAway] = useState(false)
-  const barHover = useRef(false)
-  const barTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const wakeBar = useCallback(() => {
-    setBarAway(false)
-    if (barTimer.current) clearTimeout(barTimer.current)
-    if (floatBar && !barHover.current) barTimer.current = setTimeout(() => setBarAway(true), 2500)
-  }, [floatBar])
-  useEffect(() => {
-    wakeBar()
-    if (!floatBar) return
-    const events = ["pointermove", "pointerdown", "keydown"] as const
-    events.forEach(ev => window.addEventListener(ev, wakeBar))
-    return () => {
-      if (barTimer.current) clearTimeout(barTimer.current)
-      events.forEach(ev => window.removeEventListener(ev, wakeBar))
-    }
-  }, [floatBar, wakeBar])
-  const onBarHover = useCallback((over: boolean) => { barHover.current = over; wakeBar() }, [wakeBar])
+  // ── Full view: the slides fill the screen, and the bar comes only when the mouse goes
+  // to the top of it (useFullViewBar) — not on Next, a click or a key.
+  const bar = useFullViewBar(isFullscreen)
 
   // ── The bar over the slides (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›.
   // Slide images and the LibreOffice show; Office Online has its own controls
@@ -1016,15 +994,14 @@ export default function PPTViewer({
       >
         {/* ── TOP BAR (as Kalvi): where the file is (✕ at the end of that row), its name,
             ‹ Prev n of N Next › with zoom and Full view, what to do with it. In full view it
-            floats over the slide (floatBar). A student's ✕ asks first. */}
+            comes over the slide with the mouse at the top. A student's ✕ asks first. */}
         <ViewerBar
           trail={hierarchy}
           title={title}
           pager={pager}
-          float={floatBar}
-          away={barAway}
-          onHover={onBarHover}
-          onClose={onClose}
+          {...bar.props}
+          edge={notesOpen || aiOpen || !!activeMcqGroup || teacherBusy || wb?.view.shown ? 10 : undefined}
+          onClose={() => closeWithBoard(wb, onClose)}
           confirmClose={!teacherMode}
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
@@ -1286,7 +1263,7 @@ export default function PPTViewer({
                 Student: the slide's exercise, to reopen after closing it. */}
             {teacherMode ? (
               <CornerBadges
-                top={floatBar && !barAway ? 104 : 14}
+                top={bar.shown ? 104 : 14}
                 mcqCount={mcqsHere}
                 exerciseCount={exerciseEnabled && exerciseOn(currentSlide) ? exerciseOn(currentSlide)!.questions.length : null}
                 onMcq={() => setMcqEditSlide(currentSlide)}
@@ -1295,7 +1272,7 @@ export default function PPTViewer({
               />
             ) : exerciseEnabled && exerciseOn(currentSlide) && !openExercise && !activeMcqGroup && (
               <CornerBadges
-                top={floatBar && !barAway ? 104 : 14}
+                top={bar.shown ? 104 : 14}
                 mcqCount={0}
                 exerciseCount={exerciseOn(currentSlide)!.questions.length}
                 onMcq={() => {}}

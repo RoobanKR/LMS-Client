@@ -9,7 +9,7 @@ import {
 import NotesPanel from "./notes-panel"
 import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
-import ViewerBar, { BarButton, NoteChip, type ViewerPager } from "./ViewerBar"
+import ViewerBar, { BarButton, NoteChip, useFullViewBar, type ViewerPager } from "./ViewerBar"
 import AnchorNoteIndicator, { hasAnchoredNotes } from "./AnchorNoteIndicator"
 import { fetchNotesByResource, type Note } from "../api/notesPanelService"
 import {
@@ -29,6 +29,7 @@ import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithi
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { BlankBoard, blankShown, DrawLayer, useWhiteboard, WhiteboardButton, WhiteboardTools } from "./whiteboard/Whiteboard"
 import { pageKey } from "./whiteboard/boardStore"
+import { closeWithBoard } from "./whiteboard/Whiteboard"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
@@ -1035,6 +1036,9 @@ export default function PDFViewer({
 
   const { pdfFlex, aiFlexActual, notesFlexActual } = computeLayout()
 
+  // Full view: the bar comes only when the mouse goes to the top of the screen
+  const bar = useFullViewBar(isFullscreen)
+
   // ── The bar over the pages (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›
   const pageNotes = notesEnabled && fileId ? resourceNotes.filter(n => n.anchor?.page === currentPage) : []
   const pager: ViewerPager | null = loadError ? null : {
@@ -1086,12 +1090,14 @@ export default function PDFViewer({
         }}
       >
         {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
-            what to do with it. It stays in full view too. */}
+            what to do with it. In full view it comes with the mouse at the top. */}
         <ViewerBar
           trail={hierarchy}
           title={fileName}
           pager={pager}
-          onClose={handleClose}
+          {...bar.props}
+          edge={notesOpen || aiOpen || !!activeMcqGroup || teacherBusy || wb?.view.shown ? 10 : undefined}
+          onClose={() => closeWithBoard(wb, handleClose)}
           confirmClose={!teacherMode}
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
