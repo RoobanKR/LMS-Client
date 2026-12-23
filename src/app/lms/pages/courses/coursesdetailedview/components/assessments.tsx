@@ -29,6 +29,7 @@ import { STUDENT_VIEW_ALL, studentReviewAccess, studentReviewOf, type StudentVie
 import { attemptsAllowedOf, cardFacts, cardTopics, durationLabel, scheduleDateLabel, scheduleTimeLabel } from "@/app/lms/pages/courses/components/moduleAssessments/cardFormat"
 import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTickAtNextStart } from "./useTickAtNextStart"
+import { openInStudentView } from "@/lib/studentView"
 import { resumeDeadlineMs, studentCloseMs, timeLeftLabel, useOpenAttempts, whenLabel, type OpenAttempt } from "./YouDo/resumeWindow"
 import { logTestActivity } from "./YouDo/testActivityLog"
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
@@ -627,7 +628,12 @@ function getDifficultyBreakdown(exercise: Exercise): { easy: number; medium: num
   return null
 }
 
-function getExerciseAvailability(exercise: Exercise, now: Date = new Date()): {
+function getExerciseAvailability(exercise: Exercise, now: Date = new Date()) {
+  return openInStudentView(scheduledAvailability(exercise, now))
+}
+
+/** The test's own window, by its schedule alone. */
+function scheduledAvailability(exercise: Exercise, now: Date): {
   status: 'upcoming' | 'available' | 'expired' | 'grace-period' | 'late-attempt'
   message: string
   canStart: boolean
@@ -1693,7 +1699,7 @@ export default function Assessments({
     const exAny = exercise as any
     const isSec = isSectionBased(exAny)
     const now = serverNow()
-    const lifecycle = getExerciseAvailability(exercise, now)   // the test's own window
+    const lifecycle = scheduledAvailability(exercise, now)   // the test's own window
     const availability = computeAvailability(exercise)         // + this student's retest window
     const retestOpen = isRetestWindowOpen(effectiveRetestWindow(exercise), now, testEndOf(exercise))
     const submissionAttempts = getSubmissionAttempts(exercise)

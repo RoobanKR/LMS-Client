@@ -1,5 +1,6 @@
 "use client";
 import { getToken } from "@/lib/session";
+import StudentViewMenuItem from "@/app/lms/component/StudentViewMenuItem";
 
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -503,6 +504,7 @@ export function Sidebar({ className }: SidebarProps) {
                             sideOffset={8}
                             className="w-52 bg-surface border border-hairline-strong rounded-tile shadow-lg p-1.5 z-popover"
                         >
+                            <StudentViewMenuItem />
                             <DropdownMenuItem
                                 onClick={() => { setShowUserMenu(false); router.push('/lms/pages/profile'); }}
                                 className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"

@@ -39,17 +39,24 @@ export const SESSION_KEYS = {
   isDummyStudent: "smartcliff_isDummyStudent",
 } as const;
 
+/** sessionStorage: the id of the staff user this tab is in Student View for. */
+export const STUDENT_VIEW_FLAG = "lms_student_view";
+
+/** The signed-in account is a real student (who never has a Student View). */
+export const isStudentSession = (): boolean =>
+  [SESSION_KEYS.roleValue, SESSION_KEYS.originalRole, SESSION_KEYS.renameRole]
+    .some((k) => (getSessionItem(k) || "").toLowerCase().includes("student"));
+
 /**
- * True while a staff account is previewing as a student ("Switch to Student").
+ * True while a staff account is in Student View in this tab (lib/studentView.ts).
  * Every shell choice must follow this, not the real role, or the student view
  * comes up inside the trainer's / admin's frame with their menu items.
  */
 export const isPreviewingAsStudent = (): boolean => {
   if (!isBrowser()) return false;
   try {
-    if (localStorage.getItem(SESSION_KEYS.isDummyStudent) === "true") return true;
-    const raw = localStorage.getItem(SESSION_KEYS.roleSwitch);
-    return raw ? JSON.parse(raw)?.isDummyStudent === true : false;
+    const flag = sessionStorage.getItem(STUDENT_VIEW_FLAG);
+    return !!flag && flag === getUserId() && !isStudentSession();
   } catch {
     return false;
   }

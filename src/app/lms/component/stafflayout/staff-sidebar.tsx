@@ -26,9 +26,9 @@ import {
   Clock, Users, Bookmark, Target, Zap, Layers, Award,
   LayoutDashboard, FolderOpen, ClipboardCheck, Video,
   Activity, TrendingUp, Brain, Sparkles, Flame, X,
-  HelpCircle, ChevronDown, LogOut, Loader2, UserCheck2,
+  HelpCircle, ChevronDown, LogOut, Loader2,
 } from "lucide-react"
-import { useAccountMenu } from "../../pages/courses/coursesdetailedview/components/useAccountMenu"
+import StudentViewMenuItem from "@/app/lms/component/StudentViewMenuItem"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -180,7 +180,6 @@ export function StaffSidebar({ isCollapsed: desktopCollapsed, setIsCollapsed, on
 
   // Role preview (Switch to Student / Back to role) — used to live in the
   // removed top bar's avatar menu; the footer account menu absorbs it.
-  const { isDummyStudent, originalRoleInfo, isActualStudent, switchToStudent, switchBackToOriginal } = useAccountMenu()
 
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth < 1024)
@@ -702,25 +701,7 @@ export function StaffSidebar({ isCollapsed: desktopCollapsed, setIsCollapsed, on
               sideOffset={8}
               className="w-52 bg-surface border border-hairline-strong rounded-tile shadow-lg p-1.5 z-popover"
             >
-              {/* Role preview — relocated from the removed top bar. */}
-              {!isActualStudent && !isDummyStudent && (
-                <DropdownMenuItem
-                  onClick={() => { setShowUserMenu(false); switchToStudent() }}
-                  className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
-                >
-                  <UserCheck2 className="w-4 h-4 text-brand-strong" />
-                  Switch to Student
-                </DropdownMenuItem>
-              )}
-              {isDummyStudent && originalRoleInfo && (
-                <DropdownMenuItem
-                  onClick={() => { setShowUserMenu(false); switchBackToOriginal() }}
-                  className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
-                >
-                  <Zap className="w-4 h-4 text-brand-strong" />
-                  Back to {originalRoleInfo.renameRole || "your role"}
-                </DropdownMenuItem>
-              )}
+              <StudentViewMenuItem />
               <DropdownMenuItem
                 onClick={() => { setShowUserMenu(false); router.push("/lms/pages/profile") }}
                 className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"

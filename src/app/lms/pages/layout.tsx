@@ -8,6 +8,7 @@ import BusinessWorkspaceChrome, { isBusinessWorkspaceRoute } from '@/features/bu
 import { isLdApprovalsRoute, isLdBusinessRoute, isLdCourseRoute, isLdNotificationsRoute, isPersistentDashboardRoute, isTrainerCourseRoute, isTrainerShellRoute, usesLdShellRole, usesPersistentDashboardRole, usesTrainerShellRole } from '@/lib/dashboardRoutes';
 import { StaffLayout, StaffShellHost } from '../component/stafflayout/staff-layout';
 import { SESSION_KEYS, isPreviewingAsStudent } from '@/lib/session';
+import { isStudentViewRoute } from '@/lib/studentView';
 import { useNavigationLoader } from '@/components/navigation-loader/NavigationLoaderProvider';
 import LDLayout from '../component/ldshell/LDLayout';
 import { SidebarContext } from '../component/dashboard-context';
@@ -16,17 +17,6 @@ import { SidebarContext } from '../component/dashboard-context';
 // content-only inside the L&D rail / trainer StaffLayout. Module-level so the
 // value is stable.
 const LD_HOSTED_SIDEBAR = { isCollapsed: false, setIsCollapsed: () => {}, hasSidebar: true };
-
-// The pages a staff account sees while previewing as a student — the student
-// rail's items and the course player. Each draws StudentLayout itself.
-const STUDENT_PREVIEW_SECTIONS = ['courses', 'studentdashboard', 'feedback', 'studentcalendar', 'notifications', 'profile'];
-function isStudentPreviewRoute(pathname: string): boolean {
-  const path = pathname.split(/[?#]/)[0].replace(/\/$/, '');
-  return STUDENT_PREVIEW_SECTIONS.some((section) => {
-    const prefix = `/lms/pages/${section}`;
-    return path === prefix || path.startsWith(prefix + '/');
-  }) && !path.startsWith('/lms/pages/courses/uploadcourseresources') && !path.startsWith('/lms/pages/courses/users');
-}
 
 export default function LmsPagesLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -56,13 +46,13 @@ export default function LmsPagesLayout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  // Staff previewing as a student ("Switch to Student"): the student pages draw
+  // Student View (lib/studentView.ts): the student pages draw
   // the student shell themselves, so no staff shell may wrap them here — the
   // trainer's rail around My Courses, the admin sidebar around Profile. Read
   // during render (role is set only after mount, so the server render never
   // reads storage); a switch then moves the shell in the same render as the
   // page, both ways.
-  const previewRoute = role !== null && isPreviewingAsStudent() && isStudentPreviewRoute(pathname);
+  const previewRoute = role !== null && isPreviewingAsStudent() && isStudentViewRoute(pathname);
   const persistent = !previewRoute && role !== null && usesPersistentDashboardRole(role) && isPersistentDashboardRoute(pathname);
   useEffect(() => {
     setContentOnly(persistent);

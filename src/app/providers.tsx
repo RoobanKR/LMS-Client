@@ -1,4 +1,6 @@
 'use client'
+import { isStudentViewRoute } from "@/lib/studentView";
+import StudentViewBar from "./lms/component/StudentViewBar";
 import { getToken, isPocRoute, isPocSession, isPreviewingAsStudent, pocHomeRoute } from "@/lib/session";
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
@@ -243,6 +245,11 @@ const hasPermissionForRoute = (pathname: string): { hasAccess: boolean; required
   const userRole = localStorage.getItem("smartcliff_originalRole") || ''
   const isStudent = userRole.toLowerCase().includes('student')
 
+  // Student View (lib/studentView.ts): its own screens open for every staff
+  // role, whatever modules the account holds. What they show is still decided
+  // by the server for that account.
+  if (isPreviewingAsStudent() && isStudentViewRoute(pathname)) return { hasAccess: true }
+
   // ── POC: closed allowlist, derived from the POC's OWN permissions ───────
   //
   // Placed FIRST and returning unconditionally, because several checks below
@@ -279,21 +286,16 @@ const hasPermissionForRoute = (pathname: string): { hasAccess: boolean; required
     return { hasAccess: allowed, requiredPermission: 'poc' }
   }
 
-  // Staff previewing as a student open the student dashboard too — it is the
-  // first item of the student menu they see.
   if (pathname.startsWith('/lms/pages/studentdashboard')) {
-    return { hasAccess: isStudent || isPreviewingAsStudent(), requiredPermission: 'studentdashboard' }
+    return { hasAccess: isStudent, requiredPermission: 'studentdashboard' }
   }
 
   // Student Feedback list at /lms/pages/feedback — every student always
   // has access to their own open feedback forms, no per-user permission
-  // required. Staff previewing as a student get the same list via the
-  // isDummyStudent flag; anyone else falls through to normal matching so
+  // required. Anyone else falls through to normal matching so
   // an admin who explicitly holds the `feedback` module still opens it.
   if (pathname.startsWith('/lms/pages/feedback')) {
-    const previewingAsStudent = typeof window !== 'undefined'
-      && localStorage.getItem('smartcliff_isDummyStudent') === 'true'
-    if (isStudent || previewingAsStudent) {
+    if (isStudent) {
       return { hasAccess: true, requiredPermission: 'feedback' }
     }
   }
@@ -309,9 +311,7 @@ const hasPermissionForRoute = (pathname: string): { hasAccess: boolean; required
   // admin can hand this page to a non-student account with one checkbox —
   // those fall through to the normal matching below.
   if (pathname.startsWith('/lms/pages/studentcalendar')) {
-    const previewingAsStudent = typeof window !== 'undefined'
-      && localStorage.getItem('smartcliff_isDummyStudent') === 'true'
-    if (isStudent || previewingAsStudent) {
+    if (isStudent) {
       return { hasAccess: true, requiredPermission: 'studentcalendar' }
     }
   }
@@ -411,8 +411,6 @@ const hasPermissionForRoute = (pathname: string): { hasAccess: boolean; required
   //         extra permission key on every learner
   //      2. the L&D console's Learning Content cards, which open the real
   //         learner view of a course — L&D owns content oversight, not authoring
-  //      3. any staff role previewing as a student, which is exactly what the
-  //         "Switch to Student" menu item routes into
   //
   // The `/`-terminated test matters: a bare
   // `pathname.startsWith('/lms/pages/courses')` ALSO matches
@@ -424,8 +422,7 @@ const hasPermissionForRoute = (pathname: string): { hasAccess: boolean; required
   const COURSES_ROOT = '/lms/pages/courses'
   if (pathname === COURSES_ROOT || pathname.startsWith(COURSES_ROOT + '/')) {
     const keys = getActivePermissionKeys()
-    const previewingAsStudent = localStorage.getItem('smartcliff_isDummyStudent') === 'true'
-    if (isStudent || previewingAsStudent || keys.includes('lddashboard')) {
+    if (isStudent || keys.includes('lddashboard')) {
       return { hasAccess: true, requiredPermission: 'courses' }
     }
   }
@@ -634,7 +631,9 @@ function AuthWrapper({ children }: { children: ReactNode }) {
         // sibling block below intends was never reached. Skipped when the POC
         // was actually granted that dashboard: the rail is permission-driven
         // now, so a deliberate grant must open the real page.
-        if (isPocSession() && /\/lms\/pages\/(admin|student)dashboard/.test(pathname)) {
+        // (Student View opens the student dashboard for every staff role.)
+        const inStudentView = isPreviewingAsStudent() && isStudentViewRoute(pathname)
+        if (!inStudentView && isPocSession() && /\/lms\/pages\/(admin|student)dashboard/.test(pathname)) {
           const keys = getActivePermissionKeys()
           const grantedThis = pathname.includes('studentdashboard')
             ? keys.includes('studentdashboard')
@@ -684,7 +683,7 @@ function AuthWrapper({ children }: { children: ReactNode }) {
             return
           }
 
-          if (!isStudent && isOnStudentDashboard) {
+          if (!isStudent && isOnStudentDashboard && !inStudentView) {
             router.push(homeRouteForSession())
             return
           }
@@ -760,6 +759,7 @@ export function Providers({ children }: { children: ReactNode }) {
         <AuthWrapper>
           {children}
         </AuthWrapper>
+        <StudentViewBar />
         {process.env.NODE_ENV === 'development' && (
           <ReactQueryDevtools initialIsOpen={false} />
         )}

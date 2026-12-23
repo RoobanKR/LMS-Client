@@ -33,6 +33,7 @@ import {
   type PayloadKey,
   type ResponseChannel,
 } from "./payloadCrypto"
+import { isPreviewingAsStudent } from "./session"
 
 const KEY_PATH = "/api/payload-key"
 const KEY_RETRY_MS = 60_000
@@ -41,6 +42,8 @@ const KEY_TIMEOUT_MS = 5_000
 const KEY_ERROR_HEADER = "X-Payload-Error"
 /** Asks the server to seal the reply for this page load. */
 const REPLY_KEY_HEADER = "X-Payload-Key"
+/** Marks a request from Student View (studentView.ts): the server stores nothing for it. */
+const STUDENT_VIEW_HEADER = "X-Student-View"
 /** What an opened reply says it is. */
 const OPENED_TYPE = "application/json; charset=utf-8"
 
@@ -69,6 +72,11 @@ function isApiUrl(url: string): boolean {
   // would only fail its CORS check.
   return path !== KEY_PATH && !path.startsWith("/socket.io")
 }
+
+/** This request must carry the Student View mark. Files are read without it. */
+const marksStudentView = (url: string): boolean =>
+  isPreviewingAsStudent() && isApiUrl(url)
+  && !new URL(url, window.location.href).pathname.slice(apiPath.length).startsWith("/uploads/")
 
 // ── The server's public key — asked for once per page load ──────────────────
 let keyPromise: Promise<PayloadKey | null> | null = null
@@ -157,14 +165,21 @@ async function openFetchReply(res: Response, ch: ResponseChannel | null): Promis
 function wrapFetch(orig: typeof fetch): typeof fetch {
   return async function payloadFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     // A Request object carries its own headers and body stream; it is sent as it is.
+    if (input instanceof Request && marksStudentView(input.url)) {
+      const headers = new Headers(init?.headers ?? input.headers)
+      headers.set(STUDENT_VIEW_HEADER, "1")
+      return orig(input, { ...init, headers })
+    }
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : null
     if (url == null || !isApiUrl(url)) return orig(input, init)
     const body = init?.body
     const sealBody = typeof body === "string" && body !== ""
       && JSON_TYPE.test(new Headers(init?.headers).get("content-type") || "")
 
+    const inStudentView = marksStudentView(url)
     const send = async (key: PayloadKey | null): Promise<Response> => {
       const headers = new Headers(init?.headers)
+      if (inStudentView) headers.set(STUDENT_VIEW_HEADER, "1")
       const ch = channelFor(key)
       if (ch) headers.set(REPLY_KEY_HEADER, ch.header)
       let out = body
@@ -173,7 +188,7 @@ function wrapFetch(orig: typeof fetch): typeof fetch {
         headers.set("content-type", ENCRYPTED_CONTENT_TYPE)
         out = sealed
       }
-      if (!ch && !sealed) return orig(input, init)
+      if (!ch && !sealed) return orig(input, inStudentView ? { ...init, headers } : init)
       return openFetchReply(await orig(input, { ...init, headers, body: out }), ch)
     }
 
@@ -288,6 +303,7 @@ function patchXhr() {
     }
     const sealBody = typeof body === "string" && body !== "" && !!st.contentType && JSON_TYPE.test(st.contentType)
     const wantsReply = textType(this)
+    if (marksStudentView(st.url)) setRequestHeader.call(this, STUDENT_VIEW_HEADER, "1")
     if (!st.async || !isApiUrl(st.url) || (!sealBody && !wantsReply)) {
       restoreType()
       return send.call(this, body)

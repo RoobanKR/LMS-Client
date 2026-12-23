@@ -1,5 +1,7 @@
 import { api } from "../apiClient";
 import type { Course, BatchUser } from "@/apiServices/studentcoursepage";
+import { isPreviewingAsStudent } from "@/lib/session";
+import { courseInStudentView } from "@/lib/studentView";
 
 const normalizeMongoId = (id: any): string => {
   if (!id) return "";
@@ -200,9 +202,11 @@ export const fetchCoursesList = async (
     // visible and are blocked at the card instead. Otherwise, visible through
     // the student's own hierarchy.
     .filter((course) =>
-      course.enrollmentStatus
-        ? true
-        : courseMatchesUserHierarchy(course, hierarchyUser)
+      isPreviewingAsStudent()
+        ? courseInStudentView(course.enrollmentStatus === "active")
+        : course.enrollmentStatus
+          ? true
+          : courseMatchesUserHierarchy(course, hierarchyUser)
     );
 };
 

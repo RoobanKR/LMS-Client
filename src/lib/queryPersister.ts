@@ -38,6 +38,7 @@
 
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
 import type { Query } from "@tanstack/react-query";
+import { isPreviewingAsStudent } from "./session";
 
 /** Bump this string whenever query shapes / factories change in a way that
  *  would break a persisted cache from the previous version. The persister
@@ -241,7 +242,9 @@ const shouldDehydrateQuery = (query: Query) => {
 export const buildQueryPersister = () => {
   if (typeof window === "undefined") return null;
   return createSyncStoragePersister({
-    storage: window.localStorage,
+    // Student View (lib/studentView.ts) keeps its answers to this tab: they are
+    // read as a student and must not show up on the staff screens, or theirs here.
+    storage: isPreviewingAsStudent() ? undefined : window.localStorage,
     key: QUERY_CACHE_LS_KEY,
     // The persister can throttle writes; default is 1s which is fine for
     // our use case (we don't fire dozens of cache changes per second).

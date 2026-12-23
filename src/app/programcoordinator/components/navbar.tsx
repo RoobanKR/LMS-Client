@@ -1,5 +1,6 @@
 "use client";
 import { getToken, clearAllStorage } from "@/lib/session";
+import StudentViewMenuItem from "@/app/lms/component/StudentViewMenuItem";
 import {
   Bell,
   Search,
@@ -224,6 +225,8 @@ export function Navbarpro() {
                 </div>
               </div>
             </DropdownMenuLabel>
+
+            <StudentViewMenuItem className="gap-3 p-2" />
 
             <DropdownMenuItem className="flex items-center gap-3 p-2 rounded-sm hover:bg-gray-50 transition-colors cursor-pointer">
               <User className="w-4 h-4 text-gray-600" />

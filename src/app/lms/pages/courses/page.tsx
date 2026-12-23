@@ -43,6 +43,7 @@ import { PERMISSION_IDS } from '@/app/lms/pages/usermanagement/components/permis
 
 // Per-course progress comes from the student dashboard's own metrics engine —
 // see the note on computeCourseProgress below for what it replaced.
+import { isPreviewingAsStudent } from "@/lib/session";
 import { useCurrentUserQuery } from '@/queries/auth';
 import { useStudentAnalyticsQuery, getUserSpecificAnalytics } from '@/queries/studentDashboard';
 import { buildDashboard, idStr as metricsIdStr } from '../studentdashboard/_lib/metrics';
@@ -61,7 +62,6 @@ const PAGE_SIZE_OPTIONS = [8, 12, 16, 24] as const;
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 interface UserData { _id: string; email: string; firstName: string; lastName: string; role: { _id: string; originalRole: string; renameRole: string; roleValue: string } | string; permissions?: any[]; courses?: any[];[key: string]: any }
-interface RoleSwitchState { isDummyStudent: boolean; originalRole?: string; originalRenameRole?: string; switchTimestamp?: number }
 
 // ─── Animations ───────────────────────────────────────────────────────────────
 const containerV = { hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.05 } } };
@@ -78,18 +78,7 @@ const getUser = (): { valid: boolean; user: UserData | null } => {
   }
 };
 
-const isDummyMode = (): boolean => {
-  try {
-    const s = localStorage.getItem('smartcliff_roleSwitch');
-    if (s) {
-      const d: RoleSwitchState = JSON.parse(s);
-      return d.isDummyStudent === true
-    }
-    return localStorage.getItem('smartcliff_isDummyStudent') === 'true'
-  } catch {
-    return false
-  }
-};
+const isDummyMode = isPreviewingAsStudent;
 
 const getUserRole = (): string | null => {
   try {
