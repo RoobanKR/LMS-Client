@@ -21,7 +21,7 @@ import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from 
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { mcqText } from "./mcqText"
-import { StrictChip, StrictSwitch, classPlace, strictDownload, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit } from "./strictMode"
+import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
@@ -529,6 +529,9 @@ export default function PPTViewer({
   const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalSlides ? currentSlide : null)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const limit = classPlace(hold)
+  // Between classes: up to the slide the trainer closed the file at
+  const end = closedPlace(hold, totalSlides)
+  const [strictNotice, showStrictNotice] = useStrictNotice(end !== null ? strictEndTitle("ppt", end) : strictPagerTitle("ppt"))
   const wb = useWhiteboard({ enabled: whiteboard, teacher: teacherMode, courseId, fileId, kind: "ppt", place: totalSlides ? currentSlide : null })
 
   // ── Iframe fallback state (used when no slideImages)
@@ -697,6 +700,7 @@ export default function PPTViewer({
 
   // ── Navigate to a slide (clamped)
   const goToSlide = useCallback((n: number) => {
+    if (limit !== null ? n !== limit : end !== null && n > end) return showStrictNotice()
     if (isLibreShow) {
       // The show moves itself (Next plays the slide's next animation first; it
       // stays on the class's slide too) and reports the new slide back through onState.
@@ -710,25 +714,25 @@ export default function PPTViewer({
     setCurrentSlide(clamped)
     setImgLoaded(false)
     setImgError(false)
-  }, [totalSlides, isLibreShow, currentSlide, limit])
-  const shownInClass = useStayWithClass(limit !== null && totalSlides ? Math.min(limit, totalSlides) : null, currentSlide, n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n)))
+  }, [totalSlides, isLibreShow, currentSlide, limit, end, showStrictNotice])
+  const shownInClass = useStayWithClass(limit !== null && totalSlides ? Math.min(limit, totalSlides) : null, currentSlide, n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n)), end)
   const atLimit = limit !== null
   // In the LibreOffice show Next stays on while the last slide still has
   // animations to play, so "first/last" come from the show itself.
   const atFirstSlide = isLibreShow ? !showState?.canPrev : atLimit || currentSlide <= 1
-  const atLastSlide = isLibreShow ? !showState?.canNext || (atLimit && !showState.more) : atLimit || currentSlide >= totalSlides
+  const atLastSlide = isLibreShow ? !showState?.canNext || (atLimit && !showState.more) : atLimit || currentSlide >= (end ?? totalSlides)
 
   // ── Preload adjacent slides so flips are instant
   useEffect(() => {
     if (!useImageMode) return
     for (const idx of [currentSlide, currentSlide - 2]) {
-      if (idx < 0 || idx >= safeSlideImages.length || (limit !== null && idx >= limit)) continue
+      if (idx < 0 || idx >= safeSlideImages.length || idx >= (limit ?? end ?? Infinity)) continue
       const url = safeSlideImages[idx]
       if (!url) continue
       const img = new window.Image()
       img.src = url
     }
-  }, [currentSlide, useImageMode, safeSlideImages, limit])
+  }, [currentSlide, useImageMode, safeSlideImages, limit, end])
 
   // ── Reset on new slideImages
   useEffect(() => {
@@ -762,6 +766,7 @@ export default function PPTViewer({
       advanceAfter.current = currentSlide
       queueSlide(currentSlide)
     } else if (!atLastSlide) goToSlide(currentSlide + 1)
+    else if (atLimit || end !== null) showStrictNotice()
   }
   // The keys use the newest (the class switch, the slide's MCQs may change)
   const nextSlideRef = useRef(nextSlide)
@@ -886,6 +891,7 @@ export default function PPTViewer({
         e.preventDefault()
         if (next) nextSlideRef.current()
         if (back && !atFirstSlide) goToSlide(currentSlide - 1)
+        else if (back && atLimit) showStrictNotice()
       } else if (e.key === "f" || e.key === "F") {
         e.preventDefault()
         handleFullscreen()
@@ -984,6 +990,7 @@ export default function PPTViewer({
   // and the Office / Google page fallback has no slides to count.
   const slideNotes = notesEnabled && fileId ? resourceNotes.filter(n => n.anchor?.page === currentSlide) : []
   const pagerShown = isLibreShow || (!showMode && (useImageMode || autoConverting))
+  const closeAsk = strictCloseAsk(strictClass, "ppt", totalSlides)
   const pager: ViewerPager | null = pagerShown ? {
     word: "Slide",
     page: currentSlide,
@@ -994,9 +1001,10 @@ export default function PPTViewer({
     onNext: nextSlide,
     atStart: atFirstSlide,
     atEnd: atLastSlide && !slideWaiting,
-    nextTitle: atLimit ? strictPagerTitle("ppt") : undefined,
+    nextTitle: atLimit ? strictPagerTitle("ppt") : end !== null ? strictEndTitle("ppt", end) : undefined,
     prevTitle: atLimit ? strictPagerTitle("ppt") : undefined,
     fixed: atLimit,
+    onLocked: showStrictNotice,
     disabled: !totalSlides || !!activeMcqGroup,
     // Zoom is for slide images only: the show sizes itself to the stage
     zoom: !showMode && useImageMode ? { value: slideScale, min: 0.5, max: 3, onIn: handleZoomIn, onOut: handleZoomOut } : undefined,
@@ -1005,6 +1013,7 @@ export default function PPTViewer({
         <NoteChip count={slideNotes.length} word="Slide" page={currentSlide}
           onClick={() => { setPendingFilterNoteId(slideNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
         {limit !== null && <StrictChip limit={limit} kind="ppt" />}
+        {end !== null && <StrictChip limit={end} kind="ppt" closed />}
       </>
     ),
   } : null
@@ -1026,6 +1035,7 @@ export default function PPTViewer({
         {/* ── TOP BAR (as Kalvi): where the file is (✕ at the end of that row), its name,
             ‹ Prev n of N Next › with zoom and Full view, what to do with it. In full view it
             floats over the slide (floatBar). A student's ✕ asks first. */}
+        {strictNotice}
         <ViewerBar
           trail={hierarchy}
           title={title}
@@ -1033,8 +1043,9 @@ export default function PPTViewer({
           float={floatBar}
           away={barAway}
           onHover={onBarHover}
-          onClose={onClose}
+          onClose={() => { if (closeAsk) strictClass?.closing(); onClose() }}
           confirmClose={!teacherMode}
+          closeAsk={closeAsk}
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
@@ -1045,7 +1056,7 @@ export default function PPTViewer({
               <StrictSwitch strict={strictClass} kind="ppt" />
               <WhiteboardButton wb={wb} />
               {/* Download — only for a file whose Allow Download is on */}
-              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit)} />}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit, end)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
               {showNotesButton && (
                 <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
@@ -1208,7 +1219,8 @@ export default function PPTViewer({
               {/* LibreOffice slideshow / Office Online (Course Setup › PPT › Viewer) */}
               {showMode && (
                 <PptShowFrame key={showMode} ref={showRef} pptUrl={pptUrl} mode={showMode} title={title} onUnavailable={showAnotherWay} canUpload={teacherMode}
-                  onState={s => { setShowState(s); setCurrentSlide(s.slide) }} overlay={<>{showCover}{isLibreShow && !!totalSlides && <DrawLayer wb={wb} page={pageKey(currentSlide)} />}</>} limit={limit} />
+                  onState={s => { setShowState(s); setCurrentSlide(s.slide) }} overlay={<>{showCover}{isLibreShow && !!totalSlides && <DrawLayer wb={wb} page={pageKey(currentSlide)} />}</>}
+                  limit={limit ?? end} stay={atLimit} onBlocked={() => (atLimit ? showStrictNotice() : nextSlideRef.current())} />
               )}
 
               {/* Slide image */}

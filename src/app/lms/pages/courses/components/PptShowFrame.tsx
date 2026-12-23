@@ -81,9 +81,13 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   // never reach this page, so the layer catches them, and moves the show on a
   // click or the mouse wheel as the frame itself would.
   overlay?: React.ReactNode
-  // Strict mode, LibreOffice show: a student's show stays on this slide
+  // Strict mode, LibreOffice show: a student's show goes no further than this
+  // slide, or with `stay` is on it only. onBlocked: a click, key or link in the
+  // slideshow itself tried to
   limit?: number | null
-}>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable, canUpload, overlay, limit = null }, ref) {
+  stay?: boolean
+  onBlocked?: () => void
+}>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable, canUpload, overlay, limit = null, stay = false, onBlocked }, ref) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const onStateRef = useRef(onState)
   onStateRef.current = onState
@@ -93,6 +97,10 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   canUploadRef.current = canUpload
   const limitRef = useRef(limit)
   limitRef.current = limit
+  const stayRef = useRef(stay)
+  stayRef.current = stay
+  const onBlockedRef = useRef(onBlocked)
+  onBlockedRef.current = onBlocked
   const [showUrl, setShowUrl] = useState(mode === "libreoffice" ? showUrlCache[pptUrl] || "" : "")
   // final = the server remembered this deck as one it can't show — nothing to retry
   const [error, setError] = useState<{ message: string; final: boolean; title?: string } | null>(null)
@@ -185,7 +193,9 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   useEffect(() => {
     if (mode !== "libreoffice") return
     const onMessage = (e: MessageEvent) => {
-      if (e.source !== frameRef.current?.contentWindow || e.data?.type !== "lms-ppt-state") return
+      if (e.source !== frameRef.current?.contentWindow) return
+      if (e.data?.type === "lms-ppt-blocked") return onBlockedRef.current?.()
+      if (e.data?.type !== "lms-ppt-state") return
       clearTimeout(startTimer.current)
       if (!reported.current && limitRef.current !== null) send("limit", limitRef.current)
       reported.current = true
@@ -209,8 +219,8 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   }
 
   const send = (cmd: string, slide?: number) =>
-    frameRef.current?.contentWindow?.postMessage({ type: "lms-ppt", cmd, slide, stay: cmd === "limit" }, "*")
-  useEffect(() => { if (reported.current) send("limit", limit ?? 0) }, [limit]) // 0 = no limit
+    frameRef.current?.contentWindow?.postMessage({ type: "lms-ppt", cmd, slide, stay: stayRef.current }, "*")
+  useEffect(() => { if (reported.current) send("limit", limit ?? 0) }, [limit, stay]) // 0 = no limit
   useImperativeHandle(ref, () => ({
     next: () => send("next"),
     prev: () => send("prev"),

@@ -24,7 +24,7 @@ import { API_ORIGIN } from '@/lib/apiBase'
 import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
-import { StrictChip, StrictSwitch, classPlace, strictDownload, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit } from "./strictMode"
+import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
@@ -543,7 +543,10 @@ export default function PDFViewer({
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const classAt = classPlace(hold)
   const limit = classAt !== null && totalPages ? Math.min(classAt, totalPages) : null
-  const lastPage = limit ?? totalPages
+  // Between classes: up to the page the trainer closed the file at
+  const end = closedPlace(hold, totalPages)
+  const lastPage = limit ?? Math.min(totalPages, end ?? totalPages)
+  const [strictNotice, showStrictNotice] = useStrictNotice(end !== null ? strictEndTitle("pdf", end) : strictPagerTitle("pdf"))
   const wb = useWhiteboard({ enabled: whiteboard, teacher: teacherMode, courseId, fileId, kind: "pdf", place: totalPages ? currentPage : null })
 
   // ── Panel visibility
@@ -779,7 +782,7 @@ export default function PDFViewer({
     )
     pageRefs.current.forEach(el => { if (el) observer.observe(el) })
     return () => observer.disconnect()
-  }, [pdfDoc, totalPages, scale, limit])
+  }, [pdfDoc, totalPages, scale, limit, lastPage])
 
   // ── Student: a page's quiz, then its exercise, come AFTER the page, not
   // when it appears. Next (the button or the keys) on a page whose quiz /
@@ -905,7 +908,7 @@ export default function PDFViewer({
   }, [currentPage, totalPages])
 
   const scrollToPage = (p:number) => {
-    if (limit !== null) return // the trainer turns the pages
+    if (limit !== null || (end !== null && p > end)) return showStrictNotice()
     const next = Math.max(1, Math.min(lastPage||1, p))
     if (next<currentPage) {
       triggeredPages.current.forEach(pg => { if (pg>=next) triggeredPages.current.delete(pg) })
@@ -916,7 +919,7 @@ export default function PDFViewer({
   }
   // In class only the trainer's page is there, from its top. Let go of, all the
   // pages are back and the view stays on that one.
-  const shownInClass = useStayWithClass(limit, currentPage, setCurrentPage)
+  const shownInClass = useStayWithClass(limit, currentPage, setCurrentPage, end)
   const classPage = useRef<number|null>(null)
   useLayoutEffect(() => {
     if (limit !== null) scrollRef.current?.scrollTo({ top:0 })
@@ -1047,6 +1050,7 @@ export default function PDFViewer({
 
   // ── The bar over the pages (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›
   const pageNotes = notesEnabled && fileId ? resourceNotes.filter(n => n.anchor?.page === currentPage) : []
+  const closeAsk = strictCloseAsk(strictClass, "pdf", totalPages)
   const pager: ViewerPager | null = loadError ? null : {
     word: "Page",
     page: currentPage,
@@ -1057,9 +1061,10 @@ export default function PDFViewer({
     onNext: nextPage,
     atStart: limit !== null || currentPage <= 1,
     atEnd: currentPage >= lastPage && !pageWaiting,
-    nextTitle: limit !== null ? strictPagerTitle("pdf") : undefined,
+    nextTitle: limit !== null ? strictPagerTitle("pdf") : end !== null ? strictEndTitle("pdf", end) : undefined,
     prevTitle: limit !== null ? strictPagerTitle("pdf") : undefined,
     fixed: limit !== null,
+    onLocked: showStrictNotice,
     disabled: !totalPages || !!activeMcqGroup,
     zoom: {
       value: scale, min: 0.5, max: 3,
@@ -1079,6 +1084,7 @@ export default function PDFViewer({
           </span>
         )}
         {limit !== null && <StrictChip limit={limit} kind="pdf" />}
+        {end !== null && <StrictChip limit={end} kind="pdf" closed />}
       </>
     ),
   }
@@ -1099,12 +1105,14 @@ export default function PDFViewer({
       >
         {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
             what to do with it. It stays in full view too. */}
+        {strictNotice}
         <ViewerBar
           trail={hierarchy}
           title={fileName}
           pager={pager}
-          onClose={handleClose}
+          onClose={() => { if (closeAsk) strictClass?.closing(); handleClose() }}
           confirmClose={!teacherMode}
+          closeAsk={closeAsk}
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
@@ -1115,7 +1123,7 @@ export default function PDFViewer({
               <StrictSwitch strict={strictClass} kind="pdf" />
               <WhiteboardButton wb={wb} />
               {/* Download — only for a file whose Allow Download is on */}
-              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit)} />}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit, end)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
               {showNotesButton && (
                 <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
@@ -1267,7 +1275,7 @@ export default function PDFViewer({
               )}
 
               {/* Pages - Centered properly (a student in class: the trainer's page) */}
-              {pdfDoc && (limit !== null ? [limit] : Array.from({length:totalPages},(_,i)=>i+1)).map(pg => (
+              {pdfDoc && (limit !== null ? [limit] : Array.from({length:lastPage},(_,i)=>i+1)).map(pg => (
                 <div
                   key={pg} data-page={pg}
                   ref={el => { pageRefs.current[pg-1] = el }}
@@ -1354,8 +1362,8 @@ export default function PDFViewer({
                   )}
                 </div>
               ))}
-              {limit !== null && (
-                <p style={{ flexShrink:0, margin:"2px 0 14px", fontSize:12.5, color:"#6b6f76" }}>{strictPagerTitle("pdf")}</p>
+              {(limit !== null || end !== null) && (
+                <p style={{ flexShrink:0, margin:"2px 0 14px", fontSize:12.5, color:"#6b6f76" }}>{end !== null ? strictEndTitle("pdf", end) : strictPagerTitle("pdf")}</p>
               )}
             </div>
 

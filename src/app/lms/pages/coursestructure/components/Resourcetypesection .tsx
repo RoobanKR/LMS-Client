@@ -409,7 +409,7 @@ const FileResourceRow: React.FC<{
             />
             <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--color-text-primary)' }}>Strict mode</span>
             <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
-              {/video/i.test(label) ? <>In class, students can&apos;t go ahead of the trainer</> : <>In class, students stay on the trainer&apos;s {/ppt|power|slide|presentation/i.test(label) ? 'slide' : 'page'}</>}
+              {/video/i.test(label) ? <>In class, students can&apos;t go ahead of the trainer</> : <>In class, students stay on the trainer&apos;s {label === 'PPT' ? 'slide' : 'page'}; after it, they can open up to where the trainer closed</>}
               {resource?.strictMode && resource.viewer === 'office' && ' · Slides show as images, Office Online can’t be held'}
             </span>
           </label>
