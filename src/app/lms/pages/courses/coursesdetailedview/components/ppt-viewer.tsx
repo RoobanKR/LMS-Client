@@ -21,7 +21,7 @@ import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from 
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { mcqText } from "./mcqText"
-import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
+import { StrictChip, StrictSwitch, classPlace, strictDownload, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
@@ -385,7 +385,7 @@ interface PPTViewerProps {
   // forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
   // Course Setup › Resource Type › PPT › Strict mode: in class students can't
-  // go past the trainer's slide; the trainer gets the switch (strictMode.tsx)
+  // leave the trainer's slide; the trainer gets the switch (strictMode.tsx)
   strictMode?: boolean
   // Course Setup › Resource Type › PPT › Whiteboard: the trainer writes on the
   // slides, the class sees it live (whiteboard/Whiteboard.tsx)
@@ -524,11 +524,11 @@ export default function PPTViewer({
   const [imgError, setImgError] = useState(false)
   const [slideScale, setSlideScale] = useState(1.2)
 
-  // ── Strict mode: a student's slides end at the class's (null = no limit)
+  // ── Strict mode: a student is on the class's slide (null = free)
   const strictFile = { courseId, fileId, kind: "ppt" as const }
   const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalSlides ? currentSlide : null)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
-  const limit = hold?.limit ?? null
+  const limit = classPlace(hold)
   const wb = useWhiteboard({ enabled: whiteboard, teacher: teacherMode, courseId, fileId, kind: "ppt", place: totalSlides ? currentSlide : null })
 
   // ── Iframe fallback state (used when no slideImages)
@@ -699,23 +699,23 @@ export default function PPTViewer({
   const goToSlide = useCallback((n: number) => {
     if (isLibreShow) {
       // The show moves itself (Next plays the slide's next animation first; it
-      // stops at the limit too) and reports the new slide back through onState.
+      // stays on the class's slide too) and reports the new slide back through onState.
       if (n === currentSlide + 1) showRef.current?.next()
       else if (n === currentSlide - 1) showRef.current?.prev()
-      else showRef.current?.goTo(Math.min(n, limit ?? n))
+      else showRef.current?.goTo(limit ?? n)
       return
     }
-    const clamped = Math.max(1, Math.min(totalSlides || 1, limit ?? n, n))
+    const clamped = Math.max(1, Math.min(totalSlides || 1, limit ?? n))
     if (clamped === currentSlide) return
     setCurrentSlide(clamped)
     setImgLoaded(false)
     setImgError(false)
   }, [totalSlides, isLibreShow, currentSlide, limit])
-  useStayWithin(limit, currentSlide, n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n)))
-  const atLimit = limit !== null && currentSlide >= limit
+  const shownInClass = useStayWithClass(limit !== null && totalSlides ? Math.min(limit, totalSlides) : null, currentSlide, n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n)))
+  const atLimit = limit !== null
   // In the LibreOffice show Next stays on while the last slide still has
   // animations to play, so "first/last" come from the show itself.
-  const atFirstSlide = isLibreShow ? !showState?.canPrev : currentSlide <= 1
+  const atFirstSlide = isLibreShow ? !showState?.canPrev : atLimit || currentSlide <= 1
   const atLastSlide = isLibreShow ? !showState?.canNext || (atLimit && !showState.more) : atLimit || currentSlide >= totalSlides
 
   // ── Preload adjacent slides so flips are instant
@@ -745,13 +745,15 @@ export default function PPTViewer({
   // Each shows once; on the last slide Next stays on while they wait. In the
   // LibreOffice show Next may still have the slide's animations to play, so
   // there the show moves first (but on its last slide Next opens them).
+  // In a strict-mode class they open when the trainer moves on; only on the
+  // last slide, where the trainer can't, Next opens them.
   const slidePending = (s: number) =>
     (mcqQuestions.some(q => getMcqSlide(q) === s) && !triggeredSlides.current.has(s)) ||
     (exerciseEnabled && !!exercisesBy.get(s) && !shownExercises.current.has(s))
   const [dueSlides, setDueSlides] = useState<number[]>([])
   const queueSlide = (s: number) => setDueSlides(d => (d.includes(s) ? d : [...d, s]))
   const advanceAfter = useRef<number | null>(null)
-  const slideWaiting = !teacherMode && !!totalSlides && slidePending(currentSlide)
+  const slideWaiting = !teacherMode && !!totalSlides && slidePending(currentSlide) && (limit === null || currentSlide >= totalSlides)
   const nextSlide = () => {
     // The trainer: the slide's live poll first (after its animations)
     if (pollDue(currentSlide) && (!isLibreShow || !showState?.more || atLastSlide)) {
@@ -768,7 +770,7 @@ export default function PPTViewer({
   useEffect(() => {
     const from = lastSlideRef.current
     lastSlideRef.current = currentSlide
-    if (!teacherMode && currentSlide > from && slidePending(from)) queueSlide(from)
+    if (!teacherMode && currentSlide > from && slidePending(from) && shownInClass(from)) queueSlide(from)
     // The trainer went on inside the slideshow: the poll of the slide left
     if (teacherMode && currentSlide === from + 1 && pollDue(from)) openPoll(from)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -992,7 +994,9 @@ export default function PPTViewer({
     onNext: nextSlide,
     atStart: atFirstSlide,
     atEnd: atLastSlide && !slideWaiting,
-    nextTitle: atLimit && limit < totalSlides ? strictNextTitle("ppt", limit) : undefined,
+    nextTitle: atLimit ? strictPagerTitle("ppt") : undefined,
+    prevTitle: atLimit ? strictPagerTitle("ppt") : undefined,
+    fixed: atLimit,
     disabled: !totalSlides || !!activeMcqGroup,
     // Zoom is for slide images only: the show sizes itself to the stage
     zoom: !showMode && useImageMode ? { value: slideScale, min: 0.5, max: 3, onIn: handleZoomIn, onOut: handleZoomOut } : undefined,

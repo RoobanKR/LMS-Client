@@ -40,8 +40,8 @@ interface FileResource {
   // in the course's languages, tried in a small pop-up with Run; off by default)
   mcq?: boolean;
   exercise?: boolean;
-  // PPT / PDF / Word / Video — in class students can't go past the slide, page
-  // or point of the video the trainer has reached. The trainer's viewer then
+  // PPT / PDF / Word / Video — in class students are on the trainer's slide or
+  // page, and no further in a video than the trainer has been. The trainer's viewer then
   // has the same switch, to let them on (off by default)
   strictMode?: boolean;
   // PPT / PDF — a Whiteboard button in the trainer's viewer: pen, highlighter,
@@ -409,7 +409,7 @@ const FileResourceRow: React.FC<{
             />
             <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--color-text-primary)' }}>Strict mode</span>
             <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
-              In class, students can&apos;t go ahead of the trainer
+              {/video/i.test(label) ? <>In class, students can&apos;t go ahead of the trainer</> : <>In class, students stay on the trainer&apos;s {/ppt|power|slide|presentation/i.test(label) ? 'slide' : 'page'}</>}
               {resource?.strictMode && resource.viewer === 'office' && ' · Slides show as images, Office Online can’t be held'}
             </span>
           </label>

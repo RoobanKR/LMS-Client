@@ -81,7 +81,7 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   // never reach this page, so the layer catches them, and moves the show on a
   // click or the mouse wheel as the frame itself would.
   overlay?: React.ReactNode
-  // Strict mode, LibreOffice show: a student's show goes no further than this slide
+  // Strict mode, LibreOffice show: a student's show stays on this slide
   limit?: number | null
 }>(function PptShowFrame({ pptUrl, mode, title, onState, onUnavailable, canUpload, overlay, limit = null }, ref) {
   const frameRef = useRef<HTMLIFrameElement>(null)
@@ -209,7 +209,7 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   }
 
   const send = (cmd: string, slide?: number) =>
-    frameRef.current?.contentWindow?.postMessage({ type: "lms-ppt", cmd, slide }, "*")
+    frameRef.current?.contentWindow?.postMessage({ type: "lms-ppt", cmd, slide, stay: cmd === "limit" }, "*")
   useEffect(() => { if (reported.current) send("limit", limit ?? 0) }, [limit]) // 0 = no limit
   useImperativeHandle(ref, () => ({
     next: () => send("next"),

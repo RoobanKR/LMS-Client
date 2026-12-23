@@ -129,6 +129,10 @@ export interface ViewerPager {
   atEnd: boolean
   /** Why Next stops here, when it isn't the file's end: its tooltip while it is off. */
   nextTitle?: string
+  /** The same for Prev. */
+  prevTitle?: string
+  /** The number can't be typed over (strict mode: the class's slide). */
+  fixed?: boolean
   /** Everything off, e.g. while a quiz is open or the file is still loading. */
   disabled?: boolean
   zoom?: { value: number; min: number; max: number; onIn: () => void; onOut: () => void }
@@ -254,7 +258,7 @@ function Trail({ items, keep }: { items: Array<string | null | undefined | false
   )
 }
 
-function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, nextTitle, disabled, zoom, chips, full }: ViewerPager & { full?: FullView }) {
+function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, nextTitle, prevTitle, fixed, disabled, zoom, chips, full }: ViewerPager & { full?: FullView }) {
   // What's being typed into the box, until Enter or leaving it.
   const [typed, setTyped] = useState<string | null>(null)
   const lower = word.toLowerCase()
@@ -267,7 +271,7 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, next
     <div className="vb-pager">
       <span aria-hidden="true" />
       <span className="vb-pager-main">
-        <button type="button" className="vb-btn" aria-label={`Previous ${lower}`} title={`Previous ${lower}`} disabled={disabled || atStart} onClick={onPrev}>
+        <button type="button" className="vb-btn" aria-label={`Previous ${lower}`} title={(atStart && prevTitle) || `Previous ${lower}`} disabled={disabled || atStart} onClick={onPrev}>
           <ChevronLeft size={14} /> Prev
         </button>
         <span className="vb-count">
@@ -276,6 +280,7 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, next
             aria-label={`${word} number`}
             inputMode="numeric"
             disabled={disabled || !total}
+            readOnly={fixed}
             value={typed ?? (total ? String(page) : "")}
             onChange={e => setTyped(e.target.value.replace(/\D/g, ""))}
             onBlur={jump}

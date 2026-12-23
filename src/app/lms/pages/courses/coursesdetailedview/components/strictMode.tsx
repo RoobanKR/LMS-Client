@@ -1,12 +1,13 @@
 "use client"
 
 // Strict mode in the viewers (Course Setup › Resource Type › PPT / PDF / Word /
-// Video › Strict mode). In class the students can't go past the slide, page or
-// second of a video the trainer has reached:
+// Video › Strict mode). In class the students are on the trainer's own slide or
+// page, forward and back, and can't play a video past the second the trainer
+// has reached:
 //   • A trainer's viewer tells the server where it is (useStrictClass) and has
 //     the switch (StrictSwitch). Switched off, the students can open everything.
-//   • A student's viewer hears how far it may go (useStrictLimit), stays within
-//     that (useStayWithin) and says so (StrictChip).
+//   • A student's viewer hears where the class is (useStrictLimit), stays there
+//     (useStayWithClass) and says so (StrictChip).
 // Off in Course Setup, nothing runs and nothing shows. The rules — whose class
 // a student is in, how far it is — are the server's (utils/strictMode.js).
 import React, { useEffect, useRef, useState } from "react"
@@ -51,8 +52,10 @@ export interface StrictClass {
   on: boolean
   /** Where this viewer is. */
   place: number
-  /** How far the students may go; null until the server has answered. */
+  /** A video: how far the students may go; null until the server has answered. */
   limit: number | null
+  /** The slide or page the students are on: another trainer's when that one leads. */
+  classAt: number | null
   /** `limit` is the server's answer for this place, not for the one before it. */
   settled: boolean
   /** The server didn't answer last time. */
@@ -67,7 +70,7 @@ export interface StrictClass {
 export function useStrictClass(file: StrictFile, place: number | null, playing = false): StrictClass | null {
   const { courseId, fileId, kind } = file
   const open = file.enabled && !!courseId && !!fileId && place !== null
-  const [state, setState] = useState<(Pick<StrictClass, "on" | "limit" | "lost"> & { toldPlace?: number }) | null>(null)
+  const [state, setState] = useState<(Pick<StrictClass, "on" | "limit" | "classAt" | "lost"> & { toldPlace?: number }) | null>(null)
   const here = useRef({ place: 0, playing: false })
   here.current = { place: place ?? 0, playing }
   const session = useRef<{ moved: () => void; turn: (on: boolean) => void } | null>(null)
@@ -84,9 +87,9 @@ export function useStrictClass(file: StrictFile, place: number | null, playing =
     let turned: boolean | undefined // the switch was used, not told yet
 
     const put = (body: object, keepalive = false) => send(target, { method: "PUT", keepalive, body: JSON.stringify({ tab, ...body }) })
-    const heard = (d: { on: boolean; limit: number }) => {
+    const heard = (d: { on: boolean; limit: number; place?: number }) => {
       was = { on: d.on, limit: d.limit }
-      if (turned === undefined) setState({ on: d.on, limit: d.limit, lost: false, toldPlace: told?.place })
+      if (turned === undefined) setState({ on: d.on, limit: d.limit, classAt: d.place ?? null, lost: false, toldPlace: told?.place })
     }
     const stop = () => { ended = true; clearTimeout(timer); setState(null) }
     const hasMoved = () => told?.place !== here.current.place || told?.playing !== here.current.playing
@@ -124,7 +127,7 @@ export function useStrictClass(file: StrictFile, place: number | null, playing =
 
     // Someone else used the switch, or leads the class too
     const socket = syncSocketAuth()
-    const onPush = (d: { fileId: string; on: boolean; limit: number }) => {
+    const onPush = (d: { fileId: string; on: boolean; limit: number; place?: number }) => {
       if (String(d?.fileId) === String(fileId) && !flight && !ended) heard(d)
     }
     const onShow = (e: PageTransitionEvent) => { if (e.persisted) { told = null; report() } }
@@ -136,7 +139,7 @@ export function useStrictClass(file: StrictFile, place: number | null, playing =
       moved: () => { if (hasMoved()) report() },
       turn: on => { turned = on; setState(s => s && { ...s, on }); report() },
     }
-    setState({ on: true, limit: null, lost: false })
+    setState({ on: true, limit: null, classAt: null, lost: false })
     report()
     return () => {
       const last = flight
@@ -166,7 +169,7 @@ export function useStrictClass(file: StrictFile, place: number | null, playing =
   }, [open, kind, place, playing])
 
   return state && {
-    on: state.on, limit: state.limit, lost: state.lost, place: place ?? 0,
+    on: state.on, limit: state.limit, classAt: state.classAt, lost: state.lost, place: place ?? 0,
     // A playing video tells its place every few seconds only
     settled: Math.abs((place ?? 0) - (state.toldPlace ?? Infinity)) <= (kind === "video" ? 15 : 0),
     turn: on => session.current?.turn(on),
@@ -179,11 +182,16 @@ const placeText = (kind: StrictKind, n: number) => (kind === "video" ? clock(n) 
 /** The trainer's switch, beside "Teacher Mode". */
 export function StrictSwitch({ strict, kind, className = "vb-btn" }: { strict: StrictClass | null; kind: StrictKind; className?: string }) {
   if (!strict) return null
-  const { on, place, limit, settled, lost, turn } = strict
-  // The trainer went back: what the class has seen stays open
-  const further = limit !== null && limit > place ? placeText(kind, limit) : null
+  const { on, place, limit, classAt, settled, lost, turn } = strict
+  const video = kind === "video"
+  // A video the trainer went back in: what the class has seen stays open
+  const further = video && limit !== null && limit > place ? placeText(kind, limit) : null
+  // The class is with another trainer who has the file open
+  const elsewhere = !video && settled && classAt !== null && classAt !== place ? placeText(kind, classAt) : null
   const title = lost ? "No connection — trying again"
     : !on ? "Off: students can open the whole file"
+    : elsewhere ? `Students are on ${elsewhere}, with the trainer who opened this file first. Switch off and on to bring them to you`
+    : !video ? `Students stay on your ${kind === "ppt" ? "slide" : "page"}`
     : limit === null ? "Students can't go ahead of you"
     : further ? `Students can go up to ${further}, the furthest you were. Switch off and on to start from here`
     : `Students can't go past ${placeText(kind, limit)}`
@@ -197,7 +205,7 @@ export function StrictSwitch({ strict, kind, className = "vb-btn" }: { strict: S
         // Space should turn the slide again, not this switch
         onClick={e => { if (e.detail) e.currentTarget.blur() }}
       />
-      <span className="vb-label">Strict mode{on && !lost && settled && further && ` · up to ${further}`}</span>
+      <span className="vb-label">Strict mode{on && !lost && settled && further && ` · up to ${further}`}{on && !lost && elsewhere && ` · class on ${elsewhere}`}</span>
     </label>
   )
 }
@@ -209,13 +217,16 @@ const ASK_MS = 40 * 1000
 const ASK_OFFLINE_MS = 5 * 1000 // no live connection: ask instead
 
 export interface StrictHold {
+  /** A video: how far it may be played. */
   limit: number
+  /** The slide or page the class is on (classPlace). */
+  place?: number
   /** A video: the class is watching on from `limit`, since `heardAt` (performance.now()). */
   playing: boolean
   heardAt: number
 }
 
-/** A student's viewer: how far it may go now; null = everything is open. */
+/** A student's viewer: where the class is now; null = everything is open. */
 export function useStrictLimit({ enabled, courseId, fileId, kind }: StrictFile): StrictHold | null {
   const [hold, setHold] = useState<StrictHold | null>(null)
   useEffect(() => {
@@ -225,10 +236,10 @@ export function useStrictLimit({ enabled, courseId, fileId, kind }: StrictFile):
     let ended = false
     let newest = 0
     let timer: ReturnType<typeof setTimeout> | undefined
-    const take = (d: { held: boolean; limit?: number; playing?: boolean; at: number }) => {
+    const take = (d: { held: boolean; limit?: number; place?: number; playing?: boolean; at: number }) => {
       if (ended || d.at < newest) return // an older answer that came late
       newest = d.at
-      setHold(d.held ? { limit: d.limit ?? 0, playing: !!d.playing, heardAt: performance.now() } : null)
+      setHold(d.held ? { limit: d.limit ?? 0, place: d.place, playing: !!d.playing, heardAt: performance.now() } : null)
     }
     const ask = async () => {
       clearTimeout(timer)
@@ -241,7 +252,7 @@ export function useStrictLimit({ enabled, courseId, fileId, kind }: StrictFile):
         timer = setTimeout(ask, socket?.connected ? ASK_MS : ASK_OFFLINE_MS)
       }
     }
-    const onPush = (d: { fileId: string; held: boolean; limit?: number; playing?: boolean; at: number }) => {
+    const onPush = (d: { fileId: string; held: boolean; limit?: number; place?: number; playing?: boolean; at: number }) => {
       if (String(d?.fileId) === String(fileId)) take(d)
     }
     ask()
@@ -260,43 +271,42 @@ export function useStrictLimit({ enabled, courseId, fileId, kind }: StrictFile):
   return hold
 }
 
+/** The slide or page a held student is on: the trainer's (null = free). */
+export const classPlace = (hold: StrictHold | null): number | null => (hold ? hold.place ?? hold.limit : null)
+
 /**
- * Keeps a student's viewer within the limit: one further on comes back to it,
- * and when the class lets go of the file returns to where it was, unless the
- * student has moved since.
+ * Keeps a student's viewer on the trainer's slide or page (`at`; null = free, or
+ * the file isn't open yet). Let go of, the student goes on from there.
+ * Returns whether a slide was shown with the class: one the student only passed
+ * on the way to the class (the file opened late) doesn't bring up its quiz.
  */
-export function useStayWithin(limit: number | null, place: number, goTo: (n: number) => void) {
-  const was = useRef<{ place: number; to: number } | null>(null)
+export function useStayWithClass(at: number | null, place: number, goTo: (n: number) => void) {
+  const shown = useRef(new Set<number>())
   const go = useRef(goTo)
   go.current = goTo
   useEffect(() => {
-    if (limit !== null && place > limit) {
-      was.current = { place: was.current?.place ?? place, to: limit }
-      go.current(limit)
-    } else if (was.current && place !== was.current.to) {
-      was.current = null
-    } else if (limit === null && was.current) {
-      const back = was.current.place
-      was.current = null
-      go.current(back)
-    }
-  }, [limit, place])
+    if (at === null) return
+    if (place === at) shown.current.add(at)
+    else go.current(at)
+  }, [at, place])
+  return (n: number) => at === null || shown.current.has(n)
 }
 
-/** Why Next stops here. */
-export const strictNextTitle = (kind: StrictKind, limit: number) =>
-  `${kind === "ppt" ? "Slide" : "Page"} ${limit + 1} opens when your trainer gets there`
+/** Why Prev and Next are off. */
+export const strictPagerTitle = (kind: StrictKind) =>
+  `Your trainer moves the ${kind === "ppt" ? "slides" : "pages"} during the class`
 
 /** Download gives the whole file, so not while the class is in it. */
 export const strictDownload = (limit: number | null) =>
   limit === null ? {} : { disabled: true, title: "Download opens after the class" }
 
-/** "Up to slide 10", beside the student's pager. */
+/** Beside the student's pager: "With your trainer"; a video, "Up to 12:40". */
 export function StrictChip({ limit, kind }: { limit: number; kind: StrictKind }) {
+  const video = kind === "video"
   return (
-    <span role="status" title="The rest opens as your trainer goes on"
+    <span role="status" title={video ? "The rest opens as your trainer goes on" : strictPagerTitle(kind)}
       className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border border-orange-200 bg-orange-50 text-orange-800 text-[11px] font-semibold leading-none whitespace-nowrap cursor-help select-none">
-      <Lock size={11} /> Up to {placeText(kind, limit)}
+      <Lock size={11} /> {video ? `Up to ${placeText(kind, limit)}` : "With your trainer"}
     </span>
   )
 }
