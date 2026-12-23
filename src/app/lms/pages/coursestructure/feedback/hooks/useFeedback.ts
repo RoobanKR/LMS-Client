@@ -286,7 +286,6 @@ export const useSubmitStudentResponse = () => {
         notifyFeedbackSubmitted(feedbackId, courseId, studentId);
       }
       queryClient.invalidateQueries({ queryKey: feedbackKeys.all });
-      toast.success('Feedback submitted successfully!');
     },
     onError: (error: any, { courseId }) => {
       const message = error?.response?.data?.message?.[0]?.value || error?.message || 'Failed to submit feedback';

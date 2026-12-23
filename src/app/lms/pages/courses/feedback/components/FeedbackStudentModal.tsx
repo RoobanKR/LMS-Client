@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import { useSubmitStudentResponse } from '../../../coursestructure/feedback/hooks/useFeedback';
 import TipTapEditor from '../../../../component/tiptopEditor';
 import styles from './FeedbackStudentModal.module.css';
+import { FeedbackThanks, THANKS_MS } from './FeedbackThanks';
 import { ratingColorVars, ratingEmoji } from './ratingLook';
 import {
   clearFeedbackDraft, feedbackDraftKey, hasDraftProgress, readFeedbackDraft, saveFeedbackDraft,
@@ -397,8 +398,6 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   const draftSavedRef = useRef(true);
   const [isSubmitted, setSubmitted] = useState(false);
   const maxAttempts = Math.max(1, Number(feedback?.maxAttempts) || 1);
-  // Fixed at submit: attemptsUsed moves on once the submission is counted.
-  const [attemptsLeft, setAttemptsLeft] = useState(0);
   const [isSubmitting, setSubmitting] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
@@ -444,11 +443,15 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     return () => window.removeEventListener('beforeunload', confirmLeave);
   }, [preview, isOpen, feedbackId, draftKey, isSubmitted, alreadySubmitted]);
 
+  // The thank-you closes by itself. The latest onClose is kept in a ref so a
+  // re-render behind it cannot start the wait again.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
     if (!isSubmitted) return;
-    const timer = window.setTimeout(onClose, 1800);
+    const timer = window.setTimeout(() => onCloseRef.current(), THANKS_MS);
     return () => window.clearTimeout(timer);
-  }, [isSubmitted, onClose]);
+  }, [isSubmitted]);
 
   const persistDraft = useCallback((next: FeedbackDraft) => {
     const saved = preview || saveFeedbackDraft(draftKey, next);
@@ -528,8 +531,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
   };
 
   const handleSubmit = async () => {
-    // A preview is only for looking through the form: it never submits.
-    if (preview || isSubmitting || isSubmitted || alreadySubmitted) return;
+    if (isSubmitting || isSubmitted || alreadySubmitted) return;
+    // A preview ends the way a student's form does, but sends nothing.
+    if (preview) {
+      setSubmitted(true);
+      return;
+    }
 
     const missing = questions.filter(
       (q) =>
@@ -565,7 +572,6 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
       });
       allowTabClose.current = true;
       clearFeedbackDraft(draftKey);
-      setAttemptsLeft(Math.max(0, maxAttempts - attemptsUsed - 1));
       setSubmitted(true);
     } catch (err: any) {
       if (err?.response?.status === 401 || err?.message === 'Session expired. Please login again.') {
@@ -579,8 +585,21 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
     }
   };
 
-  // ── Success screen ──────────────────────────────────────────────────────────
-  if (isSubmitted || alreadySubmitted) {
+  // ── Just submitted: the thank you alone, nothing to press ───────────────────
+  if (isSubmitted) {
+    return (
+      <div
+        className={`${poppins.className} ${
+          isPage ? 'h-dvh' : isEmbedded ? 'h-full w-full overflow-hidden rounded-2xl' : 'fixed inset-0 z-50'
+        }`}
+      >
+        <FeedbackThanks />
+      </div>
+    );
+  }
+
+  // ── Submitted earlier, no attempts left ─────────────────────────────────────
+  if (alreadySubmitted) {
     return (
       <div
         className={`${poppins.className} ${
@@ -603,22 +622,16 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
           </p>
           {maxAttempts > 1 && (
             <p className="mt-3 text-sm font-medium text-slate-800">
-              {isSubmitted && attemptsLeft > 0
-                ? `You can answer again ${attemptsLeft} more ${attemptsLeft === 1 ? 'time' : 'times'}.`
-                : `You have used all ${maxAttempts} attempts.`}
+              You have used all {maxAttempts} attempts.
             </p>
           )}
-          {isSubmitted ? (
-            <p className="mt-5 text-xs text-slate-500">Returning to feedback…</p>
-          ) : (
-            <button
-              type="button"
-              onClick={onClose}
-              className="mt-5 rounded-lg bg-[#172143] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#25335a]"
-            >
-              Back to feedback
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-5 rounded-lg bg-[#172143] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#25335a]"
+          >
+            Back to feedback
+          </button>
         </div>
       </div>
     );
@@ -783,16 +796,12 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                 Next
                 <ChevronRight className="h-5 w-5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
               </button>
-            ) : preview ? (
-              <button data-modal-dismiss type="button" onClick={onClose} className={`ml-auto ${navigationButton} ${primaryButton}`}>
-                Close preview
-              </button>
             ) : (
               <Dialog open={showSubmitConfirm} onOpenChange={setShowSubmitConfirm}>
                 <DialogTrigger asChild>
                   <button
                     type="button"
-                    disabled={isSubmitting || !canSubmit}
+                    disabled={isSubmitting || (!preview && !canSubmit)}
                     className={`ml-auto ${navigationButton} ${primaryButton}`}
                   >
                     {isSubmitting ? (
@@ -817,7 +826,9 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                       Submit feedback?
                     </DialogTitle>
                     <DialogDescription className="text-sm leading-relaxed text-slate-600">
-                      {attemptsUsed + 1 < maxAttempts
+                      {preview
+                        ? 'This is a preview, so nothing is saved.'
+                        : attemptsUsed + 1 < maxAttempts
                         ? `This is attempt ${attemptsUsed + 1} of ${maxAttempts}. You can answer again later.`
                         : 'Once submitted, your answers cannot be changed.'} Are you sure you want to submit?
                     </DialogDescription>
@@ -830,7 +841,7 @@ export const FeedbackStudentModal: React.FC<FeedbackStudentModalProps> = ({
                     </DialogClose>
                     <button
                       type="button"
-                      disabled={isSubmitting || !canSubmit}
+                      disabled={isSubmitting || (!preview && !canSubmit)}
                       className={`${navigationButton} ${primaryButton} min-w-20`}
                       onClick={() => {
                         setShowSubmitConfirm(false);
