@@ -248,11 +248,18 @@ export function reportColumnRole(header: string, columnIndex: number): ReportCol
         case 'question': return 'longText'
         case 'exercise': case 'module › topic': return 'exercise'
         case 'student': return 'person'
+        // The file report (coursesdetailedview/components/file-report): its counts and question IDs
+        case 'slide': case 'page': case 'time': case 'id': case 'mcq':
+            return 'num'
+        case 'attended': case 'not attended': case 'coding': case 'correct': case 'correct %': case 'score %':
+            return 'marks'
+        case 'remarks': return 'person'
     }
     // Daily Report's count columns ("We Do Done (of 20)", "We Do %",
     // "No. of Questions", "Solved %") and its item column — also exact, by pattern.
     if (DAILY_COUNT_COLUMN.test(label) || DAILY_PAIR_COLUMN.test(label)) return 'marks'
     if (label === 'item') return 'exercise'
+    if (/^[mc]\d+$/.test(label)) return 'num' // the file report's answer sheet: M1, C2
     // Order matters: the more specific labels are tested first so
     // "Client ID" and "Client Status" don't fall into the plain
     // "client" bucket, and "Contact Person" doesn't land in the

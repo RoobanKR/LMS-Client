@@ -3,12 +3,14 @@
 // The trainer's tools on the student PPT / PDF viewer (teacher mode):
 //   • "Teacher Mode" in the bar — the only visible difference from what a
 //     student sees; its tooltip says how to add questions.
-//   • A right-click menu on a slide / page: Add MCQ or Edit MCQ (n), and Add
-//     Exercise or Manage Exercise (n), each only when Course Setup turns it on.
-//   • Blinking corner badges when the slide has MCQs or an exercise — a click
-//     opens the same editor as the menu.
+//   • A right-click menu on a slide / page: Create Poll (shown in class with a
+//     QR code, never to students), Create MCQ (the students' quiz) and Create
+//     Exercise. Once there is one it says Edit / Manage, with how many. Poll and
+//     MCQ come with Course Setup's MCQ, Exercise with its own switch.
+//   • Corner badges when the slide has any: Live poll opens the poll window,
+//     the blinking MCQ and Exercise ones open the same editor as the menu.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { HelpCircle, Plus, Pencil, Code2, Zap, BarChart3 } from "lucide-react"
+import { HelpCircle, Plus, Pencil, Code2, BarChart3 } from "lucide-react"
 
 export const TEACHER_TOOLS_CSS = `
   @keyframes tst-blink {
@@ -52,9 +54,9 @@ export const TEACHER_TOOLS_CSS = `
 `
 
 export function TeacherModeBadge({ word, mcqEnabled, exerciseEnabled }: { word: "slide" | "page"; mcqEnabled: boolean; exerciseEnabled: boolean }) {
-  const what = [mcqEnabled && "MCQ", exerciseEnabled && "Exercise"].filter(Boolean).join(" or ")
+  const what = [mcqEnabled && "Poll", mcqEnabled && "MCQ", exerciseEnabled && "Exercise"].filter(Boolean).join(", ")
   return (
-    <span className="tst-teacher" title={what ? `Right-click a ${word} to add ${what}` : "Trainer view"}>
+    <span className="tst-teacher" title={what ? `Right-click a ${word} to create: ${what}` : "Trainer view"}>
       Teacher Mode
     </span>
   )
@@ -62,18 +64,18 @@ export function TeacherModeBadge({ word, mcqEnabled, exerciseEnabled }: { word: 
 
 export interface SlideMenuState { x: number; y: number; position: number }
 
-export function SlideMenu({ menu, word, mcqCount, exerciseCount, hasExercise, mcqEnabled, exerciseEnabled, onMcq, onExercise, onLiveMcq, onClose }: {
+export function SlideMenu({ menu, word, pollCount, mcqCount, exerciseCount, hasExercise, mcqEnabled, exerciseEnabled, onPoll, onMcq, onExercise, onClose }: {
   menu: SlideMenuState
   word: "Slide" | "Page"
+  pollCount: number
   mcqCount: number
   exerciseCount: number
   hasExercise: boolean
   mcqEnabled: boolean
   exerciseEnabled: boolean
+  onPoll: (position: number) => void
   onMcq: (position: number) => void
   onExercise: (position: number) => void
-  // PDF: the live class quiz (shareable link + live stats)
-  onLiveMcq?: (position: number) => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -108,23 +110,23 @@ export function SlideMenu({ menu, word, mcqCount, exerciseCount, hasExercise, mc
     <div ref={ref} className="tst-menu" style={pos} onContextMenu={e => e.preventDefault()} role="menu">
       <div className="tst-menu-head">{word} {menu.position}</div>
       {mcqEnabled && (
-        <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onMcq(menu.position) }}>
-          {mcqCount > 0 ? <Pencil size={15} color="#EA580C" /> : <Plus size={15} color="#EA580C" />}
-          <span>{mcqCount > 0 ? "Edit MCQ" : "Add MCQ"}</span>
-          {mcqCount > 0 && <em style={{ background: "#FFF7ED", color: "#C2410C" }}>{mcqCount}</em>}
+        <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onPoll(menu.position) }}>
+          <BarChart3 size={15} color="#EA580C" />
+          <span>{pollCount > 0 ? "Edit Poll" : "Create Poll"}</span>
+          {pollCount > 0 && <em style={{ background: "#FFF7ED", color: "#C2410C" }}>{pollCount}</em>}
         </button>
       )}
-      {mcqEnabled && onLiveMcq && (
-        <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onLiveMcq(menu.position) }}>
-          <Zap size={15} color="#D97706" />
-          <span>Live MCQ</span>
-          <em style={{ background: "#FFFBEB", color: "#B45309" }}>link</em>
+      {mcqEnabled && (
+        <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onMcq(menu.position) }}>
+          {mcqCount > 0 ? <Pencil size={15} color="#EA580C" /> : <Plus size={15} color="#EA580C" />}
+          <span>{mcqCount > 0 ? "Edit MCQ" : "Create MCQ"}</span>
+          {mcqCount > 0 && <em style={{ background: "#FFF7ED", color: "#C2410C" }}>{mcqCount}</em>}
         </button>
       )}
       {exerciseEnabled && (
         <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onExercise(menu.position) }}>
           {hasExercise ? <Code2 size={15} color="#1D4ED8" /> : <Plus size={15} color="#1D4ED8" />}
-          <span>{hasExercise ? "Manage Exercise" : "Add Exercise"}</span>
+          <span>{hasExercise ? "Manage Exercise" : "Create Exercise"}</span>
           {hasExercise && <em style={{ background: "#EFF6FF", color: "#1D4ED8" }}>{exerciseCount}</em>}
         </button>
       )}
@@ -135,29 +137,30 @@ export function SlideMenu({ menu, word, mcqCount, exerciseCount, hasExercise, mc
   )
 }
 
-/** Blinking badges in the stage's top-right corner: the slide has MCQs / an exercise. */
-export function CornerBadges({ top, mcqCount, exerciseCount, onMcq, onExercise, onPoll, exerciseTitle = "Manage this slide's exercise", word = "Slide" }: {
+/** Badges in the stage's top-right corner: the slide has a poll / MCQs / an exercise. */
+export function CornerBadges({ top, pollCount = 0, mcqCount, exerciseCount, onMcq, onExercise, onPoll, exerciseTitle = "Manage this slide's exercise", word = "Slide" }: {
   top: number
   word?: "Slide" | "Page" | "Video"
+  pollCount?: number
   mcqCount: number
   exerciseCount: number | null
   onMcq: () => void
   onExercise: () => void
-  /** Strict mode on: the MCQs here as a live poll (livePoll.tsx) */
+  /** Opens the live poll window (livePoll.tsx) */
   onPoll?: () => void
   exerciseTitle?: string
 }) {
-  if (!mcqCount && exerciseCount == null) return null
+  if (!pollCount && !mcqCount && exerciseCount == null) return null
   return (
     <div className="tst-corner" style={{ top }}>
+      {pollCount > 0 && onPoll && (
+        <button type="button" className="tst-badge tst-badge-poll" onClick={onPoll} title="Show the poll with its QR code">
+          <BarChart3 size={14} color="#EA580C" /> Live poll{pollCount > 1 ? ` · ${pollCount}` : ""}
+        </button>
+      )}
       {mcqCount > 0 && (
         <button type="button" className="tst-badge tst-badge-mcq" onClick={onMcq} title={word === "Video" ? "Edit the MCQs at this moment" : `Edit the MCQs on this ${word.toLowerCase()}`}>
           <HelpCircle size={14} /> MCQ · {mcqCount}
-        </button>
-      )}
-      {mcqCount > 0 && onPoll && (
-        <button type="button" className="tst-badge tst-badge-poll" onClick={onPoll} title="Show these MCQs as a live poll with a QR code">
-          <BarChart3 size={14} color="#EA580C" /> Live poll
         </button>
       )}
       {exerciseCount != null && (

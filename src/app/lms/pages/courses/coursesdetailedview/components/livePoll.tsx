@@ -1,20 +1,17 @@
 "use client"
 
-// Live poll: in a strict-mode class, a slide's (page's, video moment's) MCQs are
-// voted on from phones, like Slido.
-//   • The trainer's viewer opens LivePollWindow on going on from the slide: a QR
-//     code first, with the first question already on, so whoever scans it gets
-//     the question at once. The window goes on to the question when the first
-//     person joins, and the votes come in live. With several questions, Next
-//     question or the Questions list changes the one on show.
+// Live poll: the poll questions of a slide (page, video moment; "Create Poll",
+// slidePolls.ts) voted on from phones in class, like Slido.
+//   • The trainer's viewer opens LivePollWindow on going on from the slide, or
+//     from its Live poll badge: the question with its votes on the left, the QR
+//     code on the right. With several questions, Next question or the Questions
+//     list changes the one on show.
 //   • Anyone in the room scans the QR and votes on /poll/<code>, without signing
 //     in (PollVote). Only how many people are there and how many picked each
 //     option is kept, no names.
-//   • A student with the file open in the LMS gets the same vote card over the
-//     slide (StudentPollCard) instead of the usual quiz.
-// Without strict mode the slide MCQs pop up as before. The server side is
-// utils/livePoll.js; one code per trainer, so a phone keeps its page open for
-// every next question of the class.
+//   • The students' LMS pages show nothing of it. What pops up there are the
+//     slide's MCQs. The server side is utils/livePoll.js; one code per trainer,
+//     so a phone keeps its page open for every next question of the class.
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import QRCode from "qrcode"
@@ -67,7 +64,7 @@ const optionText = (o: any): string => {
     .join("")
 }
 
-/** The saved MCQs of one slide / page / moment, as poll questions. */
+/** The saved poll of one slide / page / moment, as the poll window takes it. */
 export function pollQuestionsOf(mcqs: any[], fileId: string, place: number): PollQuestion[] {
   return mcqs
     .map((q, i) => {
@@ -105,7 +102,7 @@ function useLayerRoot() {
   return root
 }
 
-// ─── A phone (or a student's viewer) on the poll ─────────────────────────────
+// ─── A phone on the poll ─────────────────────────────
 
 /** This browser's id on polls: a random one, kept, never a name. */
 export function pollDevice(): string {
@@ -274,34 +271,6 @@ export function PollVote({ room, waitingText = "Keep this page open" }: { room: 
   )
 }
 
-// ─── A student in the LMS, held by strict mode ───────────────────────────────
-
-/** Over the slide while the trainer's question is on; ✕ hides it until the next one. */
-export function StudentPollCard({ code }: { code: string }) {
-  const device = useMemo(() => (typeof window === "undefined" ? null : pollDevice()), [])
-  const room = usePollRoom(code, device)
-  const key = room.state?.question?.key ?? null
-  const [hiddenKey, setHiddenKey] = useState<string | null>(null)
-  const root = useLayerRoot()
-  if (!key || hiddenKey === key || !root) return null
-  return createPortal(
-    <div role="dialog" aria-label="Live poll"
-      style={{ position: "fixed", right: 16, bottom: 16, zIndex: 2500, width: "min(380px, calc(100vw - 32px))", maxHeight: "calc(100vh - 32px)",
-        overflowY: "auto", background: "#fff", borderRadius: 16, border: "1px solid #E5E7EB", boxShadow: "0 18px 48px rgba(17,24,39,.18)", padding: "14px 16px 16px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-        <BarChart3 size={16} color="#EA580C" />
-        <b style={{ fontSize: 13, flex: 1 }}>Live poll</b>
-        <button type="button" onClick={() => setHiddenKey(key)} aria-label="Hide the poll"
-          style={{ border: "none", background: "#F3F4F6", borderRadius: 8, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "#4B5563" }}>
-          <X size={15} />
-        </button>
-      </div>
-      <PollVote room={room} />
-    </div>,
-    root,
-  )
-}
-
 // ─── The trainer's poll window ───────────────────────────────────────────────
 
 const CODE_KEY = "lms_live_poll_code"
@@ -333,19 +302,13 @@ const LPW_CSS = `
   .lpw-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #F3F4F6; color: #374151; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
   .lpw-x { width: 36px; padding: 0; justify-content: center; }
   .lpw-body { flex: 1; min-height: 0; display: flex; gap: 22px; padding: 22px; }
-  .lpw-join { width: clamp(240px, 24vw, 340px); flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  .lpw-join { width: clamp(260px, 30vw, 440px); flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
     background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; padding: 22px; text-align: center; }
-  .lpw-join img { width: 100%; max-width: 280px; aspect-ratio: 1; image-rendering: pixelated; }
+  .lpw-join img { width: 100%; max-width: min(360px, 46vh); aspect-ratio: 1; image-rendering: pixelated; }
+  .lpw-join-head { font-size: clamp(20px, 2vw, 30px); font-weight: 800; order: -1; }
   .lpw-join-at { font-size: clamp(14px, 1.3vw, 18px); color: #4B5563; line-height: 1.4; overflow-wrap: anywhere; }
   .lpw-join-at b { color: #111827; }
   .lpw-code { font-size: clamp(26px, 2.8vw, 40px); font-weight: 800; letter-spacing: 1px; color: #111827; }
-  .lpw-lobby { flex: 1; display: flex; align-items: center; justify-content: center; gap: clamp(24px, 5vw, 72px); background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; padding: 28px; }
-  .lpw-lobby img { width: clamp(220px, 34vh, 420px); aspect-ratio: 1; image-rendering: pixelated; }
-  .lpw-lobby-text { max-width: 460px; }
-  .lpw-lobby-text h2 { font-size: clamp(26px, 3vw, 44px); font-weight: 800; margin: 0 0 10px; }
-  .lpw-lobby-text p { font-size: clamp(16px, 1.6vw, 22px); color: #4B5563; margin: 0 0 18px; line-height: 1.45; overflow-wrap: anywhere; }
-  .lpw-lobby-text .lpw-code { font-size: clamp(34px, 4.2vw, 64px); }
-  .lpw-hint { margin-top: 22px; font-size: 14px; color: #6B7280; display: flex; align-items: center; gap: 6px; }
   .lpw-card { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; overflow: hidden; }
   .lpw-q { padding: 26px 30px 6px; overflow-y: auto; flex: 1; }
   .lpw-q-label { font-size: 14px; font-weight: 600; color: #6B7280; margin: 0 0 8px; }
@@ -375,13 +338,10 @@ const LPW_CSS = `
   .lpw-row-votes { font-size: 12px; color: #6B7280; }
   .lpw-now { height: 30px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 700; color: #15803D; }
   .lpw-small { height: 30px; padding: 0 11px; font-size: 13px; border-radius: 8px; }
-  @media (max-width: 760px) { .lpw-body { flex-direction: column; overflow-y: auto; } .lpw-join { width: auto; flex-direction: row; } .lpw-join img { max-width: 120px; } .lpw-lobby { flex-direction: column; text-align: center; } }
+  @media (max-width: 760px) { .lpw-body { flex-direction: column; overflow-y: auto; } .lpw-join { width: auto; flex-direction: row; } .lpw-join img { max-width: 120px; } }
 `
 
-/**
- * The trainer's poll window over the viewer. The first question is on from the
- * start; the QR code fills the window until somebody has joined.
- */
+/** The trainer's poll window over the viewer. The first question is on from the start. */
 export function LivePollWindow({ fileId, label, questions, onClose }: {
   fileId: string
   /** "Slide 12", "Page 4", "At 3:20" */
@@ -395,7 +355,6 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
   const [state, setState] = useState<PollState | null>(null)
   const [tallies, setTallies] = useState<Record<string, number>>({})
   const [live, setLive] = useState(0) // index of the question on show
-  const [joined, setJoined] = useState(false) // somebody came: the question instead of the big QR code
   const [revealed, setRevealed] = useState(false)
   const [listOpen, setListOpen] = useState(false)
   const [lost, setLost] = useState(false)
@@ -490,14 +449,10 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
     return () => document.removeEventListener("keydown", onKey, true)
   }, [listOpen, onClose])
 
-  // Stays on once somebody came, also when their phone goes quiet
   const here = state?.here ?? 0
-  useEffect(() => { if (here > 0) setJoined(true) }, [here])
-
   const show = (i: number) => {
     if (i !== live) setRevealed(false)
     setLive(i)
-    setJoined(true)
     setListOpen(false)
   }
   const q = questions[live]
@@ -547,23 +502,8 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
       )}
 
       <div className="lpw-body">
-        {!q || !joined ? (
-          <div className="lpw-lobby">
-            {qrImg}
-            <div className="lpw-lobby-text">
-              <h2>Scan to vote</h2>
-              <p>or open <b>{joinAt}</b> and enter</p>
-              <div className="lpw-code">{code ? spaced(code) : "··· ···"}</div>
-              <div className="lpw-hint"><ListChecks size={15} /> The question shows as soon as someone joins</div>
-            </div>
-          </div>
-        ) : (
+        {q && (
           <>
-            <div className="lpw-join">
-              {qrImg}
-              <div className="lpw-join-at">Join at <b>{joinAt}</b></div>
-              <div className="lpw-code">{code ? spaced(code) : ""}</div>
-            </div>
             <div className="lpw-card">
               <div className="lpw-q">
                 {questions.length > 1 && <p className="lpw-q-label">Question {live + 1} of {questions.length}</p>}
@@ -589,12 +529,18 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
                 <span className="lpw-foot-n">{revealed && <Lock size={15} />}{voted} {voted === 1 ? "vote" : "votes"}{revealed && " · Voting closed"}</span>
                 <span className="lpw-gap" />
                 <button type="button" className={`lpw-btn${revealed ? " on" : ""}`} onClick={() => setRevealed(r => !r)}>
-                  {revealed ? "Hide answer" : "Show answer"}
+                  {q.correct.length ? (revealed ? "Hide answer" : "Show answer") : revealed ? "Open voting" : "Close voting"}
                 </button>
                 {live < questions.length - 1
                   ? <button type="button" className="lpw-btn main" onClick={() => show(live + 1)}>Next question <ChevronRight size={16} /></button>
                   : <button type="button" className="lpw-btn main" onClick={onClose}>Done</button>}
               </div>
+            </div>
+            <div className="lpw-join">
+              {qrImg}
+              <div className="lpw-join-head">Scan to vote</div>
+              <div className="lpw-join-at">or open <b>{joinAt}</b> and enter</div>
+              <div className="lpw-code">{code ? spaced(code) : "··· ···"}</div>
             </div>
           </>
         )}

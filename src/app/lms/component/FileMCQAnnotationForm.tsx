@@ -30,6 +30,9 @@ export interface FileMCQAnnotationFormProps {
   apiBaseUrl: string
   initialQuestions: any[]
   onQuestionsChanged: (questions: any[]) => void
+  /** "Create Poll": the same form, but its questions are kept as the place's
+   *  poll (slidePolls.ts), not as MCQs. Gets the whole list, answers with it as saved. */
+  savePoll?: (questions: any[]) => Promise<any[]>
   onClose: () => void
 }
 
@@ -261,7 +264,7 @@ const ImageUploadModal: React.FC<{ onUpload: (url: string) => void; onClose: () 
 export default function FileMCQAnnotationForm({
   positionValue, positionLabel, positionField,
   entityType, entityId, tabType, subcategory, folderPath, fileId, apiBaseUrl,
-  initialQuestions, onQuestionsChanged, onClose,
+  initialQuestions, onQuestionsChanged, savePoll, onClose,
 }: FileMCQAnnotationFormProps) {
   injectLmsStyles()
 
@@ -341,6 +344,12 @@ export default function FileMCQAnnotationForm({
     if (!qId) return
     setDeletingId(qId)
     try {
+      if (savePoll) {
+        const saved = await savePoll(localQs.filter(q2 => (q2._id?.toString() || q2.id) !== qId))
+        setLocalQs(saved); onQuestionsChanged(saved)
+        if (editingId === qId) resetForm()
+        return
+      }
       const res = await authFetch(`${apiBaseUrl}/file-mcq-delete/${entityType}/${entityId}`, {
         method: "DELETE",
         body: JSON.stringify({ tabType, subcategory, folderPath, fileId, questionId: qId }),
@@ -360,7 +369,8 @@ export default function FileMCQAnnotationForm({
     if (!titleText) { setError("Question text is required."); editorRef.current?.focus(); return }
     const filledOpts = formOpts.filter(o => o.text.trim())
     if (filledOpts.length < 2) { setError("At least 2 options are required."); return }
-    if (!formOpts.some(o => o.isCorrect)) { setError("Please mark one correct answer via Set Answer Key."); return }
+    // A poll may ask for an opinion: no right answer
+    if (!savePoll && !formOpts.some(o => o.isCorrect)) { setError("Please mark one correct answer via Set Answer Key."); return }
 
     setSaving(true); setError("")
     const opts = formOpts.map(o => ({ text: o.text, isCorrect: o.isCorrect, ...(o.imageUrl ? { imageUrl: o.imageUrl } : {}) }))
@@ -368,7 +378,13 @@ export default function FileMCQAnnotationForm({
     const titleHtml = getEditorHtml()
 
     try {
-      if (editingId) {
+      if (savePoll) {
+        const mcqQuestion = { questionTitle: titleHtml, options: opts.filter(o => o.text.trim()), explanation: formExpl.trim() }
+        const saved = await savePoll(editingId
+          ? localQs.map(q => (q._id?.toString() || q.id) === editingId ? { ...q, mcqQuestion } : q)
+          : [...localQs, { mcqQuestion }])
+        setLocalQs(saved); onQuestionsChanged(saved)
+      } else if (editingId) {
         const res = await authFetch(`${apiBaseUrl}/file-mcq-update/${entityType}/${entityId}`, {
           method: "PUT",
           body: JSON.stringify({
@@ -452,7 +468,7 @@ export default function FileMCQAnnotationForm({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[13px] font-bold" style={{ color: "var(--lms-text-main)", fontFamily: "var(--lms-font)" }}>
-                  MCQ Annotation
+                  {savePoll ? "Live Poll" : "MCQ Annotation"}
                 </span>
                 <span style={{ color: "var(--lms-orange)", fontWeight: 700, fontSize: 13 }}>›</span>
                 <span className="text-[13px]" style={{ color: "var(--lms-text-sec)", fontFamily: "var(--lms-font)" }}>
@@ -651,7 +667,7 @@ export default function FileMCQAnnotationForm({
                   ) : (
                     /* Normal Mode — exact lms-option-row */
                     <div>
-                      {validationAttempted && !formOpts.some(o => o.isCorrect) && (
+                      {validationAttempted && !savePoll && !formOpts.some(o => o.isCorrect) && (
                         <div className="mb-2 flex items-center gap-1 text-xs" style={{ color: "var(--lms-danger)" }}>
                           <AlertCircle className="h-3 w-3" />No correct answer marked
                         </div>
@@ -724,7 +740,7 @@ export default function FileMCQAnnotationForm({
                           <div className="lms-answer-key-checkbox">
                             {formOpts.some(o => o.isCorrect) && <Check className="h-2.5 w-2.5" style={{ color: "var(--lms-info)" }} />}
                           </div>
-                          {formOpts.some(o => o.isCorrect) ? "Change Answer Key" : "Set Answer Key"}
+                          {formOpts.some(o => o.isCorrect) ? "Change Answer Key" : savePoll ? "Set Answer Key (optional)" : "Set Answer Key"}
                         </button>
                       </div>
                     </div>

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  X, Download,
+  ClipboardList, X, Download,
   FileText, HelpCircle, Check,
   Sparkles, MessageCircle, BookOpen,
 } from "lucide-react"
@@ -23,6 +23,8 @@ import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { mcqText } from "./mcqText"
 import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
+import { useSlidePolls } from "./slidePolls"
+import FileReport from "./file-report/FileReport"
 import { BlankBoard, DrawLayer, useWhiteboard, WhiteboardButton, WhiteboardTools } from "./whiteboard/Whiteboard"
 import { pageKey } from "./whiteboard/boardStore"
 
@@ -656,20 +658,23 @@ export default function PPTViewer({
   const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
   const shownExercises = useRef<Set<number>>(new Set())
   const exerciseOn = (slide: number) => exercisesBy.get(slide)
-  // ── Strict mode, in class: the slide's MCQs go to a live poll (livePoll.tsx).
-  // The trainer's poll window opens on going on from the slide, or from its
-  // Live poll badge; a held student gets the poll's vote card, not the quiz.
-  const pollOn = teacherMode && mcqEnabled && !!strictClass?.on
+  // ── The slide's poll (Create Poll): the trainer's poll window (livePoll.tsx)
+  // opens on going on from the slide, or from its Live poll badge. Students get
+  // nothing of it here; the MCQs are theirs.
+  const pollOn = teacherMode && mcqEnabled
+  const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
+  const [pollEditAt, setPollEditAt] = useState<number | null>(null)
+  const [reportOpen, setReportOpen] = useState(false)
   const [pollAt, setPollAt] = useState<number | null>(null)
   const polledSlides = useRef<Set<number>>(new Set())
   const pollThenNext = useRef<number | null>(null)
-  const pollDue = (s: number) => pollOn && teacherMcqsOn(s).length > 0 && !polledSlides.current.has(s)
+  const pollDue = (s: number) => pollsOn(s).length > 0 && !polledSlides.current.has(s)
   const openPoll = (s: number, thenNext = false) => {
     polledSlides.current.add(s)
     pollThenNext.current = thenNext ? s : null
     setPollAt(s)
   }
-  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null
+  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen
 
   const slidesWithMcqs = new Set((teacherMode ? teacherMcqs : mcqQuestions).map((q: any) => getMcqSlide(q)))
   const [activeMcqGroup, setActiveMcqGroup] = useState<{ slide: number; questions: any[] } | null>(null)
@@ -741,14 +746,14 @@ export default function PPTViewer({
   // LibreOffice show Next may still have the slide's animations to play, so
   // there the show moves first (but on its last slide Next opens them).
   const slidePending = (s: number) =>
-    (limit === null && mcqQuestions.some(q => getMcqSlide(q) === s) && !triggeredSlides.current.has(s)) ||
+    (mcqQuestions.some(q => getMcqSlide(q) === s) && !triggeredSlides.current.has(s)) ||
     (exerciseEnabled && !!exercisesBy.get(s) && !shownExercises.current.has(s))
   const [dueSlides, setDueSlides] = useState<number[]>([])
   const queueSlide = (s: number) => setDueSlides(d => (d.includes(s) ? d : [...d, s]))
   const advanceAfter = useRef<number | null>(null)
   const slideWaiting = !teacherMode && !!totalSlides && slidePending(currentSlide)
   const nextSlide = () => {
-    // The trainer in class: the slide's live poll first (after its animations)
+    // The trainer: the slide's live poll first (after its animations)
     if (pollDue(currentSlide) && (!isLibreShow || !showState?.more || atLastSlide)) {
       openPoll(currentSlide, true)
     } else if (slideWaiting && (!isLibreShow || atLastSlide)) {
@@ -995,7 +1000,7 @@ export default function PPTViewer({
       <>
         <NoteChip count={slideNotes.length} word="Slide" page={currentSlide}
           onClick={() => { setPendingFilterNoteId(slideNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
-        {limit !== null && <StrictChip limit={limit} kind="ppt" poll={hold?.poll} />}
+        {limit !== null && <StrictChip limit={limit} kind="ppt" />}
       </>
     ),
   } : null
@@ -1030,6 +1035,9 @@ export default function PPTViewer({
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
+              {teacherMode && (mcqEnabled || exerciseEnabled) && (
+                <BarButton icon={<ClipboardList size={14} />} label="Report" onClick={() => setReportOpen(true)} title="How students did on the MCQs and coding exercises of this file" />
+              )}
               <StrictSwitch strict={strictClass} kind="ppt" />
               <WhiteboardButton wb={wb} />
               {/* Download — only for a file whose Allow Download is on */}
@@ -1272,12 +1280,12 @@ export default function PPTViewer({
               />
             )}
 
-            {/* Strict mode, in class: the trainer's live poll of the slide's MCQs */}
+            {/* The trainer's live poll of the slide */}
             {pollAt !== null && (
               <LivePollWindow
                 fileId={fileId}
                 label={`Slide ${pollAt}`}
-                questions={pollQuestionsOf(teacherMcqsOn(pollAt), fileId, pollAt)}
+                questions={pollQuestionsOf(pollsOn(pollAt), fileId, pollAt)}
                 onClose={closePoll}
               />
             )}
@@ -1291,7 +1299,8 @@ export default function PPTViewer({
                 exerciseCount={exerciseEnabled && exerciseOn(currentSlide) ? exerciseOn(currentSlide)!.questions.length : null}
                 onMcq={() => setMcqEditSlide(currentSlide)}
                 onExercise={() => setExerciseEditSlide(currentSlide)}
-                onPoll={pollOn ? () => openPoll(currentSlide) : undefined}
+                onPoll={() => openPoll(currentSlide)}
+                pollCount={pollsOn(currentSlide).length}
               />
             ) : exerciseEnabled && exerciseOn(currentSlide) && !openExercise && !activeMcqGroup && (
               <CornerBadges
@@ -1346,15 +1355,39 @@ export default function PPTViewer({
           <SlideMenu
             menu={slideMenu}
             word="Slide"
+            pollCount={pollsOn(slideMenu.position).length}
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
             hasExercise={!!exerciseOn(slideMenu.position)}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={exerciseEnabled}
+            onPoll={slide => setPollEditAt(slide)}
             onMcq={slide => setMcqEditSlide(slide)}
             onExercise={slide => setExerciseEditSlide(slide)}
             onClose={() => setSlideMenu(null)}
           />
+        )}
+        {teacherMode && pollEditAt !== null && (
+          <FileMCQAnnotationForm
+            positionValue={pollEditAt}
+            positionLabel={`Slide ${pollEditAt}`}
+            positionField="pageNumber"
+            entityType={entityType}
+            entityId={entityId}
+            tabType={tabType}
+            subcategory={subcategory}
+            folderPath={folderPath}
+            fileId={fileId}
+            apiBaseUrl={apiBaseUrl}
+            initialQuestions={pollsOn(pollEditAt)}
+            onQuestionsChanged={() => {}}
+            savePoll={questions => savePoll(pollEditAt, questions)}
+            onClose={() => setPollEditAt(null)}
+          />
+        )}
+        {teacherMode && reportOpen && (
+          <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
+            onGo={pagerShown && totalSlides ? goToSlide : undefined} onClose={() => setReportOpen(false)} />
         )}
         {teacherMode && mcqEditSlide !== null && (
           <FileMCQAnnotationForm
