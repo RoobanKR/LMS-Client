@@ -45,6 +45,8 @@ export interface ResourceTypeConfig {
   notes?: boolean;
   // PPT / PDF / Word / Video — students can't go past the class (strictMode.tsx)
   strictMode?: boolean;
+  // PPT / PDF — the trainer's drawing, live (whiteboard/Whiteboard.tsx)
+  whiteboard?: boolean;
 }
 
 // One node's completion rollup — produced by server/utils/topicCompletion.js

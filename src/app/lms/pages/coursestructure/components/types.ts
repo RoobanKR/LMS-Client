@@ -124,6 +124,8 @@ export interface FileResource {
     // PPT only — 'default' (slide images), 'libreoffice' (slideshow with
     // animations) or 'office' (Microsoft Office Online viewer)
     viewer?: 'default' | 'libreoffice' | 'office';
+    // PPT / PDF only — the trainer can write on the slide / page in class
+    whiteboard?: boolean;
 }
 
 export interface SimpleResource {

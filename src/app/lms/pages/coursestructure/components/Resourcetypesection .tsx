@@ -16,6 +16,7 @@ import {
   Bot,
   HelpCircle,
   Code2,
+  PenLine,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -43,6 +44,9 @@ interface FileResource {
   // or point of the video the trainer has reached. The trainer's viewer then
   // has the same switch, to let them on (off by default)
   strictMode?: boolean;
+  // PPT / PDF — a Whiteboard button in the trainer's viewer: pen, highlighter,
+  // eraser… on the slide / page, seen live by the class (off by default)
+  whiteboard?: boolean;
 }
 
 type PptViewer = 'default' | 'libreoffice' | 'office';
@@ -220,6 +224,7 @@ const FileResourceRow: React.FC<{
   // PPT / PDF only: the slide MCQ and slide Exercise switches
   onMcqToggle?: () => void;
   onExerciseToggle?: () => void;
+  onWhiteboardToggle?: () => void;
   // PPT / PDF / Word / Video: the Strict mode switch, on the row's last line
   onStrictToggle?: () => void;
 }> = ({
@@ -227,7 +232,7 @@ const FileResourceRow: React.FC<{
   resource,
   onToggle, onMaxSizeChange, onAiChatToggle, onAiSummaryToggle, onNotesToggle,
   defaultMaxSize, baseSize, allowAiChat = true, allowAiSummary = true, allowNotes = true,
-  onViewerChange, onMcqToggle, onExerciseToggle, onStrictToggle,
+  onViewerChange, onMcqToggle, onExerciseToggle, onWhiteboardToggle, onStrictToggle,
 }) => {
   const enabled = resource?.enabled ?? false;
   // A base above the server limit (Video's 500) stays allowed, as before.
@@ -346,6 +351,14 @@ const FileResourceRow: React.FC<{
               icon={<Code2 size={11} color="#1D4ED8" />}
             />
           )}
+          {onWhiteboardToggle && (
+            <InlineOption
+              label="Whiteboard"
+              checked={resource?.whiteboard === true}
+              onChange={onWhiteboardToggle}
+              icon={<PenLine size={11} color="#0F766E" />}
+            />
+          )}
         </div>
       )}
 
@@ -372,6 +385,12 @@ const FileResourceRow: React.FC<{
               <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--color-text-primary)' }}>{option.label}</span>
             </label>
           ))}
+          {/* Strict mode says the same on its own line */}
+          {resource?.whiteboard && !resource.strictMode && resource.viewer === 'office' && (
+            <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
+              With Whiteboard, slides show as images so the drawing stays on its slide
+            </span>
+          )}
         </div>
       )}
 
@@ -848,6 +867,9 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                             : undefined}
                           onExerciseToggle={HAS_MCQ_EXERCISE.includes(fileKey)
                             ? () => updateIDoFile(fileKey, { exercise: rt.iDo[fileKey]?.exercise !== true })
+                            : undefined}
+                          onWhiteboardToggle={fileKey === 'ppt' || fileKey === 'pdf'
+                            ? () => updateIDoFile(fileKey, { whiteboard: rt.iDo[fileKey]?.whiteboard !== true })
                             : undefined}
                           onStrictToggle={HAS_MCQ_EXERCISE.includes(fileKey)
                             ? () => updateIDoFile(fileKey, { strictMode: rt.iDo[fileKey]?.strictMode !== true })

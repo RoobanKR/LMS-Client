@@ -27,6 +27,7 @@ import ZipViewer from "../components/zipViewer"
 import ImageViewer from "../components/ImageViewer"
 import WordViewer from "../components/word-viewer"
 import { strictOn } from "../components/strictMode"
+import { whiteboardOn } from "../components/whiteboard/Whiteboard"
 import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
 import ModuleAssessmentsStudent, { readAssessmentReturn } from "../components/ModuleAssessmentsStudent"
@@ -3640,6 +3641,7 @@ const getExercisesForActivity = (): any[] => {
             showNotesPanel={showNotesPanel}
             {...viewerFeaturesFor("ppt")}
             {...slideToolsFor("ppt")}
+            whiteboard={whiteboardOn(courseData?.resourcesType, "ppt")}
             viewerMode={(courseData?.resourcesType?.iDo?.ppt as { viewer?: PptViewerMode } | undefined)?.viewer}
             hierarchy={viewerTrail("PPT")}
             currentItemTitle={selectedItem?.title}
@@ -3672,6 +3674,7 @@ const getExercisesForActivity = (): any[] => {
             courseId={courseId}
             {...viewerFeaturesFor("pdf")}
             {...slideToolsFor("pdf")}
+            whiteboard={whiteboardOn(courseData?.resourcesType, "pdf")}
             hierarchy={viewerTrail("PDF")}
             currentItemTitle={selectedItem?.title}
             onNotesClick={() => setShowNotesPanel(true)}
