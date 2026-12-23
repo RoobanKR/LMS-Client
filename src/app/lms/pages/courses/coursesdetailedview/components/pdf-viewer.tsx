@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect, useRef, useCallback } from "react"
+import React, { useState, useEffect, useRef, useCallback, useLayoutEffect } from "react"
 import {
   ClipboardList, X, Download,
   FileText, HelpCircle, Check,
@@ -24,7 +24,7 @@ import { API_ORIGIN } from '@/lib/apiBase'
 import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
-import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
+import { StrictChip, StrictSwitch, classPlace, strictDownload, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
@@ -538,12 +538,13 @@ export default function PDFViewer({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
-  // ── Strict mode: a student's pages end at the class's (null = no limit)
+  // ── Strict mode: a student is on the class's page (null = free)
   const strictFile = { courseId, fileId, kind: "pdf" as const }
   const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalPages ? currentPage : null)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
-  const limit = hold?.limit ?? null
-  const lastPage = Math.min(totalPages, limit ?? totalPages)
+  const classAt = classPlace(hold)
+  const limit = classAt !== null && totalPages ? Math.min(classAt, totalPages) : null
+  const lastPage = limit ?? totalPages
   const wb = useWhiteboard({ enabled: whiteboard, teacher: teacherMode, courseId, fileId, kind: "pdf", place: totalPages ? currentPage : null })
 
   // ── Panel visibility
@@ -779,20 +780,22 @@ export default function PDFViewer({
     )
     pageRefs.current.forEach(el => { if (el) observer.observe(el) })
     return () => observer.disconnect()
-  }, [pdfDoc, totalPages, scale, lastPage])
+  }, [pdfDoc, totalPages, scale, limit])
 
   // ── Student: a page's quiz, then its exercise, come AFTER the page, not
   // when it appears. Next (the button or the keys) on a page whose quiz /
   // exercise still waits opens them first, then moves on when they close;
   // scrolling on past the page opens them over the next one. Each shows
   // once; on the last page Next stays on while they wait.
+  // In a strict-mode class they open when the trainer moves on; only on the
+  // last page, where the trainer can't, Next opens them.
   const pagePending = (p: number) =>
     (mcqQuestions.some(q => getMcqPage(q) === p) && !triggeredPages.current.has(p)) ||
     (exerciseEnabled && !!exercisesBy.get(p) && !shownExercises.current.has(p))
   const [duePages, setDuePages] = useState<number[]>([])
   const queuePage = (p: number) => setDuePages(d => (d.includes(p) ? d : [...d, p]))
   const advanceAfter = useRef<number | null>(null)
-  const pageWaiting = !teacherMode && totalPages > 0 && pagePending(currentPage)
+  const pageWaiting = !teacherMode && totalPages > 0 && pagePending(currentPage) && (limit === null || currentPage >= totalPages)
   const nextPage = () => {
     // The trainer: the page's live poll first
     if (pollDue(currentPage)) openPoll(currentPage, true)
@@ -808,7 +811,7 @@ export default function PDFViewer({
   useEffect(() => {
     const from = lastPageRef.current
     lastPageRef.current = currentPage
-    if (!teacherMode && currentPage > from && pagePending(from)) queuePage(from)
+    if (!teacherMode && currentPage > from && pagePending(from) && shownInClass(from)) queuePage(from)
     // The trainer scrolled on to the next page: the poll of the page left
     if (teacherMode && currentPage === from + 1 && pollDue(from)) openPoll(from)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -903,6 +906,7 @@ export default function PDFViewer({
   }, [currentPage, totalPages])
 
   const scrollToPage = (p:number) => {
+    if (limit !== null) return // the trainer turns the pages
     const next = Math.max(1, Math.min(lastPage||1, p))
     if (next<currentPage) {
       triggeredPages.current.forEach(pg => { if (pg>=next) triggeredPages.current.delete(pg) })
@@ -911,7 +915,15 @@ export default function PDFViewer({
     if (el) el.scrollIntoView({ behavior:"smooth", block:"center" })
     else setCurrentPage(next)
   }
-  useStayWithin(limit, currentPage, p => pageRefs.current[p-1]?.scrollIntoView({ block:"center" }))
+  // In class only the trainer's page is there, from its top. Let go of, all the
+  // pages are back and the view stays on that one.
+  const shownInClass = useStayWithClass(limit, currentPage, setCurrentPage)
+  const classPage = useRef<number|null>(null)
+  useLayoutEffect(() => {
+    if (limit !== null) scrollRef.current?.scrollTo({ top:0 })
+    else if (classPage.current !== null) pageRefs.current[classPage.current-1]?.scrollIntoView({ block:"start" })
+    classPage.current = limit
+  }, [limit])
 
   // ── Resize logic
   const startDrag = useCallback((side: "left"|"right", e: React.MouseEvent) => {
@@ -1047,9 +1059,11 @@ export default function PDFViewer({
     onPrev: () => scrollToPage(currentPage - 1),
     // A waiting quiz / exercise first, then the next page
     onNext: nextPage,
-    atStart: currentPage <= 1,
+    atStart: limit !== null || currentPage <= 1,
     atEnd: currentPage >= lastPage && !pageWaiting,
-    nextTitle: limit !== null && currentPage >= limit && limit < totalPages ? strictNextTitle("pdf", limit) : undefined,
+    nextTitle: limit !== null ? strictPagerTitle("pdf") : undefined,
+    prevTitle: limit !== null ? strictPagerTitle("pdf") : undefined,
+    fixed: limit !== null,
     disabled: !totalPages || !!activeMcqGroup,
     zoom: {
       value: scale, min: 0.5, max: 3,
@@ -1258,8 +1272,8 @@ export default function PDFViewer({
                 </div>
               )}
 
-              {/* Pages - Centered properly (a student in class: up to the trainer's page) */}
-              {pdfDoc && Array.from({length:lastPage},(_,i)=>i+1).map(pg => (
+              {/* Pages - Centered properly (a student in class: the trainer's page) */}
+              {pdfDoc && (limit !== null ? [limit] : Array.from({length:totalPages},(_,i)=>i+1)).map(pg => (
                 <div
                   key={pg} data-page={pg}
                   ref={el => { pageRefs.current[pg-1] = el }}
@@ -1346,8 +1360,8 @@ export default function PDFViewer({
                   )}
                 </div>
               ))}
-              {limit !== null && limit < totalPages && (
-                <p style={{ flexShrink:0, margin:"2px 0 14px", fontSize:12.5, color:"#6b6f76" }}>{strictNextTitle("pdf", limit)}</p>
+              {limit !== null && (
+                <p style={{ flexShrink:0, margin:"2px 0 14px", fontSize:12.5, color:"#6b6f76" }}>{strictPagerTitle("pdf")}</p>
               )}
             </div>
 

@@ -15,7 +15,7 @@ import { getToken } from "@/lib/session"
 import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
-import { StrictChip, StrictSwitch, strictDownload, strictNextTitle, useStayWithin, useStrictClass, useStrictLimit } from "./strictMode"
+import { StrictChip, StrictSwitch, classPlace, strictDownload, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
@@ -297,12 +297,13 @@ export default function WordViewer({
   const pdfReady = !!pdfDoc
   const totalPages: number = pdfDoc?.numPages || 0
 
-  // ── Strict mode: a student's pages end at the class's (null = no limit)
+  // ── Strict mode: a student is on the class's page (null = free)
   const strictFile = { courseId, fileId, kind: "word" as const }
   const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, pdfReady ? currentPage : null)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
-  const limit = hold?.limit ?? null
-  const lastPage = Math.min(totalPages, limit ?? totalPages)
+  const classAt = classPlace(hold)
+  const limit = classAt !== null && totalPages ? Math.min(classAt, totalPages) : null
+  const lastPage = limit ?? totalPages
 
   const [isFullscreen, setIsFullscreen] = useState(false)
 
@@ -423,9 +424,9 @@ export default function WordViewer({
 
   // ── Page navigation
   const goToPage = useCallback((n: number) => {
-    setCurrentPage(Math.max(1, Math.min(lastPage || 1, n)))
-  }, [lastPage])
-  useStayWithin(limit, currentPage, goToPage)
+    setCurrentPage(limit ?? Math.max(1, Math.min(lastPage || 1, n)))
+  }, [lastPage, limit])
+  const shownInClass = useStayWithClass(limit, currentPage, goToPage)
 
   const retryOpen = () => { docPdfCache.delete(fileUrl); setRetryCount(c => c + 1) }
 
@@ -548,14 +549,15 @@ export default function WordViewer({
   // exercise (once each). Next (the button or the keys) on a page whose quiz /
   // exercise still waits opens them first, then moves on when they close;
   // moving on another way opens them over the next page. On the last page
-  // Next stays on while they wait.
+  // Next stays on while they wait. In a strict-mode class they open when the
+  // trainer moves on; only on the last page, where the trainer can't, Next does.
   const pagePending = (p: number) =>
     (mcqPages.has(p) && !triggeredPages.current.has(p)) ||
     (exerciseEnabled && !!exercisesBy.get(p) && !shownExercises.current.has(p))
   const [duePages, setDuePages] = useState<number[]>([])
   const queuePage = (p: number) => setDuePages(d => (d.includes(p) ? d : [...d, p]))
   const advanceAfter = useRef<number | null>(null)
-  const pageWaiting = !teacherMode && pdfReady && progressLoaded && totalPages > 0 && pagePending(currentPage)
+  const pageWaiting = !teacherMode && pdfReady && progressLoaded && totalPages > 0 && pagePending(currentPage) && (limit === null || currentPage >= totalPages)
   const nextPage = () => {
     // The trainer: the page's live poll first
     if (pollDue(currentPage)) openPoll(currentPage, true)
@@ -571,7 +573,7 @@ export default function WordViewer({
   useEffect(() => {
     const from = lastPageRef.current
     lastPageRef.current = currentPage
-    if (!teacherMode && currentPage > from && pagePending(from)) queuePage(from)
+    if (!teacherMode && currentPage > from && pagePending(from) && shownInClass(from)) queuePage(from)
     // The trainer went on another way (the page box): the poll of the page left
     if (teacherMode && currentPage === from + 1 && pollDue(from)) openPoll(from)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -732,9 +734,11 @@ export default function WordViewer({
     onPrev: () => goToPage(currentPage - 1),
     // A waiting quiz / exercise first, then the next page
     onNext: nextPage,
-    atStart: currentPage <= 1,
+    atStart: limit !== null || currentPage <= 1,
     atEnd: currentPage >= lastPage && !pageWaiting,
-    nextTitle: limit !== null && currentPage >= limit && limit < totalPages ? strictNextTitle("word", limit) : undefined,
+    nextTitle: limit !== null ? strictPagerTitle("word") : undefined,
+    prevTitle: limit !== null ? strictPagerTitle("word") : undefined,
+    fixed: limit !== null,
     disabled: !pdfReady,
     zoom: pdfReady ? {
       value: pageScale, min: 0.5, max: 3,
