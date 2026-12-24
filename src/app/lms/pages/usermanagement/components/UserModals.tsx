@@ -17,6 +17,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { StatusPill } from "../../../shared/ui";
 import { roleTone } from "./permissions";
 import { UserAvatar } from "./UserAvatar";
+import { SendLoginMailCheckbox } from "./SendLoginMailCheckbox";
 
 // ─── Service-mapping hierarchy config (mirrors the Service Mapping wizard) ─────
 // Top → bottom order the cascade is rendered/validated in. A parent always
@@ -147,6 +148,8 @@ export const UserModals: React.FC<UserModalsProps> = ({
   // Whoever types a password they are about to hand to someone else needs to
   // be able to read it back before submitting.
   const [showPassword, setShowPassword] = useState(false);
+  // What the last create asked for, for the success modal (the form is reset by then).
+  const [mailRequested, setMailRequested] = useState(true);
   const [isDegreeDropdownOpen, setIsDegreeDropdownOpen] = useState(false);
   const [isDepartmentDropdownOpen, setIsDepartmentDropdownOpen] = useState(false);
   const [isSemesterDropdownOpen, setIsSemesterDropdownOpen] = useState(false);
@@ -429,6 +432,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
       toast.error(`${missingRequired[0]} is required for a student on a degree program`);
       return;
     }
+    setMailRequested(newUser.sendEmail !== false);
     try {
       await onAddUserSubmit(e);
       if (onSubmitSuccess) {
@@ -944,6 +948,11 @@ export const UserModals: React.FC<UserModalsProps> = ({
                     </div>
                   </div>
                   </div>
+                  <SendLoginMailCheckbox
+                    checked={newUser.sendEmail !== false}
+                    onChange={(sendEmail) => setNewUser({ ...newUser, sendEmail })}
+                    disabled={isSubmitting}
+                  />
                 </div>
               )}
               </form>
@@ -1036,7 +1045,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
             {newUser.semester && <p className="text-sm text-body"><span className="font-medium text-heading">Semester:</span> {newUser.semester}</p>}
             {newUser.section && <p className="text-sm text-body"><span className="font-medium text-heading">Section:</span> {newUser.section}</p>}
             {newUser.phase && <p className="text-sm text-body"><span className="font-medium text-heading">Phase:</span> {newUser.phase}</p>}
-            {!successIsUpdate && <p className="text-xs text-faint pt-1">The user will receive login credentials via email.</p>}
+            {!successIsUpdate && <p className="text-xs text-faint pt-1">{mailRequested ? "The user will receive login credentials via email." : "No email was sent. Use Send Credentials when you want to mail the login details."}</p>}
           </div>
           <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <Button data-modal-dismiss variant="outline" onClick={() => setShowSuccessModal(false)} className="w-full sm:w-auto">Close</Button>
