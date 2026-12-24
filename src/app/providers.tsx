@@ -223,7 +223,7 @@ const POC_COMPANION_ROUTES: Record<string, string[]> = {
 // /set-password checks the login token itself (first-login password step).
 // /poll is a live poll's vote page, opened from the QR code on the trainer's
 // screen by anyone in the room (lms/.../components/livePoll.tsx).
-const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/', '/set-password']
+const PUBLIC_ROUTES = ['/login', '/login/forgotPassword', '/register', '/forgot-password', '/', '/set-password']
 const PUBLIC_ROUTE_PREFIXES = ['/assessment', '/poll']
 
 // `/dev/*` holds the component layout harnesses (see src/app/dev/*), which
@@ -718,9 +718,7 @@ function AuthWrapper({ children }: { children: ReactNode }) {
 
   if (
     !isSuperAdminRoute &&
-    !isDevHarnessPath(pathname) &&
-    !['/login', '/login', '/register', '/forgot-password', '/', '/set-password'].includes(pathname) &&
-    !(pathname === '/poll' || pathname.startsWith('/poll/')) &&
+    !isPublicPath(pathname) &&
     !isAuthenticated
   ) {
     return <ClientWorkspaceSkeleton showTabs={false} />

@@ -1,7 +1,7 @@
 
 "use client";
  
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   MailCheckIcon,
   ShieldCheckIcon,
@@ -27,6 +27,34 @@ import {
   InputOTPGroup,
   InputOTPSlot,
 } from "@/components/ui/input-otp";
+import { API_ORIGIN } from "@/lib/apiBase";
+
+// Forgot password (Server: controllers/passwordReset.js): the email gets a
+// 6-digit code, the right code opens the new-password step.
+const OTP_LENGTH = 6;
+
+type ApiReply = {
+  message?: Array<{ key: string; value: string }> | string;
+  retryAfter?: number;
+  resetToken?: string;
+  code?: string;
+};
+
+async function post(path: string, body: Record<string, string>) {
+  try {
+    const res = await fetch(`${API_ORIGIN}/user/forgot-password/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data: ApiReply = (await res.json().catch(() => null)) || {};
+    const text = Array.isArray(data.message) ? data.message[0]?.value : data.message;
+    return { ok: res.ok, data, text: text || "Something went wrong. Please try again." };
+  } catch {
+    const data: ApiReply = {};
+    return { ok: false, data, text: "Couldn't reach the server. Check your connection and try again." };
+  }
+}
  
 function PasswordInput({
   id,
@@ -54,7 +82,7 @@ function PasswordInput({
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           className="pr-10"
-          autoComplete={id}
+          autoComplete="new-password"
           required
         />
         <Button
@@ -88,43 +116,92 @@ export default function ForgotPasswordPage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [email, setEmail] = useState("");
-  const [submitted, setSubmitted] = useState(false);
- 
-  const OTP_LENGTH = 6;
- 
-  function handleOtpSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [resetToken, setResetToken] = useState("");
+  // Seconds until another code can be asked for.
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setWait((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+
+  const tooShort = password.length > 0 && password.length < 8;
+  const mismatch = confirm.length > 0 && password !== confirm;
+
+  // First code and "Resend" alike.
+  async function sendCode() {
+    if (busy) return;
+    setBusy(true);
     setError("");
-    if (otp.length !== OTP_LENGTH) {
-      setError("Please enter the 6-digit code sent to your email.");
+    setNotice("");
+    const { ok, data, text } = await post("send-otp", { email: email.trim() });
+    setBusy(false);
+    if (data.retryAfter) setWait(data.retryAfter);
+    if (!ok) {
+      setError(text);
       return;
     }
-    // TODO: Validate OTP here
+    setOtp("");
+    if (step === "otp") setNotice("A new code was sent.");
+    setStep("otp");
+  }
+
+  function changeEmail() {
+    setStep("forgotpassword");
+    setOtp("");
+    setError("");
+    setNotice("");
+    setWait(0);
+  }
+
+  async function handleOtpSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || otp.length !== OTP_LENGTH) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const { ok, data, text } = await post("verify-otp", { email: email.trim(), otp });
+    setBusy(false);
+    if (!ok || !data.resetToken) {
+      setOtp("");
+      setError(text);
+      return;
+    }
+    setResetToken(data.resetToken);
     setStep("reset");
   }
- 
-  function handleResetSubmit(e: React.FormEvent) {
+
+  async function handleResetSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || password.length < 8 || password !== confirm) return;
+    setBusy(true);
     setError("");
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+    const { ok, data, text } = await post("reset", {
+      email: email.trim(),
+      resetToken,
+      newPassword: password,
+      confirmPassword: confirm,
+    });
+    setBusy(false);
+    if (!ok) {
+      if (data.code === "RESET_EXPIRED") changeEmail();
+      setError(text);
       return;
     }
-    if (password !== confirm) {
-      setError("Passwords do not match.");
-      return;
-    }
-    // TODO: Submit new password
+    setPassword("");
+    setConfirm("");
+    setResetToken("");
     setStep("done");
   }
- 
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    // TODO: Implement your submit logic here
-    setSubmitted(true);
-    setStep("otp");
+    sendCode();
   };
- 
+
   // Image selection logic based on the step
   let sidebarImage = "";
   let sidebarAlt = "";
@@ -174,12 +251,13 @@ export default function ForgotPasswordPage() {
               {step === "forgotpassword" && (
                 <>
                   Enter your email address <br />
-                  and we’ll send you a link to reset your password.{" "}
+                  and we’ll send you a 6-digit code to reset your password.
                 </>
               )}
               {step === "otp" && (
                 <>
-                  We sent a 6-digit code to your email.
+                  We sent a 6-digit code to{" "}
+                  <span className="font-medium text-gray-900 break-all">{email.trim()}</span>.
                   <br />
                   Please enter it below to verify your identity.
                 </>
@@ -202,8 +280,13 @@ export default function ForgotPasswordPage() {
           </CardHeader>
           <CardContent className="pt-6">
             {error && (
-              <div className="mb-4 text-sm text-red-600 font-medium text-center">
+              <div className="mb-4 text-sm text-red-600 font-medium text-center" role="alert">
                 {error}
+              </div>
+            )}
+            {notice && (
+              <div className="mb-4 text-sm text-green-700 font-medium text-center" role="status">
+                {notice}
               </div>
             )}
  
@@ -212,8 +295,7 @@ export default function ForgotPasswordPage() {
                 <form
                   className="space-y-6 animate-in fade-in-0 slide-in-from-bottom-4 duration-500 ease-in-out"
                   onSubmit={handleSubmit}
-                  autoComplete="email"
-                >
+                  >
                   <div>
                     <Label
                       htmlFor="email"
@@ -225,6 +307,7 @@ export default function ForgotPasswordPage() {
                       <Input
                         id="email"
                         type="email"
+                        autoComplete="email"
                         required
                         placeholder="you@example.com"
                         value={email}
@@ -237,10 +320,10 @@ export default function ForgotPasswordPage() {
                   <Button
                     type="submit"
                     className="w-full flex items-center justify-center gap-2 bg-orange-500 hover:bg-orange-600 text-white font-semibold"
-                    disabled={!email}
+                    disabled={!email.trim() || busy}
                   >
-                    Send reset link
-                    <ArrowRightIcon className="h-4 w-4" />
+                    {busy ? "Sending…" : "Send code"}
+                    {!busy && <ArrowRightIcon className="h-4 w-4" />}
                   </Button>
                 </form>
               </>
@@ -257,11 +340,15 @@ export default function ForgotPasswordPage() {
                   6-digit code
                 </Label>
                 <InputOTP
+                  id="otp"
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={OTP_LENGTH}
                   value={otp}
                   onChange={setOtp}
                   pattern="^[0-9]+$"
-                  className="justify-center"
+                  containerClassName="justify-center"
                 >
                   <InputOTPGroup className="flex gap-x-2 sm:gap-x-5">
                     {[...Array(OTP_LENGTH)].map((_, idx) => (
@@ -276,15 +363,28 @@ export default function ForgotPasswordPage() {
                 <Button
                   type="submit"
                   className="w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold"
-                  disabled={otp.length !== OTP_LENGTH}
+                  disabled={otp.length !== OTP_LENGTH || busy}
                 >
-                  Verify & Continue
+                  {busy ? "Checking…" : "Verify & Continue"}
                 </Button>
                 <div className="text-xs text-gray-500 text-center">
                   Didn’t get the code?{" "}
-                  <span className="text-orange-600 hover:underline cursor-pointer">
-                    Resend
-                  </span>
+                  <button
+                    type="button"
+                    onClick={sendCode}
+                    disabled={wait > 0 || busy}
+                    className="text-orange-600 hover:underline cursor-pointer disabled:text-gray-400 disabled:no-underline disabled:cursor-default"
+                  >
+                    {wait > 0 ? `Resend in ${wait}s` : "Resend"}
+                  </button>
+                  <span className="mx-2">•</span>
+                  <button
+                    type="button"
+                    onClick={changeEmail}
+                    className="text-orange-600 hover:underline cursor-pointer"
+                  >
+                    Change email
+                  </button>
                 </div>
               </form>
             )}
@@ -299,8 +399,9 @@ export default function ForgotPasswordPage() {
                   label="New Password"
                   value={password}
                   onChange={setPassword}
-                  placeholder="Enter new password"
+                  placeholder="At least 8 characters"
                 />
+                {tooShort && <p className="-mt-4 text-xs text-red-600">Use at least 8 characters.</p>}
                 <PasswordInput
                   id="confirm"
                   label="Confirm Password"
@@ -308,12 +409,13 @@ export default function ForgotPasswordPage() {
                   onChange={setConfirm}
                   placeholder="Re-enter new password"
                 />
+                {mismatch && <p className="-mt-4 text-xs text-red-600">The passwords don’t match.</p>}
                 <Button
                   type="submit"
                   className="w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold"
-                  disabled={!password || !confirm}
+                  disabled={password.length < 8 || password !== confirm || busy}
                 >
-                  Reset Password
+                  {busy ? "Saving…" : "Reset Password"}
                 </Button>
               </form>
             )}
@@ -334,23 +436,12 @@ export default function ForgotPasswordPage() {
             )}
           </CardContent>
           <CardFooter className="flex flex-col gap-2 items-center border-t pt-4">
-            <div className="text-xs text-gray-500">
-              <span className="font-medium">Need help?</span>{" "}
-              <a href="/support" className="text-orange-600 hover:underline">
-                Contact support
+            {step !== "done" && (
+              <a href="/login" className="text-xs text-orange-600 hover:underline">
+                Back to sign in
               </a>
-            </div>
-            <div className="flex flex-wrap justify-center gap-2 text-xs text-gray-400">
-              <span>© {new Date().getFullYear()} YourApp</span>
-              <span>•</span>
-              <a href="/privacy" className="hover:underline">
-                Privacy
-              </a>
-              <span>•</span>
-              <a href="/terms" className="hover:underline">
-                Terms
-              </a>
-            </div>
+            )}
+            <span className="text-xs text-gray-400">© {new Date().getFullYear()} SmartCliff</span>
           </CardFooter>
         </Card>
  
