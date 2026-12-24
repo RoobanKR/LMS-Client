@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Check, Eye, EyeOff, Loader2, Send, Upload, Trash2, UserPlus, GraduationCap, ShieldCheck, ChevronDown, BookOpen, Building, Users, Briefcase, Building2, Layers, X } from "lucide-react";
+import { Check, Eye, EyeOff, Loader2, Send, Trash2, UserPlus, GraduationCap, ShieldCheck, ChevronDown, BookOpen, Building, Users, Briefcase, Building2, Layers, X } from "lucide-react";
 import { toast } from "sonner";
 import { User, Role, UserFormData, ApiPermission } from "./types";
 import { PermissionModal } from "@/app/lms/pages/usermanagement/components/PermissionModal";
@@ -948,11 +948,6 @@ export const UserModals: React.FC<UserModalsProps> = ({
                     </div>
                   </div>
                   </div>
-                  <SendLoginMailCheckbox
-                    checked={newUser.sendEmail !== false}
-                    onChange={(sendEmail) => setNewUser({ ...newUser, sendEmail })}
-                    disabled={isSubmitting}
-                  />
                 </div>
               )}
               </form>
@@ -960,23 +955,19 @@ export const UserModals: React.FC<UserModalsProps> = ({
           </div>
           {/* Bottom action area — matches the reference's borderless
               foot: no divider above, everything just sits on the modal's
-              surface. Bulk Upload stays on the left as a tertiary action
-              (create mode only — it makes no sense while editing one user);
+              surface. The login-mail checkbox sits on the left (create mode
+              only); bulk upload is opened from the page's Bulk Actions menu;
               Cancel + Create are the right-aligned secondary/primary
               pair the spec calls out. */}
           <DialogFooter className="bg-surface px-3 sm:px-5 pb-4 pt-2">
             <div className="flex flex-wrap items-center justify-between w-full gap-3">
               <div className="flex items-center gap-2">
-                {canBulkUpload && !isEditing && !isSubmitting && (
-                  <Button
-                    onClick={() => { setShowAddUserModal(false); setShowBulkUploadModal(true); }}
-                    variant="outline"
-                    size="sm"
-                    className="flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-control"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    Bulk Upload
-                  </Button>
+                {!isEditing && (
+                  <SendLoginMailCheckbox
+                    checked={newUser.sendEmail !== false}
+                    onChange={(sendEmail) => setNewUser({ ...newUser, sendEmail })}
+                    disabled={isSubmitting}
+                  />
                 )}
               </div>
               <div className="ml-auto flex items-center gap-2">
