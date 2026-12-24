@@ -432,7 +432,8 @@ export default function CourseLogReportPage() {
     }
     setExporting(false);
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Session Details');
+    // With no view, Excel opens set row heights too short on a scaled screen.
+    const ws = wb.addWorksheet('Session Details', { views: [{}] });
     ws.columns = [
       { header: '#',             key: 'num',    width: 5  },
       { header: 'Student Name',  key: 'student', width: 24 },

@@ -1725,7 +1725,8 @@ export async function buildDesignedWorkbook(
     wb.created = new Date()
     // Excel caps sheet names at 31 chars and forbids a handful of chars.
     const safeName = (meta.title || 'Report').replace(/[\\/*?:[\]]/g, '').slice(0, 31) || 'Report'
-    const ws = wb.addWorksheet(safeName)
+    // With no view, Excel opens set row heights too short on a scaled screen.
+    const ws = wb.addWorksheet(safeName, { views: [{}] })
 
     const columnCount = table.headers.length
     const lastColLetter = ws.getColumn(columnCount).letter
