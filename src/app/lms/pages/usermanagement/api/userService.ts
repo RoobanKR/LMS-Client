@@ -236,6 +236,8 @@ export const addUser = async (userData: any, token: string) => {
     gender: userData.gender,
     status: userData.status || "active",
     ...(userData.password && { password: userData.password }),
+    // Unticked "Send login details by email": the account is made, nothing is mailed.
+    sendEmail: userData.sendEmail !== false,
   };
 
   // Only add clientName if provided

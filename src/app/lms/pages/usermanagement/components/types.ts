@@ -92,7 +92,8 @@ export interface UserFormData {
   // the client runs, not just their service's.
   serviceMappingId?: string;
   studentType?: 'degree-program' | 'skilling' | ''; // '' = not chosen yet
-
+  // New user only: mail them their login details. Missing = yes.
+  sendEmail?: boolean;
 }
 
 export interface Column<T> {

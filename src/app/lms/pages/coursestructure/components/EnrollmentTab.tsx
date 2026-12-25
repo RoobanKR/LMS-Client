@@ -1031,7 +1031,7 @@ export default function EnrollmentTab({
     if ((basedOn === 'college' || basedOn === 'skilling') && newUser.batch) {
       userData.batch = newUser.batch
     }
-    await addUserMutation.mutateAsync(userData)
+    await addUserMutation.mutateAsync({ ...userData, sendEmail: newUser.sendEmail !== false })
   }
 
   const handleOpenNewUserModal = () => {

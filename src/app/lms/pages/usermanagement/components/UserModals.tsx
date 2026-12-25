@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Check, Eye, EyeOff, Loader2, Send, Upload, Trash2, UserPlus, GraduationCap, ShieldCheck, ChevronDown, BookOpen, Building, Users, Briefcase, Building2, Layers, X } from "lucide-react";
+import { Check, Eye, EyeOff, Loader2, Send, Trash2, UserPlus, GraduationCap, ShieldCheck, ChevronDown, BookOpen, Building, Users, Briefcase, Building2, Layers, X } from "lucide-react";
 import { toast } from "sonner";
 import { User, Role, UserFormData, ApiPermission } from "./types";
 import { PermissionModal } from "@/app/lms/pages/usermanagement/components/PermissionModal";
@@ -17,6 +17,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { StatusPill } from "../../../shared/ui";
 import { roleTone } from "./permissions";
 import { UserAvatar } from "./UserAvatar";
+import { SendLoginMailCheckbox } from "./SendLoginMailCheckbox";
 
 // ─── Service-mapping hierarchy config (mirrors the Service Mapping wizard) ─────
 // Top → bottom order the cascade is rendered/validated in. A parent always
@@ -147,6 +148,8 @@ export const UserModals: React.FC<UserModalsProps> = ({
   // Whoever types a password they are about to hand to someone else needs to
   // be able to read it back before submitting.
   const [showPassword, setShowPassword] = useState(false);
+  // What the last create asked for, for the success modal (the form is reset by then).
+  const [mailRequested, setMailRequested] = useState(true);
   const [isDegreeDropdownOpen, setIsDegreeDropdownOpen] = useState(false);
   const [isDepartmentDropdownOpen, setIsDepartmentDropdownOpen] = useState(false);
   const [isSemesterDropdownOpen, setIsSemesterDropdownOpen] = useState(false);
@@ -429,6 +432,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
       toast.error(`${missingRequired[0]} is required for a student on a degree program`);
       return;
     }
+    setMailRequested(newUser.sendEmail !== false);
     try {
       await onAddUserSubmit(e);
       if (onSubmitSuccess) {
@@ -951,23 +955,19 @@ export const UserModals: React.FC<UserModalsProps> = ({
           </div>
           {/* Bottom action area — matches the reference's borderless
               foot: no divider above, everything just sits on the modal's
-              surface. Bulk Upload stays on the left as a tertiary action
-              (create mode only — it makes no sense while editing one user);
+              surface. The login-mail checkbox sits on the left (create mode
+              only); bulk upload is opened from the page's Bulk Actions menu;
               Cancel + Create are the right-aligned secondary/primary
               pair the spec calls out. */}
           <DialogFooter className="bg-surface px-3 sm:px-5 pb-4 pt-2">
             <div className="flex flex-wrap items-center justify-between w-full gap-3">
               <div className="flex items-center gap-2">
-                {canBulkUpload && !isEditing && !isSubmitting && (
-                  <Button
-                    onClick={() => { setShowAddUserModal(false); setShowBulkUploadModal(true); }}
-                    variant="outline"
-                    size="sm"
-                    className="flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-control"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    Bulk Upload
-                  </Button>
+                {!isEditing && (
+                  <SendLoginMailCheckbox
+                    checked={newUser.sendEmail !== false}
+                    onChange={(sendEmail) => setNewUser({ ...newUser, sendEmail })}
+                    disabled={isSubmitting}
+                  />
                 )}
               </div>
               <div className="ml-auto flex items-center gap-2">
@@ -1036,7 +1036,7 @@ export const UserModals: React.FC<UserModalsProps> = ({
             {newUser.semester && <p className="text-sm text-body"><span className="font-medium text-heading">Semester:</span> {newUser.semester}</p>}
             {newUser.section && <p className="text-sm text-body"><span className="font-medium text-heading">Section:</span> {newUser.section}</p>}
             {newUser.phase && <p className="text-sm text-body"><span className="font-medium text-heading">Phase:</span> {newUser.phase}</p>}
-            {!successIsUpdate && <p className="text-xs text-faint pt-1">The user will receive login credentials via email.</p>}
+            {!successIsUpdate && <p className="text-xs text-faint pt-1">{mailRequested ? "The user will receive login credentials via email." : "No email was sent. Use Send Credentials when you want to mail the login details."}</p>}
           </div>
           <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <Button data-modal-dismiss variant="outline" onClick={() => setShowSuccessModal(false)} className="w-full sm:w-auto">Close</Button>
