@@ -144,6 +144,7 @@ export function CornerBadges({ top, pollCount = 0, mcqCount, exerciseCount, onMc
   pollCount?: number
   mcqCount: number
   exerciseCount: number | null
+  /** Opens the Live MCQ window (file-report/LiveMcq.tsx) */
   onMcq: () => void
   onExercise: () => void
   /** Opens the live poll window (livePoll.tsx) */
@@ -159,8 +160,8 @@ export function CornerBadges({ top, pollCount = 0, mcqCount, exerciseCount, onMc
         </button>
       )}
       {mcqCount > 0 && (
-        <button type="button" className="tst-badge tst-badge-mcq" onClick={onMcq} title={word === "Video" ? "Edit the MCQs at this moment" : `Edit the MCQs on this ${word.toLowerCase()}`}>
-          <HelpCircle size={14} /> MCQ · {mcqCount}
+        <button type="button" className="tst-badge tst-badge-mcq" onClick={onMcq} title="See your students' answers live, and the report">
+          <HelpCircle size={14} /> Live MCQ{mcqCount > 1 ? ` · ${mcqCount}` : ""}
         </button>
       )}
       {exerciseCount != null && (

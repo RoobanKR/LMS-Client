@@ -1,25 +1,27 @@
 "use client"
 
-// Report, in a trainer's PPT / PDF / Word / video viewer: how the class did on
-// this file's MCQs and coding exercises.
+// Report on one PPT / PDF / Word / video: how the class did on its MCQs and
+// coding exercises. Opened from the Live MCQ window (LiveMcq.tsx) and from the
+// exercise window.
 //   Questions  which slide needs explaining again: where it is (a click goes to
 //              that slide), how many answered, how many were right, what most got
 //              wrong. A row opens to the options, who picked them, who is left.
-//   Students   who has done it and who hasn't, with their score; a row opens to
-//              their own answers.
+//   Students   who attended how many, and how many were correct; a row opens to
+//              each MCQ with a green tick or a red cross.
 // Preview & Print is the Reports page's own (PrintPreviewModal). The figures are
 // counted in reportModel.ts from GET /file-report/:nodeId.
-import React, { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import React, { Fragment, useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 import { AlertCircle, Check, ChevronDown, ChevronRight, ClipboardList, Code2, HelpCircle, Loader2, MapPin, Printer, RefreshCw, Search, X } from "lucide-react"
-import { getToken } from "@/lib/session"
 import { PrintPreviewModal } from "@/app/lms/pages/businessreports/components/PrintPreviewModal"
 import { usePrintSetup } from "@/app/lms/pages/courses/courseReport/usePrintSetup"
 import type { PlaceWord, SlideExerciseTarget } from "../slide-exercise/slideExercises"
 import {
   buildView, letterOf, pctOf, placeOf, toneOfPct, whenText, wordOf,
-  type FileReportData, type KindFilter, type Mark, type QuestionLine, type Remark, type ReportStudent, type StudentLine, type Tone,
+  type KindFilter, type Mark, type QuestionLine, type Remark, type ReportStudent, type StudentLine, type Tone,
 } from "./reportModel"
+import { RightWrong } from "./LiveMcq"
+import { useFileReport } from "./useFileReport"
 import { PRINT_LAYOUTS, printTable, type PrintLayout } from "./reportPrint"
 
 const TONE: Record<Tone, string> = {
@@ -51,12 +53,10 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
   onGo?: (position: number) => void
   onClose: () => void
 }) {
-  const { apiBaseUrl, entityId, fileId, tabType, fileType, fileName } = target
+  const { fileType, fileName } = target
   const word = wordOf(fileType)
-  const [data, setData] = useState<FileReportData | null>(null)
-  const [error, setError] = useState("")
-  const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<"questions" | "students">("questions")
+  const { data, error, loading, load } = useFileReport(target)
+  const [tab, setTab] = useState<"questions" | "students">("students")
   const [batchId, setBatchId] = useState("")
   const [kind, setKind] = useState<KindFilter>("all")
   const [search, setSearch] = useState("")
@@ -64,24 +64,6 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
   const [printing, setPrinting] = useState<PrintLayout | null>(null)
   const [printMenu, setPrintMenu] = useState(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError("")
-    try {
-      const token = getToken()
-      const res = await fetch(`${apiBaseUrl}/file-report/${entityId}?${new URLSearchParams({ fileId, tabType: tabType || "I_Do" })}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store",
-      })
-      const body = await res.json().catch(() => null)
-      if (!res.ok || !body?.data) throw new Error(body?.message?.[0]?.value || "Could not load the report")
-      setData(body.data)
-    } catch (e: any) {
-      setError(e?.message === "Failed to fetch" ? "No connection to the server" : e?.message || "Could not load the report")
-    } finally {
-      setLoading(false)
-    }
-  }, [apiBaseUrl, entityId, fileId, tabType])
-  useEffect(() => { load() }, [load])
 
   // The report and its Print Preview sit on the page itself, so a viewer in the
   // browser's full screen comes out of it first
@@ -177,7 +159,7 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <div role="tablist" className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
-                {(["questions", "students"] as const).map(t => (
+                {(["students", "questions"] as const).map(t => (
                   <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setOpenRow(null); setSearch("") }}
                     className={`h-8 rounded-md px-3.5 text-[13px] font-semibold ${tab === t ? "bg-orange-600 text-white" : "text-gray-700 hover:bg-gray-50"}`}>
                     {t === "questions" ? `Questions (${view.questions.length})` : `Students (${view.students.length})`}
@@ -254,8 +236,8 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
                       <th className={TH}>Reg No</th>
                       <th className={TH}>Student</th>
                       {data.batches.length > 1 && <th className={TH}>Batch</th>}
-                      {view.mcqs > 0 && <th className={TH}>MCQs answered</th>}
-                      {view.mcqs > 0 && <th className={TH}>Score</th>}
+                      {view.mcqs > 0 && <th className={TH}>Attended</th>}
+                      {view.mcqs > 0 && <th className={TH}>Correct</th>}
                       {view.codes > 0 && <th className={TH}>Coding attended</th>}
                       <th className={TH}>Last activity</th>
                       <th className={TH}>Remarks</th>
@@ -271,8 +253,8 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
                             <td className={`${TD} whitespace-nowrap`}>{l.student.regNo || "—"}</td>
                             <td className={`${TD} font-medium`}>{l.student.name}</td>
                             {data.batches.length > 1 && <td className={TD}>{l.batch || "—"}</td>}
-                            {view.mcqs > 0 && <td className={`${TD} tabular-nums`}>{l.mcqDone} / {view.mcqs}</td>}
-                            {view.mcqs > 0 && <td className={`${TD} tabular-nums`}><b className="font-semibold">{l.scorePct}%</b> <span className="text-gray-600">({l.mcqCorrect} right)</span><Meter pct={l.scorePct} tone={l.mcqDone ? toneOfPct(l.scorePct) : "idle"} /></td>}
+                            {view.mcqs > 0 && <td className={`${TD} tabular-nums`}><b className="font-semibold">{l.mcqDone}</b> / {view.mcqs}</td>}
+                            {view.mcqs > 0 && <td className={`${TD} tabular-nums`}><b className="font-semibold">{l.mcqCorrect}</b> / {view.mcqs}<Meter pct={l.scorePct} tone={l.mcqDone ? toneOfPct(l.scorePct) : "idle"} /></td>}
                             {view.codes > 0 && <td className={`${TD} tabular-nums`}>{l.codeDone} / {view.codes}</td>}
                             <td className={`${TD} whitespace-nowrap`}>{whenText(l.last)}</td>
                             <td className={TD}><Chip remark={l.remark} /></td>
@@ -318,7 +300,7 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
 const cell = (m: Mark | null) =>
   !m ? <span className="text-gray-500">Not attended</span>
     : m.kind === "code" ? <span className="text-emerald-700">Attended · {plural(m.run.runs, "run")}{m.run.language ? ` · ${m.run.language}` : ""}</span>
-      : <span className={m.answer.correct ? "text-emerald-700" : "text-rose-700"}>{m.answer.correct ? "Right" : "Wrong"}{m.answer.tries > 1 ? ` · ${m.answer.tries} tries` : ""}</span>
+      : <span className={`inline-flex items-center gap-2 ${m.answer.correct ? "text-emerald-700" : "text-rose-700"}`}><RightWrong right={m.answer.correct} />{m.answer.correct ? "Correct" : "Wrong"}{m.answer.tries > 1 ? ` · ${m.answer.tries} tries` : ""}</span>
 
 function QuestionDetail({ line }: { line: QuestionLine }) {
   const names = (list: ReportStudent[]) => list.map(s => s.name).join(", ")

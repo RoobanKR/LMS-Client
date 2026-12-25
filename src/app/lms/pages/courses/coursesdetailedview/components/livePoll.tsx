@@ -91,7 +91,7 @@ const percent = (votes: number[], i: number) => {
  * Where the poll's layers go: the fullscreen viewer, else the page. (A pager bar
  * with a blur would otherwise hold a fixed layer inside itself.)
  */
-function useLayerRoot() {
+export function useLayerRoot() {
   const [root, setRoot] = useState<Element | null>(null)
   useEffect(() => {
     const pick = () => setRoot(document.fullscreenElement || document.body)
@@ -285,7 +285,8 @@ const sendPoll = (body: object, keepalive = false) =>
     body: JSON.stringify(body),
   })
 
-const LPW_CSS = `
+/** Also the Live MCQ window (file-report/LiveMcq.tsx) */
+export const LPW_CSS = `
   .lpw { position: fixed; inset: 0; z-index: 3000; display: flex; flex-direction: column; background: #F5F6F8; color: #111827; font-family: inherit; }
   .lpw-top { height: 60px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 18px; background: #fff; border-bottom: 1px solid #E5E7EB; }
   .lpw-live { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }

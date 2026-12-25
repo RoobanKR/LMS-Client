@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  ClipboardList, X, Download,
+  X, Download,
   FileText, HelpCircle, Check,
   Sparkles, MessageCircle, BookOpen,
 } from "lucide-react"
@@ -25,8 +25,11 @@ import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, stri
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
-import { BlankBoard, DrawLayer, useWhiteboard, WhiteboardButton, WhiteboardTools } from "./whiteboard/Whiteboard"
+import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
+import { BlankBoard, DrawLayer, NoteTag, useWhiteboard, WhiteboardButton, WhiteboardPanel, WhiteboardTools } from "./whiteboard/Whiteboard"
 import { pageKey } from "./whiteboard/boardStore"
+import { TeacherNotesButton } from "./whiteboard/teacherNotes"
+import { PrivateHelp, type HelpKind } from "./privateHelp"
 import { closeWithBoard } from "./whiteboard/Whiteboard"
 
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
@@ -167,20 +170,22 @@ function MCQDisplayOverlay({
   pageNumber,
   onResume,
   onDismiss,
+  onAnswer,
   onComplete,
 }: {
   questions: any[]
   pageNumber: number
   onResume: () => void
   onDismiss: () => void
-  onComplete?: (answers: FileMcqAnswer[]) => void
+  /** Each answer, as it is checked */
+  onAnswer?: (answer: FileMcqAnswer) => void
+  onComplete?: () => void
 }) {
   const [currentIdx, setCurrentIdx] = useState(0)
   const [selectedOption, setSelectedOption] = useState<number | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [score, setScore] = useState(0)
   const [allDone, setAllDone] = useState(false)
-  const collectedAnswers = useRef<FileMcqAnswer[]>([])
 
   const { questionTitle, options, explanation } = React.useMemo(() => {
     const q = questions[currentIdx]
@@ -207,7 +212,7 @@ function MCQDisplayOverlay({
     if (selectedOption === null) return
     const chosen = options[selectedOption]
     const correct = options.find((o: any) => o.isCorrect)
-    collectedAnswers.current.push({
+    onAnswer?.({
       questionId: questions[currentIdx]?._id || questions[currentIdx]?.id || '',
       questionTitle: questions[currentIdx]?.mcqQuestionTitle || questions[currentIdx]?.mcqQuestion?.mcqQuestionTitle || '',
       selectedChoice: chosen?.text || '',
@@ -225,7 +230,7 @@ function MCQDisplayOverlay({
       setSubmitted(false)
     } else {
       setAllDone(true)
-      onComplete?.(collectedAnswers.current)
+      onComplete?.()
     }
   }
 
@@ -388,6 +393,9 @@ interface PPTViewerProps {
   // Course Setup › Resource Type › PPT › Strict mode: in class students can't
   // leave the trainer's slide; the trainer gets the switch (strictMode.tsx)
   strictMode?: boolean
+  // Course Setup › Resource Type › PPT › Private help: Raise hand for the
+  // students, the list of hands for the trainer (privateHelp.tsx)
+  helpKind?: HelpKind | null
   // Course Setup › Resource Type › PPT › Whiteboard: the trainer writes on the
   // slides, the class sees it live (whiteboard/Whiteboard.tsx)
   whiteboard?: boolean
@@ -457,6 +465,7 @@ export default function PPTViewer({
   exerciseEnabled = false,
   configuredLanguages = null,
   strictMode = false,
+  helpKind,
   whiteboard = false,
 }: PPTViewerProps) {
   const [autoSlideImages, setAutoSlideImages] = useState<string[]>(slideImages ?? [])
@@ -527,13 +536,29 @@ export default function PPTViewer({
 
   // ── Strict mode: a student is on the class's slide (null = free)
   const strictFile = { courseId, fileId, kind: "ppt" as const }
-  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalSlides ? currentSlide : null)
+  // The slide whose Live MCQ window is open (trainer)
+  const [liveMcqAt, setLiveMcqAt] = useState<number | null>(null)
+  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalSlides ? currentSlide : null, false, liveMcqAt === currentSlide)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const limit = classPlace(hold)
   // Between classes: up to the slide the trainer closed the file at
   const end = closedPlace(hold, totalSlides)
   const [strictNotice, showStrictNotice] = useStrictNotice(end !== null ? strictEndTitle("ppt", end) : strictPagerTitle("ppt"))
   const wb = useWhiteboard({ enabled: whiteboard, teacher: teacherMode, courseId, fileId, kind: "ppt", place: totalSlides ? currentSlide : null })
+  // The drawing tools take a column beside the slide: all of the slide fits
+  // while they are open, then the zoom is as it was
+  const drawing = !!wb?.teacher && wb.view.shown
+  const zoomBefore = useRef<number | null>(null)
+  useEffect(() => {
+    if (drawing) {
+      zoomBefore.current = slideScale
+      setSlideScale(z => Math.min(z, 1))
+    } else if (zoomBefore.current !== null) {
+      setSlideScale(zoomBefore.current)
+      zoomBefore.current = null
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawing])
 
   // ── Iframe fallback state (used when no slideImages)
   const [iframeLoading, setIframeLoading] = useState(true)
@@ -592,11 +617,11 @@ export default function PPTViewer({
     return token ? { Authorization: `Bearer ${token}` } : {}
   }
 
-  const saveProgress = async (extra?: { attendedPageNumber?: number; answers?: FileMcqAnswer[] }) => {
-    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return
+  const saveProgress = async (extra?: { attendedPageNumber?: number; answers?: FileMcqAnswer[]; partial?: true }): Promise<boolean> => {
+    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return true
     try {
       const { answers: mcqAnswers, ...restExtra } = extra || {}
-      await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
+      const res = await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...getAuthHeader() },
         body: JSON.stringify({
@@ -609,8 +634,10 @@ export default function PPTViewer({
           ...restExtra,
         }),
       })
-    } catch {}
+      return res.ok
+    } catch { return false }
   }
+  const quiz = useQuizAnswers<FileMcqAnswer>(saveProgress)
 
   // Load attempted slides on mount so we don't re-trigger already-answered quizzes
   useEffect(() => {
@@ -678,7 +705,7 @@ export default function PPTViewer({
     pollThenNext.current = thenNext ? s : null
     setPollAt(s)
   }
-  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen
+  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
 
   const slidesWithMcqs = new Set((teacherMode ? teacherMcqs : mcqQuestions).map((q: any) => getMcqSlide(q)))
   const [activeMcqGroup, setActiveMcqGroup] = useState<{ slide: number; questions: any[] } | null>(null)
@@ -810,6 +837,15 @@ export default function PPTViewer({
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacherMode, dueSlides, activeMcqGroup, openExercise, mcqQuestions, exerciseEnabled, exercisesBy])
+
+  // In a strict-mode class: the trainer opened this slide's Live MCQ window
+  useClassQuiz({
+    place: teacherMode || !mcqEnabled || hold?.quiz !== currentSlide ? null : hold.quiz,
+    busy: !!activeMcqGroup || !!openExercise,
+    done: triggeredSlides,
+    load: async s => (await fetchFileMcqs({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath: JSON.parse(folderKey), fileId: fileId }) || mcqQuestions).filter((q: any) => q.isActive !== false && getMcqSlide(q) === s),
+    ask: (s, questions) => setActiveMcqGroup({ slide: s, questions }),
+  })
 
   // ── Fullscreen
   const handleFullscreen = async () => {
@@ -1027,11 +1063,10 @@ export default function PPTViewer({
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
-              {teacherMode && (mcqEnabled || exerciseEnabled) && (
-                <BarButton icon={<ClipboardList size={14} />} label="Report" onClick={() => setReportOpen(true)} title="How students did on the MCQs and coding exercises of this file" />
-              )}
               <StrictSwitch strict={strictClass} kind="ppt" />
               <WhiteboardButton wb={wb} />
+              <TeacherNotesButton notes={wb?.notes} teacher={teacherMode} word="slide" onGo={goToSlide} />
+              <PrivateHelp teacher={teacherMode} kind={helpKind} courseId={courseId} fileId={fileId} nodeId={entityId} tabType={tabType} {...(pager ? { word: "slide", place: currentSlide } : {})} />
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit, end)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -1259,8 +1294,9 @@ export default function PPTViewer({
               )}
             </div>
 
-            {/* Whiteboard: a blank board in place of the slide */}
+            {/* Whiteboard: a blank board in place of the slide; the teacher note's name */}
             <BlankBoard wb={wb} />
+            <NoteTag wb={wb} />
 
             {/* MCQ overlay */}
             {activeMcqGroup && (
@@ -1269,7 +1305,8 @@ export default function PPTViewer({
                 pageNumber={activeMcqGroup.slide}
                 onResume={() => setActiveMcqGroup(null)}
                 onDismiss={() => setActiveMcqGroup(null)}
-                onComplete={(answers) => saveProgress({ attendedPageNumber: activeMcqGroup.slide, answers })}
+                onAnswer={a => quiz.onAnswer(activeMcqGroup.slide, a)}
+                onComplete={() => quiz.onDone(activeMcqGroup.slide)}
               />
             )}
 
@@ -1290,7 +1327,7 @@ export default function PPTViewer({
                 top={bar.shown ? 104 : 14}
                 mcqCount={mcqsHere}
                 exerciseCount={exerciseEnabled && exerciseOn(currentSlide) ? exerciseOn(currentSlide)!.questions.length : null}
-                onMcq={() => setMcqEditSlide(currentSlide)}
+                onMcq={() => setLiveMcqAt(currentSlide)}
                 onExercise={() => setExerciseEditSlide(currentSlide)}
                 onPoll={() => openPoll(currentSlide)}
                 pollCount={pollsOn(currentSlide).length}
@@ -1339,6 +1376,7 @@ export default function PPTViewer({
               </div>
             </>
           )}
+          <WhiteboardPanel wb={wb} full={isFullscreen} />
         </div>
 
         <WhiteboardTools wb={wb} onGo={n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n))} />
@@ -1380,7 +1418,12 @@ export default function PPTViewer({
         )}
         {teacherMode && reportOpen && (
           <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
-            onGo={pagerShown && totalSlides ? goToSlide : undefined} onClose={() => setReportOpen(false)} />
+            onGo={pagerShown && totalSlides ? n => { setLiveMcqAt(null); setExerciseEditSlide(null); goToSlide(n) } : undefined} onClose={() => setReportOpen(false)} />
+        )}
+        {/* The trainer's Live MCQ window of the slide; out of the way of its report and its editor */}
+        {teacherMode && liveMcqAt !== null && !reportOpen && mcqEditSlide === null && (
+          <LiveMcq target={exTarget} place={liveMcqAt} label={`Slide ${liveMcqAt}`} inClass={!!strictClass?.on && liveMcqAt === currentSlide}
+            onEdit={() => setMcqEditSlide(liveMcqAt)} onReport={() => setReportOpen(true)} onClose={() => setLiveMcqAt(null)} />
         )}
         {teacherMode && mcqEditSlide !== null && (
           <FileMCQAnnotationForm
@@ -1402,7 +1445,7 @@ export default function PPTViewer({
             onClose={() => { setMcqEditSlide(null); reloadTeacherMcqs() }}
           />
         )}
-        {teacherMode && exerciseEditSlide !== null && (
+        {teacherMode && exerciseEditSlide !== null && !reportOpen && (
           <ManageSlideExercise
             target={exTarget}
             position={exerciseEditSlide}
@@ -1411,6 +1454,7 @@ export default function PPTViewer({
             configuredLanguages={configuredLanguages}
             hierarchy={hierarchy}
             onChanged={reloadExercises}
+            onReport={() => setReportOpen(true)}
             onClose={() => { setExerciseEditSlide(null); reloadExercises() }}
           />
         )}

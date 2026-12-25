@@ -12,7 +12,7 @@
 // question.
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
-import { X, Plus, Pencil, Trash2, Eye, Code2, Loader2 } from "lucide-react"
+import { X, Plus, Pencil, Trash2, Eye, Code2, ClipboardList, Loader2 } from "lucide-react"
 import {
   type SlideExercise, type SlideExerciseTarget, type SlideModule, type ConfiguredLanguages, type PlaceWord,
   modulesFor, asEditorExercise, saveSlideExercise, newQuestionId, plainTitle, questionTypeOf, placeName, placeWhere,
@@ -31,7 +31,7 @@ const MODULE_LABEL: Record<SlideModule, string> = {
 }
 
 export default function ManageSlideExercise({
-  target, position, word, existing, configuredLanguages, hierarchy = [], onClose, onChanged,
+  target, position, word, existing, configuredLanguages, hierarchy = [], onClose, onChanged, onReport,
 }: {
   target: SlideExerciseTarget
   position: number
@@ -41,6 +41,8 @@ export default function ManageSlideExercise({
   hierarchy?: string[]
   onClose: () => void
   onChanged: () => void
+  /** The file's report (file-report/FileReport.tsx) */
+  onReport?: () => void
 }) {
   const options = useMemo(() => modulesFor(configuredLanguages), [configuredLanguages])
   const [exerciseId, setExerciseId] = useState<string | undefined>(existing?._id)
@@ -171,6 +173,12 @@ export default function ManageSlideExercise({
               <div style={{ fontSize: 15, fontWeight: 700, color: "#17181b" }}>{questions.length ? "Manage Exercise" : "Add Exercise"} · {place}</div>
               <div style={{ fontSize: 12, color: "#6b6f76" }}>Students get it in a small window {placeWhere(word, position)}: they write code and press Run. No submit, no marks — only who attended is counted.</div>
             </div>
+            {onReport && questions.length > 0 && (
+              <button type="button" onClick={onReport} disabled={saving} title="Which students attended"
+                style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 30, padding: "0 11px", borderRadius: 8, border: "1px solid #e2e0db", background: "#fff", fontSize: 12.5, fontWeight: 600, color: "#17181b", cursor: "pointer" }}>
+                <ClipboardList size={14} /> Report
+              </button>
+            )}
             <button data-modal-close type="button" onClick={onClose} disabled={saving} aria-label="Close"
               style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "#f5f5f4", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <X size={16} />

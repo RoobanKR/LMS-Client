@@ -33,9 +33,11 @@ interface ZipViewerProps {
   fileUrl: string | { base: string };
   fileName: string;
   onClose: () => void;
+  /** Raise hand, or the trainer's list of raised hands, while Private help is on (privateHelp.tsx) */
+  privateHelp?: React.ReactNode;
 }
 
-export default function ZipViewer({ fileUrl, fileName, onClose }: ZipViewerProps) {
+export default function ZipViewer({ fileUrl, fileName, onClose, privateHelp }: ZipViewerProps) {
   const [files, setFiles] = useState<ZipFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
@@ -798,6 +800,7 @@ export default function ZipViewer({ fileUrl, fileName, onClose }: ZipViewerProps
           </div>
           
           <div className="flex items-center gap-2 max-sm:flex-shrink-0">
+            {privateHelp}
             <button
               onClick={downloadAll}
               className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors max-sm:text-sm"

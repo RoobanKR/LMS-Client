@@ -2,7 +2,8 @@
 // Reports' PrintPreviewModal), as the Daily Report does in dailyPrint.ts.
 //   - Question-wise: one row per question
 //   - Student-wise:  one row per student
-//   - Answer sheet:  students down, questions across
+//   - Answer sheet:  students down, questions across: 1 correct, 0 wrong,
+//                    – not attended (a coding exercise has no right or wrong: Done)
 // designedExport.ts sizes some columns by their exact header words.
 import type { FieldRow } from "@/app/lms/pages/businessreports/components/PrintPreviewModal"
 import type { ReportClientBlock } from "@/app/lms/pages/servicemapping/components/serviceReport"
@@ -11,9 +12,9 @@ import { letterOf, placeOf, whenText, type FileReportView, type QuestionLine } f
 
 export type PrintLayout = "questions" | "students" | "sheet"
 export const PRINT_LAYOUTS: { key: PrintLayout; label: string; hint: string }[] = [
-  { key: "questions", label: "Question-wise", hint: "One row per question: answered, correct % and remarks" },
-  { key: "students", label: "Student-wise", hint: "One row per student: answered, correct, score and remarks" },
-  { key: "sheet", label: "Answer sheet", hint: "Every student's answer to every question" },
+  { key: "sheet", label: "Answer sheet (1 / 0)", hint: "Every student and MCQ: 1 correct, 0 wrong, – not attended" },
+  { key: "students", label: "Student-wise", hint: "One row per student: attended, correct, score and remarks" },
+  { key: "questions", label: "Question-wise", hint: "One row per question: attended, correct % and remarks" },
 ]
 
 type Row = Record<string, string>
@@ -66,7 +67,7 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
     off.add("email")
     if (layout === "students") {
       fields.push(
-        ...(view.mcqs ? [field("mcq", "MCQs answered", "MCQ"), field("correct", "Correct"), field("score", "Score %")] : []),
+        ...(view.mcqs ? [field("mcq", "MCQs attended", "Attended"), field("correct", "Correct"), field("score", "Score %")] : []),
         ...(view.codes ? [field("coding", "Coding attended", "Coding")] : []),
         field("last", "Last activity"),
         field("remarks", "Remarks"),
@@ -74,8 +75,8 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
     } else {
       off.add("batch")
       fields.push(
-        ...view.questions.map((l, i) => field(`q${i}`, `${l.code} · ${placeOf(word, l.q.position)}`, l.code)),
-        ...(view.mcqs ? [field("score", "Score %")] : []),
+        ...view.questions.map((l, i) => ({ ...field(`q${i}`, `${l.code} · ${placeOf(word, l.q.position)}`, l.code), number: true })),
+        ...(view.mcqs ? [field("mcq", "MCQs attended", "Attended"), field("correct", "Correct"), field("score", "Score %")] : []),
       )
     }
     rows = view.students.map(l => ({
@@ -84,12 +85,12 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
       batch: l.batch || "—",
       email: l.student.email || "—",
       mcq: `${l.mcqDone} / ${view.mcqs}`,
-      correct: String(l.mcqCorrect),
+      correct: `${l.mcqCorrect} / ${view.mcqs}`,
       score: pct(l.scorePct),
       coding: `${l.codeDone} / ${view.codes}`,
       last: whenText(l.last),
       remarks: l.remark.text,
-      ...Object.fromEntries(l.marks.map((m, i) => [`q${i}`, !m ? "—" : m.kind === "code" ? "Done" : m.answer.correct ? "Right" : "Wrong"])),
+      ...Object.fromEntries(l.marks.map((m, i) => [`q${i}`, !m ? "–" : m.kind === "code" ? "Done" : m.answer.correct ? "1" : "0"])),
     }))
   }
   return {

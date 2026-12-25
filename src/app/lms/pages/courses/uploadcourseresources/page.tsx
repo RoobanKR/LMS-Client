@@ -59,6 +59,7 @@ import ZipViewer from "../components/zipViewer";
 // right-click a slide for MCQ / Exercise) — the same Prev / Next and stage.
 import PPTViewer from "../coursesdetailedview/components/ppt-viewer";
 import { strictOn } from "../coursesdetailedview/components/strictMode";
+import { PrivateHelp, RaisedHands, helpAnywhere, helpKindOf, type HelpKind } from "../coursesdetailedview/components/privateHelp";
 import { whiteboardOn } from "../coursesdetailedview/components/whiteboard/Whiteboard";
 import { updateURL } from "@/apiServices/urlParams";
 import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout";
@@ -1093,6 +1094,7 @@ export default function DynamicLMSCoordinator() {
   const [showZipViewer, setShowZipViewer] = useState(false);
   const [currentZipUrl, setCurrentZipUrl] = useState("");
   const [currentZipName, setCurrentZipName] = useState("");
+  const [currentZipFileId, setCurrentZipFileId] = useState("");
   const [showPPTViewer, setShowPPTViewer] = useState(false);
   const [currentPPTUrl, setCurrentPPTUrl] = useState("");
   const [currentPPTName, setCurrentPPTName] = useState("");
@@ -1143,6 +1145,7 @@ export default function DynamicLMSCoordinator() {
   const [showTxtViewer, setShowTxtViewer] = useState(false);
   const [currentTxtUrl, setCurrentTxtUrl] = useState("");
   const [currentTxtName, setCurrentTxtName] = useState("");
+  const [currentTxtFileId, setCurrentTxtFileId] = useState("");
   const [showImageViewer, setShowImageViewer] = useState(false);
   const [currentImageUrl, setCurrentImageUrl] = useState("");
   const [currentImageName, setCurrentImageName] = useState("");
@@ -3447,6 +3450,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
 
     setShowFileUploadModal(true);
   };
+  // The students' raised hands, in a viewer whose type has Private help on (Course Setup)
+  const raisedHands = (type: HelpKind, fileId: string) => (
+    <PrivateHelp teacher kind={helpKindOf(courseStructureResponse?.data?.resourcesType, type)} courseId={courseId || ""} fileId={fileId} className="ph-plain" />
+  );
   const handleFileClick = (file: UploadedFile, tabType: "I_Do" | "We_Do" | "You_Do" | null, subcategory: string) => {
     const fileUrl = typeof file.url === "string" ? file.url : (file.url as any)?.base || "";
     if (!fileUrl) { alert("File URL is missing"); return; }
@@ -3499,6 +3506,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     if (type.includes("zip") || zipExts.some((e) => name.endsWith(e))) {
       setCurrentZipUrl(fileUrl);
       setCurrentZipName(file.name);
+      setCurrentZipFileId(file.id);
       setShowZipViewer(true);
       return;
     }
@@ -3517,6 +3525,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     if (name.endsWith(".txt") || type.includes("text/plain")) {
       setCurrentTxtUrl(fileUrl);
       setCurrentTxtName(file.name);
+      setCurrentTxtFileId(file.id);
       setShowTxtViewer(true);
       return;
     }
@@ -4230,6 +4239,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                       courseId={courseId || ""}
                     />
                     )}
+                    {/* Raised hands (Private help), those of links too: they open in a tab of their own */}
+                    {courseId && helpAnywhere(courseStructureResponse?.data?.resourcesType) && <RaisedHands courseId={courseId} className="ph-plain" />}
                     <NotificationBell />
                   </div>
                 }
@@ -4996,7 +5007,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         onYes={confirmVisibility}
       />
       {/* ── Viewers ──────────────────────────────────────────────────────────────── */}
-      {showZipViewer && <ZipViewer fileUrl={currentZipUrl} fileName={currentZipName} onClose={() => setShowZipViewer(false)} />}
+      {showZipViewer && <ZipViewer privateHelp={raisedHands("zip", currentZipFileId)} fileUrl={currentZipUrl} fileName={currentZipName} onClose={() => setShowZipViewer(false)} />}
 
 {showPDFViewer && (
   <PDFViewer
@@ -5016,6 +5027,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.exercise === true}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "pdf")}
+    helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "pdf")}
     whiteboard={whiteboardOn(courseStructureResponse?.data?.resourcesType, "pdf")}
     configuredLanguages={configuredLanguages}
     onDownload={() => {
@@ -5057,6 +5069,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.exercise === true}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "ppt")}
+    helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "ppt")}
     whiteboard={whiteboardOn(courseStructureResponse?.data?.resourcesType, "ppt")}
     configuredLanguages={configuredLanguages}
     onDownload={() => {
@@ -5084,6 +5097,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.exercise === true}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "word")}
+    helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "word")}
     configuredLanguages={configuredLanguages}
     onClose={() => {
       setShowWordViewer(false);
@@ -5100,6 +5114,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       {/* TXT Viewer */}
   {showTxtViewer && (
   <TxtViewerTeacher
+    // No row of its own in Course Setup: a document, as Word
+    privateHelp={raisedHands("word", currentTxtFileId)}
     fileUrl={currentTxtUrl}
     fileName={currentTxtName}
     isOpen={showTxtViewer}
@@ -5116,6 +5132,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       {/* Image Viewer */}
      {showImageViewer && (
   <ImageViewer
+    privateHelp={raisedHands("image", currentImageFileId)}
     isOpen={showImageViewer}
     imageUrl={currentImageUrl}
     title={currentImageName}
@@ -5193,6 +5210,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.mcq !== false}
           exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.exercise === true}
           strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "video")}
+          helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "video")}
           configuredLanguages={configuredLanguages}
         />
       )}

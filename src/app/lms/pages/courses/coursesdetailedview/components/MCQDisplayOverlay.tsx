@@ -279,9 +279,10 @@ function SummaryScreen({ questions, answers, onResumeVideo, onRetry }) {
  *  - timestamp: number (seconds)
  *  - onResume: () => void — called when student finishes or skips
  *  - onDismiss: () => void — called when X is clicked (skip quiz)
- *  - onComplete: (answers: FileMcqAnswer[]) => void — every question answered (again after Retry)
+ *  - onAnswer: (answer: FileMcqAnswer) => void — each answer, as it is checked (again after Retry)
+ *  - onComplete: () => void — every question answered (again after Retry)
  */
-export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDismiss, onComplete = (_answers: FileMcqAnswer[]) => {} }) {
+export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDismiss, onAnswer = (_answer: FileMcqAnswer) => {}, onComplete = () => {} }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState(() => new Array(questions.length).fill(null));
   const [showSummary, setShowSummary] = useState(false);
@@ -302,19 +303,22 @@ export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDi
     if (currentIndex > 0) setCurrentIndex(i => i - 1);
   };
 
+  const tellAnswer = (i: number, picked: number) => {
+    const q = questions[i];
+    const options: any[] = q.mcqQuestion?.options || [];
+    const chosen = options[picked];
+    if (!chosen) return;
+    onAnswer({
+      questionId: q._id || q.id || "",
+      questionTitle: q.mcqQuestion?.questionTitle || "",
+      selectedChoice: chosen.text || "",
+      correctChoice: options.find(o => o.isCorrect)?.text || "",
+      isCorrect: !!chosen.isCorrect,
+    });
+  };
+
   const handleFinish = () => {
-    onComplete(questions.flatMap((q, i) => {
-      const options: any[] = q.mcqQuestion?.options || [];
-      const chosen = answers[i] === null ? undefined : options[answers[i]];
-      if (!chosen) return [];
-      return [{
-        questionId: q._id || q.id || "",
-        questionTitle: q.mcqQuestion?.questionTitle || "",
-        selectedChoice: chosen.text || "",
-        correctChoice: options.find(o => o.isCorrect)?.text || "",
-        isCorrect: !!chosen.isCorrect,
-      }];
-    }));
+    onComplete();
     if (questions.length === 1) {
       onResume();
     } else {
@@ -407,7 +411,7 @@ export default function MCQDisplayOverlay({ questions, timestamp, onResume, onDi
             <QuestionCard
               key={currentIndex}
               savedAnswer={answers[currentIndex] ?? null}
-              onAnswer={(idx) => setAnswers(a => { const next = [...a]; next[currentIndex] = idx; return next; })}
+              onAnswer={(idx) => { setAnswers(a => { const next = [...a]; next[currentIndex] = idx; return next; }); tellAnswer(currentIndex, idx); }}
               question={questions[currentIndex]}
               questionIndex={currentIndex}
               totalQuestions={questions.length}

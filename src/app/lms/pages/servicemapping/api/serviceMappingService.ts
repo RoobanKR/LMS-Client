@@ -87,6 +87,7 @@ export interface ResourceDefaultsFileResource {
   aiChat?: boolean;
   aiSummary?: boolean;
   notes?: boolean;
+  privateHelp?: boolean;
   allowedFormats?: string[];
 }
 
@@ -96,7 +97,7 @@ export interface ResourceDefaultsConfig {
   pdf?: ResourceDefaultsFileResource;
   image?: ResourceDefaultsFileResource;
   zip?: ResourceDefaultsFileResource;
-  url?: { enabled?: boolean };
+  url?: { enabled?: boolean; privateHelp?: boolean };
   aiChat?: { enabled?: boolean };
   aiSummary?: { enabled?: boolean };
   notes?: { enabled?: boolean };

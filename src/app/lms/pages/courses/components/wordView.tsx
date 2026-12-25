@@ -14,6 +14,7 @@
 
 import React from "react"
 import StudentWordViewer from "../coursesdetailedview/components/word-viewer"
+import type { HelpKind } from "../coursesdetailedview/components/privateHelp"
 import type { ConfiguredLanguages } from "../coursesdetailedview/components/slide-exercise/slideExercises"
 
 const safeDownloadName = (name: string) => name.replace(/\.ocx$/i, ".docx")
@@ -57,6 +58,8 @@ interface WordViewerProps {
   configuredLanguages?: ConfiguredLanguages | null
   // Course Setup › Resource Type › Word › Strict mode (strictMode.tsx)
   strictMode?: boolean
+  // … and Private help (privateHelp.tsx)
+  helpKind?: HelpKind | null
   onClose: () => void
   isTeacher?: boolean
   breadcrumbs?: BreadcrumbItem[]
@@ -75,7 +78,7 @@ export default function WordViewer({
   breadcrumbs = [],
   currentCourseName = "Course",
   fileId, entityType, entityId, tabType, subcategory, folderPath, apiBaseUrl, courseId,
-  mcqEnabled = true, exerciseEnabled = false, configuredLanguages = null, strictMode = false,
+  mcqEnabled = true, exerciseEnabled = false, configuredLanguages = null, strictMode = false, helpKind,
 }: WordViewerProps) {
   const url = normalizeUrl(fileUrl)
 
@@ -105,6 +108,7 @@ export default function WordViewer({
       notesEnabled={false}
       onDownload={handleDownload}
       teacherMode
+      helpKind={helpKind}
       fileId={fileId}
       entityType={entityType}
       entityId={entityId}

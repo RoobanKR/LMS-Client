@@ -126,6 +126,8 @@ export interface FileResource {
     viewer?: 'default' | 'libreoffice' | 'office';
     // PPT / PDF only — the trainer can write on the slide / page in class
     whiteboard?: boolean;
+    // Every type — students can raise a hand in it, seen by the trainers only
+    privateHelp?: boolean;
 }
 
 export interface SimpleResource {
@@ -142,7 +144,7 @@ export interface ResourceConfigType {
     word?: FileResource;
     image?: FileResource;
     zip?: FileResource;
-    url?: SimpleResource;
+    url?: SimpleResource & { privateHelp?: boolean };
     aiChat?: SimpleResource;
     aiSummary?: SimpleResource;
     notes?: SimpleResource;

@@ -34,6 +34,8 @@ import { useSlideExercises, clock, type SlideExercise } from "./slide-exercise/s
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { CloseConfirm } from "./ViewerBar"
 import { StrictChip, strictDownload, useStrictLimit } from "./strictMode"
+import { RaiseHandButton, useRaiseHand, type HelpKind } from "./privateHelp"
+import { useQuizAnswers } from "./file-report/LiveMcq"
 
 interface VideoPlayerProps {
   isOpen: boolean
@@ -93,6 +95,8 @@ interface VideoPlayerProps {
   // Course Setup › Resource Type › Video › Strict mode: in class students can't
   // watch past the trainer's place in the video (strictMode.tsx)
   strictMode?: boolean
+  // … › Private help: a Raise hand button (privateHelp.tsx)
+  helpKind?: HelpKind | null
 }
 
 // Helper function to detect if URL is a streaming service
@@ -175,7 +179,7 @@ export default function VideoPlayer({
   fileId,
   entityType, entityId, tabType, subcategory, folderPath,
   apiBaseUrl = API_ORIGIN, courseId,
-  mcqEnabled = true, exerciseEnabled = false, strictMode = false,
+  mcqEnabled = true, exerciseEnabled = false, strictMode = false, helpKind,
 }: VideoPlayerProps) {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -333,6 +337,8 @@ export default function VideoPlayer({
   // While the trainer's video plays, the open part grows with it between two
   // reports. Not for YouTube and the like: their player can't be held.
   const hold = useStrictLimit({ enabled: strictMode && !isStreamingUrl(videoUrl), courseId, fileId, kind: "video" })
+  // YouTube and the like don't tell where they are
+  const raiseHand = useRaiseHand({ kind: helpKind, courseId, fileId, nodeId: entityId, tabType, ...(isStreamingUrl(videoUrl) ? {} : { word: "time" as const, place: Math.floor(currentTime) }) })
   const holdRef = useRef(hold)
   holdRef.current = hold
   const openUntil = () => {
@@ -503,21 +509,22 @@ export default function VideoPlayer({
   // ─── Resume after MCQ completion ───────────────────────────────────────────
   const handleMcqResume = finishMcq;
 
-  // ─── A finished quiz: its answers are stored as those on slides and pages are ─
-  const saveMcqAnswers = async (timestamp: number, answers: FileMcqAnswer[]) => {
-    if (!fileId || !entityType || !entityId || !tabType || !subcategory || !answers.length) return;
+  // ─── The quiz's answers are stored as those on slides and pages are ─────────
+  const quiz = useQuizAnswers<FileMcqAnswer>(async extra => {
+    if (!fileId || !entityType || !entityId || !tabType || !subcategory) return true;
     const token = getToken();
     try {
-      await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
+      const res = await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           tabType, subcategory, folderPath: exTarget.folderPath, fileId, fileName: title, courseId,
-          attendedPageNumber: Math.round(timestamp), answers,
+          ...extra,
         }),
       });
-    } catch { /* the video goes on */ }
-  };
+      return res.ok;
+    } catch { return false; /* the video goes on */ }
+  });
 
   // ─── Dismiss/skip MCQ ──────────────────────────────────────────────────────
   const handleMcqDismiss = finishMcq;
@@ -877,6 +884,10 @@ export default function VideoPlayer({
         {/* Right section */}
         <div className="flex items-center gap-2">
           {hold && <StrictChip limit={hold.limit} kind="video" />}
+          {!isFullscreen && (
+            <RaiseHandButton help={raiseHand}
+              className="flex items-center gap-1 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-sm font-medium border border-gray-300 shadow-sm bg-white text-gray-700 hover:bg-orange-50 hover:text-orange-800 transition-all cursor-pointer whitespace-nowrap" />
+          )}
           {/* Download — only for a file whose Allow Download is on */}
           {onDownload && (
             <button onClick={onDownload} title="Download" {...strictDownload(hold ? hold.limit : null)}
@@ -1181,6 +1192,11 @@ export default function VideoPlayer({
                     </div>
 
                     <div className="flex items-center gap-1 sm:gap-4 ml-auto">
+                      {/* The top bar is not there in full screen */}
+                      {isFullscreen && (
+                        <RaiseHandButton help={raiseHand}
+                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/40 text-white text-sm hover:bg-white/20 transition-colors" />
+                      )}
                       {/* Resolution Selector */}
                       {showResolutionSelector && (
                         <div className="relative">
@@ -1251,7 +1267,8 @@ export default function VideoPlayer({
                 timestamp={activeMcqGroup.timestamp}
                 onResume={handleMcqResume}
                 onDismiss={handleMcqDismiss}
-                onComplete={answers => saveMcqAnswers(activeMcqGroup.timestamp, answers)}
+                onAnswer={a => quiz.onAnswer(Math.round(activeMcqGroup.timestamp), a)}
+                onComplete={() => quiz.onDone(Math.round(activeMcqGroup.timestamp))}
               />
             )}
           </div>

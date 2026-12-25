@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
-  ClipboardList, X, Download, FileText,
+  X, Download, FileText,
   Sparkles, MessageCircle,
   BookOpen, RefreshCw, ExternalLink, AlertCircle,
 } from "lucide-react"
@@ -16,9 +16,11 @@ import { fetchFileMcqs } from "../../components/fileMcqList"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
 import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
+import { PrivateHelp, type HelpKind } from "./privateHelp"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
+import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
@@ -235,6 +237,9 @@ interface WordViewerProps {
   // Course Setup › Resource Type › Word › Strict mode: in class students can't
   // go past the trainer's page; the trainer gets the switch (strictMode.tsx)
   strictMode?: boolean
+  // Course Setup › Resource Type › Word › Private help: Raise hand for the
+  // students, the list of hands for the trainer (privateHelp.tsx)
+  helpKind?: HelpKind | null
 }
 
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
@@ -276,7 +281,7 @@ export default function WordViewer({
   fileId, entityType, entityId, tabType, subcategory, folderPath,
   apiBaseUrl = API_ORIGIN, courseId,
   initialMcqs, teacherMode = false, mcqEnabled = true, exerciseEnabled = false,
-  configuredLanguages = null, strictMode = false,
+  configuredLanguages = null, strictMode = false, helpKind,
 }: WordViewerProps) {
 
   // ── The document: its PDF (made once on the server), a page at a time on a canvas
@@ -299,7 +304,9 @@ export default function WordViewer({
 
   // ── Strict mode: a student is on the class's page (null = free)
   const strictFile = { courseId, fileId, kind: "word" as const }
-  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, pdfReady ? currentPage : null)
+  // The page whose Live MCQ window is open (trainer)
+  const [liveMcqAt, setLiveMcqAt] = useState<number | null>(null)
+  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, pdfReady ? currentPage : null, false, liveMcqAt === currentPage)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const classAt = classPlace(hold)
   const limit = classAt !== null && totalPages ? Math.min(classAt, totalPages) : null
@@ -484,21 +491,21 @@ export default function WordViewer({
   useEffect(() => { if (currentPage > highestPageRef.current) highestPageRef.current = currentPage }, [currentPage])
 
   // A finished quiz: its answers go with the file's progress (as PDF's do)
-  const saveMcqAnswers = async (page: number, answers: FileMcqAnswer[]) => {
-    if (!progressReady) return
+  const quiz = useQuizAnswers<FileMcqAnswer>(async extra => {
+    if (!progressReady) return true
     try {
-      await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
+      const res = await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({
           tabType, subcategory, folderPath: JSON.parse(folderKey), fileId, fileName,
           highestPageReached: highestPageRef.current, totalPages, courseId,
-          attendedPageNumber: page,
-          ...(answers.length ? { answers } : {}),
+          ...extra,
         }),
       })
-    } catch {}
-  }
+      return res.ok
+    } catch { return false }
+  })
 
   // Trainer: the file's saved MCQs come from the server, reloaded after each
   // edit so Edit / Delete get the saved _ids.
@@ -542,7 +549,7 @@ export default function WordViewer({
     setPollAt(p)
   }
   // Something is open over the pages: the keys don't turn pages under it
-  const overlayOpen = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || !!activeMcqGroup || pollAt !== null || pollEditAt !== null || reportOpen
+  const overlayOpen = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || !!activeMcqGroup || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
   const openPageMenu = (e: React.MouseEvent) => {
     e.preventDefault()
     if (!canAnnotate || !pdfReady) return
@@ -610,6 +617,15 @@ export default function WordViewer({
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacherMode, progressLoaded, duePages, mcqPages, exercisesBy, exerciseEnabled, activeMcqGroup, openExercise])
+
+  // In a strict-mode class: the trainer opened this page's Live MCQ window
+  useClassQuiz({
+    place: teacherMode || !mcqEnabled || hold?.quiz !== currentPage ? null : hold.quiz,
+    busy: !!activeMcqGroup || !!openExercise,
+    done: triggeredPages,
+    load: async s => (await fetchFileMcqs({ apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "", subcategory: subcategory || "", folderPath: JSON.parse(folderKey), fileId: fileId || "" }) || mcqQuestions).filter((q: any) => q.isActive !== false && getMcqPage(q) === s),
+    ask: (s, questions) => setActiveMcqGroup({ page: s, questions }),
+  })
 
   // ── Show notes panel from outside
   useEffect(() => { if (showNotesPanel) setNotesOpen(true) }, [showNotesPanel])
@@ -785,10 +801,8 @@ export default function WordViewer({
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
-              {teacherMode && (mcqEnabled || exerciseEnabled) && (
-                <BarButton icon={<ClipboardList size={14} />} label="Report" onClick={() => setReportOpen(true)} title="How students did on the MCQs and coding exercises of this file" />
-              )}
               <StrictSwitch strict={strictClass} kind="word" />
+              <PrivateHelp teacher={teacherMode} kind={helpKind} courseId={courseId} fileId={fileId} nodeId={entityId} tabType={tabType} {...(pager ? { word: "page", place: currentPage } : {})} />
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit, end)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -897,7 +911,7 @@ export default function WordViewer({
                         word="Page"
                         mcqCount={mcqEnabled ? teacherMcqsOn(currentPage).length : 0}
                         exerciseCount={exerciseEnabled && exerciseOn(currentPage) ? exerciseOn(currentPage)!.questions.length : null}
-                        onMcq={() => setMcqEditPage(currentPage)}
+                        onMcq={() => setLiveMcqAt(currentPage)}
                         onExercise={() => setExerciseEditPage(currentPage)}
                         onPoll={() => openPoll(currentPage)}
                       pollCount={pollsOn(currentPage).length}
@@ -976,7 +990,8 @@ export default function WordViewer({
                 pageNumber={activeMcqGroup.page}
                 onResume={() => setActiveMcqGroup(null)}
                 onDismiss={() => setActiveMcqGroup(null)}
-                onComplete={answers => saveMcqAnswers(activeMcqGroup.page, answers)}
+                onAnswer={a => quiz.onAnswer(activeMcqGroup.page, a)}
+                onComplete={() => quiz.onDone(activeMcqGroup.page)}
               />
             )}
 
@@ -1064,7 +1079,12 @@ export default function WordViewer({
         )}
         {teacherMode && reportOpen && (
           <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
-            onGo={goToPage} onClose={() => setReportOpen(false)} />
+            onGo={n => { setLiveMcqAt(null); setExerciseEditPage(null); goToPage(n) }} onClose={() => setReportOpen(false)} />
+        )}
+        {/* The trainer's Live MCQ window of the page; out of the way of its report and its editor */}
+        {teacherMode && liveMcqAt !== null && !reportOpen && mcqEditPage === null && (
+          <LiveMcq target={exTarget} place={liveMcqAt} label={`Page ${liveMcqAt}`} inClass={!!strictClass?.on && liveMcqAt === currentPage}
+            onEdit={() => setMcqEditPage(liveMcqAt)} onReport={() => setReportOpen(true)} onClose={() => setLiveMcqAt(null)} />
         )}
         {teacherMode && mcqEditPage !== null && (
           <FileMCQAnnotationForm
@@ -1086,7 +1106,7 @@ export default function WordViewer({
             onClose={() => { setMcqEditPage(null); reloadTeacherMcqs() }}
           />
         )}
-        {teacherMode && exerciseEditPage !== null && (
+        {teacherMode && exerciseEditPage !== null && !reportOpen && (
           <ManageSlideExercise
             target={exTarget}
             position={exerciseEditPage}
@@ -1095,6 +1115,7 @@ export default function WordViewer({
             configuredLanguages={configuredLanguages}
             hierarchy={hierarchy}
             onChanged={reloadExercises}
+            onReport={() => setReportOpen(true)}
             onClose={() => { setExerciseEditPage(null); reloadExercises() }}
           />
         )}

@@ -17,6 +17,7 @@ import {
   HelpCircle,
   Code2,
   PenLine,
+  Hand,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -47,6 +48,9 @@ interface FileResource {
   // PPT / PDF — a Whiteboard button in the trainer's viewer: pen, highlighter,
   // eraser… on the slide / page, seen live by the class (off by default)
   whiteboard?: boolean;
+  // Every type — a Raise hand button for the students, and the list of raised
+  // hands for the trainers only (off by default)
+  privateHelp?: boolean;
 }
 
 type PptViewer = 'default' | 'libreoffice' | 'office';
@@ -70,7 +74,7 @@ interface ResourceConfigType {
   word?: FileResource;
   image?: FileResource;
   zip?: FileResource;
-  url?: SimpleResource;
+  url?: SimpleResource & { privateHelp?: boolean };
   aiChat?: SimpleResource;
   aiSummary?: SimpleResource;
   notes?: SimpleResource;
@@ -189,6 +193,11 @@ const InlineOption: React.FC<{
   </label>
 );
 
+// Private help — the same option on every resource type
+const PrivateHelpOption: React.FC<{ on?: boolean; onChange: () => void }> = ({ on, onChange }) => (
+  <InlineOption label="Private help" checked={on === true} onChange={onChange} icon={<Hand size={11} color="#C2410C" />} />
+);
+
 // ─── File Resource Row (Video / PPT / PDF) ────────────────────────────────────
 
 // The server takes uploads up to 100 MB per file (server.js fileUpload limit).
@@ -225,6 +234,7 @@ const FileResourceRow: React.FC<{
   onMcqToggle?: () => void;
   onExerciseToggle?: () => void;
   onWhiteboardToggle?: () => void;
+  onPrivateHelpToggle: () => void;
   // PPT / PDF / Word / Video: the Strict mode switch, on the row's last line
   onStrictToggle?: () => void;
 }> = ({
@@ -232,7 +242,7 @@ const FileResourceRow: React.FC<{
   resource,
   onToggle, onMaxSizeChange, onAiChatToggle, onAiSummaryToggle, onNotesToggle,
   defaultMaxSize, baseSize, allowAiChat = true, allowAiSummary = true, allowNotes = true,
-  onViewerChange, onMcqToggle, onExerciseToggle, onWhiteboardToggle, onStrictToggle,
+  onViewerChange, onMcqToggle, onExerciseToggle, onWhiteboardToggle, onPrivateHelpToggle, onStrictToggle,
 }) => {
   const enabled = resource?.enabled ?? false;
   // A base above the server limit (Video's 500) stays allowed, as before.
@@ -351,6 +361,7 @@ const FileResourceRow: React.FC<{
               icon={<Code2 size={11} color="#1D4ED8" />}
             />
           )}
+          <PrivateHelpOption on={resource?.privateHelp} onChange={onPrivateHelpToggle} />
           {onWhiteboardToggle && (
             <InlineOption
               label="Whiteboard"
@@ -428,7 +439,9 @@ const SimpleResourceRow: React.FC<{
   description: string;
   enabled: boolean;
   onToggle: () => void;
-}> = ({ icon, iconBg, label, description, enabled, onToggle }) => (
+  // URL / Link: its option, on the line under the name while ticked
+  option?: React.ReactNode;
+}> = ({ icon, iconBg, label, description, enabled, onToggle, option }) => (
   // Same row shape as the file resources — tick to include — so the list reads
   // as one list. These types carry no size or AI options of their own, so the
   // row simply ends after its name.
@@ -437,6 +450,7 @@ const SimpleResourceRow: React.FC<{
       display: 'flex',
       alignItems: 'center',
       gap: 10,
+      flexWrap: option ? 'wrap' : undefined,
       padding: '9px 14px',
       borderBottom: '0.5px solid var(--color-border-tertiary, #E5E7EB)',
       background: enabled ? 'var(--color-background-secondary, #F9FAFB)' : 'transparent',
@@ -458,6 +472,9 @@ const SimpleResourceRow: React.FC<{
       <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text-primary)' }}>{label}</div>
       <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 1 }}>{description}</div>
     </div>
+    {enabled && option && (
+      <div style={{ display: 'flex', flexBasis: '100%', paddingLeft: 64 }} onClick={(e) => e.stopPropagation()}>{option}</div>
+    )}
   </label>
 );
 
@@ -660,9 +677,9 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
   const WE_DO_ROWS = phaseRows('weDo');
   const YOU_DO_ROWS = phaseRows('youDo');
 
-  // Generic updater for iDo file resources
+  // Generic updater for iDo file resources (and the link's one option)
   const updateIDoFile = (
-    key: 'video' | 'ppt' | 'pdf' | 'word' | 'image' | 'zip',
+    key: 'video' | 'ppt' | 'pdf' | 'word' | 'image' | 'zip' | 'url',
     patch: Partial<FileResource>
   ) => {
     setFormData((prev: any) => ({
@@ -690,7 +707,7 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
         ...prev.resourcesType,
         [section]: {
           ...prev.resourcesType[section],
-          [key]: { enabled },
+          [key]: { ...prev.resourcesType[section]?.[key], enabled },
         },
       },
     }));
@@ -871,6 +888,7 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                           onWhiteboardToggle={fileKey === 'ppt' || fileKey === 'pdf'
                             ? () => updateIDoFile(fileKey, { whiteboard: rt.iDo[fileKey]?.whiteboard !== true })
                             : undefined}
+                          onPrivateHelpToggle={() => updateIDoFile(fileKey, { privateHelp: rt.iDo[fileKey]?.privateHelp !== true })}
                           onStrictToggle={HAS_MCQ_EXERCISE.includes(fileKey)
                             ? () => updateIDoFile(fileKey, { strictMode: rt.iDo[fileKey]?.strictMode !== true })
                             : undefined}
@@ -884,6 +902,12 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                           description={row.description}
                           enabled={rt.iDo[simpleKey]?.enabled ?? false}
                           onToggle={() => updateSimple('iDo', simpleKey, !rt.iDo[simpleKey]?.enabled)}
+                          option={
+                            <PrivateHelpOption
+                              on={rt.iDo[simpleKey]?.privateHelp}
+                              onChange={() => updateIDoFile(simpleKey, { privateHelp: rt.iDo[simpleKey]?.privateHelp !== true })}
+                            />
+                          }
                         />
                       );
                     })}

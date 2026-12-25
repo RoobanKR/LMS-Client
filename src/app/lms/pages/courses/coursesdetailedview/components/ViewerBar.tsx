@@ -86,10 +86,21 @@ const CSS = `
   .vb-chip-note { border: 1px solid #D5E6CC; background: #F4F8F1; color: #2E6B31; cursor: pointer; }
   .vb-chip-note:hover { background: #E8F1E2; }
   .vb-chip-note > i { background: #3E8E5A; }
+  .vb-num {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+    background: #e6f3f0; color: #0f5f58; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
   .vb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  /* Less room: the extra buttons (AI Assistant, Dictionary…) keep only their icon */
-  @container (max-width: 1380px) {
+  /* All the buttons in one row: the pager moves a little to the left for them */
+  @container (min-width: 1200px) { .vb-bar { grid-template-columns: minmax(0,1fr) auto minmax(max-content,1fr); } }
+  /* Less room: the extra buttons (AI Assistant, Dictionary…) keep only their icon.
+     The page is zoomed to 95% (globals.css): a 1366 wide screen is 1438 in here. */
+  @container (max-width: 1800px) {
+    .vb-label-roomy { display: none; }
+    .vb-btn:has(> .vb-label-roomy) { padding: 0 9px; }
+  }
+  @container (max-width: 1460px) {
     .vb-label-wide { display: none; }
     .vb-btn:has(> .vb-label-wide) { padding: 0 9px; }
   }
@@ -364,20 +375,24 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, next
  * `iconOnly`: never a label (Download, Full view — the tooltip names them). `extra`: a button beyond Kalvi's
  * own (AI Assistant, Dictionary…) — its label shows only on a wide bar, so the bar keeps to one row.
  */
-export function BarButton({ icon, label, onClick, on, title, disabled, iconOnly, extra }: {
+export function BarButton({ icon, label, count, onClick, on, title, disabled, iconOnly, extra }: {
   icon: React.ReactNode
   label: string
+  /** How many there are, beside the label */
+  count?: number
   onClick: () => void
   on?: boolean
   title?: string
   disabled?: boolean
   iconOnly?: boolean
-  extra?: boolean
+  /** Only its icon when there is less room; "roomy": already on a laptop */
+  extra?: boolean | "roomy"
 }) {
   return (
-    <button type="button" className={`vb-btn${on ? " vb-on" : ""}${iconOnly ? " vb-square" : ""}`} aria-label={label}
+    <button type="button" className={`vb-btn${on ? " vb-on" : ""}${iconOnly ? " vb-square" : ""}`} aria-label={count === undefined ? label : `${label} (${count})`}
       aria-pressed={on === undefined ? undefined : on} title={title || label} disabled={disabled} onClick={onClick}>
-      {icon}{!iconOnly && <span className={extra ? "vb-label vb-label-wide" : "vb-label"}>{label}</span>}
+      {icon}{!iconOnly && <span className={extra ? `vb-label vb-label-${extra === "roomy" ? "roomy" : "wide"}` : "vb-label"}>{label}</span>}
+      {count !== undefined && <span className="vb-num">{count}</span>}
     </button>
   )
 }

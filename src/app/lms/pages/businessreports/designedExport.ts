@@ -1771,7 +1771,8 @@ export async function buildDesignedWorkbook(
     // ── Body rows — unmerged so filter/sort work naturally in Excel. ──────
     for (const dataRow of table.rows) {
         const excelRow = ws.getRow(row)
-        dataRow.forEach((value, i) => { excelRow.getCell(i + 1).value = value })
+        // The first column is the S. No.; `columns` starts after it
+        dataRow.forEach((value, i) => { excelRow.getCell(i + 1).value = table.columns?.[i - 1]?.number && /^\d+$/.test(value) ? Number(value) : value })
         excelRow.eachCell({ includeEmpty: false }, (cell) => {
             cell.alignment = { horizontal: 'left', vertical: 'top', wrapText: true }
             cell.border = {

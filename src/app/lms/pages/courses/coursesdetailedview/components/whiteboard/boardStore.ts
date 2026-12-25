@@ -3,7 +3,9 @@
 // the shared socket; a student's only listens. The server
 // (utils/whiteboard.js, controllers/courses/whiteboardController.js) keeps the
 // drawing while the class lasts and decides whose board a student sees. When
-// the trainer says Save it stays in their browser until that night (localBoards.ts).
+// the trainer saves it as a teacher note it is on the server for the class
+// (teacherNotes.tsx); kept for the day, in their browser until that night
+// (localBoards.ts).
 //
 // Places are in thousandths of the slide's / page's WIDTH, down as well as
 // across, so a drawing stays where it was made at any zoom or window size.
@@ -66,13 +68,20 @@ const STILL_WRITING_MS = 30 * 60 * 1000
 
 interface Step { page: string; before: BoardItem[]; after: BoardItem[] }
 
+/** The newest on top. */
+const inOrder = (pages: Record<string, BoardItem[]>) => new Map(Object.entries(pages).map(([k, v]) => [k, [...v].sort((a, b) => a.z - b.z)]))
+
 export class BoardStore {
   view: BoardView = START
   /** live = the class sees it; off = no connection; refused = the server said no. */
   link: "off" | "live" | "refused" = "off"
-  /** What is saved in this browser, to tell whether there is something new. */
+  /** The teacher note this drawing is: Save goes over it. Null = not saved as one. */
+  note: { id: string; name: string } | null = null
+  /** What closing would not lose: it is in that note, or in the copy for today. */
   private kept = ""
-  /** The items that came from there. */
+  /** What that note holds. */
+  private inNote = ""
+  /** The strokes it was opened with: from the copy for today, or the class that still goes on. */
   private loaded = new Set<string>()
   /** When it was last drawn on: the night after that clears it. */
   private touched = Date.now()
@@ -144,13 +153,60 @@ export class BoardStore {
 
   private filled = () => [...this.pages].filter(([, items]) => items.length > 0).sort(([a], [b]) => (a < b ? -1 : 1))
   /** The drawing as text, "" when there is none. */
-  private drawing() {
-    const pages = this.filled()
+  private drawing = () => this.textOf(this.filled())
+  private textOf(pages: [string, BoardItem[]][]) {
     return pages.length ? JSON.stringify(pages.map(([page, items]) => [page, items.map(i => [i.id, i.t, i.c, i.w, i.p, i.s || ""])])) : ""
   }
   get saved() { return this.kept !== "" }
   /** Something would be lost on closing: ask Save / Don't save. */
   needsSave = () => this.trainer && this.drawing() !== this.kept
+  /** The note the students see does not have all of this. */
+  behind = () => this.trainer && this.drawing() !== this.inNote
+  /** Something is drawn, on any slide or board. */
+  get any() { return this.filled().length > 0 }
+  /** All of it, to keep as a note. */
+  all = () => ({ boards: this.view.boards, pages: Object.fromEntries(this.filled()) })
+  /** `sent` (from all()) is on the server as this note; what was drawn meanwhile is still new. */
+  savedAs(note: { id: string; name: string }, sent: { pages: Record<string, BoardItem[]> }) {
+    this.note = note
+    this.kept = this.inNote = this.textOf(Object.entries(sent.pages))
+    writeBoard(this.file, { at: Date.now(), boards: 0, pages: {} }) // the copy for today is not needed any more
+    this.tell()
+  }
+  /** Opened again after a reload, or from the copy for today: the note it is, known by its strokes. */
+  findNote(mine: { id: string; name: string; at: string; pages: Record<string, BoardItem[]> }[]) {
+    if (this.note || !this.loaded.size) return
+    // "Save as" makes a second note with the same strokes: the one that fits best, then the newest
+    const [note] = mine
+      .map(n => {
+        const ids = Object.values(n.pages).flat().map(i => i.id)
+        const here = ids.filter(id => this.loaded.has(id)).length
+        return { ...n, here, fits: here * 2 - ids.length }
+      })
+      .filter(n => n.here)
+      .sort((a, b) => b.fits - a.fits || Date.parse(b.at) - Date.parse(a.at))
+    if (!note) return
+    this.note = { id: note.id, name: note.name }
+    this.inNote = this.textOf([...inOrder(note.pages)].sort(([a], [b]) => (a < b ? -1 : 1)))
+    if (!this.kept) this.kept = this.inNote
+    this.tell()
+  }
+  /** Start again with a saved note, or (null) with nothing. */
+  startWith(note: { id: string; name: string; boards: number; pages: Record<string, BoardItem[]> } | null) {
+    this.done = []
+    this.undone = []
+    this.change({ a: "reset" })
+    for (const [page, items] of Object.entries(note?.pages || {})) { this.apply({ a: "put", page, items }); this.sendItems(page, items) }
+    this.note = note && { id: note.id, name: note.name }
+    this.kept = this.inNote = this.drawing()
+    this.loaded.clear()
+    const least = this.view.place === null ? 1 : 0 // Office Online has blank boards only
+    const boards = Math.max(least, note?.boards || 0)
+    this.setView({ boards, board: this.view.place === null || (note && !Object.keys(note.pages).some(p => p[0] === "p")) ? Math.min(1, boards) : 0 })
+    this.tell()
+  }
+  /** The note was deleted: the drawing is nobody's again. */
+  noteGone(id: string) { if (this.note?.id === id) { this.note = null; this.kept = this.inNote = ""; this.loaded.clear(); this.tell() } }
   /** Keep the drawing in this browser until tonight. False: there is no room for it. */
   save(): boolean {
     const ok = writeBoard(this.file, { at: Date.now(), boards: this.view.boards, pages: Object.fromEntries(this.filled()) })
@@ -162,7 +218,9 @@ export class BoardStore {
     clearOldBoards(now)
     if (clearsAt(this.touched) > now || now - this.touched < STILL_WRITING_MS) return
     this.touched = now
-    this.kept = ""
+    this.kept = this.inNote = ""
+    this.note = null
+    this.loaded.clear()
     this.done = []
     this.undone = []
     if (this.filled().length) this.change({ a: "reset" })
@@ -240,7 +298,7 @@ export class BoardStore {
   }
 
   private take(s: BoardState | null) {
-    this.pages = new Map(Object.entries(s?.pages || {}).map(([k, v]) => [k, [...v].sort((a, b) => a.z - b.z)]))
+    this.pages = inOrder(s?.pages || {})
     this.view = s?.view || START
     this.tell()
   }
@@ -277,7 +335,8 @@ export class BoardStore {
         // reloaded: then what was saved is in there, or was wiped since.
         const mine = [...this.pages].map(([page, items]) => [page, r.state!.rev ? items.filter(i => !this.loaded.has(i.id)) : items] as const)
         const view = this.view
-        this.pages = new Map(Object.entries(r.state.pages))
+        this.pages = inOrder(r.state.pages)
+        this.pages.forEach(items => items.forEach(i => this.loaded.add(i.id)))
         this.view = { ...view, boards: Math.max(view.boards, r.state.view.boards) }
         for (const [page, items] of mine) if (items.length) { this.apply({ a: "put", page, items }); this.sendItems(page, items) }
         this.send({ a: "view", ...this.view })

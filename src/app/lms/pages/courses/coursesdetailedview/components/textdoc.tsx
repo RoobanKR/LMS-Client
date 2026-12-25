@@ -66,6 +66,8 @@ interface TxtViewerProps {
   // Shown as a Download button only when passed — the page passes it just
   // for a file whose Allow Download is on.
   onDownload?: () => void
+  /** Raise hand, or the trainer's list of raised hands, while Private help is on (privateHelp.tsx) */
+  privateHelp?: React.ReactNode
 }
 
 // ─── COMPONENT ───────────────────────────────────────────────────────────────
@@ -82,6 +84,7 @@ export default function TxtViewer({
   onNotesClick,
   showNotesPanel,
   onNotesStateChange,
+  privateHelp,
 }: TxtViewerProps) {
   const [content, setContent] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -218,6 +221,7 @@ export default function TxtViewer({
           </div>
 
           {/* ── Right actions ──────────────────────────────────────────────── */}
+          {privateHelp}
           {showNotesButton && (
             <button
               onClick={handleNotesToggle}

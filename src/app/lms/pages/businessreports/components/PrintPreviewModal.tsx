@@ -168,6 +168,8 @@ export type FieldRow = {
     /** Merge this service column down a marked row group on the sheet
      *  (Program Calendar's Total Hours / Start / End). See groupSpans.ts. */
     mergeGroup?: boolean
+    /** Whole numbers in this column are numbers in Excel too, so they add up. */
+    number?: boolean
 }
 /* The column set the reader can put on the sheet.
  *
@@ -523,7 +525,7 @@ export function PrintPreviewModal({
          * service layout when it inspects the table directly, but the
          * paginator and PDF path prefer `columns` when it's present. */
         const headers = ['S. No.', ...enabledInOrder.map((r) => r.column)]
-        const columns = enabledInOrder.map((r) => ({ key: r.dataKey, scope: r.scope, ...(r.mergeGroup ? { mergeGroup: true } : {}) }))
+        const columns = enabledInOrder.map((r) => ({ key: r.dataKey, scope: r.scope, ...(r.mergeGroup ? { mergeGroup: true } : {}), ...(r.number ? { number: true } : {}) }))
         const clientColumns = enabledInOrder.filter((r) => r.scope === 'client').map((r) => r.dataKey)
         const serviceColumns = enabledInOrder.filter((r) => r.scope === 'service').map((r) => r.dataKey)
 

@@ -80,6 +80,8 @@ interface ImageViewerProps {
   // Shown as a Download button only when passed — the page passes it just
   // for a file whose Allow Download is on.
   onDownload?: () => void;
+  /** Raise hand, or the trainer's list of raised hands, while Private help is on (privateHelp.tsx) */
+  privateHelp?: React.ReactNode;
 }
 
 const ImageViewer: React.FC<ImageViewerProps> = ({
@@ -100,6 +102,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   onNotesClick,
   showNotesPanel,
   onNotesStateChange,
+  privateHelp,
 }) => {
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
@@ -331,6 +334,8 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
             )}
 
             <div style={{ width: 1, height: 22, background: "rgba(0,0,0,0.1)" }} />
+
+            {privateHelp}
 
             {/* Notes Button */}
             {showNotesButton && (

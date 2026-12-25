@@ -50,6 +50,8 @@ interface TxtViewerProps {
   onNavigateToDashboard?: () => void
   onNavigateToCourses?: () => void
   onNavigateToCourse?: () => void
+  /** Raise hand, or the trainer's list of raised hands, while Private help is on (privateHelp.tsx) */
+  privateHelp?: React.ReactNode
 }
 
 // ─── COMPONENT ───────────────────────────────────────────────────────────────
@@ -67,6 +69,7 @@ export default function TxtViewerTeacher({
   onNavigateToDashboard,
   onNavigateToCourses,
   onNavigateToCourse,
+  privateHelp,
 }: TxtViewerProps) {
   const [content, setContent]           = useState<string | null>(null)
   const [loading, setLoading]           = useState(true)
@@ -251,6 +254,7 @@ export default function TxtViewerTeacher({
               )}
             </div>
 
+            {privateHelp}
             {/* Close button - RIGHT CORNER of breadcrumb */}
             <button data-modal-dismiss 
               onClick={onClose} 

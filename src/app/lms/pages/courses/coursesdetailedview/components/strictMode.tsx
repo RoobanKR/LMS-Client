@@ -72,14 +72,16 @@ export interface StrictClass {
 
 /**
  * A trainer's viewer. `place`: the slide, page or second on show; null while
- * there is none (still loading, or a viewer that can't tell). Null = no switch.
+ * there is none (still loading, or a viewer that can't tell). `quiz`: the Live MCQ
+ * window of this slide is open (file-report/LiveMcq.tsx), so the class gets its
+ * questions now. Null = no switch.
  */
-export function useStrictClass(file: StrictFile, place: number | null, playing = false): StrictClass | null {
+export function useStrictClass(file: StrictFile, place: number | null, playing = false, quiz = false): StrictClass | null {
   const { courseId, fileId, kind } = file
   const open = file.enabled && !!courseId && !!fileId && place !== null
   const [state, setState] = useState<(Pick<StrictClass, "on" | "limit" | "classAt" | "opened" | "lost"> & { toldPlace?: number }) | null>(null)
-  const here = useRef({ place: 0, playing: false })
-  here.current = { place: place ?? 0, playing }
+  const here = useRef({ place: 0, playing: false, quiz: false })
+  here.current = { place: place ?? 0, playing, quiz }
   const session = useRef<{ moved: () => void; turn: (on: boolean) => void } | null>(null)
   const closed = useRef(false)
 
@@ -90,7 +92,7 @@ export function useStrictClass(file: StrictFile, place: number | null, playing =
     let ended = false
     let flight: Promise<void> | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
-    let told: { place: number; playing: boolean } | null = null // what the server knows
+    let told: { place: number; playing: boolean; quiz: boolean } | null = null // what the server knows
     let was: { on: boolean; limit: number } | undefined // …and what it said
     let turned: boolean | undefined // the switch was used, not told yet
     closed.current = false
@@ -101,7 +103,7 @@ export function useStrictClass(file: StrictFile, place: number | null, playing =
       if (turned === undefined) setState(s => ({ on: d.on, limit: d.limit, classAt: d.place ?? null, opened: d.opened ?? s?.opened ?? 0, lost: false, toldPlace: told?.place }))
     }
     const stop = () => { ended = true; clearTimeout(timer); setState(null) }
-    const hasMoved = () => told?.place !== here.current.place || told?.playing !== here.current.playing
+    const hasMoved = () => told?.place !== here.current.place || told?.playing !== here.current.playing || told?.quiz !== here.current.quiz
 
     // One report at a time, so they can't overtake each other
     const report = () => {
@@ -111,7 +113,7 @@ export function useStrictClass(file: StrictFile, place: number | null, playing =
       const beat = !hasMoved() && on === undefined
       turned = undefined
       let next = BEAT_MS
-      flight = put({ position: now.place, playing: now.playing, beat, on, was })
+      flight = put({ position: now.place, playing: now.playing, quiz: now.quiz, beat, on, was })
         .then(async res => {
           // Not a trainer, or a server without strict mode: no switch here
           if ([400, 403, 404].includes(res.status)) return stop()
@@ -176,6 +178,8 @@ export function useStrictClass(file: StrictFile, place: number | null, playing =
     }, MOVE_MS)
     return () => clearTimeout(t)
   }, [open, kind, place, playing])
+
+  useEffect(() => { session.current?.moved() }, [quiz])
 
   return state && {
     on: state.on, limit: state.limit, classAt: state.classAt, opened: state.opened, lost: state.lost, place: place ?? 0,
@@ -256,6 +260,8 @@ export interface StrictHold {
   limit: number
   /** The slide or page the class is on (classPlace). */
   place?: number
+  /** The trainer has this slide's Live MCQ window open: its questions come up now. */
+  quiz?: number
   /** No class now: the last one was closed at slide or page `limit` (closedPlace). */
   closed?: boolean
   /** A video: the class is watching on from `limit`, since `heardAt` (performance.now()). */
@@ -273,10 +279,10 @@ export function useStrictLimit({ enabled, courseId, fileId, kind }: StrictFile):
     let ended = false
     let newest = 0
     let timer: ReturnType<typeof setTimeout> | undefined
-    const take = (d: { held: boolean; limit?: number; place?: number; closed?: boolean; playing?: boolean; at: number }) => {
+    const take = (d: { held: boolean; limit?: number; place?: number; quiz?: number; closed?: boolean; playing?: boolean; at: number }) => {
       if (ended || d.at < newest) return // an older answer that came late
       newest = d.at
-      setHold(d.held ? { limit: d.limit ?? 0, place: d.place, closed: !!d.closed, playing: !!d.playing, heardAt: performance.now() } : null)
+      setHold(d.held ? { limit: d.limit ?? 0, place: d.place, quiz: d.quiz, closed: !!d.closed, playing: !!d.playing, heardAt: performance.now() } : null)
     }
     const ask = async () => {
       clearTimeout(timer)
@@ -289,7 +295,7 @@ export function useStrictLimit({ enabled, courseId, fileId, kind }: StrictFile):
         timer = setTimeout(ask, socket?.connected ? ASK_MS : ASK_OFFLINE_MS)
       }
     }
-    const onPush = (d: { fileId: string; held: boolean; limit?: number; place?: number; closed?: boolean; playing?: boolean; at: number }) => {
+    const onPush = (d: { fileId: string; held: boolean; limit?: number; place?: number; quiz?: number; closed?: boolean; playing?: boolean; at: number }) => {
       if (String(d?.fileId) === String(fileId)) take(d)
     }
     ask()

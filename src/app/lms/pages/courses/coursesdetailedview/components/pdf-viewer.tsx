@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, useLayoutEffect } from "react"
 import {
-  ClipboardList, X, Download,
+  X, Download,
   FileText, HelpCircle, Check,
   Sparkles, MessageCircle, BookOpen, Book,
 } from "lucide-react"
@@ -28,8 +28,11 @@ import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, stri
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
-import { BlankBoard, blankShown, DrawLayer, useWhiteboard, WhiteboardButton, WhiteboardTools } from "./whiteboard/Whiteboard"
+import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
+import { BlankBoard, blankShown, DrawLayer, NoteTag, useWhiteboard, WhiteboardButton, WhiteboardPanel, WhiteboardTools } from "./whiteboard/Whiteboard"
 import { pageKey } from "./whiteboard/boardStore"
+import { TeacherNotesButton } from "./whiteboard/teacherNotes"
+import { PrivateHelp, type HelpKind } from "./privateHelp"
 import { closeWithBoard } from "./whiteboard/Whiteboard"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
@@ -194,20 +197,22 @@ export function MCQDisplayOverlay({
   pageNumber,
   onResume,
   onDismiss,
+  onAnswer,
   onComplete,
 }: {
   questions: any[]
   pageNumber: number
   onResume: () => void
   onDismiss: () => void
-  onComplete?: (answers: FileMcqAnswer[]) => void
+  /** Each answer, as it is checked */
+  onAnswer?: (answer: FileMcqAnswer) => void
+  onComplete?: () => void
 }) {
   const [currentIdx, setCurrentIdx] = useState(0)
   const [selectedOption, setSelectedOption] = useState<number | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [score, setScore] = useState(0)
   const [allDone, setAllDone] = useState(false)
-  const collectedAnswers = useRef<FileMcqAnswer[]>([])
 
   const { questionTitle, options, explanation } = React.useMemo(() => {
     const q = questions[currentIdx]
@@ -234,7 +239,7 @@ export function MCQDisplayOverlay({
     if (selectedOption === null) return
     const chosen = options[selectedOption]
     const correct = options.find((o: any) => o.isCorrect)
-    collectedAnswers.current.push({
+    onAnswer?.({
       questionId: questions[currentIdx]?._id || questions[currentIdx]?.id || '',
       questionTitle: questions[currentIdx]?.mcqQuestionTitle || questions[currentIdx]?.mcqQuestion?.mcqQuestionTitle || '',
       selectedChoice: chosen?.text || '',
@@ -252,7 +257,7 @@ export function MCQDisplayOverlay({
       setSubmitted(false)
     } else {
       setAllDone(true)
-      onComplete?.(collectedAnswers.current)
+      onComplete?.()
     }
   }
 
@@ -490,6 +495,9 @@ interface PDFViewerProps {
   // Course Setup › Resource Type › PDF › Strict mode: in class students can't
   // go past the trainer's page; the trainer gets the switch (strictMode.tsx)
   strictMode?: boolean
+  // Course Setup › Resource Type › PDF › Private help: Raise hand for the
+  // students, the list of hands for the trainer (privateHelp.tsx)
+  helpKind?: HelpKind | null
   // Course Setup › Resource Type › PDF › Whiteboard: the trainer writes on the
   // pages, the class sees it live (whiteboard/Whiteboard.tsx)
   whiteboard?: boolean
@@ -537,6 +545,7 @@ export default function PDFViewer({
   teacherMode = false, mcqEnabled = true, exerciseEnabled = false,
   configuredLanguages = null,
   strictMode = false,
+  helpKind,
   whiteboard = false,
 }: PDFViewerProps) {
   // ── Viewer state
@@ -550,7 +559,9 @@ export default function PDFViewer({
 
   // ── Strict mode: a student is on the class's page (null = free)
   const strictFile = { courseId, fileId, kind: "pdf" as const }
-  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalPages ? currentPage : null)
+  // The page whose Live MCQ window is open (trainer)
+  const [liveMcqAt, setLiveMcqAt] = useState<number | null>(null)
+  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalPages ? currentPage : null, false, liveMcqAt === currentPage)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const classAt = classPlace(hold)
   const limit = classAt !== null && totalPages ? Math.min(classAt, totalPages) : null
@@ -656,7 +667,7 @@ export default function PDFViewer({
     pollThenNext.current = thenNext ? p : null
     setPollAt(p)
   }
-  const teacherBusy = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen
+  const teacherBusy = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
   const canAnnotate = teacherMode && (mcqEnabled || exerciseEnabled)
   const openPageMenu = (e: React.MouseEvent, page: number) => {
     if (!canAnnotate) return
@@ -859,14 +870,23 @@ export default function PDFViewer({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacherMode, duePages, activeMcqGroup, openExercise, exerciseEnabled, exercisesBy])
 
+  // In a strict-mode class: the trainer opened this page's Live MCQ window
+  useClassQuiz({
+    place: teacherMode || !mcqEnabled || hold?.quiz !== currentPage ? null : hold.quiz,
+    busy: !!activeMcqGroup || !!openExercise,
+    done: triggeredPages,
+    load: async s => (await fetchFileMcqs({ apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "", subcategory: subcategory || "", folderPath: JSON.parse(folderKey), fileId: fileId || "" }) || mcqQuestions).filter((q: any) => q.isActive !== false && getMcqPage(q) === s),
+    ask: (s, questions) => setActiveMcqGroup({ page: s, questions }),
+  })
+
   // ── Progress helpers
   const getAuthHeader = (): Record<string, string> => {
     const token = typeof window !== "undefined" ? localStorage.getItem("smartcliff_token") : null
     return token ? { Authorization: `Bearer ${token}` } : {}
   }
 
-  const saveProgress = async (extra?: { attendedPageNumber?: number; answers?: FileMcqAnswer[] }) => {
-    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return
+  const saveProgress = async (extra?: { attendedPageNumber?: number; answers?: FileMcqAnswer[]; partial?: true }): Promise<boolean> => {
+    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return true
     try {
       const { answers: mcqAnswers, ...restExtra } = extra || {}
       const res = await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
@@ -886,8 +906,10 @@ export default function PDFViewer({
         const { data } = await res.json()
         if (data?.completionPercentage !== undefined) setCompletionPct(data.completionPercentage)
       }
-    } catch {}
+      return res.ok
+    } catch { return false }
   }
+  const quiz = useQuizAnswers<FileMcqAnswer>(saveProgress)
 
   // Load progress on mount
   useEffect(() => {
@@ -1133,11 +1155,10 @@ export default function PDFViewer({
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
-              {teacherMode && (mcqEnabled || exerciseEnabled) && (
-                <BarButton icon={<ClipboardList size={14} />} label="Report" onClick={() => setReportOpen(true)} title="How students did on the MCQs and coding exercises of this file" />
-              )}
               <StrictSwitch strict={strictClass} kind="pdf" />
               <WhiteboardButton wb={wb} />
+              <TeacherNotesButton notes={wb?.notes} teacher={teacherMode} word="page" onGo={scrollToPage} />
+              <PrivateHelp teacher={teacherMode} kind={helpKind} courseId={courseId} fileId={fileId} nodeId={entityId} tabType={tabType} {...(pager ? { word: "page", place: currentPage } : {})} />
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit, end)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -1349,7 +1370,7 @@ export default function PDFViewer({
                       top={10}
                       mcqCount={mcqEnabled ? teacherMcqsOn(pg).length : 0}
                       exerciseCount={exerciseEnabled && exerciseOn(pg) ? exerciseOn(pg)!.questions.length : null}
-                      onMcq={() => setMcqEditPage(pg)}
+                      onMcq={() => setLiveMcqAt(pg)}
                       onExercise={() => setExerciseEditPage(pg)}
                       onPoll={() => openPoll(pg)}
                       pollCount={pollsOn(pg).length}
@@ -1383,8 +1404,9 @@ export default function PDFViewer({
               )}
             </div>
 
-            {/* Whiteboard: a blank board in place of the pages */}
+            {/* Whiteboard: a blank board in place of the pages; the teacher note's name */}
             <BlankBoard wb={wb} />
+            <NoteTag wb={wb} />
 
             {/* MCQ overlay inside PDF panel */}
             {activeMcqGroup && (
@@ -1393,7 +1415,8 @@ export default function PDFViewer({
                 pageNumber={activeMcqGroup.page}
                 onResume={() => setActiveMcqGroup(null)}
                 onDismiss={() => setActiveMcqGroup(null)}
-                onComplete={(answers) => saveProgress({ attendedPageNumber: activeMcqGroup.page, answers })}
+                onAnswer={a => quiz.onAnswer(activeMcqGroup.page, a)}
+                onComplete={() => quiz.onDone(activeMcqGroup.page)}
               />
             )}
 
@@ -1450,6 +1473,7 @@ export default function PDFViewer({
               </div>
             </>
           )}
+          <WhiteboardPanel wb={wb} full={isFullscreen} />
         </div>
 
         <WhiteboardTools wb={wb} onGo={scrollToPage} />
@@ -1491,7 +1515,12 @@ export default function PDFViewer({
         )}
         {teacherMode && reportOpen && (
           <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
-            onGo={scrollToPage} onClose={() => setReportOpen(false)} />
+            onGo={n => { setLiveMcqAt(null); setExerciseEditPage(null); scrollToPage(n) }} onClose={() => setReportOpen(false)} />
+        )}
+        {/* The trainer's Live MCQ window of the page; out of the way of its report and its editor */}
+        {teacherMode && liveMcqAt !== null && !reportOpen && mcqEditPage === null && (
+          <LiveMcq target={exTarget} place={liveMcqAt} label={`Page ${liveMcqAt}`} inClass={!!strictClass?.on && liveMcqAt === currentPage}
+            onEdit={() => setMcqEditPage(liveMcqAt)} onReport={() => setReportOpen(true)} onClose={() => setLiveMcqAt(null)} />
         )}
         {teacherMode && mcqEditPage !== null && (
           <FileMCQAnnotationForm
@@ -1513,7 +1542,7 @@ export default function PDFViewer({
             onClose={() => { setMcqEditPage(null); reloadTeacherMcqs() }}
           />
         )}
-        {teacherMode && exerciseEditPage !== null && (
+        {teacherMode && exerciseEditPage !== null && !reportOpen && (
           <ManageSlideExercise
             target={exTarget}
             position={exerciseEditPage}
@@ -1522,6 +1551,7 @@ export default function PDFViewer({
             configuredLanguages={configuredLanguages}
             hierarchy={hierarchy}
             onChanged={reloadExercises}
+            onReport={() => setReportOpen(true)}
             onClose={() => { setExerciseEditPage(null); reloadExercises() }}
           />
         )}

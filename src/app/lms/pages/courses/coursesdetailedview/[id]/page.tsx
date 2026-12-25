@@ -27,6 +27,7 @@ import ZipViewer from "../components/zipViewer"
 import ImageViewer from "../components/ImageViewer"
 import WordViewer from "../components/word-viewer"
 import { strictOn } from "../components/strictMode"
+import { LinkHelp, PrivateHelp, helpKindOf, type HelpKind } from "../components/privateHelp"
 import { whiteboardOn } from "../components/whiteboard/Whiteboard"
 import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
@@ -319,6 +320,8 @@ export default function LMSPage() {
     type: "video" | "pdf" | "ppt" | "zip" | "image" | "word" | "txt" | null;
     resource: Resource | null
   }>({ type: null, resource: null })
+  // A link just opened in its own tab: its Raise hand is on this page (privateHelp.tsx)
+  const [openLink, setOpenLink] = useState<{ fileId: string; title: string; nodeId?: string; tabType: string } | null>(null)
   const [imagePlaylist, setImagePlaylist] = useState<Array<{ id: string; title: string; fileUrl: string; fileSettings?: Resource["fileSettings"] }>>([])
   const [currentImageIndex, setCurrentImageIndex] = useState(0)
   const [currentFolder, setCurrentFolder] = useState<Resource | null>(null)
@@ -507,8 +510,15 @@ useEffect(() => {
   // there; off unless turned on).
   const slideToolsFor = (type: "ppt" | "pdf" | "video" | "word") => {
     const cfg = courseData?.resourcesType?.iDo?.[type] as { mcq?: boolean; exercise?: boolean } | undefined;
-    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true, strictMode: strictOn(courseData?.resourcesType, type) };
+    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true, strictMode: strictOn(courseData?.resourcesType, type), helpKind: helpFor(type) };
   };
+
+  // Raise hand in the open file (Course Setup › Private help, for its type). A
+  // link that opens in one of the viewers goes by the switch of URL / Link.
+  const helpFor = (type: HelpKind) => helpKindOf(courseData?.resourcesType, activeViewer.resource?.fromLink ? "url" : type);
+  const raiseHand = (type: HelpKind, className: string) => (
+    <PrivateHelp kind={helpFor(type)} courseId={courseId} fileId={activeViewer.resource?.id} nodeId={selectedItem?.id} tabType={getFileMcqLocator().tabType} className={className} />
+  );
 
   // The open file's Download button (inside every viewer): only when its Allow
   // Download is on (Edit Resource › Visibility) — the same rule as the list.
@@ -909,6 +919,7 @@ const subcategories = useMemo(() => {
   const closeAllViewers = () => {
     flushResourceClose()   // stamp close time on the resource being closed
     setActiveViewer({ type: null, resource: null })
+    setOpenLink(null)
     setShowNotesPanel(false)   // ← ADD THIS
   }
   const openViewer = (type: "video" | "pdf" | "ppt" | "zip" | "image" | "word", resource: Resource) => setActiveViewer({ type, resource })
@@ -1091,6 +1102,11 @@ const subcategories = useMemo(() => {
     // Node-visit tracking removed — selecting a module/submodule/topic/subtopic is no longer stored as "visited".
   }, [courseData, selectedItem, courseId])
 
+  const openInNewTab = (url: string, resource: Resource) => {
+    window.open(url, '_blank', 'noopener,noreferrer')
+    setOpenLink({ fileId: resource.id, title: resource.title, nodeId: selectedItem?.id, tabType: getFileMcqLocator().tabType })
+  }
+
   // UPDATED: handleResourceClick with progress tracking
   const handleResourceClick = async (resource: Resource) => {
     closeAllViewers()
@@ -1123,7 +1139,7 @@ const subcategories = useMemo(() => {
           if (typeof resource.fileUrl === 'object' && resource.fileUrl.base) u = resource.fileUrl.base
           else if (typeof resource.fileUrl === 'string') u = resource.fileUrl
         }
-        if (u) window.open(u, '_blank', 'noopener,noreferrer')
+        if (u) openInNewTab(u, resource)
       }
     } else {
       if (resource.type === "video") { openViewer("video", resource); }
@@ -1148,10 +1164,10 @@ const subcategories = useMemo(() => {
         }
         if (u) {
           const ut = detectUrlType(u)
-          if (ut === "video") openViewer("video", { ...resource, fileUrl: u, type: "video" })
-          else if (ut === "ppt") openViewer("ppt", { ...resource, fileUrl: u, type: "ppt" })
-          else if (ut === "pdf") openViewer("pdf", { ...resource, fileUrl: u, type: "pdf" })
-          else window.open(u, '_blank', 'noopener,noreferrer')
+          if (ut === "video") openViewer("video", { ...resource, fileUrl: u, type: "video", fromLink: true })
+          else if (ut === "ppt") openViewer("ppt", { ...resource, fileUrl: u, type: "ppt", fromLink: true })
+          else if (ut === "pdf") openViewer("pdf", { ...resource, fileUrl: u, type: "pdf", fromLink: true })
+          else openInNewTab(u, resource)
         }
       }
     }
@@ -3516,8 +3532,12 @@ const getExercisesForActivity = (): any[] => {
         fileType={activeViewer.type === 'video' ? 'video' : activeViewer.type === 'ppt' ? 'ppt' : 'pdf'}
         courseContext={!activeViewer.resource && selectedItem ? { topicTitle: selectedItem.title, isDocumentView: false } : undefined}
       />
+      {openLink && (
+        <LinkHelp {...openLink} kind={helpKindOf(courseData?.resourcesType, "url")} courseId={courseId} onClose={() => setOpenLink(null)} />
+      )}
       {activeViewer.type === "zip" && activeViewer.resource && (
         <ZipViewer
+          privateHelp={raiseHand("zip", "ph-plain")}
           allowDownload={!!viewerDownload}
           fileUrl={getFileUrl(activeViewer.resource.fileUrl || "")}
           fileName={activeViewer.resource.title}
@@ -3559,6 +3579,8 @@ const getExercisesForActivity = (): any[] => {
 
       {activeViewer.type === "txt" && activeViewer.resource && (
         <TxtViewer
+          // No row of its own in Course Setup: a document, as Word
+          privateHelp={raiseHand("word", "pdf-toolbar-btn")}
           onDownload={viewerDownload}
           isOpen={true}
           fileUrl={getFileUrlString(activeViewer.resource.fileUrl || '')}
@@ -3577,6 +3599,7 @@ const getExercisesForActivity = (): any[] => {
 
       {activeViewer.type === "image" && activeViewer.resource && (
         <ImageViewer
+          privateHelp={raiseHand("image", "iv-toolbar-btn")}
           onDownload={viewerDownload}
           isOpen={true}
           imageUrl={getFileUrl(activeViewer.resource.fileUrl || '')}
