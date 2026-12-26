@@ -27,8 +27,9 @@ import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
 import LiveMcq from "./file-report/LiveMcq"
-import { boardOpen, DrawLayer, stageStyle, useWhiteboard, WhiteboardButton, WhiteboardPanel, WhiteboardQuestion } from "./whiteboard/Whiteboard"
-import { BoardArea, InkBar, WhiteboardChip, WhiteboardElsewhere, WhiteboardPill } from "./whiteboard/BoardArea"
+import { boardOpen, DrawLayer, stageStyle, useWhiteboard, WhiteboardButton } from "./whiteboard/Whiteboard"
+import { WhiteboardBar, WhiteboardQuestion } from "./whiteboard/WhiteboardBar"
+import { BoardArea, InkBar, useSplit, WhiteboardChip, WhiteboardElsewhere, WhiteboardPill } from "./whiteboard/BoardArea"
 import { pageKey } from "./whiteboard/boardStore"
 import { TeacherNotesButton } from "./whiteboard/teacherNotes"
 import { PrivateHelp, type HelpKind } from "./privateHelp"
@@ -206,7 +207,7 @@ interface PPTViewerProps {
   // students, the list of hands for the trainer (privateHelp.tsx)
   helpKind?: HelpKind | null
   // Course Setup › Resource Type › PPT › Whiteboard: the trainer writes on a
-  // board under the slide, the class can see it live (whiteboard/Whiteboard.tsx)
+  // board beside the slide, the class can see it live (whiteboard/Whiteboard.tsx)
   whiteboard?: boolean
 }
 
@@ -371,9 +372,10 @@ export default function PPTViewer({
     busy: !!openExercise,
     reading: () => ({ highestPageReached: currentSlide, totalPages: totalSlides }),
   })
-  // The whiteboard comes under the slide, the quiz beside it: all of the slide
-  // fits while they are open, then the zoom is as it was
+  // The whiteboard and the quiz come beside the slide: all of the slide fits
+  // while they are open, then the zoom is as it was
   const board = boardOpen(wb)
+  const split = useSplit(board)
   const beside = board || !!quiz.open
   const zoomBefore = useRef<number | null>(null)
   useEffect(() => {
@@ -897,7 +899,7 @@ export default function PPTViewer({
           )}
 
           {/* CENTER: the slides, straight on the grey stage (as Kalvi) */}
-          <div style={{ flex:pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:"column", overflow:"hidden" }}>
+          <div style={{ flex:pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:split, overflow:"hidden" }}>
             <div style={stageStyle(board)}>
             {/* Slide display area — the grey stage, dark and edge to edge in full view */}
             <div onContextMenu={canAnnotate && !isLibreShow ? openSlideMenu : undefined}
@@ -1157,7 +1159,6 @@ export default function PPTViewer({
               </div>
             </>
           )}
-          <WhiteboardPanel wb={wb} full={isFullscreen} onGo={jumpTo} />
           {/* Student: the slide's quiz */}
           {quiz.open && (
             <div className="fq-dock">
@@ -1177,6 +1178,7 @@ export default function PPTViewer({
           )}
         </div>
 
+        <WhiteboardBar wb={wb} onGo={jumpTo} />
         <WhiteboardQuestion wb={wb} />
 
         {/* Teacher mode: right-click menu and the slide's MCQ editor */}

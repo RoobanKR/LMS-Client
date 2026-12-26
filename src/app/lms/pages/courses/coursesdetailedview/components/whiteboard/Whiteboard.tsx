@@ -2,14 +2,14 @@
 
 // Whiteboard in the PPT and PDF viewers (Course Setup › Resource Type › PPT /
 // PDF › Whiteboard), like the pen tools of a classroom board:
-//   • The trainer's bar has a Whiteboard button. The slide stays whole and as it
-//     is; a white board to write on comes under it (BoardArea.tsx), and a column
-//     with the tools on the right (WhiteboardPanel): pen, highlighter, eraser,
-//     text, colours, thickness, undo / redo, clear, more boards, Save / Save as,
-//     and when needed moving, shapes, more colours and the saved notes. The lines
-//     between the parts can be dragged.
+//   • The trainer's bar has a Whiteboard button. The slide stays on the left, whole,
+//     and a white board to write on comes to its right (BoardArea.tsx), with one
+//     slim bar of tools under both (WhiteboardBar.tsx).
 //   • Every slide / page has whiteboards of its own; they come back with it. With
-//     "Write on the slide too" the pens also write on the slide itself.
+//     "Write on the slide too" the tools also write on the slide itself.
+//   • Pen, highlighter, text, 24 shapes (shapes.ts), photos and attached files
+//     (boardFiles.ts). Select picks what is there, to move it, make it bigger or
+//     smaller, give it another colour or delete it.
 //   • Save as keeps the drawing as a teacher note (teacherNotes.tsx): the
 //     students can open it on its slides from then on, in class or after.
 //   • Students in the class can open the board live and can't draw
@@ -20,19 +20,15 @@
 //     night, localBoards.ts) or Don't save.
 // Off in Course Setup, nothing runs and nothing shows.
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { Paperclip, PenLine } from "lucide-react"
+import { BarButton } from "../ViewerBar"
+import { fileUrl, shortName } from "./boardFiles"
+import { BoardStore, blankKey, keysFor, MAX_POINTS, pageKey, placeOf, sheetKey, type BoardItem, type BoardView, type ItemType } from "./boardStore"
 import {
-  ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Circle, Eraser, FilePlus2, FolderOpen, Highlighter, Loader2, MousePointer2, Move,
-  PenLine, Plus, Redo2, Save, SaveAll, Slash, Square, Trash2, Type, Undo2, X, type LucideIcon,
-} from "lucide-react"
-import { Switch } from "@/components/ui/switch"
-import { BarButton, ConfirmBox } from "../ViewerBar"
-import {
-  BoardStore, blankKey, boundsOf, keysFor, LINE_HEIGHT, MAX_BOARDS, MAX_POINTS, pageKey, placeOf, sheetKey, strokePath, touches,
-  type BoardItem, type BoardView, type ItemType,
-} from "./boardStore"
-import { Grip, useKeptSize } from "./Grip"
-import { clearsAt } from "./localBoards"
-import { nextNoteName, placesOf, placesText, useTeacherNotes, type TeacherNote, type TeacherNotes } from "./teacherNotes"
+  boxAround, boxOf, handlesOf, isLine, itemAt, itemPath, LINE_HEIGHT, moved, resized, strokePath, touches, typeOf, within,
+  type ShapeTool,
+} from "./shapes"
+import { useTeacherNotes, type TeacherNote, type TeacherNotes } from "./teacherNotes"
 
 /** Whiteboard is on for this type in the course's settings. */
 export const whiteboardOn = (resourcesType: any, kind: "ppt" | "pdf"): boolean => {
@@ -40,21 +36,28 @@ export const whiteboardOn = (resourcesType: any, kind: "ppt" | "pdf"): boolean =
   return type?.enabled === true && type?.whiteboard === true
 }
 
-type Tool = "mouse" | "move" | "eraser" | ItemType
+export type Tool = "select" | "move" | "eraser" | "pen" | "hl" | "text" | ShapeTool
 
-// The first five are always there, the others with "More tools"
-const COLORS = ["#111827", "#dc2626", "#2563eb", "#16a34a", "#facc15", "#ea580c", "#9333ea", "#ffffff"]
-const COLOR_NAMES = ["Black", "Red", "Blue", "Green", "Yellow", "Orange", "Purple", "White"]
-const MAIN_COLORS = 5
-// In thousandths of the board's width
+// In thousandths of the slide's width
 const WIDTHS = [2, 4, 8, 14]
 const HL_WIDTHS = [14, 22, 32, 46]
 const TEXT_SIZES = [18, 26, 38, 56]
-const ERASER = 10
+/** A whiteboard is narrower than the slide beside it: the same pen is as thick on both. */
+const THICKER = 1.5
+/** The chosen thickness for a line (for text: how big its letters are) on this board or slide. */
+export const widthOf = (t: ItemType, size: number, page: string) =>
+  (t === "hl" ? HL_WIDTHS : t === "text" ? TEXT_SIZES : WIDTHS)[size] * (page[0] === "p" ? 1 : THICKER)
 // A line that runs over the board's edge is kept this far beyond it: out of sight, and no further
 const OVER = 26
 
 interface Pens { tool: Tool; color: string; hlColor: string; size: number }
+
+/** What is picked with Select or Move, on one board or slide. */
+export interface Picked { page: string; ids: string[] }
+export const NOTHING: Picked = { page: "", ids: [] }
+
+/** A word to the trainer, on the board for a moment (`busy`: until the next one). */
+export interface Told { text: string; busy?: boolean; bad?: boolean; /** With a button that takes it back */ undo?: boolean }
 
 /** Something the trainer wrote for this slide, to look at. */
 export interface Writing {
@@ -96,6 +99,10 @@ export interface Whiteboard {
   /** The pens write on the slide itself too. */
   onSlide: boolean
   setOnSlide: (on: boolean) => void
+  picked: Picked
+  setPicked: (picked: Picked) => void
+  told: Told | null
+  tell: (told: Told | null) => void
 }
 
 const HIDDEN: BoardView = { shown: false, sheet: 1, board: 0, boards: 0, place: null }
@@ -116,6 +123,8 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
   const [wanted, setWanted] = useState(false) // the trainer pressed the button
   const [pens, setPens] = useState<Pens>({ tool: "pen", color: "#dc2626", hlColor: "#facc15", size: 1 })
   const [onSlide, setOnSlide] = useState(false)
+  const [picked, setPicked] = useState<Picked>(NOTHING)
+  const [told, tell] = useState<Told | null>(null)
   const [asking, setAsking] = useState<Whiteboard["asking"]>(null)
   const answered = useRef(false)
   const startNote = useRef<TeacherNote | null>(null)
@@ -164,14 +173,29 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
     if (teacher) store?.findNote(notes.list.filter(n => n.mine))
   }, [teacher, store, link, notes.list])
 
-  // Undo / redo with the keys, as everywhere
+  // Another tool or another board: nothing is picked any more
+  const picks = pens.tool === "select" || pens.tool === "move", board = boardKey(view, place)
+  useEffect(() => { if (!picks) setPicked(NOTHING) }, [picks])
+  useEffect(() => setPicked(NOTHING), [board, writing])
+  useEffect(() => {
+    if (!told || told.busy) return
+    const gone = setTimeout(() => tell(null), told.bad ? 9000 : 5000)
+    return () => clearTimeout(gone)
+  }, [told])
+
+  // Undo / redo, Delete and Esc (nothing picked) with the keys, as everywhere
   useEffect(() => {
     if (!writing || !store) return
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
+      if (e.altKey || t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
+      if (e.key === "Escape") return setPicked(NOTHING)
+      if (e.key === "Delete" || e.key === "Backspace") {
+        if (removePicked({ store, picked, setPicked })) e.preventDefault()
+        return
+      }
       const key = e.key.toLowerCase()
-      if (key !== "z" && key !== "y") return
+      if (!(e.ctrlKey || e.metaKey) || (key !== "z" && key !== "y")) return
       e.preventDefault()
       const pages = inUse({ view, place: placeRef.current, word, onSlide })
       if (key === "y" || e.shiftKey) store.redo(pages)
@@ -179,19 +203,22 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
-  }, [writing, store, view, word, onSlide])
+  }, [writing, store, view, word, onSlide, picked])
 
   if (!on) return null
+  const startWriting = () => { setPens(p => ({ ...p, tool: "pen" })); tell(null) }
   return {
-    store, notes, teacher, word, place, view, writing, writings, here, pens, setPens, onSlide, setOnSlide, asking, setAsking,
+    store, notes, teacher, word, place, view, writing, writings, here, pens, setPens, onSlide, setOnSlide, picked, setPicked, told, tell, asking, setAsking,
     drop: () => { answered.current = true; setWanted(false) },
     toggle: () => {
+      if (!writing) startWriting()
       if (!store) setWanted(true)
       else if (!store.view.shown) store.setView(showing(store, place))
       else if (store.needsSave()) setAsking({})
       else store.setView({ shown: false })
     },
     edit: note => {
+      startWriting()
       notes.setOpen(false)
       notes.read(null)
       if (!store) {
@@ -236,13 +263,13 @@ export const closeWithBoard = (wb: Whiteboard | null, close: () => void) => {
   else close()
 }
 
-/** The whiteboard has its place under the slides now: written on, or looked at. */
+/** The whiteboard has its place beside the slides now: written on, or looked at. */
 export const boardOpen = (wb: Whiteboard | null): boolean =>
   !!wb && (wb.writing || !!wb.notes.reading || (wb.notes.open && !!wb.here?.boards.length))
 
-/** For the slides' part of the viewer's middle column: with the whiteboard under it, the slide fits what is left (--slide-max). */
+/** For the slides' part of the viewer's middle column: with the whiteboard beside it, the slide fits what is left (--slide-max). */
 export const stageStyle = (board: boolean): React.CSSProperties => ({
-  position: "relative", flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden",
+  position: "relative", flex: "1 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden",
   ...(board ? { containerType: "size", "--slide-max": "calc(100cqh - 12px)", "--slide-min": "0px" } : {}),
 } as React.CSSProperties)
 
@@ -255,8 +282,18 @@ const showing = (s: BoardStore, place: number | null): Partial<BoardView> =>
 export const boardKey = (view: BoardView, place: number | null): string =>
   view.board || place === null ? blankKey(view.board || 1) : sheetKey(place, view.sheet)
 
+/** Takes away what is picked; false = nothing is. */
+export const removePicked = ({ store, picked, setPicked }: Pick<Whiteboard, "store" | "picked" | "setPicked">): boolean => {
+  const its = store?.items(picked.page).filter(i => picked.ids.includes(i.id)) || []
+  if (!its.length) return false
+  store!.del(picked.page, picked.ids)
+  store!.remember(picked.page, its, [])
+  setPicked(NOTHING)
+  return true
+}
+
 /** What Undo and Redo work on: the board on show, and the slides the trainer can write on. */
-const inUse = ({ view, place, word, onSlide }: Pick<Whiteboard, "view" | "place" | "word" | "onSlide">): string[] => {
+export const inUse = ({ view, place, word, onSlide }: Pick<Whiteboard, "view" | "place" | "word" | "onSlide">): string[] => {
   const slides = !onSlide || place === null ? [] : word === "slide" ? [place] : [place - 1, place, place + 1]
   return [boardKey(view, place), ...slides.map(pageKey)]
 }
@@ -266,7 +303,7 @@ export function WhiteboardButton({ wb }: { wb: Whiteboard | null }) {
   if (!wb?.teacher) return null
   return (
     <BarButton icon={<PenLine size={14} />} label="Whiteboard" on={wb.writing} onClick={wb.toggle} extra
-      title={wb.writing ? "Close the whiteboard" : `Write on a whiteboard under the ${wb.word} — your class can see it live`} />
+      title={wb.writing ? "Close the whiteboard" : `Write on a whiteboard beside the ${wb.word} — your class can see it live`} />
   )
 }
 
@@ -275,6 +312,7 @@ export function WhiteboardButton({ wb }: { wb: Whiteboard | null }) {
 const FONT = "'Poppins','Segoe UI',system-ui,sans-serif"
 
 const Shape = memo(function Shape({ it }: { it: BoardItem }) {
+  const [l, t, r, b] = boxOf(it)
   if (it.t === "text") {
     return (
       <text fontSize={it.w} fill={it.c} fontFamily={FONT} fontWeight={500} style={{ whiteSpace: "pre" }}>
@@ -284,47 +322,70 @@ const Shape = memo(function Shape({ it }: { it: BoardItem }) {
       </text>
     )
   }
-  const line = { stroke: it.c, strokeWidth: it.w, fill: "none", strokeLinecap: "round" as const, strokeLinejoin: "round" as const }
-  const [ax, ay, bx = ax, by = ay] = it.p
-  switch (it.t) {
-    case "pen": return <path d={strokePath(it.p)} {...line} />
-    case "hl": return <path d={strokePath(it.p)} {...line} opacity={0.4} />
-    case "line": return <path d={`M${ax} ${ay}L${bx} ${by}`} {...line} />
-    case "arrow": {
-      const a = Math.atan2(by - ay, bx - ax), len = 10 + it.w * 3
-      const tip = (turn: number) => `${bx - len * Math.cos(a + turn)} ${by - len * Math.sin(a + turn)}`
-      return <path d={`M${ax} ${ay}L${bx} ${by}M${tip(0.5)}L${bx} ${by}L${tip(-0.5)}`} {...line} />
-    }
-    case "rect": return <rect x={Math.min(ax, bx)} y={Math.min(ay, by)} width={Math.abs(bx - ax)} height={Math.abs(by - ay)} {...line} />
-    case "oval": return <ellipse cx={(ax + bx) / 2} cy={(ay + by) / 2} rx={Math.abs(bx - ax) / 2} ry={Math.abs(by - ay) / 2} {...line} />
+  if (it.t === "img") return <image href={fileUrl(it.u)} x={l} y={t} width={r - l} height={b - t} preserveAspectRatio="none" />
+  if (it.t === "file") {
+    const h = b - t
+    return (
+      <>
+        <rect x={l} y={t} width={r - l} height={h} rx={h * 0.24} fill="#f0f8f6" stroke="#8cc3ba" strokeWidth={h * 0.035} />
+        <Paperclip x={l + h * CHIP.icon} y={t + h * 0.26} size={h * 0.48} color="#0f766e" />
+        <text x={l + h * CHIP.text} y={t + h / 2} dy="0.35em" fontSize={it.w} fill="#0f5f58" fontFamily={FONT} fontWeight={600} style={{ whiteSpace: "pre" }}>{shortName(it.s || "")}</text>
+      </>
+    )
   }
+  const line = { stroke: it.c, strokeWidth: it.w, fill: "none", strokeLinecap: "round" as const, strokeLinejoin: "round" as const }
+  if (it.t === "pen" || it.t === "hl") return <path d={strokePath(it.p)} {...line} opacity={it.t === "hl" ? 0.4 : undefined} />
+  return <path d={itemPath(it)} {...line} strokeDasharray={it.t === "dash" ? `${it.w * 2.5} ${it.w * 3}` : undefined} />
 })
+
+// An attached file: a paperclip and its name. In parts of its height
+const CHIP = { height: 2.2, icon: 0.3, text: 0.94, end: 0.34 }
+/** Width and height of an attached file with letters of size w. */
+export function chipSize(name: string, w: number): [number, number] {
+  const pen = document.createElement("canvas").getContext("2d"), h = CHIP.height * w
+  if (pen) pen.font = `600 100px ${FONT}`
+  const letters = pen ? pen.measureText(shortName(name)).width / 100 : shortName(name).length * 0.6
+  return [round(letters * w + h * (CHIP.text + CHIP.end)), round(h)]
+}
 
 interface Gesture {
   pointer: number
-  tool: Tool
+  does: "write" | "shape" | "erase" | "move" | "size" | "frame"
   page: string
   from: [number, number]
   last: [number, number]
-  /** Pen: the strokes made (a very long one goes on as another). Else the item drawn or moved. */
+  /** Written: the strokes made (a very long one goes on as another), or the shape. */
   made: string[]
   item?: BoardItem
+  /** Moved, or made bigger or smaller: as they were. */
+  held: BoardItem[]
+  handle: number
+  even: boolean
   erased: BoardItem[]
+  /** The press that closed a list or panel: when it is no more than a click it leaves no dot. */
+  closing: boolean
 }
+
+/** The press that just closed something of the toolbar (WhiteboardBar.tsx). */
+export const closingPress: { event: Event | null } = { event: null }
 
 // A hand resting on the screen beside the stylus is not a finger drawing
 const PALM_MS = 2000
 let stylusAt = 0
 
 const round = (n: number) => Math.round(n * 10) / 10
+const RUB = 11 // px around the pointer, as wide as its picture
 const ERASER_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26"><circle cx="13" cy="13" r="11" fill="white" fill-opacity=".7" stroke="#111827" stroke-width="1.5"/></svg>')}") 13 13, cell`
+const CURSORS: Partial<Record<Tool, string>> = { eraser: ERASER_CURSOR, text: "text", move: "move", select: "default" }
 
 const LAYER: React.CSSProperties = { position: "absolute", inset: 0, zIndex: 3, overflow: "hidden", pointerEvents: "none" }
 
-/** A drawing to look at. `zoom`: 1 = as wide as its box. */
-export const Drawn = ({ items, zoom = 1 }: { items: BoardItem[]; zoom?: number }) => (
-  <svg viewBox="0 0 1000 1000" aria-hidden style={{ display: "block", width: `${zoom * 100}%`, aspectRatio: "1", overflow: "visible" }}>
-    {items.map(it => <Shape key={it.id} it={it} />)}
+/** A drawing to look at. `zoom`: 1 = as wide as its box. `files`: the attached ones can be opened. */
+export const Drawn = ({ items, zoom = 1, files }: { items: BoardItem[]; zoom?: number; files?: boolean }) => (
+  <svg viewBox="0 0 1000 1000" aria-hidden={files ? undefined : true} style={{ display: "block", width: `${zoom * 100}%`, aspectRatio: "1", overflow: "visible" }}>
+    {items.map(it => (files && it.t === "file"
+      ? <a key={it.id} data-wb-item="file" href={fileUrl(it.u)} target="_blank" rel="noreferrer" aria-label={`Open ${it.s}`}><title>{`Open ${it.s}`}</title><Shape it={it} /></a>
+      : <g key={it.id} data-wb-item={it.t}><Shape it={it} /></g>))}
   </svg>
 )
 
@@ -348,24 +409,30 @@ export function DrawLayer({ wb, page }: { wb: Whiteboard | null; page: string })
   )
 }
 
+const NONE: BoardItem[] = []
+
 /** The live drawing on one slide, page or whiteboard; the trainer writes on it while `on`. */
 export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store: BoardStore; page: string; on: boolean; zoom?: number }) {
   const items = useSyncExternalStore(store.subscribe, () => store.items(page), () => store.items(page))
   const box = useRef<HTMLDivElement>(null)
   const paper = useRef<HTMLDivElement>(null) // 1000 wide
+  const { picked, setPicked } = wb
   const { tool, color, hlColor, size } = wb.pens
-  const active = on && tool !== "mouse"
   const gesture = useRef<Gesture | null>(null)
 
-  const [picked, setPicked] = useState<string | null>(null)
-  const [shift, setShift] = useState<{ id: string; dx: number; dy: number } | null>(null)
-  const pickedItem = active && tool === "move" ? items.find(i => i.id === picked) : undefined
+  const mine = on && picked.page === page ? items.filter(i => picked.ids.includes(i.id)) : NONE
+  // While they are moved, or made bigger or smaller
+  const [shift, setShift] = useState<[number, number] | null>(null)
+  const [held, setHeld] = useState<BoardItem[] | null>(null)
+  // The frame drawn around what Select should pick
+  const [frame, setFrame] = useState<[number, number, number, number] | null>(null)
 
   // ── Text being typed
   type Typing = { x: number; y: number; s: string; c: string; w: number; page: string; was?: BoardItem }
   const [typing, setTyping] = useState<Typing | null>(null)
   const typingRef = useRef<Typing | null>(null)
   const type = useCallback((t: Typing | null) => { typingRef.current = t; setTyping(t) }, [])
+  const typeOver = (was: BoardItem) => type({ x: was.p[0], y: was.p[1], s: was.s || "", c: was.c, w: was.w, page, was })
   const finishText = useCallback(() => {
     const t = typingRef.current
     if (!t) return
@@ -388,17 +455,20 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
     let x = ((e.clientX - r.left) / r.width) * 1000, y = ((e.clientY - r.top) / r.width) * 1000
     if (page[0] !== "p") {
       const b = box.current!.getBoundingClientRect()
-      const within = (n: number, length: number) => Math.max(-OVER, Math.min((length / r.width) * 1000 + OVER, n))
-      x = within(x, b.width)
-      y = within(y, b.height)
+      const inside = (n: number, length: number) => Math.max(-OVER, Math.min((length / r.width) * 1000 + OVER, n))
+      x = inside(x, b.width)
+      y = inside(y, b.height)
     }
     return [round(x), round(y)]
   }
+  /** So many pixels of the screen, on this paper */
+  const px = (n: number) => (n * 1000) / paper.current!.getBoundingClientRect().width
   const eraseTo = (g: Gesture, x: number, y: number) => {
-    const [fx, fy] = g.last
-    const steps = Math.max(1, Math.ceil(Math.hypot(x - fx, y - fy) / ERASER))
+    const [fx, fy] = g.last, reach = px(RUB)
+    const steps = Math.max(1, Math.ceil(Math.hypot(x - fx, y - fy) / reach))
     const hit = store.items(g.page).filter(it => {
-      for (let i = 1; i <= steps; i++) if (touches(it, fx + ((x - fx) * i) / steps, fy + ((y - fy) * i) / steps, ERASER)) return true
+      if (it.t === "img" || it.t === "file") return false // rubbing out a line over a photo leaves the photo
+      for (let i = 1; i <= steps; i++) if (touches(it, fx + ((x - fx) * i) / steps, fy + ((y - fy) * i) / steps, reach)) return true
       return false
     })
     g.erased.push(...hit)
@@ -409,22 +479,28 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
     gesture.current = null
     if (!g) return
     const now = store.items(g.page)
-    if (g.tool === "eraser") store.remember(g.page, g.erased, [])
-    else if (g.tool === "move") {
+    const dx = round(g.last[0] - g.from[0]), dy = round(g.last[1] - g.from[1])
+    if (g.does === "erase") store.remember(g.page, g.erased, [])
+    else if (g.does === "move" || g.does === "size") {
       setShift(null)
-      const [dx, dy] = [round(g.last[0] - g.from[0]), round(g.last[1] - g.from[1])]
-      if (!g.item || (Math.abs(dx) < 1 && Math.abs(dy) < 1)) return
-      const moved = { ...g.item, p: g.item.p.map((n, i) => round(n + (i % 2 ? dy : dx))) }
-      store.put(g.page, [moved])
-      store.remember(g.page, [g.item], [moved])
+      setHeld(null)
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
+      const after = g.does === "move" ? moved(g.held, dx, dy) : resized(g.held, g.handle, dx, dy, g.even)
+      store.put(g.page, after)
+      store.remember(g.page, g.held, after)
+    } else if (g.does === "frame") {
+      setFrame(null)
+      const l = Math.min(g.from[0], g.last[0]), t = Math.min(g.from[1], g.last[1]), r = l + Math.abs(dx), b = t + Math.abs(dy)
+      const all = now.filter(it => { const o = boxOf(it); return o[0] >= l && o[1] >= t && o[2] <= r && o[3] <= b })
+      if (all.length) setPicked({ page: g.page, ids: all.map(i => i.id) })
     } else {
       const made = now.filter(i => g.made.includes(i.id))
-      // A click with a shape tool draws nothing
-      const [ax, ay, bx, by] = made[0]?.p || []
-      if (g.item && Math.hypot(bx - ax, by - ay) < 3) store.del(g.page, g.made)
+      // A click with a shape draws nothing
+      const nothing = g.does === "shape" ? Math.hypot(dx, dy) < 3 : g.closing && made.length === 1 && made[0].p.length === 2
+      if (nothing) store.del(g.page, g.made)
       else store.remember(g.page, [], made)
     }
-  }, [store])
+  }, [store, setPicked])
 
   // Of two PDF pages in view, the class hears which one is written on
   const writeHere = () => {
@@ -433,7 +509,7 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
   }
 
   const onDown = (e: React.PointerEvent) => {
-    if (!active) return
+    if (!on) return
     e.stopPropagation() // in full view the bar stays away while writing
     if (gesture.current) return
     const eraserEnd = e.pointerType === "pen" && (e.button === 5 || (e.buttons & 32) !== 0)
@@ -443,31 +519,54 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
     const does: Tool = eraserEnd ? "eraser" : tool
     if (does === "text") return // on click, below
     const [x, y] = at(e)
-    const g: Gesture = { pointer: e.pointerId, tool: does, page, from: [x, y], last: [x, y], made: [], erased: [] }
+    const g: Gesture = {
+      pointer: e.pointerId, does: "write", page, from: [x, y], last: [x, y], made: [], held: [], handle: 0, even: e.shiftKey, erased: [],
+      closing: closingPress.event === e.nativeEvent,
+    }
     writeHere()
-    if (does === "eraser") eraseTo(g, x, y)
-    else if (does === "move") {
-      g.item = [...items].reverse().find(it => touches(it, x, y, 8))
-      setPicked(g.item?.id || null)
-      if (!g.item) return
-    } else {
-      const free = does === "pen" || does === "hl"
-      const it = store.newItem(does as ItemType, does === "hl" ? hlColor : color, (does === "hl" ? HL_WIDTHS : WIDTHS)[size], free ? [x, y] : [x, y, x, y])
-      if (!free) g.item = it
+    if (does === "eraser") {
+      g.does = "erase"
+      eraseTo(g, x, y)
+    } else if (does === "select" || does === "move") {
+      const pick = (its: BoardItem[]) => setPicked({ page, ids: its.map(i => i.id) })
+      const handle = (e.target as HTMLElement).dataset?.handle, reach = px(8)
+      const hit = itemAt(items, x, y, reach)
+      g.does = "move"
+      if (handle !== undefined && mine.length) {
+        g.does = "size"
+        g.handle = Number(handle)
+        g.held = mine
+      } else if (hit && e.shiftKey) return pick(mine.includes(hit) ? mine.filter(i => i !== hit) : [...mine, hit])
+      else if (mine.length && (hit ? mine.includes(hit) : within(boxAround(mine), x, y, reach))) g.held = mine
+      else if (hit) {
+        pick([hit])
+        g.held = [hit]
+      } else {
+        pick([])
+        if (does === "move") return
+        g.does = "frame"
+      }
+    } else if (does === "pen" || does === "hl") {
+      const it = store.newItem(does, does === "hl" ? hlColor : color, widthOf(does, size, page), [x, y])
       g.made.push(it.id)
       store.put(page, [it])
+    } else {
+      g.does = "shape"
+      g.item = store.newItem(typeOf(does), color, widthOf(typeOf(does), size, page), [x, y, x, y])
+      g.made.push(g.item.id)
+      store.put(page, [g.item])
     }
     gesture.current = g
     try { box.current!.setPointerCapture(e.pointerId) } catch { /* the pointer is already up */ }
   }
 
   const onMove = (e: React.PointerEvent) => {
-    if (!active) return
+    if (!on) return
     e.stopPropagation()
     if (e.pointerType === "pen") stylusAt = Date.now()
     const g = gesture.current
-    if (!g || g.pointer !== e.pointerId) return
-    if (g.tool === "pen" || g.tool === "hl") {
+    if (!g || g.pointer !== e.pointerId || g.page !== page) return
+    if (g.does === "write") {
       const all = e.nativeEvent.getCoalescedEvents?.() || []
       const p: number[] = []
       for (const ev of all.length ? all : [e]) {
@@ -482,23 +581,26 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
       if (!it) return // cleared meanwhile
       store.more(g.page, id, p)
       if (it.p.length + p.length > MAX_POINTS - 400) {
-        const on = store.newItem(it.t, it.c, it.w, g.last)
-        g.made.push(on.id)
-        store.put(g.page, [on])
+        const next = store.newItem(it.t, it.c, it.w, g.last)
+        g.made.push(next.id)
+        store.put(g.page, [next])
       }
       return
     }
     let [x, y] = at(e)
-    if (g.tool === "eraser") eraseTo(g, x, y)
-    else if (g.tool === "move") setShift({ id: g.item!.id, dx: x - g.from[0], dy: y - g.from[1] })
+    const [ax, ay] = g.from
+    g.even = e.shiftKey
+    if (g.does === "erase") eraseTo(g, x, y)
+    else if (g.does === "move") setShift([x - ax, y - ay])
+    else if (g.does === "size") setHeld(resized(g.held, g.handle, x - ax, y - ay, g.even))
+    else if (g.does === "frame") setFrame([ax, ay, x, y])
     else {
-      const [ax, ay] = g.from
-      if (e.shiftKey) {
-        const dx = x - ax, dy = y - ay
-        if (g.tool === "rect" || g.tool === "oval") {
-          const s = Math.max(Math.abs(dx), Math.abs(dy))
-          x = ax + s * (dx < 0 ? -1 : 1); y = ay + s * (dy < 0 ? -1 : 1)
-        } else if (Math.abs(dx) > Math.abs(dy)) y = ay
+      const dx = x - ax, dy = y - ay
+      if (tool === "circle" || tool === "square" || (g.even && !isLine(g.item!.t))) {
+        const s = Math.max(Math.abs(dx), Math.abs(dy))
+        x = round(ax + s * (dx < 0 ? -1 : 1)); y = round(ay + s * (dy < 0 ? -1 : 1))
+      } else if (g.even) {
+        if (Math.abs(dx) > Math.abs(dy)) y = ay
         else x = ax
       }
       store.put(g.page, [{ ...g.item!, p: [ax, ay, x, y] }])
@@ -508,36 +610,31 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
   const onUp = (e: React.PointerEvent) => { if (gesture.current?.pointer === e.pointerId) finish() }
 
   const onClick = (e: React.MouseEvent) => {
-    if (!active || tool !== "text" || typingRef.current) return
+    if (!on || tool !== "text" || typingRef.current) return
     const [x, y] = at(e)
     writeHere()
     const was = [...items].reverse().find(it => it.t === "text" && touches(it, x, y, 2))
-    if (was) type({ x: was.p[0], y: was.p[1], s: was.s || "", c: was.c, w: was.w, page, was })
-    else {
-      const w = TEXT_SIZES[size]
-      type({ x, y: round(y - w * 0.6), s: "", c: color, w, page })
-    }
+    if (was) return typeOver(was)
+    const w = widthOf("text", size, page)
+    type({ x, y: round(y - w * 0.6), s: "", c: color, w, page })
+  }
+  // With Select: into a text, or an attached file
+  const onDouble = (e: React.MouseEvent) => {
+    if (!on || (tool !== "select" && tool !== "move")) return
+    const hit = itemAt(items, ...at(e), px(8))
+    if (hit?.t === "text") typeOver(hit)
+    else if (hit?.t === "file") window.open(fileUrl(hit.u), "_blank", "noopener")
   }
 
   // Another slide, another tool, or the viewer closes: what was begun is kept
   useEffect(() => () => { finish(); finishText() }, [page, tool, finish, finishText])
-  useEffect(() => { setPicked(null) }, [page, tool])
 
-  useEffect(() => {
-    if (!pickedItem) return
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement
-      if ((e.key !== "Delete" && e.key !== "Backspace") || t.isContentEditable || ["INPUT", "TEXTAREA"].includes(t.tagName)) return
-      e.preventDefault()
-      store.del(page, [pickedItem.id])
-      store.remember(page, [pickedItem], [])
-    }
-    document.addEventListener("keydown", onKey)
-    return () => document.removeEventListener("keydown", onKey)
-  }, [pickedItem, page, store])
-
-  const frame = pickedItem && boundsOf(pickedItem)
-  const move = shift && `translate(${shift.dx} ${shift.dy})`
+  const now = typing ? NONE : held || mine, one = now.length === 1 ? now[0] : undefined
+  const [mx, my] = shift || [0, 0]
+  const around = now.length ? boxAround(now) : null
+  const pad = one && (isLine(one.t) || one.t === "img" || one.t === "file") ? 0 : 6
+  const handles = tool === "select" && around ? handlesOf(now).map(([x, y], i) => (one && isLine(one.t) ? [x, y] : [x + (i === 1 || i === 2 ? pad : -pad), y + (i >= 2 ? pad : -pad)])) : []
+  const place = (x: number, y: number) => ({ left: `${(x + mx) / 10}cqw`, top: `${(y + my) / 10}cqw` })
   const lines = typing ? typing.s.split("\n") : []
   return (
     <div
@@ -548,24 +645,35 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
       onPointerUp={onUp}
       onPointerCancel={onUp}
       onClick={onClick}
+      onDoubleClick={onDouble}
       // A long press with a finger or stylus is not a right-click here
-      onContextMenu={active ? e => { e.preventDefault(); e.stopPropagation() } : undefined}
+      onContextMenu={on ? e => { e.preventDefault(); e.stopPropagation() } : undefined}
       style={{
         position: "absolute", inset: 0, zIndex: 3, overflow: "hidden",
-        pointerEvents: active ? "auto" : "none", touchAction: active ? "none" : undefined, userSelect: "none",
-        cursor: tool === "eraser" ? ERASER_CURSOR : tool === "text" ? "text" : tool === "move" ? "move" : "crosshair",
+        pointerEvents: on ? "auto" : "none", touchAction: on ? "none" : undefined, userSelect: "none", cursor: CURSORS[tool] || "crosshair",
       }}
     >
       <div ref={paper} style={{ position: "relative", width: `${zoom * 100}%`, containerType: "inline-size" }}>
       <svg viewBox="0 0 1000 1000" aria-hidden style={{ display: "block", width: "100%", aspectRatio: "1", overflow: "visible", pointerEvents: "none" }}>
         {items.map(it => it.id !== typing?.was?.id && (
-          <g key={it.id} transform={(shift?.id === it.id && move) || undefined}><Shape it={it} /></g>
+          <g key={it.id} data-wb-item={it.t} transform={shift && mine.includes(it) ? `translate(${mx} ${my})` : undefined}><Shape it={held?.find(h => h.id === it.id) || it} /></g>
         ))}
+        {around && !(one && isLine(one.t)) && (
+          <rect data-wb-picked x={around[0] - pad + mx} y={around[1] - pad + my} width={around[2] - around[0] + pad * 2} height={around[3] - around[1] + pad * 2}
+            fill="none" stroke="#0f766e" strokeWidth={1.5} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+        )}
         {frame && (
-          <rect x={frame[0] - 5} y={frame[1] - 5} width={frame[2] - frame[0] + 10} height={frame[3] - frame[1] + 10} rx={3}
-            transform={move || undefined} fill="none" stroke="#0f766e" strokeWidth={1.5} strokeDasharray="6 4" />
+          <rect x={Math.min(frame[0], frame[2])} y={Math.min(frame[1], frame[3])} width={Math.abs(frame[2] - frame[0])} height={Math.abs(frame[3] - frame[1])}
+            fill="#0f766e" fillOpacity={0.08} stroke="#0f766e" strokeWidth={1} vectorEffect="non-scaling-stroke" />
         )}
       </svg>
+      {handles.map(([x, y], i) => (
+        <i key={i} className="wb-handle" data-handle={i} style={{ ...place(x, y), cursor: one && isLine(one.t) ? "move" : i % 2 ? "nesw-resize" : "nwse-resize" }} />
+      ))}
+      {one?.t === "file" && around && !shift && !held && (
+        <a className="wb-open" href={fileUrl(one.u)} target="_blank" rel="noreferrer" title={one.s} onPointerDown={e => e.stopPropagation()}
+          style={{ ...place(around[0], around[3]), marginTop: 12 }}>Open file</a>
+      )}
       {typing && (
         <textarea
           data-wb-text
@@ -583,6 +691,7 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
           }}
           onPointerDown={e => e.stopPropagation()}
           onClick={e => e.stopPropagation()}
+          onDoubleClick={e => e.stopPropagation()}
           style={{
             position: "absolute", left: `${typing.x / 10}cqw`, top: `${typing.y / 10}cqw`,
             width: `${Math.max(4, ...lines.map(l => l.length * 0.72 + 1))}em`, maxWidth: `${100 / zoom - typing.x / 10}cqw`,
@@ -594,433 +703,5 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
       )}
       </div>
     </div>
-  )
-}
-
-// ─── Toolbar ─────────────────────────────────────────────────────────────────
-
-const CSS = `
-  .wb-panel {
-    min-width: min(232px, 44%); max-width: 520px; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;
-    background: #fff; border: 1px solid #d9dcdf; color: #27303b; font-family: 'Poppins','Segoe UI',system-ui,sans-serif; user-select: none; touch-action: manipulation;
-  }
-  .wb-panel[data-full] { border-radius: 0; border-width: 0 0 0 1px; }
-  .wb-top { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 14px; border-bottom: 1px solid #eceeef; font-size: 14px; font-weight: 600; }
-  .wb-top > .wb-b { width: 32px; height: 32px; }
-  .wb-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; container-type: inline-size; }
-  .wb-secs { display: flex; flex-direction: column; padding: 0 11px 8px; }
-  .wb-secs > section { min-width: 0; }
-  /* Always in view, in a low window too */
-  .wb-save { position: sticky; bottom: 0; z-index: 1; margin-top: 12px; padding-bottom: 8px; border-top: 1px solid #eceeef; background: #fff; }
-  .wb-h { margin: 12px 0 6px; font-size: 12px; font-weight: 600; color: #5a636d; }
-  .wb-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; justify-items: center; }
-  .wb-nm { display: none; }
-  .wb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
-  .wb-row > .wb-b { width: 31px; }
-  .wb-turn { display: inline-flex; align-items: center; margin-left: auto; }
-  .wb-turn > .wb-b { width: 26px; }
-  /* The rest of the tools: with "More tools", in a wide panel, or while one of them is in use */
-  .wb-more { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 32px; margin-top: 8px; border: none; border-radius: 8px; background: #eef6f4; color: #0f5f58; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-  .wb-more:hover { background: #dff0ec; }
-  .wb-more svg, .wb-fold svg { transition: transform .15s; }
-  .wb-more[aria-expanded=true] svg, .wb-fold[aria-expanded=true] svg { transform: rotate(180deg); }
-  @container (max-width: 399px) { .wb-secs:not([data-more]) .wb-extra:not([aria-pressed=true]):not(.kept) { display: none; } }
-  /* A wide panel has all of them, with their names */
-  @container (min-width: 400px) {
-    .wb-more { display: none; }
-    .wb-grid > .wb-b.wb-tool { flex-direction: column; max-width: none; height: 50px; }
-    .wb-nm { display: block; font-size: 10.5px; font-weight: 500; line-height: 1.2; }
-  }
-  @container (max-width: 180px) { .wb-grid { grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); } }
-  .wb-switch { display: flex; align-items: center; gap: 9px; margin-top: 10px; font-size: 13px; font-weight: 500; cursor: pointer; }
-  .wb-link { margin-top: 6px; padding: 4px 0; border: none; background: none; color: #b42318; font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
-  .wb-link:hover { text-decoration: underline; }
-  .wb-fold { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 12px; padding: 8px 0 6px; border: none; border-top: 1px solid #eceeef; background: none; color: #27303b; font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
-  .wb-more:focus-visible, .wb-link:focus-visible, .wb-fold:focus-visible { outline: 2px solid #0f766e; outline-offset: 1px; }
-  .wb-t {
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 11px; border-radius: 8px; border: 1px solid #d5d9dc; background: #fff; color: #27303b;
-    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
-  }
-  .wb-t:hover:not(:disabled) { background: #f3f5f5; }
-  .wb-t:disabled { opacity: .45; cursor: not-allowed; }
-  .wb-t.main { border-color: #0f766e; background: #0f766e; color: #fff; }
-  .wb-t.main:hover:not(:disabled) { background: #115e59; }
-  .wb-t:focus-visible, .wb-name:focus-visible { outline: 2px solid #0f766e; outline-offset: 1px; }
-  .wb-name { width: 100%; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid #b9c0c5; font: inherit; font-size: 13px; color: #17181b; user-select: text; }
-  .wb-say { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: #5a636d; overflow-wrap: anywhere; }
-  .wb-say.bad { color: #b42318; }
-  .wb-saved { display: flex; align-items: center; gap: 2px; padding: 6px 0; border-top: 1px solid #eceeef; }
-  .wb-saved > div { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
-  .wb-saved > div > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .wb-saved small { display: block; font-size: 11.5px; font-weight: 500; color: #5a636d; }
-  .wb-ask { display: grid; gap: 8px; width: 100%; }
-  .wb-ask > .vb-cf-btn { order: 9; justify-self: end; }
-  .wb-choice { padding: 9px 12px; border-radius: 9px; border: 1px solid #d5d9dc; background: #fff; color: #5a636d; font: inherit; font-size: 12px; line-height: 1.45; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-  .wb-choice b { display: block; font-size: 13.5px; font-weight: 600; color: #17181b; }
-  .wb-choice:hover:not(:disabled) { background: #f3f5f5; }
-  .wb-choice:focus-visible { outline: 2px solid #0f766e; outline-offset: 1px; }
-  .wb-choice.main { border-color: #0f766e; background: #0f766e; color: #dcf1ed; }
-  .wb-choice.main b { color: #fff; }
-  .wb-choice.main:hover:not(:disabled) { background: #115e59; }
-  .wb-choice:disabled { opacity: .55; cursor: not-allowed; }
-  .wb-b {
-    display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 34px; height: 36px; flex-shrink: 0;
-    border: none; border-radius: 9px; background: transparent; color: #27303b; cursor: pointer; transition: background .1s, color .1s;
-  }
-  .wb-grid > .wb-b { width: 100%; max-width: 46px; }
-  .wb-b:hover:not(:disabled) { background: #eef2f1; }
-  .wb-b:disabled { opacity: .3; cursor: not-allowed; }
-  .wb-b[aria-pressed=true] { background: #0f766e; color: #fff; }
-  .wb-b:focus-visible, .wb-c:focus-visible { outline: 2px solid #0f766e; outline-offset: 1px; }
-  .wb-c {
-    position: relative; width: 25px; height: 25px; margin: 4px 0; padding: 0; flex-shrink: 0; border-radius: 999px;
-    border: 1px solid rgba(15,23,42,.25); cursor: pointer; overflow: hidden;
-  }
-  .wb-c[aria-pressed=true] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0f766e; }
-  .wb-c input { position: absolute; inset: -8px; width: 48px; height: 48px; opacity: 0; cursor: pointer; }
-  .wb-n { font-size: 12.5px; font-weight: 600; color: #27303b; font-variant-numeric: tabular-nums; min-width: 32px; text-align: center; white-space: nowrap; }
-  .wb-live { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; margin-left: auto; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: help; }
-  .wb-live > i { width: 7px; height: 7px; border-radius: 999px; background: currentColor; }
-  /* A phone: the tools under the whiteboard */
-  @media (max-width: 700px) and (orientation: portrait) {
-    .fq-row:has(> .wb-panel) { flex-direction: column; gap: 8px; }
-    .fq-row > .wb-grip.across { display: none; }
-    .fq-row > .wb-panel { flex: 0 0 auto !important; max-width: none; max-height: 42%; }
-  }
-  /* A touch board: room for a finger */
-  @media (pointer: coarse) {
-    .wb-b { width: 40px; height: 42px; }
-    .wb-c { width: 30px; height: 30px; }
-  }
-`
-
-/** `more`: not one of the main tools */
-const TOOLS: { tool: Tool; Icon: LucideIcon; label: string; more?: boolean }[] = [
-  { tool: "mouse", Icon: MousePointer2, label: "Pointer — nothing is written" },
-  { tool: "pen", Icon: PenLine, label: "Pen" },
-  { tool: "hl", Icon: Highlighter, label: "Highlighter" },
-  { tool: "eraser", Icon: Eraser, label: "Eraser — rub over what should go" },
-  { tool: "text", Icon: Type, label: "Text — click where it should go" },
-  { tool: "move", Icon: Move, label: "Move — drag something you drew; Delete removes it", more: true },
-  { tool: "line", Icon: Slash, label: "Line", more: true },
-  { tool: "arrow", Icon: ArrowUpRight, label: "Arrow", more: true },
-  { tool: "rect", Icon: Square, label: "Rectangle", more: true },
-  { tool: "oval", Icon: Circle, label: "Circle", more: true },
-]
-const SIZE_NAMES = ["Thin", "Medium", "Thick", "Extra thick"]
-
-/** What the trainer is asked on closing the whiteboard, or the file with something unsaved on it. In the viewer's outer box. */
-export function WhiteboardQuestion({ wb }: { wb: Whiteboard | null }) {
-  return wb?.store && wb.asking ? <SaveQuestion wb={wb} store={wb.store} /> : null
-}
-
-/** Asked when the trainer closes the whiteboard or the file with something new on it. */
-function SaveQuestion({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
-  const { note, any } = store
-  const [failed, setFailed] = useState("")
-  const [busy, setBusy] = useState(false)
-  const [name, setName] = useState(() => note?.name || nextNoteName(wb.notes.list))
-  const then = wb.asking?.then
-  const today = new Date(clearsAt(Date.now())).getDate() === new Date().getDate()
-  const close = () => {
-    wb.setAsking(null)
-    wb.drop()
-    then?.()
-  }
-  const work = async (go: () => Promise<void>, after = close) => {
-    setBusy(true)
-    setFailed("")
-    try {
-      await go()
-      after()
-    } catch (e: any) {
-      setFailed(e.message)
-      setBusy(false)
-    }
-  }
-  const forClass = () => work(async () => {
-    const all = store.all()
-    // Another name than the note it is: a new note, as with Save as
-    store.savedAs(await wb.notes.save(all, { id: note?.name === name.trim() ? note.id : undefined, name: name.trim() }), all)
-  }, then ? close : () => {
-    // Opened again, the whiteboard goes on with this note
-    wb.setAsking(null)
-    store.setView({ shown: false })
-  })
-  const forToday = () => (store.save() ? close() : setFailed("This browser has no room for the drawing."))
-  const choice = (title: string, says: string, onClick: () => void, main?: boolean) => (
-    <button type="button" className={`wb-choice${main ? " main" : ""}`} disabled={busy || (main && !name.trim())} onClick={onClick}><b>{title}</b>{says}</button>
-  )
-  return (
-    <ConfirmBox
-      title={any ? "Save this whiteboard?" : "You erased everything"}
-      onEscape={() => { if (!busy) wb.setAsking(null) }}
-      text={<>
-        <style>{CSS}</style>
-        {any && (
-          <label style={{ display: "block", marginTop: 4 }}>
-            <span style={{ display: "block", marginBottom: 4 }}>Note name</span>
-            <input className="wb-name" value={name} maxLength={80} onChange={e => setName(e.target.value)} />
-          </label>
-        )}
-        {failed && <b role="alert" style={{ display: "block", marginTop: 8, color: "#b42318" }}>{failed}</b>}
-      </>}
-    >
-      <div className="wb-ask">
-        <button type="button" className="vb-cf-btn" disabled={busy} onClick={() => wb.setAsking(null)}>Cancel</button>
-        {any ? <>
-          {choice(busy ? "Saving…" : "Save for students", `They can open it on the ${wb.word}s, also after class`, forClass, true)}
-          {choice("Keep for today", `Only on this computer, until 8 PM ${today ? "today" : "tomorrow"}`, forToday)}
-          {choice("Don't save", store.saved ? "Only what you saved before stays" : "The drawing is removed", close)}
-        </> : <>
-          {note ? choice(`Delete "${note.name}"`, "Students will not see this note any more", () => work(() => wb.notes.remove(note.id)))
-            : choice("Keep it empty", "The drawing you kept for today is removed too", forToday)}
-          {choice("Don't save", note ? "The note stays as it was" : "The drawing you kept for today stays", close)}
-        </>}
-      </div>
-    </ConfirmBox>
-  )
-}
-
-/** The trainer's column beside the slides, with the line to drag before it. In the viewer's row of panels, last. */
-export function WhiteboardPanel({ wb, full, onGo }: { wb: Whiteboard | null; full: boolean; onGo: (place: number) => void }) {
-  const [size, setSize] = useKeptSize("lms_board_tools")
-  if (!wb?.writing || !wb.store) return null
-  return (
-    <>
-      <style>{CSS}</style>
-      <Grip way="across" label="Size of the tools" size={size ?? 20} min={12} max={50} onSize={setSize} />
-      <Tools wb={wb} store={wb.store} full={full} size={size ?? 20} onGo={onGo} />
-    </>
-  )
-}
-
-type Ask = { title: string; text: string; yes: string; go: () => void } | null
-
-function Tools({ wb, store, full, size: width, onGo }: { wb: Whiteboard; store: BoardStore; full: boolean; size: number; onGo: (place: number) => void }) {
-  const { view, pens, setPens, place, word, onSlide, setOnSlide } = wb
-  const { tool, color, hlColor, size } = pens
-  const page = boardKey(view, place)
-  const pages = inUse(wb)
-  const use = <T,>(read: () => T) => useSyncExternalStore(store.subscribe, read, read)
-  const canUndo = use(() => store.canUndo(pages))
-  const canRedo = use(() => store.canRedo(pages))
-  const empty = use(() => !store.items(page).length)
-  const inked = use(() => place !== null && store.items(pageKey(place)).length > 0)
-  const link = use(() => store.link)
-  const [more, setMore] = useState(() => { try { return localStorage.getItem("lms_board_more") === "1" } catch { return false } })
-  const [ask, setAsk] = useState<Ask>(null)
-
-  // The boards to turn to: the slide's own, then those of no slide
-  const own = use(() => (place === null ? 0 : Math.max(1, view.sheet, ...store.keysOn(place).filter(k => k[0] === "b").map(k => Number(k.split("-")[1])))))
-  const count = own + view.boards
-  const at = view.board ? own + view.board : view.sheet
-  const turn = (to: number) => (to > own || place === null ? store.setView({ board: to - own }) : store.turnTo(pageKey(place), to))
-  const lastEmpty = use(() => !store.items(place === null ? blankKey(view.boards) : sheetKey(place, own)).length)
-  const add = () => {
-    if (place === null) store.setView({ board: view.boards + 1, boards: view.boards + 1 })
-    else store.turnTo(pageKey(place), own + 1)
-  }
-
-  const isHl = tool === "hl"
-  const ink = isHl ? hlColor : color
-  const setInk = (c: string) => setPens(p => (p.tool === "hl" ? { ...p, hlColor: c } : { ...p, color: c, tool: ["mouse", "move", "eraser"].includes(p.tool) ? "pen" : p.tool }))
-  const B = (props: { label: string; Icon: LucideIcon; onClick: () => void; pressed?: boolean; disabled?: boolean }) => (
-    <button type="button" className="wb-b" title={props.label} aria-label={props.label.split(" — ")[0]} aria-pressed={props.pressed}
-      disabled={props.disabled} onClick={props.onClick}><props.Icon size={18} /></button>
-  )
-  const live = link === "live"
-  return (
-    <div
-      className="wb-panel"
-      style={{ flex: `0 0 ${width}%` }}
-      data-full={full || undefined}
-      role="toolbar"
-      aria-label="Whiteboard"
-      aria-orientation="vertical"
-      // The keys stay with the slides (Space = next), and a text being typed is finished first
-      onPointerDownCapture={() => { const t = document.activeElement as HTMLElement | null; if (t?.matches("[data-wb-text]")) t.blur() }}
-      onMouseDown={e => { if (!(e.target as HTMLElement).matches("input")) e.preventDefault() }}
-    >
-      <div className="wb-top">
-        Whiteboard
-        <span className="wb-live" style={{ color: live ? "#15803d" : "#b45309" }}
-          title={live ? "Students who have this file open can see what you write"
-            : link === "refused" ? "Your class can't see this drawing. Check that Whiteboard is on in Course Setup"
-            : "No connection to the class. They get the drawing when it is back"}>
-          <i />{live ? "Live" : "Not live"}
-        </span>
-        {B({ label: "Close the whiteboard", Icon: X, onClick: wb.toggle })}
-      </div>
-      <div className="wb-body">
-        <div className="wb-secs" data-more={more || undefined}>
-          <section>
-            <p className="wb-h">Tools</p>
-            <div className="wb-grid">
-              {TOOLS.map(({ tool: t, Icon, label, more: extra }) => (
-                <button key={t} type="button" className={`wb-b wb-tool${extra ? " wb-extra" : ""}`} title={label} aria-label={label.split(" — ")[0]} aria-pressed={tool === t}
-                  onClick={() => setPens(p => ({ ...p, tool: t }))}><Icon size={18} /><span className="wb-nm">{label.split(" — ")[0]}</span></button>
-              ))}
-            </div>
-            {place !== null && (
-              <label className={`wb-switch wb-extra${onSlide ? " kept" : ""}`} title={`Off: the ${word} stays as it is. On: your class sees at once what you write on it`}>
-                <Switch checked={onSlide} onCheckedChange={setOnSlide} className="data-[state=checked]:bg-teal-700 data-[state=unchecked]:bg-gray-300" />
-                Write on the {word} too
-              </label>
-            )}
-            {inked && <button type="button" className="wb-link" onClick={() => store.clear(pageKey(place!))}>Clear what is on the {word} itself</button>}
-            <button type="button" className="wb-more" aria-expanded={more} onClick={() => {
-              setMore(!more)
-              try { localStorage.setItem("lms_board_more", more ? "0" : "1") } catch { /* for this time only, then */ }
-            }}>{more ? "Fewer tools" : "More tools"} <ChevronDown size={15} /></button>
-          </section>
-
-          <section>
-            <p className="wb-h">Colour</p>
-            <div className="wb-grid">
-              {COLORS.map((c, i) => (
-                <button key={c} type="button" className={`wb-c${i < MAIN_COLORS ? "" : " wb-extra"}`} style={{ background: c }} title={COLOR_NAMES[i]} aria-label={COLOR_NAMES[i]}
-                  aria-pressed={ink === c} onClick={() => setInk(c)} />
-              ))}
-              <label className={`wb-c wb-extra${COLORS.includes(ink) ? "" : " kept"}`} title="Another colour" aria-label="Another colour"
-                style={COLORS.includes(ink) ? { background: "conic-gradient(#ef4444,#eab308,#22c55e,#06b6d4,#6366f1,#ec4899,#ef4444)" } : { background: ink, boxShadow: "0 0 0 2px #fff, 0 0 0 4px #0f766e" }}>
-                <input type="color" value={ink} onChange={e => setInk(e.target.value)} />
-              </label>
-            </div>
-          </section>
-
-          <section>
-            <p className="wb-h">Thickness</p>
-            <div className="wb-grid">
-              {SIZE_NAMES.map((name, i) => (
-                <button key={name} type="button" className="wb-b" title={name} aria-label={name} aria-pressed={size === i}
-                  onClick={() => setPens(p => ({ ...p, size: i }))}>
-                  <span style={{ width: 6 + i * 4, height: 6 + i * 4, borderRadius: 99, background: "currentColor" }} />
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section>
-            <p className="wb-h">Board</p>
-            <div className="wb-row">
-              {B({ label: "Undo — Ctrl+Z", Icon: Undo2, disabled: !canUndo, onClick: () => store.undo(pages) })}
-              {B({ label: "Redo — Ctrl+Y", Icon: Redo2, disabled: !canRedo, onClick: () => store.redo(pages) })}
-              {B({ label: "Clear this board", Icon: Trash2, disabled: empty, onClick: () => store.clear(page) })}
-              <span className="wb-turn">
-                {B({ label: "Previous board", Icon: ChevronLeft, disabled: at <= 1, onClick: () => turn(at - 1) })}
-                <span className="wb-n">{at} / {count}</span>
-                {B({ label: "Next board", Icon: ChevronRight, disabled: at >= count, onClick: () => turn(at + 1) })}
-                {B({ label: lastEmpty ? "New board — the last one is still empty" : `New board${place === null ? "" : ` for this ${word}`}`, Icon: Plus, disabled: lastEmpty || (place === null ? view.boards : own) >= MAX_BOARDS, onClick: add })}
-              </span>
-            </div>
-          </section>
-
-          <NotesPart wb={wb} store={store} icon={B} setAsk={setAsk} onGo={onGo} />
-        </div>
-      </div>
-      {ask && (
-        <ConfirmBox title={ask.title} text={ask.text} onEscape={() => setAsk(null)}>
-          <button type="button" className="vb-cf-btn" onClick={() => setAsk(null)}>Cancel</button>
-          <button type="button" className="vb-cf-btn vb-cf-yes" onClick={ask.go}>{ask.yes}</button>
-        </ConfirmBox>
-      )}
-    </div>
-  )
-}
-
-/** Save, Save as, and the notes saved for the students. */
-function NotesPart({ wb, store, setAsk, onGo, icon }: {
-  wb: Whiteboard
-  store: BoardStore
-  setAsk: (ask: Ask) => void
-  onGo: (place: number) => void
-  icon: (props: { label: string; Icon: LucideIcon; onClick: () => void; disabled?: boolean }) => React.ReactNode
-}) {
-  const { notes, word } = wb
-  const use = <T,>(read: () => T) => useSyncExternalStore(store.subscribe, read, read)
-  const note = use(() => store.note)
-  const any = use(() => store.any)
-  const unsaved = use(store.needsSave)
-  const behind = use(store.behind) // also when it is only kept for today
-  const [naming, setNaming] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null)
-  const [listed, setListed] = useState(false)
-  const list = useRef<HTMLElement>(null)
-  useEffect(() => { if (listed) list.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, [listed])
-
-  const work = async (go: () => Promise<string>) => {
-    setBusy(true)
-    setSaid(null)
-    try { setSaid({ text: await go() }) } catch (e: any) { setSaid({ text: e.message, bad: true }) }
-    setBusy(false)
-  }
-  const save = (o: { id?: string; name?: string }) => work(async () => {
-    const all = store.all()
-    const saved = await notes.save(all, o)
-    store.savedAs(saved, all)
-    setNaming(null)
-    return `Saved. Students can open "${saved.name}" on the ${word}.`
-  })
-  // Another drawing on the board: what is new on this one is asked about first
-  const change = (to: TeacherNote | null) => {
-    const go = () => {
-      setAsk(null); setSaid(null); setNaming(null)
-      store.startWith(to)
-      // To the first slide with something of the note, unless this one has
-      const pages = to ? placesOf(to).pages : []
-      if (pages.length && wb.place !== null && !pages.includes(wb.place)) onGo(pages[0])
-    }
-    if (!unsaved) return go()
-    setAsk({ title: "Leave this drawing?", text: "It has changes that are not saved. They will be lost.", yes: to ? `Open "${to.name}"` : "Start a new note", go })
-  }
-  const remove = (n: TeacherNote) => setAsk({
-    title: `Delete "${n.name}"?`, text: "Students will not see it any more. This can't be undone.", yes: "Delete",
-    go: () => { setAsk(null); work(async () => { await notes.remove(n.id); store.noteGone(n.id); return `"${n.name}" is deleted.` }) },
-  })
-  const mine = notes.list.filter(n => n.mine)
-  return (
-    <>
-      <section className="wb-save">
-      <p className="wb-h">Save for students</p>
-      {naming === null ? (
-        <div className="wb-row">
-          <button type="button" className="wb-t main" disabled={busy || !any || !behind} title={note ? `Save over "${note.name}"` : "Save as a teacher note"}
-            onClick={() => (note ? save({ id: note.id }) : setNaming(nextNoteName(notes.list)))}>
-            {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save
-          </button>
-          <button type="button" className="wb-t" disabled={busy || !any} title="Save as another note" onClick={() => setNaming(nextNoteName(notes.list))}><SaveAll size={15} /> Save as</button>
-        </div>
-      ) : (
-        <form onSubmit={e => { e.preventDefault(); if (naming.trim() && !busy) save({ name: naming.trim() }) }}>
-          <input className="wb-name" autoFocus onFocus={e => e.target.select()} aria-label="Note name" value={naming} maxLength={80} onChange={e => setNaming(e.target.value)}
-            onKeyDown={e => { e.stopPropagation(); if (e.key === "Escape") setNaming(null) }} />
-          <div className="wb-row" style={{ marginTop: 6 }}>
-            <button type="submit" className="wb-t main" disabled={busy || !naming.trim()}>{busy ? "Saving…" : "Save"}</button>
-            <button type="button" className="wb-t" disabled={busy} onClick={() => setNaming(null)}>Cancel</button>
-          </div>
-        </form>
-      )}
-      <p className={`wb-say${said?.bad ? " bad" : ""}`} role="status">
-        {said && (said.bad || !behind) ? said.text : note ? `${note.name}${behind ? " · not saved yet" : " · saved"}` : any ? "Not saved yet" : "Nothing drawn yet"}
-      </p>
-      </section>
-      {mine.length > 0 && (
-        <section ref={list}>
-          <button type="button" className="wb-fold" aria-expanded={listed} onClick={() => setListed(!listed)}>My notes ({mine.length}) <ChevronDown size={15} /></button>
-          {listed && <>
-            <button type="button" className="wb-t" style={{ width: "100%", marginBottom: 6 }} disabled={busy || (!any && !note)} title="Start with an empty whiteboard" onClick={() => change(null)}><FilePlus2 size={15} /> New note</button>
-            {[...mine].reverse().map(n => (
-              <div key={n.id} className="wb-saved">
-                <div><span title={n.name}>{n.name}</span><small>{placesText(n, word)}</small></div>
-                {icon({ label: "Open — go on with this note", Icon: FolderOpen, disabled: busy || note?.id === n.id, onClick: () => change(n) })}
-                {icon({ label: "Delete this note", Icon: Trash2, disabled: busy, onClick: () => remove(n) })}
-              </div>
-            ))}
-          </>}
-        </section>
-      )}
-    </>
   )
 }

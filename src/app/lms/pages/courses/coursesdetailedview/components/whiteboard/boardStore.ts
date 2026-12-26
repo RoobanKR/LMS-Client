@@ -12,21 +12,28 @@
 import { syncSocketAuth } from "@/apiServices/socketClient"
 import { clearOldBoards, clearsAt, readBoard, writeBoard } from "./localBoards"
 
-export type ItemType = "pen" | "hl" | "line" | "arrow" | "rect" | "oval" | "text"
+/** Drawn from corner to corner, a line from end to end (their looks: shapes.ts). The server knows the same ones (utils/whiteboard.js). */
+export type ShapeType =
+  | "oval" | "rect" | "round" | "tri" | "diamond" | "hex"
+  | "line" | "dash" | "arc" | "elbow" | "larrow" | "arrow" | "arrow2" | "carrow"
+  | "cyl" | "para" | "trap" | "doc" | "bubble" | "cloud" | "star" | "heart"
+export type ItemType = "pen" | "hl" | "text" | "img" | "file" | ShapeType
 
 export interface BoardItem {
   id: string
   t: ItemType
   /** #rrggbb */
   c: string
-  /** Line width; for text, the letters' size. */
+  /** Line width; for text and an attached file's name, the letters' size. */
   w: number
   /** Order: later ones lie on top. */
   z: number
-  /** x, y, x, y… A shape has its two corners, text its top left. */
+  /** x, y, x, y… A shape, photo or file has its two corners, text its top left. */
   p: number[]
-  /** text only */
+  /** The text; a photo's or file's name */
   s?: string
+  /** A photo or file: where it is stored (boardFiles.ts) */
+  u?: string
 }
 
 export interface BoardView {
@@ -43,7 +50,7 @@ export interface BoardView {
 
 /** On slide or page n itself. */
 export const pageKey = (n: number) => `p${n}`
-/** The k-th whiteboard under slide or page n. */
+/** The k-th whiteboard of slide or page n. */
 export const sheetKey = (n: number, k: number) => `b${n}-${k}`
 /** Board k of no slide: for a viewer that can't tell the slide (Office Online), and in older notes. */
 export const blankKey = (k: number) => `w${k}`
@@ -101,13 +108,13 @@ export class BoardStore {
   private undone: Step[] = []
   private done: Step[] = []
   private listeners = new Set<() => void>()
-  /** The whiteboard last used under each slide. */
+  /** The whiteboard last used with each slide. */
   private sheets = new Map<string, number>()
   private z = 0
   private epoch: string | null = null
   private rev = 0
 
-  constructor(private file: { courseId: string; fileId: string; kind: "ppt" | "pdf" }, private trainer: boolean) {
+  constructor(readonly file: { courseId: string; fileId: string; kind: "ppt" | "pdf" }, private trainer: boolean) {
     const was = trainer ? readBoard(file) : null
     if (!was) return
     this.pages = new Map(Object.entries(was.pages))
@@ -127,9 +134,9 @@ export class BoardStore {
   canRedo = (pages: string[]) => this.undone.some(s => pages.includes(s.page))
 
   // ── The trainer's changes ──────────────────────────────────────────────────
-  newItem(t: ItemType, c: string, w: number, p: number[], s?: string): BoardItem {
+  newItem(t: ItemType, c: string, w: number, p: number[], s?: string, u?: string): BoardItem {
     this.z = Math.max(this.z + 1, Date.now())
-    return { id: `${this.z.toString(36)}${Math.random().toString(36).slice(2, 7)}`, t, c, w, z: this.z, p, ...(s ? { s } : {}) }
+    return { id: `${this.z.toString(36)}${Math.random().toString(36).slice(2, 7)}`, t, c, w, z: this.z, p, ...(s ? { s } : {}), ...(u ? { u } : {}) }
   }
   put(page: string, items: BoardItem[]) { if (items.length) this.change({ a: "put", page, items }) }
   /** A stroke goes on. */
@@ -180,7 +187,7 @@ export class BoardStore {
   /** The drawing as text, "" when there is none. */
   private drawing = () => this.textOf(this.filled())
   private textOf(pages: [string, BoardItem[]][]) {
-    return pages.length ? JSON.stringify(pages.map(([page, items]) => [page, items.map(i => [i.id, i.t, i.c, i.w, i.p, i.s || ""])])) : ""
+    return pages.length ? JSON.stringify(pages.map(([page, items]) => [page, items.map(i => [i.id, i.t, i.c, i.w, i.p, i.s || "", i.u || ""])])) : ""
   }
   get saved() { return this.kept !== "" }
   /** Something would be lost on closing: ask Save / Don't save. */
@@ -416,74 +423,4 @@ export class BoardStore {
     s.off("disconnect", this.onDown)
     if (s.connected) s.emit(this.trainer ? "board:leave" : "board:unwatch", { courseId: this.file.courseId, fileId: this.file.fileId, forget: forget || !this.needsSave() })
   }
-}
-
-// ─── Geometry ────────────────────────────────────────────────────────────────
-
-const toSegment = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
-  const dx = bx - ax, dy = by - ay
-  const len = dx * dx + dy * dy
-  const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0
-  return Math.hypot(x - ax - t * dx, y - ay - t * dy)
-}
-
-export const LINE_HEIGHT = 1.25
-
-/** left, top, right, bottom */
-export function boundsOf(it: BoardItem): [number, number, number, number] {
-  if (it.t === "text") {
-    const lines = (it.s || "").split("\n")
-    return [it.p[0], it.p[1], it.p[0] + Math.max(...lines.map(l => l.length)) * it.w * 0.56, it.p[1] + lines.length * it.w * LINE_HEIGHT]
-  }
-  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity
-  for (let i = 0; i < it.p.length; i += 2) {
-    l = Math.min(l, it.p[i]); r = Math.max(r, it.p[i])
-    t = Math.min(t, it.p[i + 1]); b = Math.max(b, it.p[i + 1])
-  }
-  return [l - it.w / 2, t - it.w / 2, r + it.w / 2, b + it.w / 2]
-}
-
-const bounds = new WeakMap<BoardItem, [number, number, number, number]>()
-
-/** How far to the right and down a drawing goes. */
-export function extentOf(items: BoardItem[]): [number, number] {
-  let right = 0, bottom = 0
-  for (const it of items) {
-    let b = bounds.get(it)
-    if (!b) bounds.set(it, (b = boundsOf(it)))
-    right = Math.max(right, b[2])
-    bottom = Math.max(bottom, b[3])
-  }
-  return [right, bottom]
-}
-
-/** The place x, y is on this item's line (within `reach`), or in its text. */
-export function touches(it: BoardItem, x: number, y: number, reach: number): boolean {
-  const [l, t, r, b] = boundsOf(it)
-  if (x < l - reach || x > r + reach || y < t - reach || y > b + reach) return false
-  if (it.t === "text") return true
-  const near = reach + it.w / 2
-  let p = it.p
-  const [ax, ay, bx = p[0], by = p[1]] = p
-  if (it.t === "rect") p = [ax, ay, bx, ay, bx, by, ax, by, ax, ay]
-  if (it.t === "oval") {
-    p = []
-    for (let i = 0; i <= 32; i++) {
-      const a = (i / 32) * 2 * Math.PI
-      p.push((ax + bx) / 2 + (Math.cos(a) * (bx - ax)) / 2, (ay + by) / 2 + (Math.sin(a) * (by - ay)) / 2)
-    }
-  }
-  if (p.length === 2) return Math.hypot(x - p[0], y - p[1]) <= near
-  for (let i = 2; i < p.length; i += 2) if (toSegment(x, y, p[i - 2], p[i - 1], p[i], p[i + 1]) <= near) return true
-  return false
-}
-
-const n1 = (n: number) => Math.round(n * 10) / 10
-
-/** SVG path of a pen stroke, rounded through the middles between its points. */
-export function strokePath(p: number[]): string {
-  if (p.length < 4) return `M${p[0]} ${p[1]}h.01`
-  let d = `M${p[0]} ${p[1]}`
-  for (let i = 2; i < p.length - 2; i += 2) d += `Q${p[i]} ${p[i + 1]} ${n1((p[i] + p[i + 2]) / 2)} ${n1((p[i + 1] + p[i + 3]) / 2)}`
-  return `${d}L${p[p.length - 2]} ${p[p.length - 1]}`
 }

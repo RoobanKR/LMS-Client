@@ -1,28 +1,43 @@
 "use client"
 
-// The whiteboard's place in the PPT and PDF viewers: under the slide, which stays
-// whole and as it is above it.
-//   • The trainer writes here (tools and drawing: Whiteboard.tsx). Every slide
-//     has whiteboards of its own.
+// The whiteboard's place in the PPT and PDF viewers: to the right of the slide,
+// which stays whole beside it. The line between them can be dragged. On an upright
+// screen (a phone, a tablet held upright) it comes under the slide.
+//   • The trainer writes here (the drawing: Whiteboard.tsx, the tools:
+//     WhiteboardBar.tsx). Every slide has whiteboards of its own.
 //   • A student finds a mark where the student's own Notes have theirs, on every
 //     slide with something of the trainer's: a chip in the bar and a button over
 //     the slide. It opens what was written, live in a class or saved as a teacher
 //     note, to read only. A trainer who isn't writing sees the saved ones like that.
 // All of a drawing is always in view: a smaller board shows it smaller.
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
-import { ChevronLeft, ChevronRight, PenLine, Presentation, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Loader2, PenLine, Presentation, X } from "lucide-react"
 import { AnchorPill } from "../AnchorNoteIndicator"
-import { blankKey, extentOf, placeOf, type BoardItem, type BoardStore } from "./boardStore"
+import { blankKey, placeOf, type BoardItem, type BoardStore } from "./boardStore"
 import { Grip, useKeptSize } from "./Grip"
+import { extentOf } from "./shapes"
 import { boardKey, boardOpen, Drawn, Layer, type Whiteboard, type Writing } from "./Whiteboard"
 
 const CSS = `
-  .wb-below { min-height: 0; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; background: #fff; border: 1px solid #d3d8de; font-family: 'Poppins','Segoe UI',system-ui,sans-serif; color: #17181b; }
+  .wb-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: #fff; border: 1px solid #d3d8de; font-family: 'Poppins','Segoe UI',system-ui,sans-serif; color: #17181b; }
+  :fullscreen .wb-side { margin: 8px 8px 8px 0; }
   .wb-canvas { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; background: #fff; }
-  /* A saved note takes no more room than its drawing needs, up to half */
-  .wb-below.fits { flex: 0 1 auto; max-height: 50%; }
-  .wb-below.fits > .wb-canvas { flex: 0 1 auto; min-height: 84px; }
-  .wb-where { position: absolute; top: 8px; left: 12px; font-size: 12px; font-weight: 500; color: #6b7280; pointer-events: none; user-select: none; }
+  .wb-head { flex-shrink: 0; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border-bottom: 1px solid #e8eaed; white-space: nowrap; user-select: none; }
+  .wb-head > b { font-size: 15px; font-weight: 600; }
+  .wb-head > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 500; color: #5f656d; }
+  .wb-live { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; font-weight: 600; cursor: help; }
+  .wb-live > i { width: 7px; height: 7px; border-radius: 99px; background: currentColor; }
+  /* What is picked: the places to drag, and the way into an attached file */
+  .wb-handle { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #0f766e; border-radius: 3px; background: #fff; }
+  .wb-handle::after { content: ""; position: absolute; inset: -9px; }
+  .wb-open { position: absolute; padding: 4px 10px; border-radius: 7px; background: #0f766e; color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .wb-open:hover { background: #115e59; }
+  .wb-told { position: absolute; left: 50%; bottom: 14px; z-index: 6; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; width: max-content; max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 10px;
+    background: #17181b; color: #fff; font-size: 12.5px; font-weight: 500; line-height: 1.4; box-shadow: 0 8px 24px rgba(15,23,42,.25); overflow-wrap: anywhere; }
+  .wb-told.bad { background: #b42318; }
+  .wb-told > svg { flex-shrink: 0; }
+  .wb-told > button { flex-shrink: 0; padding: 2px 4px; border: none; background: none; color: #7fe3d4; font: inherit; font-weight: 600; cursor: pointer; }
+  .wb-told > button:hover { text-decoration: underline; }
   .wb-bar { flex-shrink: 0; display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 5px 0 12px; border-bottom: 1px solid #e8eaed; background: #fff; }
   .wb-bar > svg { flex-shrink: 0; color: #0f766e; }
   .wb-bar > b, .wb-bar > select { min-width: 0; margin: 0 4px; font: inherit; font-size: 13.5px; font-weight: 600; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -33,7 +48,7 @@ const CSS = `
   .wb-bar > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; min-width: 30px; height: 30px; padding: 0 6px; border: none; border-radius: 7px; background: none; color: #27303b; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
   .wb-bar > button:hover:not(:disabled) { background: #eef1f3; }
   .wb-bar > button:disabled { opacity: .35; cursor: not-allowed; }
-  .wb-bar > button:focus-visible, .wb-bar > select:focus-visible { outline: 2px solid #0f766e; outline-offset: 1px; }
+  .wb-bar > button:focus-visible, .wb-bar > select:focus-visible, .wb-told > button:focus-visible, .wb-open:focus-visible { outline: 2px solid #0f766e; outline-offset: 1px; }
   .wb-bar .wb-now { display: inline-flex; align-items: center; gap: 6px; margin: 0 6px; color: #15803d; }
   .wb-now > i { width: 7px; height: 7px; border-radius: 99px; background: currentColor; animation: wb-now 1.6s ease-in-out infinite; }
   @keyframes wb-now { 50% { opacity: .3; } }
@@ -75,37 +90,76 @@ function useFit(box: React.RefObject<HTMLDivElement | null>, page: string, items
   return held.current.zoom
 }
 
-/** Under the slide in the viewer's middle column, last in it. */
+// Side by side they would both be too small
+const UPRIGHT = "(orientation: portrait), (max-width: 640px)"
+const onTurned = (fn: () => void) => {
+  const screen = matchMedia(UPRIGHT)
+  screen.addEventListener("change", fn)
+  return () => screen.removeEventListener("change", fn)
+}
+/** How the slide and the whiteboard share the viewer's middle column: "row" = side by side. */
+export function useSplit(board: boolean): "row" | "column" {
+  const upright = useSyncExternalStore(onTurned, () => matchMedia(UPRIGHT).matches, () => false)
+  return board && !upright ? "row" : "column"
+}
+
+/** After the slides in the viewer's middle column, last in it. */
 export function BoardArea({ wb }: { wb: Whiteboard | null }) {
-  const [size, setSize] = useKeptSize("lms_board_height")
+  const beside = useSplit(true) === "row"
+  const [side, setSide] = useKeptSize("lms_board_side")
+  const [below, setBelow] = useKeptSize("lms_board_height")
   if (!wb || !boardOpen(wb)) return null
-  const { writing, notes, here } = wb
-  const fits = size === null && !writing && (!!notes.reading || !!here?.note)
+  const size = beside ? side ?? 40 : below ?? 50
   return (
     <>
       <style>{CSS}</style>
-      <Grip way="down" label="Size of the whiteboard" size={size ?? 50} min={20} max={80} onSize={setSize} />
-      <section className={`wb-below${fits ? " fits" : ""}`} aria-label={writing ? "Whiteboard" : "What your trainer wrote"} style={fits ? undefined : { flex: `0 0 ${size ?? 50}%` }}>
-        {writing ? <WriteOn wb={wb} store={wb.store!} /> : <Read wb={wb} fits={fits} />}
+      <Grip way={beside ? "across" : "down"} label="Size of the whiteboard" size={size} min={beside ? 25 : 20} max={beside ? 70 : 80} onSize={beside ? setSide : setBelow} />
+      <section className="wb-side" aria-label={wb.writing ? "Whiteboard" : "What your trainer wrote"} style={{ flex: `0 0 ${size}%` }}>
+        {wb.writing ? <WriteOn wb={wb} store={wb.store!} /> : <Read wb={wb} />}
       </section>
     </>
   )
 }
 
 function WriteOn({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
-  const page = boardKey(wb.view, wb.place)
+  const { view, place, word, told, tell } = wb
+  const page = boardKey(view, place)
   const box = useRef<HTMLDivElement>(null)
   // The trainer writes within the board, so that a line at its edge changes nothing
-  const zoom = useFit(box, page, useItems(store, page), 50)
+  const items = useItems(store, page)
+  const zoom = useFit(box, page, items, 50)
+  const link = useSyncExternalStore(store.subscribe, () => store.link, () => store.link)
+  const live = link === "live"
   return (
-    <div ref={box} className="wb-canvas">
-      <span className="wb-where">{page[0] === "w" ? `Board ${wb.view.board}` : `Whiteboard of ${wb.word} ${wb.place}`}</span>
-      <Layer wb={wb} store={store} page={page} on zoom={zoom} />
-    </div>
+    <>
+      <header className="wb-head">
+        <b>Whiteboard</b>
+        {/* Each slide has its own: on the next one an empty board is not a lost one */}
+        <small>{page[0] !== "w" && `${word === "slide" ? "Slide" : "Page"} ${place}`}</small>
+        <span className="wb-live" style={{ color: live ? "#15803d" : "#b45309" }}
+          title={live ? "Students who have this file open can see what you write"
+            : link === "refused" ? "Your class can't see this drawing. Check that Whiteboard is on in Course Setup"
+            : "No connection to the class. They get the drawing when it is back"}>
+          <i />{live ? "Live" : "Not live"}
+        </span>
+      </header>
+      <div ref={box} className="wb-canvas">
+        <Layer wb={wb} store={store} page={page} on zoom={zoom} />
+        <div role="status">
+          {told && !(told.undo && items.length > 0) && (
+            <div className={`wb-told${told.bad ? " bad" : ""}`}>
+              {told.busy && <Loader2 size={15} className="animate-spin" />}
+              <span>{told.text}</span>
+              {told.undo && <button type="button" onClick={() => { store.undo([page]); tell(null) }}>Undo</button>}
+            </div>
+          )}
+        </div>
+      </div>
+    </>
   )
 }
 
-function Read({ wb, fits }: { wb: Whiteboard; fits: boolean }) {
+function Read({ wb }: { wb: Whiteboard }) {
   const { notes, view, place } = wb
   const { reading } = notes
   const w: Writing = reading ? { id: reading.note.id, name: reading.note.name, note: reading.note, boards: [blankKey(reading.board)], ink: false } : wb.here!
@@ -119,14 +173,12 @@ function Read({ wb, fits }: { wb: Whiteboard; fits: boolean }) {
   const items = w.note ? w.note.pages[page] || NO_ITEMS : live
   const box = useRef<HTMLDivElement>(null)
   const zoom = useFit(box, page, items, 0)
-  const lowest = fits ? Math.max(...w.boards.map(k => extentOf(w.note!.pages[k])[1])) : 0
-  const words = items.filter(i => i.t === "text").sort((a, b) => a.p[1] - b.p[1]).map(i => i.s).join(". ")
+  const words = items.filter(i => i.s).sort((a, b) => a.p[1] - b.p[1]).map(i => (i.t === "img" ? `Photo ${i.s}` : i.s)).join(". ")
   return (
     <>
       <ReadBar wb={wb} writing={w} boards={w.boards.length > 1 ? { at, count: w.boards.length, turn: to => setTurned({ to: w.boards[to], from: now }) } : undefined} />
-      <div ref={box} className="wb-canvas" role="img" aria-label={words || "Handwriting"} style={fits ? { aspectRatio: `1000 / ${Math.round(lowest + 28)}` } : undefined}
-        data-reading={w.id}>
-        <Drawn items={items} zoom={zoom} />
+      <div ref={box} className="wb-canvas" role={items.some(i => i.t === "file") ? "group" : "img"} aria-label={words || "Handwriting"} data-reading={w.id}>
+        <Drawn items={items} zoom={zoom} files />
       </div>
     </>
   )

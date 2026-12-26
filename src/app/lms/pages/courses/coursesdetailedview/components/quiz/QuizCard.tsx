@@ -119,7 +119,7 @@ export const QUIZ_CSS = `
     .fq-row > .fq-dock, .fq-row.full > .fq-dock { flex: 0 0 60%; margin: 8px 0 0; }
     .fq-row.full > .fq-dock { margin: 8px; }
     /* No room for the trainer's whiteboard too: it is there again after the quiz */
-    .fq-row:has(> .fq-dock) .wb-below, .fq-row:has(> .fq-dock) .wb-grip { display: none; }
+    .fq-row:has(> .fq-dock) .wb-side, .fq-row:has(> .fq-dock) .wb-grip { display: none; }
   }
   /* The pop-up */
   .fq-over { container-type: size; position: absolute; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(11,32,60,.45); animation: fq-fade .2s ease-out backwards; }

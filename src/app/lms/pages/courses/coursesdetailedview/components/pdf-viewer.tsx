@@ -31,8 +31,9 @@ import FileReport from "./file-report/FileReport"
 import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
 import MCQDisplayOverlay from "./MCQDisplayOverlay"
 import type { FileMcqAnswer } from "./quiz/quizModel"
-import { boardOpen, DrawLayer, stageStyle, useWhiteboard, WhiteboardButton, WhiteboardPanel, WhiteboardQuestion } from "./whiteboard/Whiteboard"
-import { BoardArea, InkBar, WhiteboardChip, WhiteboardElsewhere, WhiteboardPill } from "./whiteboard/BoardArea"
+import { boardOpen, DrawLayer, stageStyle, useWhiteboard, WhiteboardButton } from "./whiteboard/Whiteboard"
+import { WhiteboardBar, WhiteboardQuestion } from "./whiteboard/WhiteboardBar"
+import { BoardArea, InkBar, useSplit, WhiteboardChip, WhiteboardElsewhere, WhiteboardPill } from "./whiteboard/BoardArea"
 import { pageKey } from "./whiteboard/boardStore"
 import { TeacherNotesButton } from "./whiteboard/teacherNotes"
 import { PrivateHelp, type HelpKind } from "./privateHelp"
@@ -299,7 +300,7 @@ interface PDFViewerProps {
   // students, the list of hands for the trainer (privateHelp.tsx)
   helpKind?: HelpKind | null
   // Course Setup › Resource Type › PDF › Whiteboard: the trainer writes on a
-  // board under the page, the class can see it live (whiteboard/Whiteboard.tsx)
+  // board beside the page, the class can see it live (whiteboard/Whiteboard.tsx)
   whiteboard?: boolean
 }
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
@@ -588,16 +589,18 @@ export default function PDFViewer({
     return () => { cancelled = true }
   }, [pdfDoc, scale])
 
-  // ── The whiteboard comes under the pages. A page as wide as a slide is made to
-  // fit above it, whole, also when the line between them is dragged; without the
-  // whiteboard the zoom is as it was. An upright one keeps its size
+  // ── The whiteboard comes beside the pages. A page as wide as a slide is made to
+  // fit what is left, whole, also when the line between them is dragged; an upright
+  // one in its width. Without the whiteboard the zoom is as it was
   const board = boardOpen(wb)
+  const split = useSplit(board)
+  const upright = !!defaultPageSize && defaultPageSize.width <= defaultPageSize.height
   const fitted = useRef<{ before: number; scale: number } | null>(null)
   // Meanwhile the pages move by themselves: this one stays the page on show
   const stay = useRef<{ page: number; until: number } | null>(null)
   const staysOn = () => (stay.current && stay.current.until > Date.now() ? stay.current.page : null)
   const holdPage = () => { stay.current = { page: staysOn() ?? currentPage, until: Date.now() + 1200 } }
-  const bringBack = (block: "center" | "start" = "center") => {
+  const bringBack = (block: "center" | "start" = upright ? "start" : "center") => {
     const page = staysOn()
     if (page === null) return
     pageRefs.current[page - 1]?.scrollIntoView({ block })
@@ -608,13 +611,15 @@ export default function PDFViewer({
     let to = was?.before ?? scale
     if (board) {
       if (!el?.clientHeight || !size) return
-      if (size.width <= size.height) {
-        const top = pageRefs.current[(staysOn() ?? currentPage) - 1]?.getBoundingClientRect().top ?? 0, on = el.getBoundingClientRect()
-        return top > on.top + on.height / 2 ? bringBack("start") : void (stay.current = null)
-      }
       if (was && was.scale !== scale) return void (stay.current = null) // the reader took another zoom since
-      const fits = Math.min((el.clientHeight - 16) / size.height, (el.clientWidth - 24) / size.width) * size.scale
+      const fits = Math.min(upright ? Infinity : (el.clientHeight - 16) / size.height, (el.clientWidth - 24) / size.width) * size.scale
       to = Math.min(to, Math.max(0.3, Math.floor(fits * 1000) / 1000))
+      if (upright && to === scale) {
+        // Fits as it is: only a page that is barely in view any more is brought back
+        fitted.current = { before: was?.before ?? scale, scale: to }
+        const top = pageRefs.current[(staysOn() ?? currentPage) - 1]?.getBoundingClientRect().top ?? 0, on = el.getBoundingClientRect()
+        return top > on.top + on.height / 2 ? bringBack() : void (stay.current = null)
+      }
     }
     fitted.current = board ? { before: was?.before ?? scale, scale: to } : null
     if (to === scale) return bringBack()
@@ -1112,7 +1117,7 @@ export default function PDFViewer({
           )}
 
           {/* ─── CENTER: the pages, straight on the grey stage (as Kalvi) ─── */}
-          <div style={{ flex: pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:"column", overflow:"hidden" }}>
+          <div style={{ flex: pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:split, overflow:"hidden" }}>
             <div style={stageStyle(board)}>
             <div
               ref={scrollRef}
@@ -1333,9 +1338,9 @@ export default function PDFViewer({
               </div>
             </>
           )}
-          <WhiteboardPanel wb={wb} full={isFullscreen} onGo={scrollToPage} />
         </div>
 
+        <WhiteboardBar wb={wb} onGo={scrollToPage} />
         <WhiteboardQuestion wb={wb} />
 
         {/* Teacher mode: right-click menu, the page's poll and MCQ editor, the report */}
