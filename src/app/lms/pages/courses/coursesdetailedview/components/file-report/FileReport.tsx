@@ -6,6 +6,8 @@
 //   Questions  which slide needs explaining again: where it is (a click goes to
 //              that slide), how many answered, how many were right, what most got
 //              wrong. A row opens to the options, who picked them, who is left.
+//   Topics     the MCQs taken together by the topic given to each when it was made:
+//              how the class did, and a row opens to who needs help in it.
 //   Students   who attended how many, and how many were correct; a row opens to
 //              each MCQ with a green tick or a red cross.
 // Preview & Print is the Reports page's own (PrintPreviewModal). The figures are
@@ -17,8 +19,8 @@ import { PrintPreviewModal } from "@/app/lms/pages/businessreports/components/Pr
 import { usePrintSetup } from "@/app/lms/pages/courses/courseReport/usePrintSetup"
 import type { PlaceWord, SlideExerciseTarget } from "../slide-exercise/slideExercises"
 import {
-  buildView, letterOf, pctOf, placeOf, toneOfPct, whenText, wordOf,
-  type KindFilter, type Mark, type QuestionLine, type Remark, type ReportStudent, type StudentLine, type Tone,
+  buildView, letterOf, pctOf, placeOf, placesText, toneOfPct, topicName, whenText, wordOf,
+  type KindFilter, type Mark, type QuestionLine, type Remark, type ReportStudent, type StudentLine, type Tone, type TopicLine,
 } from "./reportModel"
 import { RightWrong } from "./LiveMcq"
 import { useFileReport } from "./useFileReport"
@@ -56,7 +58,7 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
   const { fileType, fileName } = target
   const word = wordOf(fileType)
   const { data, error, loading, load } = useFileReport(target)
-  const [tab, setTab] = useState<"questions" | "students">("students")
+  const [tab, setTab] = useState<"students" | "topics" | "questions">("students")
   const [batchId, setBatchId] = useState("")
   const [kind, setKind] = useState<KindFilter>("all")
   const [search, setSearch] = useState("")
@@ -82,7 +84,9 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
   const view = useMemo(() => (data ? buildView(data, { word, batchId, kind }) : null), [data, word, batchId, kind])
   const needle = search.trim().toLowerCase()
   const has = (...texts: string[]) => !needle || texts.some(t => t.toLowerCase().includes(needle))
-  const questions = (view?.questions || []).filter(l => has(l.text, l.code, placeOf(word, l.q.position)))
+  const shown = tab === "topics" && !view?.mcqs ? "students" : tab // coding exercises have no topic
+  const questions = (view?.questions || []).filter(l => has(l.text, l.code, l.q.topic || "", placeOf(word, l.q.position)))
+  const topics = (view?.topics || []).filter(t => has(topicName(t.topic)))
   const students = (view?.students || []).filter(l => has(l.student.name, l.student.regNo, l.student.email))
   const bothKinds = !!data && data.questions.some(q => q.kind === "mcq") && data.questions.some(q => q.kind === "code")
   const go = onGo && ((position: number) => { onGo(position); onClose() })
@@ -95,7 +99,7 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
     title: `${kind === "mcq" ? "MCQ" : kind === "code" ? "Coding" : "MCQ & Coding"} Report — ${PRINT_LAYOUTS.find(p => p.key === printing)?.label || ""}`,
     scope: data?.courseName || "",
     generated: new Date().toLocaleString(),
-    filters: [`File: ${data?.fileName || fileName || ""}`, data?.nodeTitle ? `Topic: ${data.nodeTitle}` : "", `Batch: ${batchName}`].filter(Boolean).join("   |   "),
+    filters: [`File: ${data?.fileName || fileName || ""}`, data?.nodeTitle ? `Course topic: ${data.nodeTitle}` : "", `Batch: ${batchName}`].filter(Boolean).join("   |   "),
     ...letterhead,
   }), [kind, printing, data, fileName, batchName, letterhead])
   const snapshot = useMemo(() => ({ draft: {}, rows: [], generated: printMeta.generated }), [printMeta.generated])
@@ -124,7 +128,7 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setPrintMenu(false)} />
                 <div role="menu" className="absolute right-0 top-11 z-20 w-72 rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl">
-                  {PRINT_LAYOUTS.map(p => (
+                  {PRINT_LAYOUTS.filter(p => !p.mcq || view?.mcqs).map(p => (
                     <button key={p.key} type="button" role="menuitem" onClick={() => { setPrintMenu(false); setPrinting(p.key) }} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-orange-50">
                       <span className="block text-[13px] font-semibold text-gray-900">{p.label}</span>
                       <span className="block text-xs text-gray-600">{p.hint}</span>
@@ -159,10 +163,10 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <div role="tablist" className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
-                {(["students", "questions"] as const).map(t => (
-                  <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setOpenRow(null); setSearch("") }}
-                    className={`h-8 rounded-md px-3.5 text-[13px] font-semibold ${tab === t ? "bg-orange-600 text-white" : "text-gray-700 hover:bg-gray-50"}`}>
-                    {t === "questions" ? `Questions (${view.questions.length})` : `Students (${view.students.length})`}
+                {(["students", ...(view.mcqs ? ["topics" as const] : []), "questions"] as const).map(t => (
+                  <button key={t} type="button" role="tab" aria-selected={shown === t} onClick={() => { setTab(t); setOpenRow(null); setSearch("") }}
+                    className={`h-8 rounded-md px-3.5 text-[13px] font-semibold ${shown === t ? "bg-orange-600 text-white" : "text-gray-700 hover:bg-gray-50"}`}>
+                    {t === "questions" ? `Questions (${view.questions.length})` : t === "topics" ? `Topics (${view.topics.filter(l => l.topic).length})` : `Students (${view.students.length})`}
                   </button>
                 ))}
               </div>
@@ -182,19 +186,60 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
               )}
               <label className="flex h-9 w-56 items-center gap-2 rounded-lg border border-gray-200 bg-white px-2.5 focus-within:border-orange-400">
                 <Search size={14} className="shrink-0 text-gray-500" />
-                <input value={search} onChange={e => setSearch(e.target.value)} placeholder={tab === "questions" ? "Search questions" : "Search name or reg no"} className="w-full min-w-0 bg-transparent text-[13px] outline-none placeholder:text-gray-500" />
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder={shown === "questions" ? "Search question or topic" : shown === "topics" ? "Search topics" : "Search name or reg no"} className="w-full min-w-0 bg-transparent text-[13px] outline-none placeholder:text-gray-500" />
               </label>
             </div>
 
             <div className="min-h-[260px] flex-1 overflow-auto rounded-xl border border-gray-200 bg-white">
-              {tab === "questions" ? (
+              {shown === "topics" ? (
                 <table className="w-full min-w-[860px] border-collapse">
+                  <thead>
+                    <tr>
+                      <th className={`${TH} w-8`} aria-label="Open" />
+                      <th className={`${TH} w-[30%]`}>Topic</th>
+                      <th className={TH}>{word === "Video" ? "Times" : `${word}s`}</th>
+                      <th className={TH}>MCQs</th>
+                      <th className={TH}>Attended</th>
+                      <th className={TH}>Correct</th>
+                      <th className={TH}>Needs help</th>
+                      <th className={TH}>Remarks</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {topics.map(t => {
+                      const key = `topic:${t.topic}`
+                      const open = openRow === key
+                      const weak = t.students.filter(s => toneOfPct(s.pct) === "bad").length
+                      return (
+                        <Fragment key={key}>
+                          <tr className="cursor-pointer hover:bg-orange-50/40" onClick={() => setOpenRow(open ? null : key)}>
+                            <td className={TD}><Opener open={open} label={`Students in ${topicName(t.topic)}`} /></td>
+                            <td className={`${TD} break-words font-semibold`}>
+                              {topicName(t.topic)}
+                              {!t.topic && <span className="block text-xs font-normal text-gray-600">Open these with Edit MCQ to add one</span>}
+                            </td>
+                            <td className={`${TD} tabular-nums`}>{placesText(word, t.questions.map(l => l.q.position)).replace(/^(Slide|Page)s? /, "")}</td>
+                            <td className={`${TD} tabular-nums`}>{t.questions.length}</td>
+                            <td className={`${TD} tabular-nums`}><b className="font-semibold">{t.students.length}</b> / {view.students.length}<Meter pct={pctOf(t.students.length, view.students.length)} tone={t.students.length ? "good" : "idle"} /></td>
+                            <td className={`${TD} tabular-nums`}>{t.correctPct == null ? "—" : <><b className="font-semibold">{t.correctPct}%</b> <span className="text-gray-600">({t.correct} of {t.answers})</span><Meter pct={t.correctPct} tone={toneOfPct(t.correctPct)} /></>}</td>
+                            <td className={TD}>{weak ? <span className="font-medium text-rose-700">{plural(weak, "student")}</span> : "—"}</td>
+                            <td className={TD}><Chip remark={t.remark} /></td>
+                          </tr>
+                          {open && <tr><td colSpan={8} className="border-b border-gray-200 bg-[#FBFAF8] px-4 py-4 sm:pl-12"><TopicDetail line={t} word={word} go={go} /></td></tr>}
+                        </Fragment>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              ) : shown === "questions" ? (
+                <table className="w-full min-w-[960px] border-collapse">
                   <thead>
                     <tr>
                       <th className={`${TH} w-8`} aria-label="Open" />
                       <th className={TH}>{word === "Video" ? "Time" : word}</th>
                       <th className={TH}>ID</th>
-                      <th className={`${TH} w-[36%]`}>Question</th>
+                      <th className={`${TH} w-[30%]`}>Question</th>
+                      {view.mcqs > 0 && <th className={TH}>Topic</th>}
                       <th className={TH}>Attended</th>
                       {view.mcqs > 0 && <th className={TH}>Correct</th>}
                       {view.mcqs > 0 && <th className={TH}>Common wrong answer</th>}
@@ -217,12 +262,13 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
                               </span>
                             </td>
                             <td className={TD}><span className="line-clamp-2 whitespace-pre-line">{l.text}</span></td>
+                            {view.mcqs > 0 && <td className={`${TD} max-w-[180px] break-words`}>{l.q.topic || "—"}</td>}
                             <td className={`${TD} tabular-nums`}><b className="font-semibold">{l.done.length}</b> / {view.students.length}<Meter pct={donePct} tone={l.done.length ? "good" : "idle"} /></td>
                             {view.mcqs > 0 && <td className={`${TD} tabular-nums`}>{l.correctPct == null ? "—" : <><b className="font-semibold">{l.correctPct}%</b> <span className="text-gray-600">({l.correct})</span><Meter pct={l.correctPct} tone={toneOfPct(l.correctPct)} /></>}</td>}
                             {view.mcqs > 0 && <td className={TD}>{l.trap ? <span className="line-clamp-2"><b className="font-semibold">{letterOf(l.trap.index)}.</b> {l.q.options![l.trap.index].text || "Image"} <span className="text-gray-600">({l.trap.count})</span></span> : "—"}</td>}
                             <td className={TD}><Chip remark={l.remark} /></td>
                           </tr>
-                          {open && <tr><td colSpan={view.mcqs > 0 ? 8 : 6} className="border-b border-gray-200 bg-[#FBFAF8] px-4 py-4 sm:pl-12"><QuestionDetail line={l} /></td></tr>}
+                          {open && <tr><td colSpan={view.mcqs > 0 ? 9 : 6} className="border-b border-gray-200 bg-[#FBFAF8] px-4 py-4 sm:pl-12"><QuestionDetail line={l} /></td></tr>}
                         </Fragment>
                       )
                     })}
@@ -259,15 +305,15 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
                             <td className={`${TD} whitespace-nowrap`}>{whenText(l.last)}</td>
                             <td className={TD}><Chip remark={l.remark} /></td>
                           </tr>
-                          {open && <tr><td colSpan={9} className="border-b border-gray-200 bg-[#FBFAF8] px-4 py-4 sm:pl-12"><StudentDetail line={l} questions={view.questions} word={word} go={go} /></td></tr>}
+                          {open && <tr><td colSpan={9} className="border-b border-gray-200 bg-[#FBFAF8] px-4 py-4 sm:pl-12"><StudentDetail line={l} questions={view.questions} topics={view.topics} word={word} go={go} /></td></tr>}
                         </Fragment>
                       )
                     })}
                   </tbody>
                 </table>
               )}
-              {!(tab === "questions" ? questions : students).length && (
-                <p className="m-0 px-4 py-10 text-center text-[13px] text-gray-600">{needle ? "Nothing matches your search" : tab === "students" ? "No students in this batch" : "No questions of this type"}</p>
+              {!(shown === "questions" ? questions : shown === "topics" ? topics : students).length && (
+                <p className="m-0 px-4 py-10 text-center text-[13px] text-gray-600">{needle ? "Nothing matches your search" : shown === "students" ? "No students in this batch" : "No questions of this type"}</p>
               )}
             </div>
           </div>
@@ -280,6 +326,7 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
           onClose={() => setPrinting(null)}
           snapshot={snapshot}
           blocks={print.blocks}
+          appendix={print.appendix}
           letterhead={letterhead}
           initialFormat={initialFormat}
           meta={printMeta}
@@ -308,6 +355,7 @@ function QuestionDetail({ line }: { line: QuestionLine }) {
     <div className="flex max-w-4xl flex-col gap-3 text-[13px] text-gray-800">
       {line.q.exercise && <p className="m-0 text-gray-600">Exercise: {line.q.exercise}{line.q.module ? ` · ${line.q.module}` : ""}</p>}
       {(line.q.options || []).map((o, i) => {
+        if (!o.text.trim() && !o.image) return null // a box of the form left empty
         const n = line.picks[i]
         const p = pctOf(n, line.done.length) || 0
         const who = line.done.flatMap(m => (m.kind === "mcq" && m.answer.pick === i ? [m.student] : []))
@@ -332,8 +380,44 @@ function QuestionDetail({ line }: { line: QuestionLine }) {
   )
 }
 
-function StudentDetail({ line, questions: all, word, go }: { line: StudentLine; questions: QuestionLine[]; word: PlaceWord; go?: (position: number) => void }) {
+const GROUPS: { tone: Tone; label: string }[] = [{ tone: "bad", label: "Needs help" }, { tone: "warn", label: "Revise" }, { tone: "good", label: "Good" }]
+
+/** A topic: its MCQs, then the students by how much of it they had right. */
+function TopicDetail({ line, word, go }: { line: TopicLine; word: PlaceWord; go?: (position: number) => void }) {
   return (
+    <div className="flex max-w-4xl flex-col gap-3 text-[13px] text-gray-800">
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {line.questions.map(l => (
+          <li key={l.code} className="flex items-baseline gap-3">
+            <span className="w-20 shrink-0"><Place text={placeOf(word, l.q.position)} onGo={go && (() => go(l.q.position))} /></span>
+            <b className="w-8 shrink-0 font-semibold">{l.code}</b>
+            <span className="min-w-0 flex-1 truncate" title={l.text}>{l.text}</span>
+            <span className="whitespace-nowrap tabular-nums">{l.correctPct == null ? "Not attended yet" : `${l.correctPct}% correct`}</span>
+          </li>
+        ))}
+      </ul>
+      {GROUPS.map(({ tone, label }) => {
+        const list = line.students.filter(s => toneOfPct(s.pct) === tone)
+        return list.length > 0 && (
+          <p key={tone} className="m-0 leading-6"><Chip remark={{ tone, text: `${label} (${list.length})` }} /> {list.map(s => `${s.student.name} (${s.correct} of ${s.done})`).join(", ")}</p>
+        )
+      })}
+      <p className="m-0"><b className="font-semibold">Not attended ({line.missing.length}):</b> {line.missing.length ? line.missing.map(s => s.name).join(", ") : "Nobody, everyone is done"}</p>
+    </div>
+  )
+}
+
+function StudentDetail({ line, questions: all, topics, word, go }: { line: StudentLine; questions: QuestionLine[]; topics: TopicLine[]; word: PlaceWord; go?: (position: number) => void }) {
+  return (<>
+    {topics.some(t => t.topic) && (
+      <p className="m-0 mb-2 flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="font-semibold text-gray-700">By topic:</span>
+        {topics.map(t => {
+          const own = t.students.find(s => s.student.id === line.student.id)
+          return <Chip key={t.topic} remark={{ tone: own ? toneOfPct(own.pct) : "idle", text: `${topicName(t.topic)} · ${own ? `${own.correct} of ${own.done}` : "not attended"}` }} />
+        })}
+      </p>
+    )}
     <table className="w-full max-w-5xl border-collapse text-[13px]">
       <tbody>
         {all.map((l, i) => {
@@ -342,7 +426,7 @@ function StudentDetail({ line, questions: all, word, go }: { line: StudentLine; 
             <tr key={l.code} className="border-b border-gray-200 last:border-0">
               <td className="w-24 py-2 pr-3 align-top"><Place text={placeOf(word, l.q.position)} onGo={go && (() => go(l.q.position))} /></td>
               <td className="w-12 py-2 pr-3 align-top font-semibold">{l.code}</td>
-              <td className="py-2 pr-3 align-top"><span className="line-clamp-2 whitespace-pre-line">{l.text}</span></td>
+              <td className="py-2 pr-3 align-top"><span className="line-clamp-2 whitespace-pre-line">{l.text}</span>{l.q.topic && <span className="block text-xs text-gray-600">{l.q.topic}</span>}</td>
               <td className="w-[28%] py-2 pr-3 align-top text-gray-700">{m?.kind === "mcq" ? `${m.answer.pick >= 0 ? `${letterOf(m.answer.pick)}. ` : ""}${m.answer.text}` : ""}</td>
               <td className="w-44 py-2 align-top font-medium">{cell(m)}</td>
             </tr>
@@ -350,7 +434,7 @@ function StudentDetail({ line, questions: all, word, go }: { line: StudentLine; 
         })}
       </tbody>
     </table>
-  )
+  </>)
 }
 
 function Tile({ label, value, note }: { label: string; value: string; note: string }) {

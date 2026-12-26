@@ -45,8 +45,8 @@ interface FileResource {
   // page, and no further in a video than the trainer has been. The trainer's viewer then
   // has the same switch, to let them on (off by default)
   strictMode?: boolean;
-  // PPT / PDF — a Whiteboard button in the trainer's viewer: pen, highlighter,
-  // eraser… on the slide / page, seen live by the class (off by default)
+  // PPT / PDF — a Whiteboard button in the trainer's viewer: a board under the
+  // slide / page to write on, seen live by the class (off by default)
   whiteboard?: boolean;
   // Every type — a Raise hand button for the students, and the list of raised
   // hands for the trainers only (off by default)

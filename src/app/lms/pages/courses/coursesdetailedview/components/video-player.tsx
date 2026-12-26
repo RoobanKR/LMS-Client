@@ -26,7 +26,7 @@ import AIChat from "./ai-chat"
 import AnchorNoteIndicator, { formatTs, getTimestampAnchors } from "./AnchorNoteIndicator"
 import { fetchNotesByResource, type Note } from "../api/notesPanelService"
 import MCQDisplayOverlay from "./MCQDisplayOverlay"
-import type { FileMcqAnswer } from "./pdf-viewer"
+import type { FileMcqAnswer } from "./quiz/quizModel"
 import { getToken } from "@/lib/session"
 import { API_ORIGIN } from "@/lib/apiBase"
 import { TEACHER_TOOLS_CSS, CornerBadges } from "./TeacherSlideTools"
@@ -506,9 +506,6 @@ export default function VideoPlayer({
     setIsPlaying(true);
   };
 
-  // ─── Resume after MCQ completion ───────────────────────────────────────────
-  const handleMcqResume = finishMcq;
-
   // ─── The quiz's answers are stored as those on slides and pages are ─────────
   const quiz = useQuizAnswers<FileMcqAnswer>(async extra => {
     if (!fileId || !entityType || !entityId || !tabType || !subcategory) return true;
@@ -525,9 +522,6 @@ export default function VideoPlayer({
       return res.ok;
     } catch { return false; /* the video goes on */ }
   });
-
-  // ─── Dismiss/skip MCQ ──────────────────────────────────────────────────────
-  const handleMcqDismiss = finishMcq;
 
   // ─── Reset triggered timestamps on seek backward ───────────────────────────
   const handleSeeked = () => {
@@ -1264,9 +1258,11 @@ export default function VideoPlayer({
             {activeMcqGroup && (
               <MCQDisplayOverlay
                 questions={activeMcqGroup.questions}
-                timestamp={activeMcqGroup.timestamp}
-                onResume={handleMcqResume}
-                onDismiss={handleMcqDismiss}
+                label={`At ${formatTime(activeMcqGroup.timestamp)}`}
+                back="Continue the video"
+                screen
+                again
+                onClose={finishMcq}
                 onAnswer={a => quiz.onAnswer(Math.round(activeMcqGroup.timestamp), a)}
                 onComplete={() => quiz.onDone(Math.round(activeMcqGroup.timestamp))}
               />

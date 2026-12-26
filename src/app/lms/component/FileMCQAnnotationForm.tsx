@@ -9,6 +9,7 @@ import {
 } from "lucide-react"
 import { API_ORIGIN } from '@/lib/apiBase'
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
+import McqTopicField, { sameTopic, topicOfMcq, TOPIC_NEEDED, useFileTopics } from "./McqTopicField"
 
 // ─── TYPES ──────────────────────────────────────────────────────────────────────
 interface MCQOpt {
@@ -271,6 +272,7 @@ export default function FileMCQAnnotationForm({
   // ── State ──
   const [localQs, setLocalQs] = useState<any[]>(initialQuestions || [])
   const [editingId, setEditingId] = useState<string | null>(null)   // null = new question
+  const [formTopic, setFormTopic] = useState("") // MCQs only: a poll has none
   const [formOpts, setFormOpts] = useState<MCQOpt[]>(emptyOpts())
   const [formExpl, setFormExpl] = useState("")
   const [hasExpl, setHasExpl] = useState(false)
@@ -284,10 +286,14 @@ export default function FileMCQAnnotationForm({
   const [isQuestionEmpty, setIsQuestionEmpty] = useState(true)
   const [validationAttempted, setValidationAttempted] = useState(false)
   const editorRef = useRef<HTMLDivElement>(null)
+  const topicRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const token = () => (typeof window !== "undefined" ? getToken() : null)
   const authHeaders = () => ({ "Content-Type": "application/json", ...(token() ? { Authorization: `Bearer ${token()}` } : {}) })
+
+  const fileTopics = useFileTopics({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath, fileId }, !savePoll)
+  const topics = [...localQs.map(topicOfMcq).filter(Boolean).reverse(), ...fileTopics]
 
   // ── Active format tracking (Bold/Italic/Underline) ──
   const updateActiveFormats = () => {
@@ -309,7 +315,7 @@ export default function FileMCQAnnotationForm({
   const getEditorHtml = () => editorRef.current?.innerHTML || ""
   const getEditorText = () => (editorRef.current?.textContent || "").trim()
 
-  // ── Reset form ──
+  // ── Reset form ── (the topic stays: the next question here is mostly about the same)
   const resetForm = () => {
     if (editorRef.current) editorRef.current.innerHTML = ""
     setFormOpts(emptyOpts()); setFormExpl(""); setHasExpl(false); setFormQImageUrl("")
@@ -322,16 +328,16 @@ export default function FileMCQAnnotationForm({
     const { title, expl, opts } = readQ(q)
     if (editorRef.current) editorRef.current.innerHTML = title ? title : ""
     setIsQuestionEmpty(!title)
-    setFormOpts(opts); setFormExpl(expl); setHasExpl(!!expl)
+    setFormTopic(topicOfMcq(q)); setFormOpts(opts); setFormExpl(expl); setHasExpl(!!expl)
     const inner = q.mcqQuestion || q
-    setFormQImageUrl(inner.questionImageUrl || "")
+    setFormQImageUrl(inner.questionImage?.imageUrl || inner.questionImageUrl || "")
     setEditingId(q._id?.toString() || q.id || null)
     setError(""); setShowAnswerKey(false); setValidationAttempted(false)
     scrollRef.current?.scrollTo({ top: 0 })
   }
 
   // Focus on mount (new question)
-  useEffect(() => { setTimeout(() => editorRef.current?.focus(), 80) }, [])
+  useEffect(() => { setTimeout(() => (topicRef.current || editorRef.current)?.focus(), 80) }, [])
 
   // ── Auth ──
   const authFetch = (url: string, opts: RequestInit) =>
@@ -365,6 +371,8 @@ export default function FileMCQAnnotationForm({
   // ── Save ──
   const handleSave = async (andAnother = false) => {
     setValidationAttempted(true)
+    const topic = sameTopic(formTopic, topics)
+    if (!savePoll && !topic) { setError(TOPIC_NEEDED); topicRef.current?.focus(); return }
     const titleText = getEditorText()
     if (!titleText) { setError("Question text is required."); editorRef.current?.focus(); return }
     const filledOpts = formOpts.filter(o => o.text.trim())
@@ -373,7 +381,8 @@ export default function FileMCQAnnotationForm({
     if (!savePoll && !formOpts.some(o => o.isCorrect)) { setError("Please mark one correct answer via Set Answer Key."); return }
 
     setSaving(true); setError("")
-    const opts = formOpts.map(o => ({ text: o.text, isCorrect: o.isCorrect, ...(o.imageUrl ? { imageUrl: o.imageUrl } : {}) }))
+    // Boxes left empty are not options
+    const opts = formOpts.filter(o => o.text.trim() || o.imageUrl).map(o => ({ text: o.text, isCorrect: o.isCorrect, ...(o.imageUrl ? { imageUrl: o.imageUrl } : {}) }))
     const correctAnswers = formOpts.filter(o => o.isCorrect).map(o => o.text)
     const titleHtml = getEditorHtml()
 
@@ -391,10 +400,11 @@ export default function FileMCQAnnotationForm({
             tabType, subcategory, folderPath, fileId, questionId: editingId,
             questionData: {
               mcqQuestionTitle: titleHtml,
+              mcqQuestionTopic: topic,
               mcqQuestionOptions: opts,
               mcqQuestionCorrectAnswers: correctAnswers,
               mcqQuestionDescription: formExpl.trim(),
-              ...(formQImageUrl ? { questionImageUrl: formQImageUrl } : {}),
+              questionImageUrl: formQImageUrl, // empty takes the picture away
             },
           }),
         })
@@ -409,6 +419,7 @@ export default function FileMCQAnnotationForm({
             tabType, subcategory, folderPath, fileId,
             questionsData: {
               mcqQuestionTitle: titleHtml,
+              mcqQuestionTopic: topic,
               mcqQuestionOptions: opts,
               mcqQuestionCorrectAnswers: correctAnswers,
               mcqQuestionDescription: formExpl.trim(),
@@ -420,7 +431,7 @@ export default function FileMCQAnnotationForm({
         if (!res.ok) throw new Error("Save failed")
         const { data } = await res.json()
         const newQ = data?.questions?.[0] || {
-          mcqQuestion: { questionTitle: titleHtml, options: opts, explanation: formExpl.trim() },
+          mcqQuestion: { questionTitle: titleHtml, topic, options: opts, explanation: formExpl.trim() },
           [positionField]: positionValue, _id: Date.now().toString(),
         }
         const updated = [...localQs, newQ]
@@ -548,6 +559,14 @@ export default function FileMCQAnnotationForm({
                     </span>
                   </div>
                 </div>
+
+                {/* ── TOPIC ── */}
+                {!savePoll && (
+                  <div className="px-5 pt-4 pb-2">
+                    <McqTopicField value={formTopic} known={topics} missing={validationAttempted} inputRef={topicRef}
+                      onChange={t => { setFormTopic(t); if (error === TOPIC_NEEDED) setError("") }} />
+                  </div>
+                )}
 
                 {/* ── QUESTION CONTENT ── */}
                 <div className="px-5 pt-3 pb-4">
@@ -874,6 +893,11 @@ export default function FileMCQAnnotationForm({
                             <div className="text-[13px] font-semibold leading-snug" style={{ color: "var(--lms-text-main)", fontFamily: "var(--lms-font)" }}>
                               {title || <span style={{ color: "var(--lms-text-hint)", fontWeight: 400, fontStyle: "italic" }}>Untitled question</span>}
                             </div>
+                            {!savePoll && (
+                              <div className={`mt-1 truncate text-[11px] font-medium ${topicOfMcq(q) ? "text-slate-600" : "text-amber-700"}`}>
+                                {topicOfMcq(q) ? `Topic: ${topicOfMcq(q)}` : "No topic yet: open it to add one"}
+                              </div>
+                            )}
                             {correctOpt && (
                               <div className="flex items-center gap-1 mt-1">
                                 <Check className="h-2.5 w-2.5 flex-shrink-0" style={{ color: "var(--lms-success)" }} strokeWidth={3} />

@@ -1,19 +1,19 @@
 "use client"
 
 // Teacher notes: whiteboard drawings the trainer saved under a name ("Save as",
-// "Teacher Note 1"). One note is one drawing over any number of slides / pages
-// and blank boards. The batch's students see it on those slides from then on
-// (Whiteboard.tsx draws it), and this list in the viewer's bar takes them to
+// "Teacher Note 1"). One note is one drawing over any number of slides / pages.
+// From then on the batch's students find it on those slides and can open it
+// under them (BoardArea.tsx), and this list in the viewer's bar takes them to
 // each. Server: boardNoteController.js.
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Check, NotebookPen } from "lucide-react"
+import { NotebookPen } from "lucide-react"
 import { syncSocketAuth } from "@/apiServices/socketClient"
 import { API_ORIGIN } from "@/lib/apiBase"
 import { getToken } from "@/lib/session"
 import { overAll, useBarMenu } from "../barMenu"
 import { BarButton } from "../ViewerBar"
-import type { BoardItem } from "./boardStore"
+import { placeOf, type BoardItem } from "./boardStore"
 
 export interface TeacherNote {
   id: string
@@ -32,17 +32,21 @@ export interface TeacherNotes {
   /** Stores the drawing as a new note, or over note `id`. Throws what went wrong. */
   save: (drawing: Drawing, o: { id?: string; name?: string }) => Promise<TeacherNote>
   remove: (id: string) => Promise<void>
-  /** The note picked to look at; null = none of them, undefined = the newest on each slide */
-  picked: string | null | undefined
-  pick: (id: string | null | undefined) => void
-  /** A note's blank board being read */
+  /** What the trainer wrote is being looked at: it opens on every slide that has some */
+  open: boolean
+  setOpen: (open: boolean) => void
+  /** The note picked to look at; undefined = the newest on each slide */
+  picked: string | undefined
+  pick: (id: string | undefined) => void
+  /** A note's board of no slide being read */
   reading: { note: TeacherNote; board: number } | null
   read: (r: { note: TeacherNote; board: number } | null) => void
 }
 
 export function useTeacherNotes({ enabled, courseId = "", fileId = "", kind }: { enabled: boolean; courseId?: string; fileId?: string; kind: "ppt" | "pdf" }): TeacherNotes {
   const [list, setList] = useState<TeacherNote[]>([])
-  const [picked, pick] = useState<string | null | undefined>(undefined)
+  const [open, setOpen] = useState(false)
+  const [picked, pick] = useState<string | undefined>(undefined)
   const [reading, read] = useState<TeacherNotes["reading"]>(null)
   const call = useCallback(async (method: string, id = "", body?: object) => {
     const res = await fetch(`${API_ORIGIN}/board-notes/${encodeURIComponent(fileId)}${id && `/${id}`}?${new URLSearchParams({ courseId, kind })}`, {
@@ -64,7 +68,7 @@ export function useTeacherNotes({ enabled, courseId = "", fileId = "", kind }: {
     } catch { /* read again when the connection is back */ }
   }, [call])
   useEffect(() => {
-    setList([]); pick(undefined); read(null)
+    setList([]); setOpen(false); pick(undefined); read(null)
     if (!enabled) return
     load()
     const socket = syncSocketAuth()
@@ -75,7 +79,7 @@ export function useTeacherNotes({ enabled, courseId = "", fileId = "", kind }: {
   }, [enabled, fileId, load])
 
   return {
-    list, picked, pick, reading, read,
+    list, open, setOpen, picked, pick, reading, read,
     save: async (drawing, { id, name }) => {
       const { note } = await call(id ? "PUT" : "POST", id, { ...drawing, ...(name ? { name } : {}) })
       const saved: TeacherNote = { ...note, pages: note.pages || drawing.pages }
@@ -99,10 +103,13 @@ export const nextNoteName = (list: TeacherNote[]) => {
   return `Teacher Note ${n}`
 }
 
-/** Slide / page numbers and blank boards a note has something on. */
+/** The slides / pages a note has something on, and its boards of no slide. */
 export const placesOf = (note: TeacherNote) => {
-  const numbers = (letter: string) => Object.keys(note.pages).filter(k => k[0] === letter).map(k => Number(k.slice(1))).sort((a, b) => a - b)
-  return { pages: numbers("p"), boards: numbers("w") }
+  const keys = Object.keys(note.pages), inOrder = (n: number[]) => [...new Set(n)].sort((a, b) => a - b)
+  return {
+    pages: inOrder(keys.map(placeOf).filter((n): n is number => n !== null)),
+    boards: inOrder(keys.filter(k => k[0] === "w").map(k => Number(k.slice(1)))),
+  }
 }
 /** "Slides 3, 5 · 1 board" */
 export const placesText = (note: TeacherNote, word: "slide" | "page") => {
@@ -114,12 +121,6 @@ export const placesText = (note: TeacherNote, word: "slide" | "page") => {
   ].filter(Boolean).join(" · ")
 }
 
-/** The notes on this slide, and the one to draw on it. */
-export function noteOn(notes: TeacherNotes, page: string): { all: TeacherNote[]; shown: TeacherNote | null } {
-  const all = notes.list.filter(n => n.pages[page]?.length)
-  return { all, shown: notes.picked === null ? null : all.find(n => n.id === notes.picked) || all[all.length - 1] || null }
-}
-
 const CSS = `
   .tn-menu { position: fixed; z-index: 2600; width: min(320px, calc(100vw - 16px)); max-height: min(420px, 70vh); overflow-y: auto; padding: 6px; border-radius: 12px; background: #fff;
     border: 1px solid #e2e0db; box-shadow: 0 16px 40px rgba(23,24,27,.2); font-family: 'Poppins','Segoe UI',system-ui,sans-serif; color: #17181b; }
@@ -129,9 +130,6 @@ const CSS = `
   .tn-row small { display: block; margin: 1px 0 7px; font-size: 12px; color: #5f636a; }
   .tn-go { display: inline-flex; align-items: center; height: 27px; padding: 0 9px; margin: 0 5px 5px 0; border-radius: 7px; border: 1px solid #cfe3df; background: #f0f8f6; color: #0f5f58; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
   .tn-go:hover { background: #dff0ec; }
-  .tn-show { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; border: none; border-bottom: 1px solid #f1f0ec; background: none; font: inherit; font-size: 13px; font-weight: 500; color: inherit; cursor: pointer; text-align: left; }
-  .tn-box { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 5px; border: 1.5px solid #0f766e; color: #fff; }
-  .tn-box.on { background: #0f766e; }
 `
 
 /** "Teacher Notes (2)" in the viewer's bar: the list, and the way to each slide. */
@@ -139,7 +137,7 @@ export function TeacherNotesButton({ notes, teacher, word, onGo }: { notes: Teac
   const { at, menu, spot, toggle, close } = useBarMenu(320)
   if (!notes?.list.length) return null
   const { list } = notes
-  const go = (note: TeacherNote, page: number) => { notes.pick(note.id); notes.read(null); onGo(page); close() }
+  const go = (note: TeacherNote, page: number) => { notes.pick(note.id); notes.read(null); notes.setOpen(true); onGo(page); close() }
   return (
     <span ref={at} style={{ display: "inline-flex" }}>
       <BarButton icon={<NotebookPen size={14} />} label="Teacher Notes" count={list.length} extra={teacher ? "roomy" : true} on={!!spot} title={teacher ? "The notes your students see on this file" : "What your trainer wrote on this file"}
@@ -147,9 +145,6 @@ export function TeacherNotesButton({ notes, teacher, word, onGo }: { notes: Teac
       {spot && createPortal(
         <div ref={menu} className="tn-menu" style={spot} role="dialog" aria-label="Teacher Notes" onClick={e => e.stopPropagation()}>
           <style>{CSS}</style>
-          <button type="button" role="checkbox" aria-checked={notes.picked !== null} className="tn-show" onClick={() => notes.pick(notes.picked === null ? undefined : null)}>
-            <span className={`tn-box${notes.picked !== null ? " on" : ""}`}>{notes.picked !== null && <Check size={12} strokeWidth={3} />}</span> Show notes on the {word}s
-          </button>
           {[...list].reverse().map(n => {
             const { pages, boards } = placesOf(n)
             return (

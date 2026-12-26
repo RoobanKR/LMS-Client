@@ -3,9 +3,11 @@
 // Live MCQ: what the MCQ badge of a slide / page / moment opens for the trainer.
 // Laid out like the live poll (livePoll.tsx), but the students answer in their
 // own LMS pop-up, so on the right are their names, each with a tick or a cross.
-//   • In a strict-mode class the questions come up for the students as soon as
-//     this window opens (useStrictClass `quiz` → useClassQuiz). Without strict
-//     mode they come after the slide, as always.
+//   • A slide's questions are on the students' screens while they are on the slide
+//     (quiz/useFileQuiz.ts); opening this window in a strict-mode class brings back
+//     one that was put aside. Those of a page or a video's moment come after it, or
+//     in a strict-mode class as soon as this window opens (useClassQuiz).
+//     (useStrictClass `quiz` tells the students that it is open.)
 //   • Each answer is saved as it is given; the server says "a new answer"
 //     (utils/fileAnswers.js) and the window reads the figures again.
 //   • The Report (FileReport.tsx) and Edit MCQ open from here.
@@ -48,13 +50,15 @@ export function RightWrong({ right, size = 20 }: { right: boolean; size?: number
   )
 }
 
-export default function LiveMcq({ target, place, label, inClass, onEdit, onReport, onClose }: {
+export default function LiveMcq({ target, place, label, inClass, onPlace = false, onEdit, onReport, onClose }: {
   target: SlideExerciseTarget
   place: number
   /** "Slide 12", "Page 4", "At 3:20" */
   label: string
   /** Strict mode is on: the class has the questions on screen now */
   inClass: boolean
+  /** The students get the questions on the slide itself, not after it */
+  onPlace?: boolean
   onEdit: () => void
   onReport: () => void
   onClose: () => void
@@ -139,9 +143,10 @@ export default function LiveMcq({ target, place, label, inClass, onEdit, onRepor
           <>
             <div className="lpw-card">
               <div className="lpw-q">
-                {lines.length > 1 && <p className="lpw-q-label">Question {i + 1} of {lines.length}</p>}
+                {(lines.length > 1 || line.q.topic) && <p className="lpw-q-label">{[lines.length > 1 && `Question ${i + 1} of ${lines.length}`, line.q.topic && `Topic: ${line.q.topic}`].filter(Boolean).join(" · ")}</p>}
                 <p className="lpw-q-title">{line.text}</p>
                 {(line.q.options || []).map((o, n) => {
+                  if (!o.text.trim() && !o.image) return null // a box of the form left empty
                   const pct = pctOf(line.picks[n], line.done.length) || 0
                   const right = revealed && o.correct
                   return (
@@ -159,7 +164,7 @@ export default function LiveMcq({ target, place, label, inClass, onEdit, onRepor
                 })}
               </div>
               <div className="lpw-foot">
-                <span className="lmq-hint">{inClass ? "Your students have this on their screens now" : `Students get this ${word === "Video" ? "at this moment of the video" : `when they go on from the ${word.toLowerCase()}`}`}</span>
+                <span className="lmq-hint">{inClass ? "Your students have this on their screens now" : onPlace ? `Students on this ${word.toLowerCase()} have this on their screens` : `Students get this ${word === "Video" ? "at this moment of the video" : `when they go on from the ${word.toLowerCase()}`}`}</span>
                 <span className="lpw-gap" />
                 <button type="button" className={`lpw-btn${revealed ? " on" : ""}`} onClick={() => setRevealed(r => !r)}>{revealed ? "Hide answer" : "Show answer"}</button>
                 {lines.length > 1 && <>

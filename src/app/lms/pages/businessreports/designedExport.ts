@@ -249,8 +249,9 @@ export function reportColumnRole(header: string, columnIndex: number): ReportCol
         case 'exercise': case 'module › topic': return 'exercise'
         case 'student': return 'person'
         // The file report (coursesdetailedview/components/file-report): its counts and question IDs
-        case 'slide': case 'page': case 'time': case 'id': case 'mcq':
+        case 'slide': case 'page': case 'time': case 'id': case 'mcq': case 'mcqs':
             return 'num'
+        case 'needs help': return 'longText'
         case 'attended': case 'not attended': case 'coding': case 'correct': case 'correct %': case 'score %':
             return 'marks'
         case 'remarks': return 'person'

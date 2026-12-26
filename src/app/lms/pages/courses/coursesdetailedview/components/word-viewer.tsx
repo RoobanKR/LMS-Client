@@ -24,7 +24,8 @@ import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
-import { MCQDisplayOverlay, type FileMcqAnswer } from "./pdf-viewer"
+import MCQDisplayOverlay from "./MCQDisplayOverlay"
+import type { FileMcqAnswer } from "./quiz/quizModel"
 
 // ─── STYLES ───────────────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
@@ -987,9 +988,9 @@ export default function WordViewer({
             {activeMcqGroup && (
               <MCQDisplayOverlay
                 questions={activeMcqGroup.questions}
-                pageNumber={activeMcqGroup.page}
-                onResume={() => setActiveMcqGroup(null)}
-                onDismiss={() => setActiveMcqGroup(null)}
+                label={`Page ${activeMcqGroup.page}`}
+                back="Continue reading"
+                onClose={() => setActiveMcqGroup(null)}
                 onAnswer={a => quiz.onAnswer(activeMcqGroup.page, a)}
                 onComplete={() => quiz.onDone(activeMcqGroup.page)}
               />

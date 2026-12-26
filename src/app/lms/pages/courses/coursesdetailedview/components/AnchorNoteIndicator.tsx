@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { StickyNote, X } from "lucide-react"
 import type { Note } from "../api/notesPanelService"
 
@@ -23,6 +23,8 @@ interface Props {
   windowSec?: number
   // Optional label prefix for the pill ("page" | "slide"). Default "page".
   unitLabel?: string
+  /** In a row with other buttons, not in the corner by itself (AnchorPill). */
+  flow?: boolean
 }
 
 /**
@@ -40,6 +42,7 @@ export default function AnchorNoteIndicator({
   onOpenPanel,
   windowSec = 1,
   unitLabel = "page",
+  flow,
 }: Props) {
   const [visible, setVisible] = useState(false)
   const [activeNotes, setActiveNotes] = useState<Note[]>([])
@@ -164,12 +167,36 @@ export default function AnchorNoteIndicator({
       : `Note at ${formatTs(primary.anchor?.timestamp ?? 0)} — "${primary.title || "Untitled"}"`
 
   return (
+    <AnchorPill
+      flow={flow}
+      icon={<StickyNote size={16} style={{ flexShrink: 0 }} />}
+      label={label}
+      title="Open notes for this location"
+      onOpen={() => {
+        setVisible(false)
+        onOpenPanel(activeNotes.length === 1 ? primary._id : undefined)
+      }}
+      onClose={() => setVisible(false)}
+    />
+  )
+}
+
+/** The button over a slide, page or video that there is something with it: the student's notes, the teacher's whiteboard. */
+export function AnchorPill({ icon, label, title, live, flow, onOpen, onClose }: {
+  icon: ReactNode
+  label: string
+  title: string
+  /** Being written now */
+  live?: boolean
+  /** Placed by the box it is in; else in the corner of the viewer */
+  flow?: boolean
+  onOpen: () => void
+  onClose: () => void
+}) {
+  return (
     <div
       style={{
-        position: "absolute",
-        right: 18,
-        bottom: 18,
-        zIndex: 40,
+        ...(flow ? { position: "relative" } : { position: "absolute", right: 18, bottom: 18, zIndex: 40 }),
         display: "flex",
         alignItems: "center",
         gap: 10,
@@ -184,19 +211,28 @@ export default function AnchorNoteIndicator({
         animation: "anchorNoteSlide 0.28s cubic-bezier(0.16,1,0.3,1)",
         maxWidth: 340,
       }}
-      onClick={() => {
-        setVisible(false)
-        onOpenPanel(activeNotes.length === 1 ? primary._id : undefined)
-      }}
+      onClick={onOpen}
       role="button"
-      aria-label="Open notes for this location"
+      tabIndex={0}
+      onKeyDown={e => {
+        if ((e.key !== "Enter" && e.key !== " ") || e.target !== e.currentTarget) return
+        e.preventDefault()
+        e.nativeEvent.stopImmediatePropagation() // Space would turn the slide
+        onOpen()
+      }}
+      title={title}
+      aria-label={`${label}. ${title}`}
     >
-      <StickyNote size={16} style={{ flexShrink: 0 }} />
+      {icon}
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+      {live && <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "1px 8px", borderRadius: 99, background: "#fff", color: "#9a3412", fontSize: 11.5 }}>
+        <i style={{ width: 7, height: 7, borderRadius: 99, background: "#dc2626", animation: "anchorNoteLive 1.6s ease-in-out infinite" }} />Live
+      </span>}
       <button
+        type="button"
         onClick={e => {
           e.stopPropagation()
-          setVisible(false)
+          onClose()
         }}
         style={{
           background: "rgba(255,255,255,0.18)",
@@ -217,6 +253,7 @@ export default function AnchorNoteIndicator({
           from { opacity: 0; transform: translateY(8px) scale(0.98); }
           to   { opacity: 1; transform: translateY(0)   scale(1);    }
         }
+        @keyframes anchorNoteLive { 50% { opacity: .25; } }
       `}</style>
     </div>
   )

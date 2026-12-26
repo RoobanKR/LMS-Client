@@ -7,8 +7,8 @@
 // (teacherNotes.tsx); kept for the day, in their browser until that night
 // (localBoards.ts).
 //
-// Places are in thousandths of the slide's / page's WIDTH, down as well as
-// across, so a drawing stays where it was made at any zoom or window size.
+// Places are in thousandths of the WIDTH of the whiteboard (or slide / page), down as
+// well as across, so a drawing stays where it was made at any zoom or window size.
 import { syncSocketAuth } from "@/apiServices/socketClient"
 import { clearOldBoards, clearsAt, readBoard, writeBoard } from "./localBoards"
 
@@ -30,21 +30,33 @@ export interface BoardItem {
 }
 
 export interface BoardView {
-  /** The toolbar is open: the drawing shows, for the trainer and the class. */
+  /** The whiteboard is open, for the trainer and the class. */
   shown: boolean
-  /** The blank board on show; 0 = the file. */
+  /** Which of the slide's whiteboards is on show, from 1. */
+  sheet: number
+  /** Instead of it, a board of no slide; 0 = none. */
   board: number
   boards: number
   /** The slide / page the trainer is on ("p3"). */
   place: string | null
 }
 
-/** Slide or page n. */
+/** On slide or page n itself. */
 export const pageKey = (n: number) => `p${n}`
-/** Blank board n. */
-export const blankKey = (n: number) => `w${n}`
+/** The k-th whiteboard under slide or page n. */
+export const sheetKey = (n: number, k: number) => `b${n}-${k}`
+/** Board k of no slide: for a viewer that can't tell the slide (Office Online), and in older notes. */
+export const blankKey = (k: number) => `w${k}`
+/** The slide or page a key belongs to; null = none. */
+export const placeOf = (key: string): number | null => (key[0] === "w" ? null : parseInt(key.slice(1), 10))
+const numberOf = (key: string) => Number(key.split("-")[1] || key.slice(1))
 
 export const MAX_BOARDS = 30
+
+/** What is written for slide n (null: the boards of no slide): its whiteboards in order, then the slide itself. */
+export const keysFor = (pages: Iterable<[string, BoardItem[]]>, n: number | null): string[] =>
+  [...pages].filter(([key, items]) => items.length && placeOf(key) === n).map(([key]) => key)
+    .sort((a, b) => (a[0] === "p" ? 1 : b[0] === "p" ? -1 : numberOf(a) - numberOf(b)))
 
 type Op =
   | { a: "put"; page: string; items: BoardItem[] }
@@ -57,7 +69,7 @@ type Op =
 interface BoardState { epoch: string; rev: number; view: BoardView; pages: Record<string, BoardItem[]> }
 
 const NONE: BoardItem[] = []
-const START: BoardView = { shown: false, board: 0, boards: 0, place: null }
+const START: BoardView = { shown: false, sheet: 1, board: 0, boards: 0, place: null }
 // The server takes this many numbers in one stroke (utils/whiteboard.js)
 export const MAX_POINTS = 8000
 const UNDO_STEPS = 300
@@ -89,6 +101,8 @@ export class BoardStore {
   private undone: Step[] = []
   private done: Step[] = []
   private listeners = new Set<() => void>()
+  /** The whiteboard last used under each slide. */
+  private sheets = new Map<string, number>()
   private z = 0
   private epoch: string | null = null
   private rev = 0
@@ -107,6 +121,8 @@ export class BoardStore {
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
   private tell() { this.listeners.forEach(fn => fn()) }
   items = (page: string) => this.pages.get(page) || NONE
+  /** What is written for slide n (keysFor). */
+  keysOn = (n: number | null) => keysFor(this.pages, n)
   canUndo = (pages: string[]) => this.done.some(s => pages.includes(s.page))
   canRedo = (pages: string[]) => this.undone.some(s => pages.includes(s.page))
 
@@ -123,6 +139,15 @@ export class BoardStore {
     const next = { ...this.view, ...v }
     if ((Object.keys(next) as (keyof BoardView)[]).every(k => next[k] === this.view[k])) return
     this.change({ a: "view", ...next })
+  }
+  /** On to this slide: its own whiteboard comes up, the one last used. */
+  goTo(place: string) { this.setView({ place, board: 0, sheet: this.sheets.get(place) || 1, boards: this.looseBoards() }) }
+  /** Boards of no slide, in a viewer that knows its slides: only those of an older note, with something on them. */
+  private looseBoards = () => Math.max(0, ...this.keysOn(null).map(numberOf))
+  /** Another of the slide's whiteboards. */
+  turnTo(place: string, sheet: number) {
+    this.sheets.set(place, sheet)
+    this.setView({ place, board: 0, sheet })
   }
   /** One step for Undo: what was there before it, and what is there now. */
   remember(page: string, before: BoardItem[], after: BoardItem[]) {
@@ -200,9 +225,10 @@ export class BoardStore {
     this.note = note && { id: note.id, name: note.name }
     this.kept = this.inNote = this.drawing()
     this.loaded.clear()
-    const least = this.view.place === null ? 1 : 0 // Office Online has blank boards only
+    this.sheets.clear()
+    const least = this.view.place === null ? 1 : 0 // Office Online has only boards of no slide
     const boards = Math.max(least, note?.boards || 0)
-    this.setView({ boards, board: this.view.place === null || (note && !Object.keys(note.pages).some(p => p[0] === "p")) ? Math.min(1, boards) : 0 })
+    this.setView({ sheet: 1, boards, board: this.view.place === null || (note && Object.keys(note.pages).every(p => p[0] === "w")) ? Math.min(1, boards) : 0 })
     this.tell()
   }
   /** The note was deleted: the drawing is nobody's again. */
@@ -224,8 +250,9 @@ export class BoardStore {
     this.done = []
     this.undone = []
     if (this.filled().length) this.change({ a: "reset" })
-    const n = this.view.place === null ? 1 : 0 // Office Online has blank boards only
-    this.setView({ board: n, boards: n })
+    this.sheets.clear()
+    const n = this.view.place === null ? 1 : 0 // Office Online has only boards of no slide
+    this.setView({ sheet: 1, board: n, boards: n })
     this.tell()
   }
 
@@ -236,7 +263,7 @@ export class BoardStore {
   }
   private apply(op: Op) {
     if (op.a === "reset") this.pages.clear()
-    else if (op.a === "view") this.view = { shown: op.shown, board: op.board, boards: op.boards, place: op.place }
+    else if (op.a === "view") this.view = { shown: op.shown, sheet: op.sheet || 1, board: op.board, boards: op.boards, place: op.place }
     else if (op.a === "put") {
       const now = [...this.items(op.page)]
       for (const it of op.items) {
@@ -334,11 +361,10 @@ export class BoardStore {
         // It has changes when another tab has the board open, or this one was
         // reloaded: then what was saved is in there, or was wiped since.
         const mine = [...this.pages].map(([page, items]) => [page, r.state!.rev ? items.filter(i => !this.loaded.has(i.id)) : items] as const)
-        const view = this.view
         this.pages = inOrder(r.state.pages)
         this.pages.forEach(items => items.forEach(i => this.loaded.add(i.id)))
-        this.view = { ...view, boards: Math.max(view.boards, r.state.view.boards) }
         for (const [page, items] of mine) if (items.length) { this.apply({ a: "put", page, items }); this.sendItems(page, items) }
+        this.view = { ...this.view, boards: this.view.place === null ? Math.max(this.view.boards, r.state.view.boards) : this.looseBoards() }
         this.send({ a: "view", ...this.view })
         this.tell()
       } else {
@@ -415,6 +441,20 @@ export function boundsOf(it: BoardItem): [number, number, number, number] {
     t = Math.min(t, it.p[i + 1]); b = Math.max(b, it.p[i + 1])
   }
   return [l - it.w / 2, t - it.w / 2, r + it.w / 2, b + it.w / 2]
+}
+
+const bounds = new WeakMap<BoardItem, [number, number, number, number]>()
+
+/** How far to the right and down a drawing goes. */
+export function extentOf(items: BoardItem[]): [number, number] {
+  let right = 0, bottom = 0
+  for (const it of items) {
+    let b = bounds.get(it)
+    if (!b) bounds.set(it, (b = boundsOf(it)))
+    right = Math.max(right, b[2])
+    bottom = Math.max(bottom, b[3])
+  }
+  return [right, bottom]
 }
 
 /** The place x, y is on this item's line (within `reach`), or in its text. */

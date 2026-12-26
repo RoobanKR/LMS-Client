@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import {
   X, Download,
-  FileText, HelpCircle, Check,
+  FileText,
   Sparkles, MessageCircle, BookOpen,
 } from "lucide-react"
 import NotesPanel from "./notes-panel"
@@ -15,18 +15,20 @@ import { API_ORIGIN } from '@/lib/apiBase'
 import PptShowFrame, { usePptShowMode, type PptShowHandle, type PptShowState, type PptViewerMode } from "../../components/PptShowFrame"
 import ViewerBar, { BarButton, NoteChip, useFullViewBar, type ViewerPager } from "./ViewerBar"
 import { fetchFileMcqs } from "../../components/fileMcqList"
+import QuizCard, { QUIZ_CSS, QuizDone, QuizPill } from "./quiz/QuizCard"
+import { useFileQuiz } from "./quiz/useFileQuiz"
 import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
-import { mcqText } from "./mcqText"
-import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
+import { BackToClass, StrictChip, StrictSwitch, classPlace, classUpTo, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, strictUpToTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import FileReport from "./file-report/FileReport"
-import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
-import { BlankBoard, DrawLayer, NoteTag, useWhiteboard, WhiteboardButton, WhiteboardPanel, WhiteboardTools } from "./whiteboard/Whiteboard"
+import LiveMcq from "./file-report/LiveMcq"
+import { boardOpen, DrawLayer, stageStyle, useWhiteboard, WhiteboardButton, WhiteboardPanel, WhiteboardQuestion } from "./whiteboard/Whiteboard"
+import { BoardArea, InkBar, WhiteboardChip, WhiteboardElsewhere, WhiteboardPill } from "./whiteboard/BoardArea"
 import { pageKey } from "./whiteboard/boardStore"
 import { TeacherNotesButton } from "./whiteboard/teacherNotes"
 import { PrivateHelp, type HelpKind } from "./privateHelp"
@@ -156,199 +158,6 @@ const GLOBAL_STYLES = `
   }
 `
 
-// ─── MCQ OVERLAY ──────────────────────────────────────────────────────────────
-type FileMcqAnswer = {
-  questionId: string
-  questionTitle: string
-  selectedChoice: string
-  correctChoice: string
-  isCorrect: boolean
-}
-
-function MCQDisplayOverlay({
-  questions,
-  pageNumber,
-  onResume,
-  onDismiss,
-  onAnswer,
-  onComplete,
-}: {
-  questions: any[]
-  pageNumber: number
-  onResume: () => void
-  onDismiss: () => void
-  /** Each answer, as it is checked */
-  onAnswer?: (answer: FileMcqAnswer) => void
-  onComplete?: () => void
-}) {
-  const [currentIdx, setCurrentIdx] = useState(0)
-  const [selectedOption, setSelectedOption] = useState<number | null>(null)
-  const [submitted, setSubmitted] = useState(false)
-  const [score, setScore] = useState(0)
-  const [allDone, setAllDone] = useState(false)
-
-  const { questionTitle, options, explanation } = React.useMemo(() => {
-    const q = questions[currentIdx]
-    if (!q) return { questionTitle: "", options: [], explanation: "" }
-    const inner = q.mcqQuestion || q
-    const title = mcqText(inner.questionTitle || inner.mcqQuestionTitle || inner.title || "")
-    const expl = mcqText(inner.explanation || inner.mcqQuestionDescription || "")
-    const raw: any[] = inner.options || inner.mcqQuestionOptions || []
-    const opts = raw.map((opt: any) => {
-      if (typeof opt.text === "string") return opt
-      const chars = Object.entries(opt)
-        .filter(([k]) => !isNaN(Number(k)))
-        .sort(([a], [b]) => Number(a) - Number(b))
-        .map(([, v]) => v as string)
-        .join("")
-      return { ...opt, text: chars }
-    })
-    return { questionTitle: title, options: opts, explanation: expl }
-  }, [questions, currentIdx])
-
-  const isCorrect = submitted && selectedOption !== null && options[selectedOption]?.isCorrect
-
-  const handleSubmit = () => {
-    if (selectedOption === null) return
-    const chosen = options[selectedOption]
-    const correct = options.find((o: any) => o.isCorrect)
-    onAnswer?.({
-      questionId: questions[currentIdx]?._id || questions[currentIdx]?.id || '',
-      questionTitle: questions[currentIdx]?.mcqQuestionTitle || questions[currentIdx]?.mcqQuestion?.mcqQuestionTitle || '',
-      selectedChoice: chosen?.text || '',
-      correctChoice: correct?.text || '',
-      isCorrect: !!chosen?.isCorrect,
-    })
-    if (chosen?.isCorrect) setScore(s => s + 1)
-    setSubmitted(true)
-  }
-
-  const handleNext = () => {
-    if (currentIdx < questions.length - 1) {
-      setCurrentIdx(i => i + 1)
-      setSelectedOption(null)
-      setSubmitted(false)
-    } else {
-      setAllDone(true)
-      onComplete?.()
-    }
-  }
-
-  if (!questions[currentIdx] && !allDone) return null
-
-  if (allDone) {
-    const pct = Math.round((score / questions.length) * 100)
-    const passed = pct >= 60
-    return (
-      <div style={{ position:"absolute",inset:0,zIndex:100,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,0.35)",backdropFilter:"blur(6px)",borderRadius:"14px" }}>
-        <div style={{ background:"white",borderRadius:"20px",width:"min(420px,92%)",padding:"40px",textAlign:"center",boxShadow:"0 24px 64px rgba(0,0,0,0.18)",border:"1px solid rgba(0,0,0,0.06)",animation:"slideUp 0.25s ease-out" }}>
-          <div style={{ width:76,height:76,borderRadius:22,margin:"0 auto 20px",display:"flex",alignItems:"center",justifyContent:"center",fontSize:34,background:passed?"#ECFDF5":"#FFFBEB",border:`2px solid ${passed?"#A7F3D0":"#FDE68A"}` }}>
-            {passed ? "🎉" : "📚"}
-          </div>
-          <h2 style={{ fontSize:22,fontWeight:700,color:"#111827",marginBottom:6 }}>{passed ? "Great job!" : "Keep studying!"}</h2>
-          <p style={{ color:"#6b7280",fontSize:13,marginBottom:24 }}>Slide {pageNumber} · {score} of {questions.length} correct</p>
-          <div style={{ width:"100%",height:8,background:"#f3f4f6",borderRadius:99,marginBottom:24,overflow:"hidden" }}>
-            <div style={{ height:"100%",borderRadius:99,width:`${pct}%`,background:passed?"linear-gradient(90deg,#10B981,#34D399)":"linear-gradient(90deg,#F59E0B,#FBBF24)",transition:"width 0.8s cubic-bezier(0.4,0,0.2,1)" }} />
-          </div>
-          <p style={{ fontSize:42,fontWeight:800,marginBottom:28,color:passed?"#059669":"#D97706" }}>{pct}%</p>
-          <button onClick={onResume} style={{ width:"100%",padding:"14px",borderRadius:12,background:"linear-gradient(135deg,#F97316,#EA580C)",color:"white",border:"none",fontWeight:700,fontSize:14,cursor:"pointer",letterSpacing:"0.3px",boxShadow:"0 4px 14px rgba(249,115,22,0.35)" }}>
-            Continue Reading →
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div style={{ position:"absolute",inset:0,zIndex:100,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,0.35)",backdropFilter:"blur(6px)",borderRadius:"14px" }}>
-      <div style={{ background:"white",borderRadius:"20px",width:"min(540px,94%)",maxHeight:"88%",display:"flex",flexDirection:"column",boxShadow:"0 24px 64px rgba(0,0,0,0.18)",overflow:"hidden",border:"1px solid rgba(0,0,0,0.06)",animation:"slideUp 0.25s ease-out" }}>
-        <div style={{ padding:"16px 20px",background:"linear-gradient(135deg,#F97316 0%,#EA580C 100%)",color:"white",display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0 }}>
-          <div style={{ display:"flex",alignItems:"center",gap:10 }}>
-            <div style={{ width:38,height:38,borderRadius:11,background:"rgba(255,255,255,0.18)",display:"flex",alignItems:"center",justifyContent:"center",backdropFilter:"blur(4px)" }}>
-              <HelpCircle size={17} />
-            </div>
-            <div>
-              <p style={{ fontWeight:700,fontSize:13,margin:0 }}>Quiz · Slide {pageNumber}</p>
-              <p style={{ fontSize:11,opacity:0.75,margin:0 }}>Question {currentIdx + 1} of {questions.length}</p>
-            </div>
-          </div>
-          <div style={{ display:"flex",gap:5,flex:1,justifyContent:"center" }}>
-            {questions.map((_, i) => (
-              <div key={i} style={{ borderRadius:99,transition:"all 0.3s cubic-bezier(0.4,0,0.2,1)",
-                width:i===currentIdx?20:7,height:7,
-                background:i===currentIdx?"white":i<currentIdx?"rgba(255,255,255,0.85)":"rgba(255,255,255,0.3)"
-              }} />
-            ))}
-          </div>
-          <button onClick={onDismiss} style={{ background:"rgba(255,255,255,0.15)",border:"1px solid rgba(255,255,255,0.2)",color:"white",borderRadius:8,fontSize:11,fontWeight:600,padding:"6px 10px",cursor:"pointer",display:"flex",alignItems:"center",gap:4,backdropFilter:"blur(4px)" }}>
-            Skip <X size={11} />
-          </button>
-        </div>
-        <div style={{ height:3,background:"#f3f4f6",flexShrink:0 }}>
-          <div style={{ height:"100%",background:"linear-gradient(90deg,#F97316,#EA580C)",transition:"width 0.4s cubic-bezier(0.4,0,0.2,1)",width:`${(currentIdx/questions.length)*100}%` }} />
-        </div>
-        <div style={{ overflowY:"auto",padding:"24px 24px 0",flex:1 }}>
-          <p style={{ fontSize:15,fontWeight:700,color:"#111827",lineHeight:1.6,marginBottom:20,whiteSpace:"pre-line" }}>{questionTitle || "Untitled question"}</p>
-          <div style={{ display:"flex",flexDirection:"column",gap:10 }}>
-            {options.map((opt: any, oi: number) => {
-              let bg="white",border="1.5px solid #E5E7EB",textColor="#374151",labelBg="#F3F4F6",labelColor="#6b7280"
-              if (submitted) {
-                if (opt.isCorrect) { bg="#F0FDF4";border="1.5px solid #86EFAC";textColor="#166534";labelBg="#22C55E";labelColor="white" }
-                else if (oi===selectedOption) { bg="#FEF2F2";border="1.5px solid #FCA5A5";textColor="#991B1B";labelBg="#EF4444";labelColor="white" }
-              } else if (oi===selectedOption) { bg="#FFF7ED";border="1.5px solid #FED7AA";textColor="#9A3412";labelBg="#F97316";labelColor="white" }
-              return (
-                <button key={oi} disabled={submitted} onClick={() => setSelectedOption(oi)}
-                  style={{ width:"100%",textAlign:"left",padding:"12px 14px",borderRadius:12,border,background:bg,color:textColor,cursor:submitted?"default":"pointer",display:"flex",alignItems:"center",gap:12,transition:"all 0.15s" }}>
-                  <span style={{ width:30,height:30,borderRadius:"50%",background:labelBg,color:labelColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,flexShrink:0,transition:"all 0.15s" }}>
-                    {String.fromCharCode(65+oi)}
-                  </span>
-                  <span style={{ fontSize:13,flex:1,fontWeight:oi===selectedOption?600:400,lineHeight:1.5 }}>{opt.text||"(empty)"}</span>
-                  {submitted && opt.isCorrect && <Check size={15} style={{ color:"#22C55E",flexShrink:0 }} />}
-                  {submitted && oi===selectedOption && !opt.isCorrect && <X size={15} style={{ color:"#EF4444",flexShrink:0 }} />}
-                </button>
-              )
-            })}
-          </div>
-          {submitted && explanation && (
-            <div style={{ marginTop:16,padding:"13px 15px",background:"#FFFBEB",borderRadius:12,border:"1px solid #FDE68A",display:"flex",gap:10,alignItems:"flex-start" }}>
-              <span style={{ fontSize:16,flexShrink:0,marginTop:1 }}>💡</span>
-              <p style={{ fontSize:12,color:"#92400E",lineHeight:1.6,margin:0,whiteSpace:"pre-line" }}>{explanation}</p>
-            </div>
-          )}
-          {submitted && (
-            <div style={{ marginTop:12,padding:"11px 15px",borderRadius:12,display:"flex",alignItems:"center",gap:8,background:isCorrect?"#F0FDF4":"#FEF2F2",border:`1px solid ${isCorrect?"#86EFAC":"#FCA5A5"}` }}>
-              <span style={{ fontSize:18 }}>{isCorrect?"✅":"❌"}</span>
-              <span style={{ fontSize:13,fontWeight:700,color:isCorrect?"#166534":"#991B1B" }}>
-                {isCorrect?"Correct! Well done.":"Incorrect — check the highlighted answer above."}
-              </span>
-            </div>
-          )}
-          <div style={{ height:22 }} />
-        </div>
-        <div style={{ padding:"14px 24px",borderTop:"1px solid #F3F4F6",display:"flex",justifyContent:"space-between",alignItems:"center",background:"#FAFAFA",flexShrink:0 }}>
-          <span style={{ fontSize:12,color:"#9ca3af",fontWeight:500 }}>Score: {score}/{currentIdx+(submitted?1:0)}</span>
-          {!submitted ? (
-            <button onClick={handleSubmit} disabled={selectedOption===null}
-              style={{ padding:"10px 28px",borderRadius:10,fontSize:13,fontWeight:700,border:"none",cursor:selectedOption!==null?"pointer":"not-allowed",
-                background:selectedOption!==null?"linear-gradient(135deg,#F97316,#EA580C)":"#E5E7EB",
-                color:selectedOption!==null?"white":"#9ca3af",
-                boxShadow:selectedOption!==null?"0 4px 14px rgba(249,115,22,0.3)":"none",
-                transition:"all 0.18s",
-              }}>
-              Submit Answer
-            </button>
-          ) : (
-            <button onClick={handleNext}
-              style={{ padding:"10px 28px",borderRadius:10,fontSize:13,fontWeight:700,border:"none",cursor:"pointer",background:"linear-gradient(135deg,#F97316,#EA580C)",color:"white",boxShadow:"0 4px 14px rgba(249,115,22,0.3)",transition:"all 0.15s" }}>
-              {currentIdx<questions.length-1?"Next Question →":"See Results →"}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // ─── PROPS ────────────────────────────────────────────────────────────────────
 interface PPTViewerProps {
   pptUrl: string
@@ -396,8 +205,8 @@ interface PPTViewerProps {
   // Course Setup › Resource Type › PPT › Private help: Raise hand for the
   // students, the list of hands for the trainer (privateHelp.tsx)
   helpKind?: HelpKind | null
-  // Course Setup › Resource Type › PPT › Whiteboard: the trainer writes on the
-  // slides, the class sees it live (whiteboard/Whiteboard.tsx)
+  // Course Setup › Resource Type › PPT › Whiteboard: the trainer writes on a
+  // board under the slide, the class can see it live (whiteboard/Whiteboard.tsx)
   whiteboard?: boolean
 }
 
@@ -541,16 +350,34 @@ export default function PPTViewer({
   const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalSlides ? currentSlide : null, false, liveMcqAt === currentSlide)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const limit = classPlace(hold)
-  // Between classes: up to the slide the trainer closed the file at
-  const end = closedPlace(hold, totalSlides)
-  const [strictNotice, showStrictNotice] = useStrictNotice(end !== null ? strictEndTitle("ppt", end) : strictPagerTitle("ppt"))
+  // The last slide a student can open: the trainer's own ("Up to my slide"), or
+  // between classes the one the trainer closed the file at
+  const upTo = totalSlides ? classUpTo(hold) : null
+  const end = upTo !== null ? Math.min(upTo, totalSlides) : closedPlace(hold, totalSlides)
+  const endTitle = end === null ? undefined : upTo !== null ? strictUpToTitle("ppt", end) : strictEndTitle("ppt", end)
+  const [strictNotice, showStrictNotice] = useStrictNotice(endTitle || strictPagerTitle("ppt"))
   const wb = useWhiteboard({ enabled: whiteboard, teacher: teacherMode, courseId, fileId, kind: "ppt", place: totalSlides ? currentSlide : null })
-  // The drawing tools take a column beside the slide: all of the slide fits
-  // while they are open, then the zoom is as it was
-  const drawing = !!wb?.teacher && wb.view.shown
+  // Student: the slide's MCQs, in a card beside it (quiz/). The slide counts as on
+  // show once it is drawn and, in a class, is the one the student stays on
+  const slideShown = !teacherMode && !!totalSlides && hold !== undefined && (isLibreShow || imgLoaded) &&
+    (limit === null || currentSlide === Math.min(limit, totalSlides)) && (end === null || currentSlide <= end)
+  const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
+  const quiz = useFileQuiz({
+    on: !teacherMode && mcqEnabled,
+    target: { apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath, fileId, fileName: title, courseId },
+    initial: initialMcqs,
+    place: slideShown ? currentSlide : null,
+    called: hold?.quiz === currentSlide,
+    busy: !!openExercise,
+    reading: () => ({ highestPageReached: currentSlide, totalPages: totalSlides }),
+  })
+  // The whiteboard comes under the slide, the quiz beside it: all of the slide
+  // fits while they are open, then the zoom is as it was
+  const board = boardOpen(wb)
+  const beside = board || !!quiz.open
   const zoomBefore = useRef<number | null>(null)
   useEffect(() => {
-    if (drawing) {
+    if (beside) {
       zoomBefore.current = slideScale
       setSlideScale(z => Math.min(z, 1))
     } else if (zoomBefore.current !== null) {
@@ -558,7 +385,7 @@ export default function PPTViewer({
       zoomBefore.current = null
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawing])
+  }, [beside])
 
   // ── Iframe fallback state (used when no slideImages)
   const [iframeLoading, setIframeLoading] = useState(true)
@@ -611,52 +438,7 @@ export default function PPTViewer({
   const showAIButton = aiChatEnabled || aiSummaryEnabled
   const showNotesButton = notesEnabled
 
-  // ── Progress saving (mirrors pdf-viewer exactly) ──────────────────────────────
-  const getAuthHeader = (): Record<string, string> => {
-    const token = typeof window !== "undefined" ? localStorage.getItem("smartcliff_token") : null
-    return token ? { Authorization: `Bearer ${token}` } : {}
-  }
-
-  const saveProgress = async (extra?: { attendedPageNumber?: number; answers?: FileMcqAnswer[]; partial?: true }): Promise<boolean> => {
-    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return true
-    try {
-      const { answers: mcqAnswers, ...restExtra } = extra || {}
-      const res = await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...getAuthHeader() },
-        body: JSON.stringify({
-          tabType, subcategory, folderPath, fileId,
-          fileName: title,
-          highestPageReached: currentSlide,
-          totalPages: totalSlides || 0,
-          courseId,
-          ...(mcqAnswers?.length ? { answers: mcqAnswers } : {}),
-          ...restExtra,
-        }),
-      })
-      return res.ok
-    } catch { return false }
-  }
-  const quiz = useQuizAnswers<FileMcqAnswer>(saveProgress)
-
-  // Load attempted slides on mount so we don't re-trigger already-answered quizzes
-  useEffect(() => {
-    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return
-    fetch(
-      `${apiBaseUrl}/student-file-progress/${entityType}/${entityId}?tabType=${encodeURIComponent(tabType)}&subcategory=${encodeURIComponent(subcategory)}&folderPath=${encodeURIComponent(JSON.stringify(folderPath))}&fileId=${encodeURIComponent(fileId)}`,
-      { headers: getAuthHeader() }
-    )
-      .then(r => r.ok ? r.json() : null)
-      .then(json => {
-        if (!json?.data?.attemptedPages?.length) return
-        json.data.attemptedPages.forEach((p: number) => triggeredSlides.current.add(p))
-      })
-      .catch(() => {})
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileId, entityType, entityId])
-
   // ── MCQ setup
-  const mcqQuestions = React.useMemo(() => (mcqEnabled ? initialMcqs || [] : []).filter((q: any) => q.isActive !== false), [initialMcqs, mcqEnabled])
   const getMcqSlide = (q: any): number => {
     const raw = q.videoTimestamp ?? q.pageNumber ?? q.timestamp ?? q.slideNumber ?? 0
     return typeof raw === "number" ? Math.round(raw) : parseInt(String(raw)) || 0
@@ -686,12 +468,11 @@ export default function PPTViewer({
   }
   const { byPosition: exercisesBy, reload: reloadExercises } = useSlideExercises(exTarget, exerciseEnabled && !!fileId)
   const [exerciseEditSlide, setExerciseEditSlide] = useState<number | null>(null)
-  const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
   const shownExercises = useRef<Set<number>>(new Set())
   const exerciseOn = (slide: number) => exercisesBy.get(slide)
   // ── The slide's poll (Create Poll): the trainer's poll window (livePoll.tsx)
   // opens on going on from the slide, or from its Live poll badge. Students get
-  // nothing of it here; the MCQs are theirs.
+  // nothing of it here; the MCQs are theirs, on the slide itself.
   const pollOn = teacherMode && mcqEnabled
   const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
@@ -706,10 +487,6 @@ export default function PPTViewer({
     setPollAt(s)
   }
   const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
-
-  const slidesWithMcqs = new Set((teacherMode ? teacherMcqs : mcqQuestions).map((q: any) => getMcqSlide(q)))
-  const [activeMcqGroup, setActiveMcqGroup] = useState<{ slide: number; questions: any[] } | null>(null)
-  const triggeredSlides = useRef<Set<number>>(new Set())
 
   // ── Compute layout
   const computeLayout = useCallback(() => {
@@ -743,7 +520,9 @@ export default function PPTViewer({
     setImgLoaded(false)
     setImgError(false)
   }, [totalSlides, isLibreShow, currentSlide, limit, end, showStrictNotice])
-  const shownInClass = useStayWithClass(limit !== null && totalSlides ? Math.min(limit, totalSlides) : null, currentSlide, n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n)), end)
+  // Straight there: in the show Next would play an animation first
+  const jumpTo = (n: number) => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n))
+  const shownInClass = useStayWithClass(limit !== null && totalSlides ? Math.min(limit, totalSlides) : null, currentSlide, jumpTo, end, upTo !== null)
   const atLimit = limit !== null
   // In the LibreOffice show Next stays on while the last slide still has
   // animations to play, so "first/last" come from the show itself.
@@ -767,25 +546,23 @@ export default function PPTViewer({
     setCurrentSlide(1)
     setImgLoaded(false)
     setImgError(false)
-    triggeredSlides.current.clear()
   }, [slideImages])
 
-  // ── Student: a slide's quiz, then its exercise, come AFTER the slide, not
-  // when it appears. Next (the button or the keys) on a slide whose quiz /
-  // exercise still waits opens them first, then moves on when they close;
-  // moving on another way (inside the show) opens them over the next slide.
-  // Each shows once; on the last slide Next stays on while they wait. In the
+  // ── Student: a slide's MCQs come up on the slide itself (quiz/useFileQuiz.ts);
+  // its exercise comes AFTER the slide, not when it appears. Next (the button or
+  // the keys) on a slide whose exercise still waits opens it first, then moves on
+  // when it closes; moving on another way (inside the show) opens it over the next
+  // slide. It shows once; on the last slide Next stays on while it waits. In the
   // LibreOffice show Next may still have the slide's animations to play, so
-  // there the show moves first (but on its last slide Next opens them).
-  // In a strict-mode class they open when the trainer moves on; only on the
-  // last slide, where the trainer can't, Next opens them.
-  const slidePending = (s: number) =>
-    (mcqQuestions.some(q => getMcqSlide(q) === s) && !triggeredSlides.current.has(s)) ||
-    (exerciseEnabled && !!exercisesBy.get(s) && !shownExercises.current.has(s))
+  // there the show moves first (but on its last slide Next opens it).
+  // In a strict-mode class it opens when the trainer moves on; only on the
+  // last slide, where the trainer can't, Next opens it.
+  const slidePending = (s: number) => exerciseEnabled && !!exercisesBy.get(s) && !shownExercises.current.has(s)
   const [dueSlides, setDueSlides] = useState<number[]>([])
   const queueSlide = (s: number) => setDueSlides(d => (d.includes(s) ? d : [...d, s]))
   const advanceAfter = useRef<number | null>(null)
-  const slideWaiting = !teacherMode && !!totalSlides && slidePending(currentSlide) && (limit === null || currentSlide >= totalSlides)
+  const onTrainersSlide = limit !== null || (upTo !== null && currentSlide >= end!)
+  const slideWaiting = !teacherMode && !!totalSlides && slidePending(currentSlide) && (!onTrainersSlide || currentSlide >= totalSlides)
   const nextSlide = () => {
     // The trainer: the slide's live poll first (after its animations)
     if (pollDue(currentSlide) && (!isLibreShow || !showState?.more || atLastSlide)) {
@@ -796,7 +573,7 @@ export default function PPTViewer({
     } else if (!atLastSlide) goToSlide(currentSlide + 1)
     else if (atLimit || end !== null) showStrictNotice()
   }
-  // The keys use the newest (the class switch, the slide's MCQs may change)
+  // The keys use the newest (the class switch, the slide's exercise may change)
   const nextSlideRef = useRef(nextSlide)
   nextSlideRef.current = nextSlide
   const lastSlideRef = useRef(currentSlide)
@@ -815,14 +592,8 @@ export default function PPTViewer({
     pollThenNext.current = null
   }
   useEffect(() => {
-    if (teacherMode || !dueSlides.length || activeMcqGroup || openExercise) return
+    if (teacherMode || !dueSlides.length || openExercise) return
     const s = dueSlides[0]
-    const slideQuestions = mcqQuestions.filter(q => getMcqSlide(q) === s)
-    if (slideQuestions.length > 0 && !triggeredSlides.current.has(s)) {
-      triggeredSlides.current.add(s)
-      setActiveMcqGroup({ slide: s, questions: slideQuestions })
-      return
-    }
     const ex = exerciseEnabled ? exercisesBy.get(s) : undefined
     if (ex && !shownExercises.current.has(s)) {
       shownExercises.current.add(s)
@@ -836,16 +607,7 @@ export default function PPTViewer({
       if (currentSlide === s && !atLastSlide) goToSlide(s + 1)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teacherMode, dueSlides, activeMcqGroup, openExercise, mcqQuestions, exerciseEnabled, exercisesBy])
-
-  // In a strict-mode class: the trainer opened this slide's Live MCQ window
-  useClassQuiz({
-    place: teacherMode || !mcqEnabled || hold?.quiz !== currentSlide ? null : hold.quiz,
-    busy: !!activeMcqGroup || !!openExercise,
-    done: triggeredSlides,
-    load: async s => (await fetchFileMcqs({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath: JSON.parse(folderKey), fileId: fileId }) || mcqQuestions).filter((q: any) => q.isActive !== false && getMcqSlide(q) === s),
-    ask: (s, questions) => setActiveMcqGroup({ slide: s, questions }),
-  })
+  }, [teacherMode, dueSlides, openExercise, exerciseEnabled, exercisesBy])
 
   // ── Fullscreen
   const handleFullscreen = async () => {
@@ -862,10 +624,16 @@ export default function PPTViewer({
   const handleZoomOut = () => setSlideScale(prev => Math.max(prev - 0.25, 0.5))
 
   // ── Panel toggles
-  const handleAIToggle = () => setAiOpen(prev => !prev)
+  // (the quiz takes their place while it is open: asking for one puts it aside)
+  const quizInTheWay = !!quiz.open
+  const clearQuiz = () => { if (quizInTheWay) quiz.later() }
+  const clearQuizRef = useRef(clearQuiz)
+  clearQuizRef.current = clearQuiz
+  const handleAIToggle = () => { clearQuiz(); setAiOpen(prev => quizInTheWay || !prev) }
   const handleAITabChange = (tab: "chat" | "summary") => { setAiTab(tab); setAiOpen(true) }
   const handleNotesToggle = () => {
-    const next = !notesOpen
+    clearQuiz()
+    const next = quizInTheWay || !notesOpen
     setNotesOpen(next)
     onNotesClick?.()
     onNotesStateChange?.(next)
@@ -914,10 +682,10 @@ export default function PPTViewer({
   }, [aiOpen, notesOpen, aiFlex, notesFlex])
 
   // ── Keyboard, as Kalvi: → ↓ PageDown Space next, ← ↑ PageUp back, F full
-  // view. Not while typing (the slide box, notes, AI chat) or in a quiz.
+  // view. Not while typing (the slide box, notes, AI chat).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (activeMcqGroup || teacherBusy || e.ctrlKey || e.metaKey || e.altKey) return
+      if (teacherBusy || e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return
       if (e.key === "Escape" && isFullscreen) document.exitFullscreen?.()
@@ -937,7 +705,7 @@ export default function PPTViewer({
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMcqGroup, teacherBusy, isFullscreen, currentSlide, goToSlide, atFirstSlide, atLastSlide, slideWaiting])
+  }, [teacherBusy, isFullscreen, currentSlide, goToSlide, atFirstSlide, atLastSlide, slideWaiting])
 
   useEffect(() => {
     const fn = () => setIsFullscreen(!!document.fullscreenElement)
@@ -951,6 +719,7 @@ export default function PPTViewer({
       // Notes off for this resource type → the panel stays shut no matter who
       // asks. The toolbar button is already hidden; this closes the other way in.
       if (!notesEnabled) return
+      clearQuizRef.current()
       setNotesOpen(true)
       onNotesStateChange?.(true)
       const savedNote = localStorage.getItem("lastCreatedNote")
@@ -1011,23 +780,26 @@ export default function PPTViewer({
     total: totalSlides,
     onPage: goToSlide,
     onPrev: () => goToSlide(currentSlide - 1),
-    // A waiting quiz / exercise first, then the next slide
+    // A waiting exercise first, then the next slide
     onNext: nextSlide,
     atStart: atFirstSlide,
     atEnd: atLastSlide && !slideWaiting,
-    nextTitle: atLimit ? strictPagerTitle("ppt") : end !== null ? strictEndTitle("ppt", end) : undefined,
+    nextTitle: atLimit ? strictPagerTitle("ppt") : endTitle,
     prevTitle: atLimit ? strictPagerTitle("ppt") : undefined,
     fixed: atLimit,
     onLocked: showStrictNotice,
-    disabled: !totalSlides || !!activeMcqGroup,
+    disabled: !totalSlides,
     // Zoom is for slide images only: the show sizes itself to the stage
     zoom: !showMode && useImageMode ? { value: slideScale, min: 0.5, max: 3, onIn: handleZoomIn, onOut: handleZoomOut } : undefined,
     chips: (
       <>
         <NoteChip count={slideNotes.length} word="Slide" page={currentSlide}
-          onClick={() => { setPendingFilterNoteId(slideNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
+          onClick={() => { clearQuiz(); setPendingFilterNoteId(slideNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
+        <WhiteboardChip wb={wb} />
         {limit !== null && <StrictChip limit={limit} kind="ppt" />}
-        {end !== null && <StrictChip limit={end} kind="ppt" closed />}
+        {end !== null && (upTo === null ? <StrictChip limit={end} kind="ppt" closed />
+          : currentSlide < end ? <BackToClass now={end} kind="ppt" onClick={() => jumpTo(end)} />
+          : <StrictChip limit={end} kind="ppt" live />)}
       </>
     ),
   } : null
@@ -1036,6 +808,7 @@ export default function PPTViewer({
     <>
       <style>{GLOBAL_STYLES}</style>
       {(teacherMode || exerciseEnabled) && <style>{TEACHER_TOOLS_CSS}</style>}
+      {!teacherMode && mcqEnabled && <style>{QUIZ_CSS}</style>}
       <div
         ref={containerRef}
         style={{
@@ -1055,7 +828,7 @@ export default function PPTViewer({
           title={title}
           pager={pager}
           {...bar.props}
-          edge={notesOpen || aiOpen || !!activeMcqGroup || teacherBusy || wb?.view.shown ? 10 : undefined}
+          edge={notesOpen || aiOpen || !!quiz.open || teacherBusy || wb?.view.shown ? 10 : undefined}
           onClose={() => closeWithBoard(wb, () => { if (closeAsk) strictClass?.closing(); onClose() })}
           confirmClose={!teacherMode}
           closeAsk={closeAsk}
@@ -1063,16 +836,16 @@ export default function PPTViewer({
           actions={
             <>
               {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
-              <StrictSwitch strict={strictClass} kind="ppt" />
+              <StrictSwitch strict={strictClass} kind="ppt" total={totalSlides} />
               <WhiteboardButton wb={wb} />
               <TeacherNotesButton notes={wb?.notes} teacher={teacherMode} word="slide" onGo={goToSlide} />
               <PrivateHelp teacher={teacherMode} kind={helpKind} courseId={courseId} fileId={fileId} nodeId={entityId} tabType={tabType} {...(pager ? { word: "slide", place: currentSlide } : {})} />
               {/* Download — only for a file whose Allow Download is on */}
-              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit, end)} />}
-              {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
+              {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit ?? upTo, end)} />}
+              {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen && !quizInTheWay} onClick={handleAIToggle} extra />}
               {showNotesButton && (
-                <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen} onClick={handleNotesToggle}
-                  title={notesOpen ? "Close notes" : "Your notes on this file"} />
+                <BarButton icon={<BookOpen size={14} />} label="Notes" on={notesOpen && !quizInTheWay} onClick={handleNotesToggle}
+                  title={notesOpen && !quizInTheWay ? "Close notes" : "Your notes on this file"} />
               )}
             </>
           }
@@ -1081,13 +854,13 @@ export default function PPTViewer({
         {/* ── THREE-PANEL ROW ────────────────────────────────────────────────── */}
         <div
           ref={panelsRowRef}
-          className="ppt-panels-row"
+          className={`ppt-panels-row fq-row${isFullscreen ? " full" : ""}`}
           style={{ flex:1, display:"flex", padding: isFullscreen ? 0 : GAP, gap:0, minHeight:0, overflow:"hidden", background: isFullscreen ? "#101114" : undefined }}
         >
           {/* LEFT: AI Panel */}
           {aiOpen && showAIButton && (
             <>
-              <div className="panel-card ppt-side-panel" style={{ flex:aiFlexActual, transition:"flex 0.05s", minWidth:180 }}>
+              <div className="panel-card ppt-side-panel fq-aside" style={{ flex:aiFlexActual, transition:"flex 0.05s", minWidth:180 }}>
                 <PanelHeader bgClass="panel-header-purple" onClose={handleAIToggle}>
                   <div style={{ display:"flex",alignItems:"center",gap:4 }}>
                     <div style={{ width:26,height:26,borderRadius:8,background:"linear-gradient(135deg,#F97316,#EA580C)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0 }}>
@@ -1119,27 +892,13 @@ export default function PPTViewer({
                   )}
                 </div>
               </div>
-              <div className={`ppt-viewer-resize-handle${draggingHandle==="left"?" dragging":""}`} onMouseDown={e => startDrag("left", e)} style={{ margin:`0 ${GAP/2}px` }} />
+              <div className={`ppt-viewer-resize-handle fq-aside${draggingHandle==="left"?" dragging":""}`} onMouseDown={e => startDrag("left", e)} style={{ margin:`0 ${GAP/2}px` }} />
             </>
           )}
 
           {/* CENTER: the slides, straight on the grey stage (as Kalvi) */}
           <div style={{ flex:pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:"column", overflow:"hidden" }}>
-            {/* Contextual notes indicator — pinned to panel (not scrolled with slide) */}
-            {notesEnabled && fileId && resourceNotes.length > 0 && (
-              <AnchorNoteIndicator
-                notes={resourceNotes}
-                mode="page"
-                currentValue={currentSlide}
-                unitLabel="slide"
-                onOpenPanel={(noteId) => {
-                  const fallback = resourceNotes.find(n => n.anchor?.page === currentSlide)
-                  setPendingFilterNoteId(noteId || fallback?._id || null)
-                  setNotesOpen(true)
-                  onNotesStateChange?.(true)
-                }}
-              />
-            )}
+            <div style={stageStyle(board)}>
             {/* Slide display area — the grey stage, dark and edge to edge in full view */}
             <div onContextMenu={canAnnotate && !isLibreShow ? openSlideMenu : undefined}
               style={{ flex:1, overflow:"auto", display:"flex", alignItems:"center", justifyContent:"center", padding: isFullscreen ? 0 : 6, background: isFullscreen ? "#101114" : "transparent", position:"relative" }}>
@@ -1206,7 +965,7 @@ export default function PPTViewer({
                     </div>
                   )}
                   {!iframeError && (
-                    <div style={{ width:"100%",height:"100%",minHeight:400,background:"white",borderRadius:8,overflow:"hidden",boxShadow:"0 6px 24px rgba(0,0,0,0.12)" }}>
+                    <div style={{ width:"100%",height:"100%",minHeight:"var(--slide-min, 400px)",background:"white",borderRadius:8,overflow:"hidden",boxShadow:"0 6px 24px rgba(0,0,0,0.12)" }}>
                       <iframe
                         key={iframeUrl}
                         src={iframeUrl}
@@ -1281,7 +1040,7 @@ export default function PPTViewer({
                       style={{
                         display: imgLoaded && !imgError ? "block" : "none",
                         maxWidth: "100%",
-                        maxHeight: "calc(100vh - 180px)",
+                        maxHeight: "var(--slide-max, calc(100vh - 180px))",
                         width: "auto",
                         height: "auto",
                         userSelect: "none",
@@ -1294,31 +1053,41 @@ export default function PPTViewer({
               )}
             </div>
 
-            {/* Whiteboard: a blank board in place of the slide; the teacher note's name */}
-            <BlankBoard wb={wb} />
-            <NoteTag wb={wb} />
-
-            {/* MCQ overlay */}
-            {activeMcqGroup && (
-              <MCQDisplayOverlay
-                questions={activeMcqGroup.questions}
-                pageNumber={activeMcqGroup.slide}
-                onResume={() => setActiveMcqGroup(null)}
-                onDismiss={() => setActiveMcqGroup(null)}
-                onAnswer={a => quiz.onAnswer(activeMcqGroup.slide, a)}
-                onComplete={() => quiz.onDone(activeMcqGroup.slide)}
-              />
-            )}
-
-            {/* The trainer's live poll of the slide */}
-            {pollAt !== null && (
-              <LivePollWindow
-                fileId={fileId}
-                label={`Slide ${pollAt}`}
-                questions={pollQuestionsOf(pollsOn(pollAt), fileId, pollAt)}
-                onClose={closePoll}
-              />
-            )}
+            {/* What there is with this slide, pinned to its corner (not scrolled with it) */}
+            <div style={{ position:"absolute", right:18, bottom:18, zIndex:40, display:"flex", flexDirection:"column", alignItems:"flex-end", gap:10, maxWidth:"calc(100% - 36px)" }}>
+              {/* Student: a quiz left open, the trainer's quiz on a slide further on, or this slide's answers */}
+              {!teacherMode && !quiz.open && !openExercise && (<>
+                {hold?.quiz && upTo !== null && currentSlide < hold.quiz && hold.quiz === end && quiz.leftOn(hold.quiz) ? (
+                  <QuizPill title="Quiz now" note={`On slide ${hold.quiz}, with your trainer`} onClick={() => jumpTo(hold.quiz!)} />
+                ) : quiz.waiting ? (
+                  <QuizPill title={quiz.waiting.place === currentSlide ? "Quiz time!" : "Finish your quiz"}
+                    note={[quiz.waiting.place !== currentSlide && `Slide ${quiz.waiting.place}`, `${quiz.waiting.left} question${quiz.waiting.left > 1 ? "s" : ""} left`, quiz.waiting.more && `+${quiz.waiting.more} more`].filter(Boolean).join(" · ")}
+                    onClick={() => quiz.show(quiz.waiting!.place)} />
+                ) : quiz.done && slideShown ? (
+                  <QuizDone {...quiz.done} onClick={() => quiz.show(currentSlide)} />
+                ) : null}
+              </>)}
+              <WhiteboardElsewhere wb={wb} onGo={jumpTo} />
+              <InkBar wb={wb} />
+              <WhiteboardPill wb={wb} />
+              {/* The student's own notes */}
+              {notesEnabled && fileId && resourceNotes.length > 0 && (
+                <AnchorNoteIndicator
+                  flow
+                  notes={resourceNotes}
+                  mode="page"
+                  currentValue={currentSlide}
+                  unitLabel="slide"
+                  onOpenPanel={(noteId) => {
+                    clearQuiz()
+                    const fallback = resourceNotes.find(n => n.anchor?.page === currentSlide)
+                    setPendingFilterNoteId(noteId || fallback?._id || null)
+                    setNotesOpen(true)
+                    onNotesStateChange?.(true)
+                  }}
+                />
+              )}
+            </div>
 
             {/* Teacher mode: blinking badges — this slide has MCQs / an exercise.
                 Student: the slide's exercise, to reopen after closing it. */}
@@ -1332,7 +1101,7 @@ export default function PPTViewer({
                 onPoll={() => openPoll(currentSlide)}
                 pollCount={pollsOn(currentSlide).length}
               />
-            ) : exerciseEnabled && exerciseOn(currentSlide) && !openExercise && !activeMcqGroup && (
+            ) : exerciseEnabled && exerciseOn(currentSlide) && !openExercise && !quiz.open && (
               <CornerBadges
                 top={bar.shown ? 104 : 14}
                 mcqCount={0}
@@ -1342,13 +1111,25 @@ export default function PPTViewer({
                 exerciseTitle="Open this slide's coding exercise"
               />
             )}
+            </div>
+            <BoardArea wb={wb} />
+
+            {/* The trainer's live poll of the slide */}
+            {pollAt !== null && (
+              <LivePollWindow
+                fileId={fileId}
+                label={`Slide ${pollAt}`}
+                questions={pollQuestionsOf(pollsOn(pollAt), fileId, pollAt)}
+                onClose={closePoll}
+              />
+            )}
           </div>
 
           {/* RIGHT: Notes Panel */}
           {notesOpen && notesEnabled && (
             <>
-              <div className={`ppt-viewer-resize-handle ppt-viewer-resize-handle-blue${draggingHandle==="right"?" dragging":""}`} onMouseDown={e => startDrag("right", e)} style={{ margin:`0 ${GAP/2}px` }} />
-              <div className="panel-card ppt-side-panel" style={{ flex:notesFlexActual, transition:"flex 0.05s", minWidth:180 }}>
+              <div className={`ppt-viewer-resize-handle ppt-viewer-resize-handle-blue fq-aside${draggingHandle==="right"?" dragging":""}`} onMouseDown={e => startDrag("right", e)} style={{ margin:`0 ${GAP/2}px` }} />
+              <div className="panel-card ppt-side-panel fq-aside" style={{ flex:notesFlexActual, transition:"flex 0.05s", minWidth:180 }}>
                 <PanelHeader bgClass="panel-header-blue" onClose={() => { setNotesOpen(false); onNotesStateChange?.(false) }}>
                   <div style={{ display:"flex",alignItems:"center",gap:7 }}>
                     <div style={{ width:26,height:26,borderRadius:8,background:"linear-gradient(135deg,#F97316,#EA580C)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0 }}>
@@ -1376,10 +1157,27 @@ export default function PPTViewer({
               </div>
             </>
           )}
-          <WhiteboardPanel wb={wb} full={isFullscreen} />
+          <WhiteboardPanel wb={wb} full={isFullscreen} onGo={jumpTo} />
+          {/* Student: the slide's quiz */}
+          {quiz.open && (
+            <div className="fq-dock">
+              <QuizCard
+                key={quiz.open.place}
+                label={`Slide ${quiz.open.place}`}
+                questions={quiz.open.questions}
+                answers={quiz.answers}
+                saving={quiz.saving}
+                focus={quiz.open.byHand}
+                back="Back to the slide"
+                onAnswer={quiz.answer}
+                onLater={quiz.later}
+                onClose={quiz.close}
+              />
+            </div>
+          )}
         </div>
 
-        <WhiteboardTools wb={wb} onGo={n => (isLibreShow ? showRef.current?.goTo(n) : goToSlide(n))} />
+        <WhiteboardQuestion wb={wb} />
 
         {/* Teacher mode: right-click menu and the slide's MCQ editor */}
         {teacherMode && slideMenu && (
@@ -1422,7 +1220,7 @@ export default function PPTViewer({
         )}
         {/* The trainer's Live MCQ window of the slide; out of the way of its report and its editor */}
         {teacherMode && liveMcqAt !== null && !reportOpen && mcqEditSlide === null && (
-          <LiveMcq target={exTarget} place={liveMcqAt} label={`Slide ${liveMcqAt}`} inClass={!!strictClass?.on && liveMcqAt === currentSlide}
+          <LiveMcq target={exTarget} place={liveMcqAt} label={`Slide ${liveMcqAt}`} onPlace inClass={!!strictClass?.on && strictClass.way !== "upto" && liveMcqAt === currentSlide}
             onEdit={() => setMcqEditSlide(liveMcqAt)} onReport={() => setReportOpen(true)} onClose={() => setLiveMcqAt(null)} />
         )}
         {teacherMode && mcqEditSlide !== null && (

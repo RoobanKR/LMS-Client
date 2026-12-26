@@ -2,6 +2,7 @@ import { getToken } from "@/lib/session";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { fetchFileMcqs } from "./fileMcqList";
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm";
+import McqTopicField, { cleanTopic, sameTopic, useFileTopics } from "../../../component/McqTopicField";
 import { TEACHER_TOOLS_CSS, CornerBadges } from "../coursesdetailedview/components/TeacherSlideTools";
 import { StrictSwitch, useStrictClass } from "../coursesdetailedview/components/strictMode"
 import { RaisedHands, type HelpKind } from "../coursesdetailedview/components/privateHelp"
@@ -194,6 +195,7 @@ function MCQQuestionForm({
   sequence: 0,
   timestamp: initialTimestamp,
   videoTimestamp: initialTimestamp,
+  topic: "", // required
   
   // Nested mcqQuestion object for UI state
   mcqQuestion: {
@@ -241,6 +243,8 @@ function MCQQuestionForm({
   const [activeImgToolbar, setActiveImgToolbar] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [dupeWarning, setDupeWarning] = useState({ show: false, count: 0 });
+  const fileTopics = useFileTopics({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath, fileId });
+  const topicsFor = (id: string) => [...blocks.filter(b => b.id !== id).map(b => cleanTopic(b.topic)), ...fileTopics];
 
   // ── Block helpers ──────────────────────────────────────────────────────────
   const updateBlock = (id, patch) => setBlocks(bs => bs.map(b => b.id === id ? { ...b, ...patch } : b));
@@ -263,7 +267,8 @@ function MCQQuestionForm({
   ));
 
   const addBlock = () => {
-    const nb = makeBlock();
+    // Mostly about the same as the one before it
+    const nb = { ...makeBlock(), topic: blocks[blocks.length - 1]?.topic || "" };
     setBlocks(bs => [...bs, nb]);
     setCollapsed(p => ({ ...p, [nb.id]: false }));
   };
@@ -504,7 +509,12 @@ function MCQQuestionForm({
     let valid = true;
     
     blocks.forEach(b => {
-      const be = {};
+      const be: Record<string, string> = {};
+      
+      if (!cleanTopic(b.topic)) {
+        be.topic = "Topic is required";
+        valid = false;
+      }
       
       // Check question title (required)
       const cleanTitle = b.mcqQuestion?.questionTitle?.replace(/<[^>]*>/g, "").trim() || "";
@@ -612,6 +622,7 @@ const handleSave = async (e) => {
       const questionData = {
         // Root level fields - these match what backend expects
         mcqQuestionTitle: cleanQuestionTitle,
+        mcqQuestionTopic: sameTopic(b.topic, topicsFor(b.id)),
         mcqQuestionType: "multiple_choice",
         mcqQuestionOptionsPerRow: b.optionsPerRow || 1,
         mcqQuestionOptions: options,
@@ -911,6 +922,11 @@ const handleSave = async (e) => {
                       </p>
                     ) : (
                       <>
+                        <div className="mb-3">
+                          <McqTopicField value={block.topic} known={topicsFor(block.id)} missing={hasErr}
+                            onChange={topic => updateBlock(block.id, { topic })} />
+                        </div>
+
                         {/* Add question image */}
                         {!block.questionImage?.imageUrl && (
                           <label className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-violet-600 cursor-pointer transition-colors mb-1.5">

@@ -121,8 +121,8 @@ const CSS = `
     .vb-bar { grid-template-columns: minmax(0,1fr); }
     .vb-title, .vb-mid, .vb-actions { grid-column: 1; }
     .vb-mid { justify-self: center; }
-    /* "Up to slide 10" (strict mode) has no room beside the pager: under it */
-    .vb-pager:has([role=status]) { display: flex; flex-wrap: wrap; justify-content: center; }
+    /* The small labels ("Up to slide 10", "Whiteboard") have no room beside the pager: under it */
+    .vb-pager, .vb-side { display: flex; flex-wrap: wrap; justify-content: center; }
   }
 `
 

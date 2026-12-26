@@ -10,6 +10,8 @@ export interface ReportQuestion {
   kind: "mcq" | "code"
   position: number // slide / page number, or the second of a video
   title: string
+  /** What an MCQ is about; empty on those made before it was asked */
+  topic?: string
   options?: ReportOption[]
   exercise?: string
   module?: string
@@ -65,8 +67,21 @@ export interface StudentLine {
   last: string | null
   remark: Remark
 }
+/** The MCQs of one topic taken together. */
+export interface TopicLine {
+  topic: string // "" = the MCQs without one, always last
+  questions: QuestionLine[]
+  answers: number
+  correct: number
+  correctPct: number | null
+  /** Who answered any of them, the weakest first; `pct` of what they answered */
+  students: { student: ReportStudent; done: number; correct: number; pct: number }[]
+  missing: ReportStudent[]
+  remark: Remark
+}
 export interface FileReportView {
   questions: QuestionLine[]
+  topics: TopicLine[]
   students: StudentLine[]
   mcqs: number
   codes: number
@@ -80,16 +95,18 @@ export const letterOf = (i: number) => String.fromCharCode(65 + i)
 export const wordOf = (fileType: string): PlaceWord => (fileType === "video" ? "Video" : fileType === "ppt" ? "Slide" : "Page")
 export const placeOf = (word: PlaceWord, position: number) => (position > 0 || word === "Video" ? placeName(word, position) : "—")
 export const pctOf = (part: number, whole: number): number | null => (whole ? Math.round((part / whole) * 100) : null)
+export const topicName = (topic?: string) => topic || "No topic"
 
 const GOOD = 80
 const WEAK = 50
 
 export const toneOfPct = (p: number | null): Tone => (p == null ? "idle" : p >= GOOD ? "good" : p >= WEAK ? "warn" : "bad")
 
-function questionRemark(q: ReportQuestion, done: number, total: number, correctPct: number | null): Remark {
+/** One question, or the MCQs of a topic. */
+function questionRemark(kind: ReportQuestion["kind"], done: number, total: number, correctPct: number | null): Remark {
   if (!done) return { text: "Not attended yet", tone: "idle" }
   const few = done * 2 < total // under half the class: too early to judge
-  if (q.kind === "code") {
+  if (kind === "code") {
     if (done === total) return { text: "All attended", tone: "good" }
     return few ? { text: "Few attended", tone: "bad" } : { text: `${total - done} yet to attend`, tone: "warn" }
   }
@@ -101,10 +118,10 @@ function questionRemark(q: ReportQuestion, done: number, total: number, correctP
 }
 
 /** "Slides 3, 7", "Page 4", "1:20, 3:05" */
-function placesText(word: PlaceWord, positions: number[]): string {
+export function placesText(word: PlaceWord, positions: number[], max = 4): string {
   const all = [...new Set(positions)]
-  const shown = all.slice(0, 4).map(p => (word === "Video" ? clock(p) : String(p))).join(", ")
-  const more = all.length > 4 ? ` +${all.length - 4}` : ""
+  const shown = all.slice(0, max).map(p => (word === "Video" ? clock(p) : String(p))).join(", ")
+  const more = all.length > max ? ` +${all.length - max}` : ""
   return word === "Video" ? `${shown}${more}` : `${word}${all.length > 1 ? "s" : ""} ${shown}${more}`
 }
 
@@ -159,9 +176,36 @@ export function buildView(data: FileReportData, { word, batchId, kind }: { word:
     const correctPct = q.kind === "mcq" ? pctOf(correct, done.length) : null
     return {
       q, code, text: mcqText(q.title) || "Untitled question", done, missing, correct, correctPct, picks, otherPicks, trap,
-      remark: questionRemark(q, done.length, students.length, correctPct),
+      remark: questionRemark(q.kind, done.length, students.length, correctPct),
     }
   })
+
+  const byTopic = new Map<string, QuestionLine[]>()
+  for (const l of questionLines) {
+    if (l.q.kind !== "mcq") continue
+    const key = (l.q.topic || "").toLowerCase()
+    byTopic.set(key, [...(byTopic.get(key) || []), l])
+  }
+  const topics = [...byTopic.values()].map((list): TopicLine => {
+    const own = students.map(student => {
+      const given = list.flatMap(l => {
+        const m = marks.get(`${student.id}:${l.q.id}`)
+        return m?.kind === "mcq" ? [m.answer.correct] : []
+      })
+      const correct = given.filter(Boolean).length
+      return { student, done: given.length, correct, pct: pctOf(correct, given.length) ?? 0 }
+    })
+    const attended = own.filter(s => s.done).sort((a, b) => a.pct - b.pct)
+    const answers = attended.reduce((n, s) => n + s.done, 0)
+    const correct = attended.reduce((n, s) => n + s.correct, 0)
+    const correctPct = pctOf(correct, answers)
+    return {
+      topic: list[0].q.topic || "", questions: list, answers, correct, correctPct,
+      students: attended,
+      missing: own.filter(s => !s.done).map(s => s.student),
+      remark: questionRemark("mcq", attended.length, students.length, correctPct),
+    }
+  }).sort((a, b) => Number(!a.topic) - Number(!b.topic))
 
   const batchName = new Map(data.batches.map(b => [b.id, b.name]))
   const mcqs = questions.filter(({ q }) => q.kind === "mcq").length
@@ -188,6 +232,7 @@ export function buildView(data: FileReportData, { word, batchId, kind }: { word:
   const answered = studentLines.reduce((n, l) => n + l.mcqDone, 0)
   return {
     questions: questionLines,
+    topics,
     students: studentLines,
     mcqs, codes,
     attended: studentLines.filter(l => l.mcqDone || l.codeDone).length,
