@@ -7,7 +7,7 @@
 // explanation, and it is saved at once (useFileQuiz.ts).
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ArrowLeft, ArrowRight, Check, Lightbulb, X } from "lucide-react"
-import { getSessionItem, SESSION_KEYS } from "@/lib/session"
+import { getSessionItem, isPreviewingAsStudent, SESSION_KEYS } from "@/lib/session"
 import { letterOf, type QuizAnswer, type QuizQuestion } from "./quizModel"
 
 // One colour per option. No green or red: those say right and wrong.
@@ -219,7 +219,7 @@ export interface QuizCardProps {
   questions: QuizQuestion[]
   answers: ReadonlyMap<string, QuizAnswer>
   /** Whether the server has the answers; left out: not said */
-  saving?: "" | "saving" | "trying"
+  saving?: "" | "saving" | "trying" | "refused"
   /** The student opened it: the keyboard goes to it */
   focus?: boolean
   /** Where the button at the end goes back to */
@@ -237,6 +237,8 @@ export interface QuizCardProps {
 
 export default function QuizCard({ label, questions, answers, saving, focus, back, onAnswer, onLater, laterText = "Later", onClose, onAgain }: QuizCardProps) {
   const [name] = useState(firstName)
+  // A trainer trying it out in Student View: the server keeps nothing of it
+  const [preview] = useState(isPreviewingAsStudent)
   const firstLeft = questions.findIndex(q => !answers.has(q.id))
   const [at, setAt] = useState(Math.max(0, firstLeft))
   const [result, setResult] = useState(false)
@@ -294,9 +296,13 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
     ? !finished ? [() => go(firstLeft), "Next question"] as const : total > 1 ? [() => { setFresh(null); setResult(true) }, "See my result"] as const : [onClose, back] as const
     : !finished ? [() => go(firstLeft), "Next question"] as const : i < total - 1 ? [() => go(i + 1), "Next"] as const : [onClose, back] as const
 
-  const saved = saving !== undefined && (
-    <p className={`fq-saved${saving === "trying" ? " trying" : ""}`} role="status">
-      {saving === "trying" ? "Not saved yet. Trying again…" : saving === "saving" ? "Saving…" : <><Check size={14} strokeWidth={3} aria-hidden="true" /> Saved. Your trainer can see your answer</>}
+  const saved = (preview || saving !== undefined) && (
+    <p className={`fq-saved${saving === "trying" || saving === "refused" ? " trying" : ""}`} role="status">
+      {preview ? "Student View: your answer is not saved"
+        : saving === "trying" ? "Not saved yet. Trying again…"
+        : saving === "refused" ? "Not saved. Please tell your trainer"
+        : saving === "saving" ? "Saving…"
+        : <><Check size={14} strokeWidth={3} aria-hidden="true" /> Saved. Your trainer can see your answer</>}
     </p>
   )
   const share = right / total
@@ -377,7 +383,7 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
             </div>
           </div>
           {!given ? (
-            <div className="fq-foot"><p className="fq-hint">Tap your answer. It is saved right away.</p></div>
+            <div className="fq-foot"><p className="fq-hint">{preview ? "Tap an answer. In Student View it is not saved." : "Tap your answer. It is saved right away."}</p></div>
           ) : (
             <div className={`fq-foot ${given.right ? "right" : "wrong"}`}>
               <div aria-live="polite">

@@ -10,11 +10,14 @@
 //     (useStrictClass `quiz` tells the students that it is open.)
 //   • Each answer is saved as it is given; the server says "a new answer"
 //     (utils/fileAnswers.js) and the window reads the figures again.
+//   • Trial participants are listed too, marked, and not counted (as on the Live
+//     Dashboard).
 //   • The Report (FileReport.tsx) and Edit MCQ open from here.
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Check, ChevronLeft, ChevronRight, ClipboardList, Pencil, Users, X } from "lucide-react"
 import { syncSocketAuth } from "@/apiServices/socketClient"
+import { TrialBadge } from "@/components/TrialBadge"
 import type { SlideExerciseTarget } from "../slide-exercise/slideExercises"
 import { LPW_CSS, useLayerRoot } from "../livePoll"
 import { buildView, letterOf, pctOf, wordOf } from "./reportModel"
@@ -64,7 +67,7 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
   onClose: () => void
 }) {
   const word = wordOf(target.fileType)
-  const { data, error, load } = useFileReport(target)
+  const { data, error, load } = useFileReport(target, true)
   const [at, setAt] = useState(0)
   const [batchId, setBatchId] = useState("")
   const [revealed, setRevealed] = useState(false)
@@ -95,7 +98,16 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
   const line = lines[i]
   const total = view?.students.length || 0
   // Answered first, the newest on top; then who is still to answer
-  const answered = useMemo(() => (line?.done || []).flatMap(m => (m.kind === "mcq" ? [m] : [])).sort((a, b) => (b.answer.at || "").localeCompare(a.answer.at || "")), [line])
+  const { answered, waiting } = useMemo(() => {
+    if (!data || !line) return { answered: [], waiting: [] }
+    const trial = data.students.filter(s => s.isTrial && (!batchId || s.batchIds.includes(batchId)))
+      .map(student => ({ student, answer: data.answers.find(a => a.studentId === student.id && a.questionId === line.q.id) }))
+    return {
+      answered: [...line.done.flatMap(m => (m.kind === "mcq" ? [m] : [])), ...trial.flatMap(({ student, answer }) => (answer ? [{ student, answer }] : []))]
+        .sort((a, b) => (b.answer.at || "").localeCompare(a.answer.at || "")),
+      waiting: [...line.missing, ...trial.filter(t => !t.answer).map(t => t.student)].sort((a, b) => a.name.localeCompare(b.name)),
+    }
+  }, [data, line, batchId])
 
   const box = useRef<HTMLDivElement>(null)
   const root = useLayerRoot()
@@ -175,24 +187,26 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
             </div>
             <div className="lmq-side">
               <div className="lmq-head" aria-live="polite">
-                <b><Users size={16} style={{ display: "inline", verticalAlign: "-2px" }} /> {answered.length} / {total} answered</b>
-                <p>{line.correct} correct · {answered.length - line.correct} wrong</p>
+                <b><Users size={16} style={{ display: "inline", verticalAlign: "-2px" }} /> {line.done.length} / {total} answered</b>
+                <p>{line.correct} correct · {line.done.length - line.correct} wrong</p>
               </div>
               <ul className="lmq-list">
                 {answered.map(m => (
                   <li key={m.student.id}>
                     <span className="lmq-name" title={m.student.regNo || undefined}>{m.student.name}</span>
+                    {m.student.isTrial && <TrialBadge />}
                     {m.answer.pick >= 0 && <span className="lmq-pick">{letterOf(m.answer.pick)}</span>}
                     <RightWrong right={m.answer.correct} />
                   </li>
                 ))}
-                {line.missing.map(s => (
+                {waiting.map(s => (
                   <li key={s.id} className="wait">
                     <span className="lmq-name" title={s.regNo || undefined}>{s.name}</span>
+                    {s.isTrial && <TrialBadge />}
                     <span className="lmq-wait">Not yet</span>
                   </li>
                 ))}
-                {!total && <li className="wait">No students in this batch</li>}
+                {!answered.length && !waiting.length && <li className="wait">No students in this batch</li>}
               </ul>
             </div>
           </>

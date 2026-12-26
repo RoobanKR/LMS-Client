@@ -35,8 +35,8 @@ export interface FileQuiz {
   /** The card on the screen */
   open: { place: number; questions: QuizQuestion[]; /** Opened by the student, not by itself */ byHand: boolean } | null
   answers: ReadonlyMap<string, QuizAnswer>
-  /** The answers given: on the way, or not taken by the server so far */
-  saving: "" | "saving" | "trying"
+  /** The answers given: on the way, not taken by the server so far, or one it will not take */
+  saving: "" | "saving" | "trying" | "refused"
   answer: (q: QuizQuestion, pick: number) => void
   /** Puts the card aside */
   later: () => void
@@ -73,6 +73,7 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
   // ── What there is, and what is answered
   const [stored, setStored] = useState<{ questions: QuizQuestion[]; before: ReadonlySet<number> } | null>(null)
   const [answers, setAnswers] = useState<ReadonlyMap<string, QuizAnswer>>(new Map())
+  const [unsaved, setUnsaved] = useState({ on: 0, trying: 0, refused: false })
   const came = useRef(initial)
   came.current = initial
   const newest = useRef(0)
@@ -97,6 +98,7 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
   useEffect(() => {
     setStored(null)
     setAnswers(new Map())
+    setUnsaved(u => ({ ...u, refused: false }))
     if (!on || !known) return
     load()
     const socket = syncSocketAuth()
@@ -164,7 +166,6 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
   }, [callNow])
 
   // ── Answers
-  const [unsaved, setUnsaved] = useState({ on: 0, trying: 0 })
   const waitingToSend = useRef(new Set<object>())
   const latest = useRef(reading)
   latest.current = reading
@@ -181,14 +182,16 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
   }
   const send = async (body: object, last = false) => {
     let tried = false
+    let taken: Awaited<ReturnType<typeof post>> = "again"
     waitingToSend.current.add(body)
     setUnsaved(u => ({ ...u, on: u.on + 1 }))
-    for (let n = 0; n < 100 && (await post(body, last)) === "again"; n++) {
+    for (let n = 0; n < 100 && (taken = await post(body, last)) === "again"; n++) {
       if (!tried) { tried = true; setUnsaved(u => ({ ...u, trying: u.trying + 1 })) }
       await wait(RETRY_MS[Math.min(n, RETRY_MS.length - 1)])
     }
     waitingToSend.current.delete(body)
-    setUnsaved(u => ({ on: u.on - 1, trying: u.trying - (tried ? 1 : 0) }))
+    // `last` carries no answer, only that the slide is done
+    setUnsaved(u => ({ on: u.on - 1, trying: u.trying - (tried ? 1 : 0), refused: u.refused || (!last && taken !== "saved") }))
   }
   const sending = useRef(new Map<number, Promise<void>[]>())
   const given = useRef(new Set<string>()) // two taps at once: the first
@@ -223,7 +226,7 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
   return {
     open: open && !gone ? { ...open, questions: questionsOpen } : null,
     answers,
-    saving: unsaved.trying ? "trying" : unsaved.on ? "saving" : "",
+    saving: unsaved.trying ? "trying" : unsaved.on ? "saving" : unsaved.refused ? "refused" : "",
     answer,
     later: () => {
       if (open) setAside(s => new Set([...s, open.place]))

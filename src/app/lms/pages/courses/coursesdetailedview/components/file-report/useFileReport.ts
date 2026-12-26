@@ -6,7 +6,8 @@ import { getToken } from "@/lib/session"
 import type { SlideExerciseTarget } from "../slide-exercise/slideExercises"
 import type { FileReportData } from "./reportModel"
 
-export function useFileReport({ apiBaseUrl, entityId, fileId, tabType }: SlideExerciseTarget) {
+/** `withTrial`: the trial participants too, marked `isTrial` */
+export function useFileReport({ apiBaseUrl, entityId, fileId, tabType }: SlideExerciseTarget, withTrial = false) {
   const [data, setData] = useState<FileReportData | null>(null)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(true)
@@ -15,7 +16,7 @@ export function useFileReport({ apiBaseUrl, entityId, fileId, tabType }: SlideEx
     setError("")
     try {
       const token = getToken()
-      const res = await fetch(`${apiBaseUrl}/file-report/${entityId}?${new URLSearchParams({ fileId, tabType: tabType || "I_Do" })}`, {
+      const res = await fetch(`${apiBaseUrl}/file-report/${entityId}?${new URLSearchParams({ fileId, tabType: tabType || "I_Do", ...(withTrial ? { withTrial: "1" } : {}) })}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store",
       })
       const body = await res.json().catch(() => null)
@@ -26,7 +27,7 @@ export function useFileReport({ apiBaseUrl, entityId, fileId, tabType }: SlideEx
     } finally {
       setLoading(false)
     }
-  }, [apiBaseUrl, entityId, fileId, tabType])
+  }, [apiBaseUrl, entityId, fileId, tabType, withTrial])
   useEffect(() => { load() }, [load])
   return { data, error, loading, load }
 }

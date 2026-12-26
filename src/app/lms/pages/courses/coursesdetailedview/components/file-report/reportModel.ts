@@ -16,7 +16,15 @@ export interface ReportQuestion {
   exercise?: string
   module?: string
 }
-export interface ReportStudent { id: string; name: string; regNo: string; email: string; batchIds: string[] }
+export interface ReportStudent {
+  id: string
+  name: string
+  regNo: string
+  email: string
+  batchIds: string[]
+  /** A trial participant: only in the Live MCQ window, and never counted */
+  isTrial?: boolean
+}
 export interface ReportAnswer { studentId: string; questionId: string; pick: number; text: string; correct: boolean; tries: number; at: string | null }
 export interface ReportRun { studentId: string; questionId: string; runs: number; language: string; at: string | null }
 export interface FileReportData {
@@ -140,7 +148,7 @@ export function buildView(data: FileReportData, { word, batchId, kind }: { word:
     .map(q => ({ q, code: `${q.kind === "mcq" ? "M" : "C"}${++counts[q.kind]}` }))
     .filter(({ q }) => kind === "all" || q.kind === kind)
   const students = data.students
-    .filter(s => !batchId || s.batchIds.includes(batchId))
+    .filter(s => !s.isTrial && (!batchId || s.batchIds.includes(batchId)))
     .sort((a, b) => a.name.localeCompare(b.name))
 
   const marks = new Map<string, Mark>()
