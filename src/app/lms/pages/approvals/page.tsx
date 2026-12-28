@@ -6,7 +6,7 @@
  *   • Queue           — approvals waiting on the signed-in user (unchanged).
  *   • My Requests     — what the signed-in user sent for approval, with where
  *                       each one stands.
- *   • Accepted        — what the signed-in user approved (or rejected).
+ *   • Approvals Status — what the signed-in user approved or rejected.
  *
  * Who approves a course is picked in Course Setup › Approvals, or from the
  * course's Course Actions › Approvals.
@@ -24,7 +24,7 @@ import DashboardLayout from "../../component/layout";
 import PendingPanel from "./components/PendingPanel";
 import RequestsPanel from "./components/RequestsPanel";
 
-type Tab = "queue" | "requests" | "accepted";
+type Tab = "queue" | "requests" | "status";
 
 export default function ApprovalsPage() {
     const [tab, setTab] = useState<Tab>("queue");
@@ -88,9 +88,9 @@ export default function ApprovalsPage() {
                         "What you sent for approval and where it stands.",
                     )}
                     {tabBtn(
-                        "accepted",
-                        "Accepted Approvals",
-                        "What you approved. Switch the filter to see what you rejected.",
+                        "status",
+                        "Approvals Status",
+                        "Everything you approved or rejected. Use the filter to see only one.",
                     )}
                 </div>
 
@@ -99,7 +99,7 @@ export default function ApprovalsPage() {
 
                 {tab === "requests" && <RequestsPanel key="sent" view="sent" />}
 
-                {tab === "accepted" && <RequestsPanel key="reviewed" view="reviewed" />}
+                {tab === "status" && <RequestsPanel key="reviewed" view="reviewed" />}
             </div>
         </DashboardLayout>
     );

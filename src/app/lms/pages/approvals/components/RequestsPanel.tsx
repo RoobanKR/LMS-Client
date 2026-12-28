@@ -31,14 +31,23 @@ const statusNote = (row: ApprovalRequestRow): string => {
     return step ? `With ${step.userName || step.roleName}` : "";
 };
 
-// My Requests (view "sent") and Accepted Approvals (view "reviewed"): everything
+/** The line under the user's own decision: where the item stands after it. */
+const decisionNote = (row: ApprovalRequestRow): string => {
+    if (row.myDecision === "approved" && row.status === "rejected") {
+        const by = row.steps.find((s) => s.status === "rejected");
+        return `Rejected later by ${by?.decidedByName || by?.userName || "another approver"}`;
+    }
+    return statusNote(row);
+};
+
+// My Requests (view "sent") and Approvals Status (view "reviewed"): everything
 // the signed-in user sent for approval, or decided on — which client and
 // course, and whether it was approved, rejected or waits.
 export default function RequestsPanel({ view }: { view: View }) {
     const [userId] = useState<string | null>(() => readStoredUserData()?._id ?? null);
     const [search, setSearch] = useState("");
     const [status, setStatus] = useState<ApprovalState | "all">("all");
-    const [decision, setDecision] = useState<Decision>("approved");
+    const [decision, setDecision] = useState<Decision | "all">("all");
     const [course, setCourse] = useState("all");
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
@@ -62,14 +71,14 @@ export default function RequestsPanel({ view }: { view: View }) {
     const inScope = rows.filter((r) => (course === "all" || String(r.courseId) === course)
         && (!q || [r.title, r.courseName, r.clientName].some((t) => (t || "").toLowerCase().includes(q))));
     const filtered = inScope.filter((r) => view === "reviewed"
-        ? r.myDecision === decision
+        ? decision === "all" || r.myDecision === decision
         : status === "all" || r.status === status);
     const decided = (d: Decision) => inScope.filter((r) => r.myDecision === d).length;
     const count = (s: ApprovalState) => inScope.filter((r) => r.status === s).length;
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
     const safePage = Math.min(page, totalPages);
     const from = (safePage - 1) * pageSize;
-    const isFiltered = Boolean(q) || status !== "all" || course !== "all";
+    const isFiltered = Boolean(q) || status !== "all" || decision !== "all" || course !== "all";
 
     const columns: Column<ApprovalRequestRow>[] = [
         {
@@ -95,12 +104,12 @@ export default function RequestsPanel({ view }: { view: View }) {
             ),
         },
         {
-            key: "status", label: "Status", className: "w-[19%] px-3 text-left align-middle",
+            key: "status", label: view === "sent" ? "Status" : "Your decision", className: "w-[19%] px-3 text-left align-middle",
             render: (r) => {
-                const note = statusNote(r);
+                const note = view === "sent" ? statusNote(r) : decisionNote(r);
                 return (
                     <div className="min-w-0">
-                        <StatusPill status={r.status} />
+                        <StatusPill status={(view === "reviewed" && r.myDecision) || r.status} />
                         {note && <span className="block truncate text-2xs text-subtle mt-0.5" title={note}>{note}</span>}
                     </div>
                 );
@@ -120,7 +129,7 @@ export default function RequestsPanel({ view }: { view: View }) {
             },
         {
             key: "date",
-            label: view === "sent" ? "Submitted on" : decision === "approved" ? "Approved on" : "Rejected on",
+            label: view === "sent" ? "Submitted on" : decision === "all" ? "Decided on" : decision === "approved" ? "Approved on" : "Rejected on",
             className: "w-[10%] px-3 text-left align-middle whitespace-nowrap",
             render: (r) => <span className="tabular-nums text-body">{fmtDate((view === "sent" ? r.submittedAt : r.myDecidedAt) ?? undefined)}</span>,
         },
@@ -163,11 +172,12 @@ export default function RequestsPanel({ view }: { view: View }) {
                     </SelectContent>
                 </Select>
                 {view === "reviewed" ? (
-                    <Select value={decision} onValueChange={(v) => pick(setDecision)(v as Decision)}>
-                        <SelectTrigger aria-label="Filter by your decision" className="h-9 min-w-[170px] rounded-md border-hairline">
+                    <Select value={decision} onValueChange={(v) => pick(setDecision)(v as Decision | "all")}>
+                        <SelectTrigger aria-label="Filter by your decision" className="h-9 min-w-[210px] rounded-md border-hairline">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
+                            <SelectItem value="all">Approved and rejected ({decided("approved") + decided("rejected")})</SelectItem>
                             <SelectItem value="approved">Approved by me ({decided("approved")})</SelectItem>
                             <SelectItem value="rejected">Rejected by me ({decided("rejected")})</SelectItem>
                         </SelectContent>
@@ -204,7 +214,7 @@ export default function RequestsPanel({ view }: { view: View }) {
                         fillHeight
                         fixedLayout
                         minTableWidth={1040}
-                        emptyTitle={isFiltered ? "Nothing matches these filters" : view === "sent" ? "You have not sent anything for approval" : `You have not ${decision} anything yet`}
+                        emptyTitle={isFiltered ? "Nothing matches these filters" : view === "sent" ? "You have not sent anything for approval" : "You have not approved or rejected anything yet"}
                         emptyHint={isFiltered ? "Try widening them to see more." : "It will appear here with its status."}
                     />
                 )}
