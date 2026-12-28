@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { toast } from 'sonner'
 import { Toaster } from 'sonner'
+import { api } from '@/lib/apiClient'
 import FilteredTable from './participantsFilteredTable'
 import SendMessageModal from './SendMessageModal'
 import { hasPermission } from '@/app/lms/pages/usermanagement/components/permissions'
@@ -948,6 +949,21 @@ export default function EnrollmentTab({
     }
   })
 
+  // The selection bar's Change status: the row switch for many, same batch.
+  const bulkStatusMutation = useMutation({
+    mutationFn: (body: { userIds: string[], status: Enrollment['status'] }) =>
+      api.put<{ message: string }>(`/courses/${courseId}/participants/status`, { ...body, ...(batchId ? { batchId } : {}) }),
+    onSuccess: (data) => {
+      showSuccessToast(data.message)
+      setSelectedUsersToRemove([])
+      refetchCourseData()
+      queryClient.invalidateQueries({ queryKey: ['courseData', courseId] })
+    },
+    onError: (error: Error) => {
+      showErrorToast(error.message || 'Failed to change the status. Please try again.')
+    }
+  })
+
   // Trial participants: take every activity, left out of every report and
   // attendance list. Set course-wide (all their batches) — see the server's
   // utils/trialUsers.
@@ -1432,6 +1448,8 @@ function calculateDuration(startDate: string, endDate: string): string {
           updateEnrollmentMutation.mutate({ userId, enrollmentData: { status } })}
         isTogglingStatus={updateEnrollmentMutation.isPending}
         onSendMessage={setMessageUserIds}
+        onBulkStatus={(userIds, status) => bulkStatusMutation.mutate({ userIds, status })}
+        isChangingStatus={bulkStatusMutation.isPending}
         onSetTrial={(userIds, isTrial) => trialMutation.mutate({ userIds, isTrial })}
         isSettingTrial={trialMutation.isPending}
         onRemoveUser={(userId) => {

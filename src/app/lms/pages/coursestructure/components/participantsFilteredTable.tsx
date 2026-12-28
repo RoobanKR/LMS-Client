@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from 'sonner'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { BULK_BAR_BTN, BULK_BAR_BTN_DANGER } from '@/app/lms/pages/usermanagement/components/userManagement.constants'
 
 interface User {
@@ -90,6 +91,9 @@ interface FilteredTableProps {
   onSetTrial?: (userIds: string[], isTrial: boolean) => void
   /** Adds "Send message" to the selection bar. */
   onSendMessage?: (userIds: string[]) => void
+  /** Adds "Change status" to the selection bar. */
+  onBulkStatus?: (userIds: string[], status: EnrolmentStatus) => void
+  isChangingStatus?: boolean
   isSettingTrial?: boolean
   isRemoving?: boolean
   title?: string
@@ -114,6 +118,15 @@ const degreeOptions = ["B.Tech", "B.E", "B.Sc", "B.Com", "B.A", "M.Tech", "M.Sc"
 const departmentOptions = ["Computer Science", "Electrical", "Mechanical", "Civil", "Electronics", "Information Technology", "Mathematics", "Physics", "Chemistry"]
 const yearOptions = ["1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year"]
 
+type EnrolmentStatus = 'active' | 'suspended' | 'completed' | 'dropped'
+
+const BULK_STATUSES: { value: EnrolmentStatus; label: string; hint: string }[] = [
+  { value: 'active', label: 'Active', hint: 'Can open the course' },
+  { value: 'suspended', label: 'Suspended', hint: 'Cannot open the course' },
+  { value: 'completed', label: 'Completed', hint: 'Can still open the course' },
+  { value: 'dropped', label: 'Dropped', hint: 'Cannot open the course' },
+]
+
 export default function FilteredTable({
   users,
   enrollments = [],
@@ -130,6 +143,8 @@ export default function FilteredTable({
   isTogglingStatus = false,
   onSetTrial,
   onSendMessage,
+  onBulkStatus,
+  isChangingStatus = false,
   isSettingTrial = false,
   isRemoving = false,
   title = "Participants",
@@ -586,6 +601,26 @@ export default function FilteredTable({
                     <button type="button" onClick={() => onSendMessage(localSelectedUserIds)} className={BULK_BAR_BTN}>
                       Send message
                     </button>
+                  )}
+                  {onBulkStatus && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button type="button" disabled={isChangingStatus} className={`${BULK_BAR_BTN} inline-flex items-center gap-1`}>
+                          {isChangingStatus ? 'Changing…' : 'Change status'}
+                          <ChevronUp className="h-3 w-3" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent side="top" align="center" sideOffset={12}>
+                        {BULK_STATUSES.map(s => (
+                          <DropdownMenuItem key={s.value} onSelect={() => onBulkStatus(localSelectedUserIds, s.value)}>
+                            <span>
+                              <span className="block text-sm font-medium">{s.label}</span>
+                              <span className="block text-xs text-subtle">{s.hint}</span>
+                            </span>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   )}
                   {/* Offer what the selection needs: mark the ones not yet
                       trial, un-mark the ones that are. Both show for a mixed

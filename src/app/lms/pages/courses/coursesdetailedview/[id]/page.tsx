@@ -242,17 +242,20 @@ export default function LMSPage() {
     router.replace('/lms/pages/courses')
   }, [courseDetailQuery.data, router])
 
-  // The whole course closed to students (Participants page › Course access).
+  // The whole course closed to students (Participants page › Course access),
+  // or this student suspended / dropped in it.
   // The server refuses the read with COURSE_CLOSED; a copy cached from before
   // it closed carries the dates, so both are asked.
   useEffect(() => {
     if (!isStudentRole()) return
-    const refused = courseDetailQuery.error?.raw as { code?: string; reason?: CourseClosedReason; startAt?: string | null } | undefined
+    const refused = courseDetailQuery.error?.raw as { code?: string; reason?: CourseClosedReason | 'enrolment'; startAt?: string | null } | undefined
     const access = courseDetailQuery.data?.data?.accessControl as CourseAccess | undefined
     const reason = refused?.code === 'COURSE_CLOSED' ? refused.reason : courseClosedReason(access)
     if (!reason) return
     setAccessBlocked(true)
-    toast.error(courseClosedMessage(reason, refused?.code ? { startAt: refused.startAt } : access))
+    toast.error(reason === 'enrolment'
+      ? "You're not allowed in this course. Please contact administration."
+      : courseClosedMessage(reason, refused?.code ? { startAt: refused.startAt } : access))
     router.replace('/lms/pages/courses')
   }, [courseDetailQuery.data, courseDetailQuery.error, router])
 
