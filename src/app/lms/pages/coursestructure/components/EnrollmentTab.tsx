@@ -19,6 +19,8 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { toast } from 'sonner'
 import { Toaster } from 'sonner'
 import FilteredTable from './participantsFilteredTable'
+import SendMessageModal from './SendMessageModal'
+import { hasPermission } from '@/app/lms/pages/usermanagement/components/permissions'
 import { cohortKey, readCohortKey, memberIds, copyPhaseSelections } from './enrollmentDrafts'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
@@ -180,6 +182,11 @@ export default function EnrollmentTab({
   // neither mutation's isPending covers the pair.
   const [isSavingEnrolment, setIsSavingEnrolment] = useState(false)
   const [selectedUsersToRemove, setSelectedUsersToRemove] = useState<string[]>([])
+  // The people Send message was pressed for; null while its popup is closed.
+  const [messageUserIds, setMessageUserIds] = useState<string[] | null>(null)
+  // Another batch is another roster: people ticked in the last one are off
+  // screen and must not be mailed or removed from here.
+  useEffect(() => { setSelectedUsersToRemove([]) }, [batchId])
   const [confirmDiscardEnrol, setConfirmDiscardEnrol] = useState(false)
   const [showBulkRemoveConfirm, setShowBulkRemoveConfirm] = useState(false)
   const [showSingleRemoveConfirm, setShowSingleRemoveConfirm] = useState(false)
@@ -1424,6 +1431,7 @@ function calculateDuration(startDate: string, endDate: string): string {
         onToggleStatus={(userId, status) =>
           updateEnrollmentMutation.mutate({ userId, enrollmentData: { status } })}
         isTogglingStatus={updateEnrollmentMutation.isPending}
+        onSendMessage={setMessageUserIds}
         onSetTrial={(userIds, isTrial) => trialMutation.mutate({ userIds, isTrial })}
         isSettingTrial={trialMutation.isPending}
         onRemoveUser={(userId) => {
@@ -1442,6 +1450,16 @@ function calculateDuration(startDate: string, endDate: string): string {
         itemsPerPage={10}
         enrollments={transformedParticipants}
         showEnrolledOn={true}
+      />
+
+      <SendMessageModal
+        open={!!messageUserIds}
+        onClose={() => setMessageUserIds(null)}
+        courseId={courseId}
+        userIds={messageUserIds || []}
+        token={token}
+        canSendCredentials={hasPermission(umPermissions, 'usermanagement', 'Add User')}
+        onSent={() => setSelectedUsersToRemove([])}
       />
 
       {/* Add Individual Modal */}

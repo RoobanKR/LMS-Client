@@ -17,6 +17,7 @@ import PPTViewer from "../components/ppt-viewer"
 import type { PptViewerMode } from "../../components/PptShowFrame"
 import { clearAllStorage, getUserId } from "@/lib/session"
 import { enrollmentStatusOf, isBlockedEnrollment, isStudentRole } from "@/lib/api/courses"
+import { courseClosedMessage, courseClosedReason, type CourseAccess, type CourseClosedReason } from "@/lib/courseAccess"
 import { useParams, useRouter } from "next/navigation"
 import React from "react"
 import NotesPanel from "../components/notes-panel"
@@ -240,6 +241,20 @@ export default function LMSPage() {
     // bounced out again, and trap the history stack in a loop.
     router.replace('/lms/pages/courses')
   }, [courseDetailQuery.data, router])
+
+  // The whole course closed to students (Participants page › Course access).
+  // The server refuses the read with COURSE_CLOSED; a copy cached from before
+  // it closed carries the dates, so both are asked.
+  useEffect(() => {
+    if (!isStudentRole()) return
+    const refused = courseDetailQuery.error?.raw as { code?: string; reason?: CourseClosedReason; startAt?: string | null } | undefined
+    const access = courseDetailQuery.data?.data?.accessControl as CourseAccess | undefined
+    const reason = refused?.code === 'COURSE_CLOSED' ? refused.reason : courseClosedReason(access)
+    if (!reason) return
+    setAccessBlocked(true)
+    toast.error(courseClosedMessage(reason, refused?.code ? { startAt: refused.startAt } : access))
+    router.replace('/lms/pages/courses')
+  }, [courseDetailQuery.data, courseDetailQuery.error, router])
 
   const save = (k: string, v: string) => { if (typeof window !== 'undefined') localStorage.setItem(k, v) }
   const load = (k: string) => { if (typeof window !== 'undefined') return localStorage.getItem(k); return null }

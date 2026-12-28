@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { Search, Filter, ChevronDown, ChevronUp, X, Mail, Eye, UserIcon, GraduationCap, Trash2, Settings, Calendar, Clock, CheckCircle, XCircle, Clock as ClockIcon, Users, Briefcase, FlaskConical } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -14,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from 'sonner'
+import { BULK_BAR_BTN, BULK_BAR_BTN_DANGER } from '@/app/lms/pages/usermanagement/components/userManagement.constants'
 
 interface User {
   id: string
@@ -86,6 +88,8 @@ interface FilteredTableProps {
   /** Marks / unmarks the selected people as trial participants. When set, the
    *  selection bar offers "Mark as Trial" and "Remove Trial". */
   onSetTrial?: (userIds: string[], isTrial: boolean) => void
+  /** Adds "Send message" to the selection bar. */
+  onSendMessage?: (userIds: string[]) => void
   isSettingTrial?: boolean
   isRemoving?: boolean
   title?: string
@@ -125,6 +129,7 @@ export default function FilteredTable({
   onToggleStatus,
   isTogglingStatus = false,
   onSetTrial,
+  onSendMessage,
   isSettingTrial = false,
   isRemoving = false,
   title = "Participants",
@@ -466,6 +471,11 @@ export default function FilteredTable({
   const isAllUsersSelected = selectableUsers.length > 0 &&
     selectableUsers.every(user => localSelectedUserIds.includes(user.id))
 
+  const trialIds = localSelectedUserIds.filter(id => getEnrollmentForUser(id)?.isTrial)
+  const realIds = localSelectedUserIds.filter(id => !getEnrollmentForUser(id)?.isTrial)
+  // The viewport-sized box the selection bar is dragged within.
+  const bulkBarBoundsRef = useRef<HTMLDivElement>(null)
+
   const handleBulkRemove = () => {
     if (onBulkRemove && localSelectedUserIds.length > 0) {
       onBulkRemove(localSelectedUserIds)
@@ -531,81 +541,96 @@ export default function FilteredTable({
     // `relative` is the filter panel's containing block — the panel is
     // absolutely positioned so opening it takes no layout space at all.
     <div className={fillHeight ? "relative flex flex-col h-full gap-1.5 min-h-0" : "relative space-y-2"}>
-      {/* Bulk Actions Bar */}
-      {showSelection && localSelectedUserIds.length > 0 && (!compactSelection || !!onBulkRemove || !!onSetTrial) && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          className="flex items-center justify-between p-3 bg-blue-50 border border-blue-200 rounded-md"
-        >
-          <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="px-3 py-1">
-              {localSelectedUserIds.length} selected
-            </Badge>
-            <span className="text-sm text-blue-700">
-              {localSelectedUserIds.length} {title.toLowerCase()} selected
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={clearSelection}
-              className="text-xs h-6 px-2"
+      {/* Selection bar: floats at the bottom like User Management's, and can be
+          dragged off the pagination. In a portal so no ancestor's transform
+          traps its `fixed`. */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {showSelection && localSelectedUserIds.length > 0 && (!!onBulkRemove || !!onSetTrial || !!onSendMessage) && (
+            <motion.div
+              ref={bulkBarBoundsRef}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+              className="pointer-events-none fixed inset-0 z-dropdown flex items-end justify-center p-3 sm:p-6"
             >
-              Clear
-            </Button>
-          </div>
-          <div className="flex gap-2">
-            {onSetTrial && (() => {
-              // Offer what the selection needs: mark the ones not yet trial,
-              // un-mark the ones that are. Both show for a mixed selection.
-              const trialIds = localSelectedUserIds.filter(id => getEnrollmentForUser(id)?.isTrial)
-              const realIds = localSelectedUserIds.filter(id => !getEnrollmentForUser(id)?.isTrial)
-              return (
-                <>
-                  {realIds.length > 0 && (
-                    <Button
-                      variant="outline"
-                      size="sm"
+              <motion.div
+                drag
+                dragConstraints={bulkBarBoundsRef}
+                dragMomentum={false}
+                dragElastic={0.05}
+                initial={{ scale: 0.96 }}
+                animate={{ scale: 1 }}
+                exit={{ scale: 0.96 }}
+                transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+                role="toolbar"
+                aria-label="Selected participants"
+                className="pointer-events-auto flex max-w-full flex-wrap sm:flex-nowrap cursor-move touch-none select-none items-center justify-center gap-x-3 gap-y-1 rounded-2xl sm:rounded-full bg-ink-900 py-2 pl-4 pr-2 text-white shadow-xl active:cursor-grabbing"
+              >
+                <span className="text-xs font-semibold whitespace-nowrap tabular-nums">
+                  {localSelectedUserIds.length} selected
+                </span>
+                {!isAllUsersSelected && selectableUsers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleSelectAllUsers}
+                    className="text-xs font-semibold whitespace-nowrap tabular-nums text-white/80 underline-offset-2 hover:text-white hover:underline"
+                  >
+                    Select all {selectableUsers.length}
+                  </button>
+                )}
+                <span className="hidden sm:block h-4 w-px bg-white/20" />
+                <span className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1.5">
+                  {onSendMessage && (
+                    <button type="button" onClick={() => onSendMessage(localSelectedUserIds)} className={BULK_BAR_BTN}>
+                      Send message
+                    </button>
+                  )}
+                  {/* Offer what the selection needs: mark the ones not yet
+                      trial, un-mark the ones that are. Both show for a mixed
+                      selection. */}
+                  {onSetTrial && realIds.length > 0 && (
+                    <button
+                      type="button"
                       onClick={() => onSetTrial(realIds, true)}
                       disabled={isSettingTrial}
                       title="Trial participants can take every activity but are left out of every report, export, print and attendance"
-                      className="gap-2 border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 hover:text-amber-900"
+                      className={BULK_BAR_BTN}
                     >
-                      <FlaskConical className="h-4 w-4" />
                       Mark as Trial ({realIds.length})
-                    </Button>
+                    </button>
                   )}
-                  {trialIds.length > 0 && (
-                    <Button
-                      variant="outline"
-                      size="sm"
+                  {onSetTrial && trialIds.length > 0 && (
+                    <button
+                      type="button"
                       onClick={() => onSetTrial(trialIds, false)}
                       disabled={isSettingTrial}
                       title="Count them in reports and attendance again"
-                      className="gap-2"
+                      className={BULK_BAR_BTN}
                     >
-                      <FlaskConical className="h-4 w-4" />
                       Remove Trial ({trialIds.length})
-                    </Button>
+                    </button>
                   )}
-                </>
-              )
-            })()}
-            {onBulkRemove && (
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={showBulkRemoveConfirmation}
-                disabled={isRemoving}
-                className="gap-2"
-              >
-                <Trash2 className="h-4 w-4" />
-                Remove Selected ({localSelectedUserIds.length})
-              </Button>
-            )}
-          </div>
-        </motion.div>
+                  {onBulkRemove && (
+                    <button type="button" onClick={showBulkRemoveConfirmation} disabled={isRemoving} className={BULK_BAR_BTN_DANGER}>
+                      Remove
+                    </button>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear selection"
+                  onClick={clearSelection}
+                  className="inline-flex size-7 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                >
+                  <X size={14} />
+                </button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
       )}
 
       {/* Search and Filter Controls */}
