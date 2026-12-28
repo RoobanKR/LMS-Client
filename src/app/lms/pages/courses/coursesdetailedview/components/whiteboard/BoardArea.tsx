@@ -108,6 +108,7 @@ export function BoardArea({ wb }: { wb: Whiteboard | null }) {
   const beside = useSplit(true) === "row"
   const [side, setSide] = useKeptSize("lms_board_side")
   const [below, setBelow] = useKeptSize("lms_board_height")
+  if (wb?.writing && !wb.side) return <style>{CSS}</style> // put away: the drawing on the slide has its looks from here too
   if (!wb || !boardOpen(wb)) return null
   const size = beside ? side ?? 40 : below ?? 50
   return (
@@ -122,7 +123,7 @@ export function BoardArea({ wb }: { wb: Whiteboard | null }) {
 }
 
 function WriteOn({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
-  const { view, place, word, told, tell } = wb
+  const { view, place, word } = wb
   const page = boardKey(view, place)
   const box = useRef<HTMLDivElement>(null)
   // The trainer writes within the board, so that a line at its edge changes nothing
@@ -145,17 +146,25 @@ function WriteOn({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
       </header>
       <div ref={box} className="wb-canvas">
         <Layer wb={wb} store={store} page={page} on zoom={zoom} />
-        <div role="status">
-          {told && !(told.undo && items.length > 0) && (
-            <div className={`wb-told${told.bad ? " bad" : ""}`}>
-              {told.busy && <Loader2 size={15} className="animate-spin" />}
-              <span>{told.text}</span>
-              {told.undo && <button type="button" onClick={() => { store.undo([page]); tell(null) }}>Undo</button>}
-            </div>
-          )}
-        </div>
+        <Said wb={wb} store={store} page={page} />
       </div>
     </>
+  )
+}
+
+/** A word to the trainer, over what they write on. */
+export function Said({ wb: { told, tell }, store, page }: { wb: Whiteboard; store: BoardStore; page: string }) {
+  const items = useItems(store, page)
+  return (
+    <div role="status">
+      {told && !(told.undo && items.length > 0) && (
+        <div className={`wb-told${told.bad ? " bad" : ""}`}>
+          {told.busy && <Loader2 size={15} className="animate-spin" />}
+          <span>{told.text}</span>
+          {told.undo && <button type="button" onClick={() => { store.undo([page]); tell(null) }}>Undo</button>}
+        </div>
+      )}
+    </div>
   )
 }
 

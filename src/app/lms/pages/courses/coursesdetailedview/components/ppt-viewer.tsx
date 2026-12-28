@@ -376,7 +376,7 @@ export default function PPTViewer({
   // while they are open, then the zoom is as it was
   const board = boardOpen(wb)
   const split = useSplit(board)
-  const beside = board || !!quiz.open
+  const beside = board || !!wb?.writing || !!quiz.open
   const zoomBefore = useRef<number | null>(null)
   useEffect(() => {
     if (beside) {
@@ -900,7 +900,7 @@ export default function PPTViewer({
 
           {/* CENTER: the slides, straight on the grey stage (as Kalvi) */}
           <div style={{ flex:pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:split, overflow:"hidden" }}>
-            <div style={stageStyle(board)}>
+            <div style={stageStyle(board || !!wb?.writing)}>
             {/* Slide display area — the grey stage, dark and edge to edge in full view */}
             <div onContextMenu={canAnnotate && !isLibreShow ? openSlideMenu : undefined}
               style={{ flex:1, overflow:"auto", display:"flex", alignItems:"center", justifyContent:"center", padding: isFullscreen ? 0 : 6, background: isFullscreen ? "#101114" : "transparent", position:"relative" }}>
