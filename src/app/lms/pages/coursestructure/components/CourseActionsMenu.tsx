@@ -30,7 +30,28 @@ export type CourseMenuStatus = {
   // True once any enrolled learner has submitted an assignment or assessment —
   // the Report has nothing to show before that.
   hasSubmissions?: boolean
+  // Course Setup › Approvals asks for the structure to be approved: where that
+  // stands. Null / absent when it needs no approval.
+  structureApproval?: StructureApproval | null
 }
+
+export type StructureApproval = {
+  status: 'empty' | 'not_sent' | 'waiting' | 'rejected' | 'approved'
+  // False until the course has an approved structure.
+  unlocked: boolean
+}
+
+const STRUCTURE_NOTE: Record<StructureApproval['status'], string> = {
+  empty: '',
+  not_sent: 'Not sent yet — click Finish in Course Structure to send it for approval.',
+  waiting: 'Waiting for approval',
+  rejected: 'Rejected — change it, then click Finish again.',
+  approved: 'Approved',
+}
+
+// What stays open while the structure waits: reading and changing the setup,
+// the structure itself, and who approves it.
+const OPEN_BEFORE_APPROVAL: CourseMenuItem[] = ['view', 'edit', 'structure', 'approval']
 
 /** Which entries this menu offers. Defaults to all of them. */
 export type CourseMenuItem = 'view' | 'edit' | 'structure' | 'resources' | 'calendar' | 'enrollment' | 'attendance' | 'feedback' | 'grade' | 'report' | 'approval'
@@ -262,6 +283,8 @@ export default function CourseActionsMenu({
     const exerciseCount = Number(status.exerciseCount) || 0
     const hasSubmissions = Boolean(status.hasSubmissions)
     const hasEnrollment = (status.participantCount || 0) > 0
+    const canSetApproval = hasEnrollment || Boolean(status.structureApproval)
+    const awaitingStructure = Boolean(status.structureApproval) && !status.structureApproval?.unlocked
     const calendarLabel = status.hasProgramCalendar ? 'Created' : 'Not created'
     // The Program Calendar unlocks ONLY when there is something to plan from:
     // at least one module WITH pedagogy hours. The calendar computes the
@@ -315,7 +338,7 @@ export default function CourseActionsMenu({
         edit: { label: 'Course Details', description: '', onClick: onEdit ?? onView, enabled: true, hint: '' },
         structure: {
             label: 'Course Structure',
-            description: '',
+            description: status.structureApproval ? STRUCTURE_NOTE[status.structureApproval.status] : '',
             onClick: onStructure, enabled: true, hint: '',
             badge: hasStructure ? moduleLabel : undefined,
         },
@@ -439,11 +462,12 @@ export default function CourseActionsMenu({
             //
             // Locked until at least one learner is enrolled: the approval
             // chain routes their submissions, so there is nothing to
-            // configure while enrollment is empty.
+            // configure while enrollment is empty — unless the course
+            // structure itself goes through it, which comes first.
             label: 'Approvals',
-            description: hasEnrollment ? '' : 'Enroll at least one learner — the approval chain routes their submissions.',
+            description: canSetApproval ? '' : 'Enroll at least one learner — the approval chain routes their submissions.',
             onClick: onApproval ?? (() => {}),
-            enabled: Boolean(onApproval) && hasEnrollment,
+            enabled: Boolean(onApproval) && canSetApproval,
             hint: !onApproval
                 ? 'Approval configuration is not available in this context'
                 : 'Enroll at least one learner first — the approval chain routes their submissions.',
@@ -455,7 +479,11 @@ export default function CourseActionsMenu({
             opensInPlace: true,
         },
     }
-    const ITEMS = allowedItems.map((key) => ({ key, ...ALL[key] }))
+    // Nothing after the structure opens until the structure is approved.
+    const LOCKED = { enabled: false, badge: undefined, description: 'Opens once the course structure is approved.', hint: 'Opens once the course structure is approved.' }
+    const ITEMS = allowedItems.map((key) => ({
+        key, ...ALL[key], ...(awaitingStructure && !OPEN_BEFORE_APPROVAL.includes(key) ? LOCKED : {}),
+    }))
 
     // View and Edit are the same course record read two ways, so they cost one
     // tile between them instead of two. It opens the setup page read-only; the

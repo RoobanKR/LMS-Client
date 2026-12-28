@@ -62,6 +62,9 @@ export interface ApprovalRequestRow {
     submittedAt: string | null;
     resubmissionCount: number;
     href: string;
+    // Only in the list of what the signed-in user decided.
+    myDecision?: "approved" | "rejected";
+    myDecidedAt?: string | null;
 }
 
 export interface CourseRow {

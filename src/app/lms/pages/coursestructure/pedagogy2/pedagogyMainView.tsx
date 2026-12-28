@@ -28,6 +28,7 @@ import {
 } from "lucide-react"
 import TemplateDialog from "./TemplateDialog"
 import UploadStructureDialog from "./UploadStructureDialog"
+import { FinishStructureButton, StructureBackButton } from "./StructureActions"
 import { hierarchyModeOf } from "./importStructure"
 import { BulkClearDialog, MoveArrows, PedagogyExtrasBanner, renderTemplateSlotRow } from "./pedagogyExtrasView"
 import type { TemplateLevel, TemplateSlotItem } from "./pedagogyTemplate"
@@ -276,12 +277,14 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                     </Breadcrumb>
                     </div>
 
-                    {/* Phase — only for a course that actually runs in phases.
-                        Its own card rather than a slot in the breadcrumb line,
+                    {/* Back, Phase (only for a course that actually runs in
+                        phases), Upload document and Finish. Its own card rather than a slot in the breadcrumb line,
                         because that line is hidden when embedded and the phase
                         still has to be switchable there. */}
-                    {(phaseOptions.length > 0 || (selectedCourse && hierarchyModeOf(selectedCourse))) && (
-                        <div className="mt-2.5 flex items-center gap-2 bg-white rounded-xl border border-[#F0EFEE] shadow-[0_1px_2px_rgba(16,24,40,0.04)] px-4 py-2.5">
+                    {(selectedCourse || phaseOptions.length > 0) && (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2 bg-white rounded-xl border border-[#F0EFEE] shadow-[0_1px_2px_rgba(16,24,40,0.04)] px-4 py-2.5">
+                            {/* The L&D console has its own way back. */}
+                            {!embedded && <StructureBackButton />}
                             {phaseOptions.length > 0 && (
                                 <>
                                     <label htmlFor="pedagogy-phase" className="text-xs font-medium text-slate-600">Phase</label>
@@ -297,6 +300,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                     </Select>
                                 </>
                             )}
+                            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                             {/* Upload document: the trainer's course-structure Excel
                                 fills this phase (see UploadStructureDialog). */}
                             {selectedCourse && hierarchyModeOf(selectedCourse) && (
@@ -305,12 +309,19 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                     onClick={() => pedagogyExtras?.setUploadOpen(true)}
                                     disabled={phaseOptions.length > 0 && !currentPhase}
                                     title={phaseOptions.length > 0 && !currentPhase ? "Select a phase first" : "Build this phase's modules, topics and hours from a course-structure Excel"}
-                                    className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-[#FB8C3C] to-[#F0701F] px-3 text-xs font-semibold text-white shadow-sm hover:from-[#F0701F] hover:to-[#C2540F] disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-[#FB8C3C] to-[#F0701F] px-3 text-xs font-semibold text-white shadow-sm hover:from-[#F0701F] hover:to-[#C2540F] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <Upload className="h-3.5 w-3.5" />
                                     Upload document
                                 </button>
                             )}
+                            {selectedCourse?._id && (
+                                <FinishStructureButton
+                                    courseId={String(selectedCourse._id)}
+                                    nodeCount={[modules, subModules, topics, subTopics].reduce((n, list) => n + (list?.length || 0), 0)}
+                                />
+                            )}
+                            </div>
                         </div>
                     )}
 

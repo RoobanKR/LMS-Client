@@ -17,25 +17,28 @@ import { fmtDate, itemType, type ApprovalRequestRow, type ApprovalState } from "
 import StatusPill from "./StatusPill";
 
 type View = "sent" | "reviewed";
+type Decision = "approved" | "rejected";
 
 /** The line under the status: whose turn it is, or why it was rejected. */
 const statusNote = (row: ApprovalRequestRow): string => {
     if (row.status === "rejected") return row.steps.find((s) => s.status === "rejected")?.comment || "";
     if (row.status === "not_sent") {
-        return row.kind === "feedback" ? "Sent once it has questions" : "Sent once its questions are complete";
+        return row.kind === "structure" ? "Click Finish in Course Structure to send it"
+            : row.kind === "feedback" ? "Sent once it has questions" : "Sent once its questions are complete";
     }
     if (row.status !== "in_progress") return "";
     const step = row.steps[row.currentStep - 1];
     return step ? `With ${step.userName || step.roleName}` : "";
 };
 
-// My Requests — everything the signed-in user sent for approval, or decided
-// on: which client and course, and whether it was approved, rejected or waits.
-export default function RequestsPanel() {
+// My Requests (view "sent") and Accepted Approvals (view "reviewed"): everything
+// the signed-in user sent for approval, or decided on — which client and
+// course, and whether it was approved, rejected or waits.
+export default function RequestsPanel({ view }: { view: View }) {
     const [userId] = useState<string | null>(() => readStoredUserData()?._id ?? null);
-    const [view, setView] = useState<View>("sent");
     const [search, setSearch] = useState("");
     const [status, setStatus] = useState<ApprovalState | "all">("all");
+    const [decision, setDecision] = useState<Decision>("approved");
     const [course, setCourse] = useState("all");
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
@@ -58,7 +61,10 @@ export default function RequestsPanel() {
     const q = search.trim().toLowerCase();
     const inScope = rows.filter((r) => (course === "all" || String(r.courseId) === course)
         && (!q || [r.title, r.courseName, r.clientName].some((t) => (t || "").toLowerCase().includes(q))));
-    const filtered = inScope.filter((r) => status === "all" || r.status === status);
+    const filtered = inScope.filter((r) => view === "reviewed"
+        ? r.myDecision === decision
+        : status === "all" || r.status === status);
+    const decided = (d: Decision) => inScope.filter((r) => r.myDecision === d).length;
     const count = (s: ApprovalState) => inScope.filter((r) => r.status === s).length;
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
     const safePage = Math.min(page, totalPages);
@@ -113,8 +119,10 @@ export default function RequestsPanel() {
                 },
             },
         {
-            key: "date", label: "Submitted on", className: "w-[10%] px-3 text-left align-middle whitespace-nowrap",
-            render: (r) => <span className="tabular-nums text-body">{fmtDate(r.submittedAt ?? undefined)}</span>,
+            key: "date",
+            label: view === "sent" ? "Submitted on" : decision === "approved" ? "Approved on" : "Rejected on",
+            className: "w-[10%] px-3 text-left align-middle whitespace-nowrap",
+            render: (r) => <span className="tabular-nums text-body">{fmtDate((view === "sent" ? r.submittedAt : r.myDecidedAt) ?? undefined)}</span>,
         },
         {
             key: "actions", label: "Actions", className: "w-[9%] pl-3 pr-5 text-right align-middle whitespace-nowrap",
@@ -134,19 +142,6 @@ export default function RequestsPanel() {
     return (
         <>
             <div className="shrink-0 mb-3 flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-md border border-hairline p-0.5" role="group" aria-label="Which requests">
-                    {([["sent", "Sent by me"], ["reviewed", "Reviewed by me"]] as const).map(([id, label]) => (
-                        <button
-                            key={id}
-                            type="button"
-                            aria-pressed={view === id}
-                            onClick={() => { setView(id); setStatus("all"); setCourse("all"); setPage(1); }}
-                            className={`h-8 px-3 rounded text-xs font-semibold transition-colors ${view === id ? "bg-brand-wash text-brand-strong" : "text-subtle hover:text-heading"}`}
-                        >
-                            {label}
-                        </button>
-                    ))}
-                </div>
                 <div className="relative flex-1 min-w-[200px] max-w-xs">
                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-faint pointer-events-none" />
                     <input
@@ -167,7 +162,17 @@ export default function RequestsPanel() {
                         {courses.map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
                     </SelectContent>
                 </Select>
-                <Select value={status} onValueChange={(v) => pick(setStatus)(v as ApprovalState | "all")}>
+                {view === "reviewed" ? (
+                    <Select value={decision} onValueChange={(v) => pick(setDecision)(v as Decision)}>
+                        <SelectTrigger aria-label="Filter by your decision" className="h-9 min-w-[170px] rounded-md border-hairline">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="approved">Approved by me ({decided("approved")})</SelectItem>
+                            <SelectItem value="rejected">Rejected by me ({decided("rejected")})</SelectItem>
+                        </SelectContent>
+                    </Select>
+                ) : <Select value={status} onValueChange={(v) => pick(setStatus)(v as ApprovalState | "all")}>
                     <SelectTrigger aria-label="Filter by status" className="h-9 min-w-[150px] rounded-md border-hairline">
                         <SelectValue />
                     </SelectTrigger>
@@ -178,7 +183,7 @@ export default function RequestsPanel() {
                         <SelectItem value="rejected">Rejected ({count("rejected")})</SelectItem>
                         {count("not_sent") > 0 && <SelectItem value="not_sent">Not finished ({count("not_sent")})</SelectItem>}
                     </SelectContent>
-                </Select>
+                </Select>}
             </div>
 
             <div className="flex flex-1 min-h-0 flex-col">
@@ -199,7 +204,7 @@ export default function RequestsPanel() {
                         fillHeight
                         fixedLayout
                         minTableWidth={1040}
-                        emptyTitle={isFiltered ? "Nothing matches these filters" : view === "sent" ? "You have not sent anything for approval" : "You have not reviewed anything yet"}
+                        emptyTitle={isFiltered ? "Nothing matches these filters" : view === "sent" ? "You have not sent anything for approval" : `You have not ${decision} anything yet`}
                         emptyHint={isFiltered ? "Try widening them to see more." : "It will appear here with its status."}
                     />
                 )}

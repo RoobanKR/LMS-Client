@@ -6,7 +6,7 @@ import { ArrowLeft, BookOpen, Building2, CalendarDays, Check, ChevronDown, Chevr
 import type { ServiceMapping } from '@/app/lms/pages/servicemapping/api/serviceMappingService'
 import { DataTable, type Column } from '../../../shared/listing/DataTable'
 import { EmptyState } from '../../../shared/ui'
-import CourseActionsMenu from './CourseActionsMenu'
+import CourseActionsMenu, { type StructureApproval } from './CourseActionsMenu'
 import ApprovalHierarchyModal from '../../approvals/components/ApprovalHierarchyModal'
 import {
     buildBatchTree, buildPhaseTree, buildTree, groupCourses, looseCourses,
@@ -34,7 +34,7 @@ const SIZE = {
     course: 'text-sm',
 }
 
-type CourseStatus = { id: string; moduleCount: number; participantCount: number; exerciseCount?: number; courseCode: string; hasModuleHours?: boolean; hasProgramCalendar?: boolean; hasSubmissions?: boolean } | null
+type CourseStatus = { id: string; moduleCount: number; participantCount: number; exerciseCount?: number; courseCode: string; hasModuleHours?: boolean; hasProgramCalendar?: boolean; hasSubmissions?: boolean; structureApproval?: StructureApproval | null } | null
 type ViewMode = 'tree' | 'table'
 
 /** One Table-view row: a course group, or (Placement Training) one course with

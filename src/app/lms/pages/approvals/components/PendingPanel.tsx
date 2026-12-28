@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import TableFooter from "@/app/lms/shared/listing/TableFooter";
 import DataTable, { type Column } from "@/app/lms/shared/listing/DataTable";
 import { ClientAvatar } from "@/app/lms/pages/servicemapping/components/workspaceShared";
@@ -9,10 +8,8 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Search, X } from "lucide-react";
-import { api } from "@/app/lms/pages/clientmanagement/lib/apiClient";
-import { queryKeys } from "@/lib/queryKeys";
-import { readStoredUserData } from "@/app/lms/shared/ui/navItems";
-import { fmtDate, itemType, type ApprovalRequestRow, type PendingApproval } from "./approvalShared";
+import { fmtDate, itemType, type PendingApproval } from "./approvalShared";
+import { usePendingApprovals } from "./usePendingApprovals";
 
 // ─── Pending Approvals tab — flat DataTable listing (2026-09-04) ──────────────
 // Replaces the older "Waiting on you" card. Reuses the same primitives the
@@ -23,50 +20,7 @@ import { fmtDate, itemType, type ApprovalRequestRow, type PendingApproval } from
 // assigned to the logged-in user's current approval level, so there is no
 // static/placeholder content.
 export default function PendingPanel() {
-    // Per-user query key: a shared browser must never paint another
-    // account's queue from cache.
-    const [userId] = useState<string | null>(() => readStoredUserData()?._id ?? null);
-    const queueQuery = useQuery<{ success?: boolean; data?: PendingApproval[] }>({
-        queryKey: queryKeys.approvals.pending(userId),
-        queryFn: () => api.get("/approvals/pending"),
-        enabled: !!userId,
-        staleTime: 30_000,
-        // Approvals are also acted on from OTHER pages (view-resources)
-        // that don't invalidate this key — match the old fetch-per-mount
-        // freshness rather than showing a stale row after an approve there.
-        refetchOnMount: "always",
-    });
-    // Course structure, program calendar, resources and feedback (Course Setup ›
-    // Approvals) wait in their own list; both show here as one queue.
-    const requestsQuery = useQuery<{ data?: ApprovalRequestRow[] }>({
-        queryKey: queryKeys.approvals.requests(userId),
-        queryFn: () => api.get("/approval-requests/pending"),
-        enabled: !!userId,
-        staleTime: 30_000,
-        refetchOnMount: "always",
-    });
-    const items: PendingApproval[] = useMemo(() => [
-        ...(Array.isArray(queueQuery.data?.data) ? queueQuery.data.data : []),
-        ...(requestsQuery.data?.data ?? []).map((r): PendingApproval => ({
-            exerciseId: r.id,
-            requestId: r.id,
-            kind: r.kind,
-            exerciseName: r.title,
-            courseId: r.courseId,
-            courseName: r.courseName,
-            clientId: r.clientId,
-            clientName: r.clientName,
-            clientLogo: r.clientLogo,
-            submittedBy: r.submittedBy,
-            step: r.steps[r.currentStep - 1],
-            currentStep: r.currentStep,
-            totalSteps: r.totalSteps,
-            initiatedAt: r.submittedAt ?? undefined,
-            resubmissionCount: r.resubmissionCount,
-        })),
-    ], [queueQuery.data, requestsQuery.data]);
-    const isLoading = queueQuery.isPending || requestsQuery.isPending;
-    const failure = queueQuery.error || requestsQuery.error;
+    const { items, isLoading, error: failure } = usePendingApprovals({ fresh: true });
     const loadError = failure ? failure.message || "Could not load pending approvals" : "";
 
     // ── Filter state ──────────────────────────────────────────────────────

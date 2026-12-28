@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * Admin-side Approvals — three tabs:
+ * Admin-side Approvals — four tabs:
  *
  *   • Queue           — approvals waiting on the signed-in user (unchanged).
- *   • My Requests     — what the signed-in user sent for approval, and what
- *                       they decided, with where each one stands.
+ *   • My Requests     — what the signed-in user sent for approval, with where
+ *                       each one stands.
+ *   • Accepted        — what the signed-in user approved (or rejected).
  *   • Approval Chains — one flat table of every client's course, with filters
  *                       and per-row actions to open the Set-Approval modal.
  *
@@ -41,7 +42,7 @@ import ChainsPanel from "./components/ChainsPanel";
 import PendingPanel from "./components/PendingPanel";
 import RequestsPanel from "./components/RequestsPanel";
 
-type Tab = "queue" | "requests" | "chains";
+type Tab = "queue" | "requests" | "accepted" | "chains";
 
 export default function ApprovalsPage() {
     const [tab, setTab] = useState<Tab>("queue");
@@ -93,7 +94,7 @@ export default function ApprovalsPage() {
                     reads off the label alone; the info icon (and the tab's
                     own hover tooltip) still surface the fuller meaning for
                     anyone who wants it. */}
-                <div className="shrink-0 flex gap-1 border-b border-gray-200 mb-4">
+                <div className="shrink-0 flex gap-1 border-b border-gray-200 mb-4 overflow-x-auto overflow-y-hidden">
                     {tabBtn(
                         "queue",
                         "Pending Approvals",
@@ -102,7 +103,12 @@ export default function ApprovalsPage() {
                     {tabBtn(
                         "requests",
                         "My Requests",
-                        "What you sent for approval and what you reviewed.",
+                        "What you sent for approval and where it stands.",
+                    )}
+                    {tabBtn(
+                        "accepted",
+                        "Accepted Approvals",
+                        "What you approved. Switch the filter to see what you rejected.",
                     )}
                     {tabBtn(
                         "chains",
@@ -114,7 +120,9 @@ export default function ApprovalsPage() {
                 {/* ── Pending Approvals: flat table (redesigned 2026-09-04) ── */}
                 {tab === "queue" && <PendingPanel />}
 
-                {tab === "requests" && <RequestsPanel />}
+                {tab === "requests" && <RequestsPanel key="sent" view="sent" />}
+
+                {tab === "accepted" && <RequestsPanel key="reviewed" view="reviewed" />}
 
                 {/* ── Chains: flat table (redesigned 2026-09-04) ── */}
                 {tab === "chains" && <ChainsPanel />}

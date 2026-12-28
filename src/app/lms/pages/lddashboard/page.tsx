@@ -56,7 +56,7 @@ import { courseStructureApi, courseStructuresSummaryQuery } from "@/app/lms/page
 import { attendanceApi } from "@/app/lms/pages/attendancemanagement/api/attendanceApi";
 import { programCalendarApi } from "@/app/lms/pages/coursestructure/programcalendar/api/programCalendarApi";
 import { fetchAllPedagogyViews } from "@/app/lms/pages/coursestructure/pedagogy2/api/pedagogy";
-import CourseActionsMenu from "../coursestructure/components/CourseActionsMenu";
+import CourseActionsMenu, { type StructureApproval } from "../coursestructure/components/CourseActionsMenu";
 import dynamic from "next/dynamic";
 import { withoutTrial } from "@/lib/trialParticipants";
 
@@ -2901,6 +2901,7 @@ function CoursesView({ filter }: { filter: ViewFilter }) {
         // Carried for the Actions menu: the mapping is what Course Structure
         // deep-links on, and hasModuleHours is the Program Calendar's gate.
         mappingId: String(c.mappingId || ""), hasModuleHours: Boolean(c.hasModuleHours),
+        structureApproval: c.structureApproval ?? null,
         batchRows: batches.map((b: any): BatchRow => {
           const us = Array.isArray(b.users) ? b.users : [];
           return {
@@ -3000,7 +3001,7 @@ function CourseDetail({ row, onClear }: { row: CourseRow; onClear: () => void })
         <span className="text-xs text-subtle">{row.batches} {row.batches === 1 ? "batch" : "batches"}</span>
         <div className="ml-auto">
           <CourseActionsMenu
-            status={{ id: row.id, moduleCount: row.modules, participantCount: row.students, hasModuleHours: row.hasModuleHours }}
+            status={{ id: row.id, moduleCount: row.modules, participantCount: row.students, hasModuleHours: row.hasModuleHours, structureApproval: row.structureApproval }}
             items={["view", "structure", "calendar", "enrollment"]}
             label="Manage course"
             // The setup FORM is a stage inside the Course Structure page's own
@@ -3056,7 +3057,7 @@ type BatchRow = { name: string; students: number; trainers: number; status: stri
 type CourseRow = {
   id: string; name: string; code: string; client: string;
   batches: number; students: number; modules: number;
-  mappingId: string; hasModuleHours: boolean; batchRows: BatchRow[];
+  mappingId: string; hasModuleHours: boolean; structureApproval: StructureApproval | null; batchRows: BatchRow[];
 };
 
 const courseColumns: Column<CourseRow>[] = [
@@ -6032,14 +6033,6 @@ export default function LDConsole() {
     onCourse: (v: string) => setCourse(v),
   };
 
-  // Live sidebar badge — how many items are waiting on this user's role.
-  // It used to re-fetch /approvals/pending on EVERY rail-view switch. Now it
-  // reads the same shared queue entry QueueView does, whose
-  // `refetchOnMount: "always"` re-asks the server whenever a view that shows
-  // the queue mounts (and the console remounts on the way back from
-  // view-resources, where items are actually acted on). Same freshness where
-  // it matters, one request instead of one per hop.
-  const apprBadge = usePendingApprovals().data?.length ?? 0;
   // Scoping contract handed to the redesigned dashboard. Memoised because the
   // view derives its whole model from this object — a fresh identity each
   // render would re-run every aggregate on unrelated state changes.
@@ -6093,7 +6086,7 @@ export default function LDConsole() {
       :
     <ProfileView />;
   return (
-    <LDLayout active={view} apprBadge={apprBadge}>
+    <LDLayout active={view}>
       <style>{LDC_CSS}</style>
       {body}
     </LDLayout>
