@@ -472,20 +472,26 @@ export default function PPTViewer({
   const [exerciseEditSlide, setExerciseEditSlide] = useState<number | null>(null)
   const shownExercises = useRef<Set<number>>(new Set())
   const exerciseOn = (slide: number) => exercisesBy.get(slide)
-  // ── The slide's poll (Create Poll): the trainer's poll window (livePoll.tsx)
-  // opens on going on from the slide, or from its Live poll badge. Students get
-  // nothing of it here; the MCQs are theirs, on the slide itself.
+  // ── The slide's poll and word clouds (Create Poll, Create Word Cloud): the
+  // trainer's poll window (livePoll.tsx) opens on going on from the slide, or from
+  // its Live poll / Word cloud badge. Students get nothing of it here; the MCQs are
+  // theirs, on the slide itself.
   const pollOn = teacherMode && mcqEnabled
-  const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
+  const { pollsOn, cloudsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
+  const liveOn = (s: number) => [...pollsOn(s), ...cloudsOn(s)]
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
+  const [cloudEdit, setCloudEdit] = useState(false) // its word clouds, not its polls
+  const editPoll = (s: number, clouds: boolean) => { setCloudEdit(clouds); setPollEditAt(s) }
   const [reportOpen, setReportOpen] = useState(false)
   const [pollAt, setPollAt] = useState<number | null>(null)
+  const [pollFrom, setPollFrom] = useState(0) // the question it opens on
   const polledSlides = useRef<Set<number>>(new Set())
   const pollThenNext = useRef<number | null>(null)
-  const pollDue = (s: number) => pollsOn(s).length > 0 && !polledSlides.current.has(s)
-  const openPoll = (s: number, thenNext = false) => {
+  const pollDue = (s: number) => liveOn(s).length > 0 && !polledSlides.current.has(s)
+  const openPoll = (s: number, thenNext = false, from = 0) => {
     polledSlides.current.add(s)
     pollThenNext.current = thenNext ? s : null
+    setPollFrom(from)
     setPollAt(s)
   }
   const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
@@ -837,7 +843,7 @@ export default function PPTViewer({
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
-              {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
+              {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} clouds />}
               <StrictSwitch strict={strictClass} kind="ppt" total={totalSlides} />
               <WhiteboardButton wb={wb} />
               <TeacherNotesButton notes={wb?.notes} teacher={teacherMode} word="slide" onGo={goToSlide} />
@@ -1101,7 +1107,9 @@ export default function PPTViewer({
                 onMcq={() => setLiveMcqAt(currentSlide)}
                 onExercise={() => setExerciseEditSlide(currentSlide)}
                 onPoll={() => openPoll(currentSlide)}
+                onCloud={() => openPoll(currentSlide, false, pollsOn(currentSlide).length)}
                 pollCount={pollsOn(currentSlide).length}
+                cloudCount={cloudsOn(currentSlide).length}
               />
             ) : exerciseEnabled && exerciseOn(currentSlide) && !openExercise && !quiz.open && (
               <CornerBadges
@@ -1121,7 +1129,8 @@ export default function PPTViewer({
               <LivePollWindow
                 fileId={fileId}
                 label={`Slide ${pollAt}`}
-                questions={pollQuestionsOf(pollsOn(pollAt), fileId, pollAt)}
+                questions={pollQuestionsOf(liveOn(pollAt), fileId, pollAt)}
+                from={pollFrom}
                 onClose={closePoll}
               />
             )}
@@ -1187,12 +1196,14 @@ export default function PPTViewer({
             menu={slideMenu}
             word="Slide"
             pollCount={pollsOn(slideMenu.position).length}
+            cloudCount={cloudsOn(slideMenu.position).length}
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
             hasExercise={!!exerciseOn(slideMenu.position)}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={exerciseEnabled}
-            onPoll={slide => setPollEditAt(slide)}
+            onPoll={slide => editPoll(slide, false)}
+            onCloud={slide => editPoll(slide, true)}
             onMcq={slide => setMcqEditSlide(slide)}
             onExercise={slide => setExerciseEditSlide(slide)}
             onClose={() => setSlideMenu(null)}
@@ -1210,9 +1221,10 @@ export default function PPTViewer({
             folderPath={folderPath}
             fileId={fileId}
             apiBaseUrl={apiBaseUrl}
-            initialQuestions={pollsOn(pollEditAt)}
+            cloud={cloudEdit}
+            initialQuestions={(cloudEdit ? cloudsOn : pollsOn)(pollEditAt)}
             onQuestionsChanged={() => {}}
-            savePoll={questions => savePoll(pollEditAt, questions)}
+            savePoll={questions => savePoll(pollEditAt, questions, cloudEdit)}
             onClose={() => setPollEditAt(null)}
           />
         )}

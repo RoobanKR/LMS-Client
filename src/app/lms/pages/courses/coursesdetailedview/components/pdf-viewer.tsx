@@ -452,20 +452,25 @@ export default function PDFViewer({
   const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
   const shownExercises = useRef<Set<number>>(new Set())
   const exerciseOn = (page: number) => exercisesBy.get(page)
-  // ── The page's poll (Create Poll): the trainer's poll window (livePoll.tsx)
-  // opens on going on from the page, or from its Live poll badge. Students get
-  // nothing of it here; the MCQs are theirs.
+  // ── The page's poll and word clouds (Create Poll, Create Word Cloud): the
+  // trainer's poll window (livePoll.tsx) opens on going on from the page, or from its
+  // Live poll / Word cloud badge. Students get nothing of it here; the MCQs are theirs.
   const pollOn = teacherMode && mcqEnabled
-  const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
+  const { pollsOn, cloudsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
+  const liveOn = (p: number) => [...pollsOn(p), ...cloudsOn(p)]
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
+  const [cloudEdit, setCloudEdit] = useState(false) // its word clouds, not its polls
+  const editPoll = (p: number, clouds: boolean) => { setCloudEdit(clouds); setPollEditAt(p) }
   const [reportOpen, setReportOpen] = useState(false)
   const [pollAt, setPollAt] = useState<number | null>(null)
+  const [pollFrom, setPollFrom] = useState(0) // the question it opens on
   const polledPages = useRef<Set<number>>(new Set())
   const pollThenNext = useRef<number | null>(null)
-  const pollDue = (p: number) => pollsOn(p).length > 0 && !polledPages.current.has(p)
-  const openPoll = (p: number, thenNext = false) => {
+  const pollDue = (p: number) => liveOn(p).length > 0 && !polledPages.current.has(p)
+  const openPoll = (p: number, thenNext = false, from = 0) => {
     polledPages.current.add(p)
     pollThenNext.current = thenNext ? p : null
+    setPollFrom(from)
     setPollAt(p)
   }
   const teacherBusy = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
@@ -1014,7 +1019,7 @@ export default function PDFViewer({
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
-              {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
+              {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} clouds />}
               <StrictSwitch strict={strictClass} kind="pdf" />
               <WhiteboardButton wb={wb} />
               <TeacherNotesButton notes={wb?.notes} teacher={teacherMode} word="page" onGo={scrollToPage} />
@@ -1216,7 +1221,9 @@ export default function PDFViewer({
                       onMcq={() => setLiveMcqAt(pg)}
                       onExercise={() => setExerciseEditPage(pg)}
                       onPoll={() => openPoll(pg)}
+                      onCloud={() => openPoll(pg, false, pollsOn(pg).length)}
                       pollCount={pollsOn(pg).length}
+                      cloudCount={cloudsOn(pg).length}
                       exerciseTitle="Manage this page's exercise"
                       word="Page"
                     />
@@ -1290,7 +1297,8 @@ export default function PDFViewer({
               <LivePollWindow
                 fileId={fileId || ""}
                 label={`Page ${pollAt}`}
-                questions={pollQuestionsOf(pollsOn(pollAt), fileId || "", pollAt)}
+                questions={pollQuestionsOf(liveOn(pollAt), fileId || "", pollAt)}
+                from={pollFrom}
                 onClose={closePoll}
               />
             )}
@@ -1349,12 +1357,14 @@ export default function PDFViewer({
             menu={slideMenu}
             word="Page"
             pollCount={pollsOn(slideMenu.position).length}
+            cloudCount={cloudsOn(slideMenu.position).length}
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
             hasExercise={!!exerciseOn(slideMenu.position)}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={exerciseEnabled}
-            onPoll={page => setPollEditAt(page)}
+            onPoll={page => editPoll(page, false)}
+            onCloud={page => editPoll(page, true)}
             onMcq={page => setMcqEditPage(page)}
             onExercise={page => setExerciseEditPage(page)}
             onClose={() => setSlideMenu(null)}
@@ -1372,9 +1382,10 @@ export default function PDFViewer({
             folderPath={folderPath}
             fileId={fileId || ""}
             apiBaseUrl={apiBaseUrl}
-            initialQuestions={pollsOn(pollEditAt)}
+            cloud={cloudEdit}
+            initialQuestions={(cloudEdit ? cloudsOn : pollsOn)(pollEditAt)}
             onQuestionsChanged={() => {}}
-            savePoll={questions => savePoll(pollEditAt, questions)}
+            savePoll={questions => savePoll(pollEditAt, questions, cloudEdit)}
             onClose={() => setPollEditAt(null)}
           />
         )}

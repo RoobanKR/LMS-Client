@@ -3,14 +3,15 @@
 // The trainer's tools on the student PPT / PDF viewer (teacher mode):
 //   • "Teacher Mode" in the bar — the only visible difference from what a
 //     student sees; its tooltip says how to add questions.
-//   • A right-click menu on a slide / page: Create Poll (shown in class with a
-//     QR code, never to students), Create MCQ (the students' quiz) and Create
-//     Exercise. Once there is one it says Edit / Manage, with how many. Poll and
-//     MCQ come with Course Setup's MCQ, Exercise with its own switch.
-//   • Corner badges when the slide has any: Live poll opens the poll window,
-//     the blinking MCQ and Exercise ones open the same editor as the menu.
+//   • A right-click menu on a slide / page: Create Poll and (PPT, PDF) Create
+//     Word Cloud (shown in class with a QR code, never to students), Create MCQ
+//     (the students' quiz) and Create Exercise. Once there is one it says Edit /
+//     Manage, with how many. Poll, Word Cloud and MCQ come with Course Setup's
+//     MCQ, Exercise with its own switch.
+//   • Corner badges when the slide has any: Live poll and Word cloud open the poll
+//     window, the blinking MCQ and Exercise ones open the same editor as the menu.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { HelpCircle, Plus, Pencil, Code2, BarChart3 } from "lucide-react"
+import { HelpCircle, Plus, Pencil, Code2, BarChart3, Cloud } from "lucide-react"
 
 export const TEACHER_TOOLS_CSS = `
   @keyframes tst-blink {
@@ -53,8 +54,8 @@ export const TEACHER_TOOLS_CSS = `
   .tst-menu-empty { padding: 8px 10px 10px; font-size: 12px; color: #8a8e95; }
 `
 
-export function TeacherModeBadge({ word, mcqEnabled, exerciseEnabled }: { word: "slide" | "page"; mcqEnabled: boolean; exerciseEnabled: boolean }) {
-  const what = [mcqEnabled && "Poll", mcqEnabled && "MCQ", exerciseEnabled && "Exercise"].filter(Boolean).join(", ")
+export function TeacherModeBadge({ word, mcqEnabled, exerciseEnabled, clouds = false }: { word: "slide" | "page"; mcqEnabled: boolean; exerciseEnabled: boolean; clouds?: boolean }) {
+  const what = [mcqEnabled && "Poll", mcqEnabled && clouds && "Word Cloud", mcqEnabled && "MCQ", exerciseEnabled && "Exercise"].filter(Boolean).join(", ")
   return (
     <span className="tst-teacher" title={what ? `Right-click a ${word} to create: ${what}` : "Trainer view"}>
       Teacher Mode
@@ -64,16 +65,19 @@ export function TeacherModeBadge({ word, mcqEnabled, exerciseEnabled }: { word: 
 
 export interface SlideMenuState { x: number; y: number; position: number }
 
-export function SlideMenu({ menu, word, pollCount, mcqCount, exerciseCount, hasExercise, mcqEnabled, exerciseEnabled, onPoll, onMcq, onExercise, onClose }: {
+export function SlideMenu({ menu, word, pollCount, cloudCount = 0, mcqCount, exerciseCount, hasExercise, mcqEnabled, exerciseEnabled, onPoll, onCloud, onMcq, onExercise, onClose }: {
   menu: SlideMenuState
   word: "Slide" | "Page"
   pollCount: number
+  cloudCount?: number
   mcqCount: number
   exerciseCount: number
   hasExercise: boolean
   mcqEnabled: boolean
   exerciseEnabled: boolean
   onPoll: (position: number) => void
+  /** PPT and PDF: "Create Word Cloud" */
+  onCloud?: (position: number) => void
   onMcq: (position: number) => void
   onExercise: (position: number) => void
   onClose: () => void
@@ -116,6 +120,13 @@ export function SlideMenu({ menu, word, pollCount, mcqCount, exerciseCount, hasE
           {pollCount > 0 && <em style={{ background: "#FFF7ED", color: "#C2410C" }}>{pollCount}</em>}
         </button>
       )}
+      {mcqEnabled && onCloud && (
+        <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onCloud(menu.position) }}>
+          <Cloud size={15} color="#EA580C" />
+          <span>{cloudCount > 0 ? "Edit Word Cloud" : "Create Word Cloud"}</span>
+          {cloudCount > 0 && <em style={{ background: "#FFF7ED", color: "#C2410C" }}>{cloudCount}</em>}
+        </button>
+      )}
       {mcqEnabled && (
         <button type="button" role="menuitem" className="tst-menu-item" onClick={() => { onClose(); onMcq(menu.position) }}>
           {mcqCount > 0 ? <Pencil size={15} color="#EA580C" /> : <Plus size={15} color="#EA580C" />}
@@ -137,11 +148,12 @@ export function SlideMenu({ menu, word, pollCount, mcqCount, exerciseCount, hasE
   )
 }
 
-/** Badges in the stage's top-right corner: the slide has a poll / MCQs / an exercise. */
-export function CornerBadges({ top, pollCount = 0, mcqCount, exerciseCount, onMcq, onExercise, onPoll, exerciseTitle = "Manage this slide's exercise", word = "Slide" }: {
+/** Badges in the stage's top-right corner: the slide has a poll / a word cloud / MCQs / an exercise. */
+export function CornerBadges({ top, pollCount = 0, cloudCount = 0, mcqCount, exerciseCount, onMcq, onExercise, onPoll, onCloud, exerciseTitle = "Manage this slide's exercise", word = "Slide" }: {
   top: number
   word?: "Slide" | "Page" | "Video"
   pollCount?: number
+  cloudCount?: number
   mcqCount: number
   exerciseCount: number | null
   /** Opens the Live MCQ window (file-report/LiveMcq.tsx) */
@@ -149,14 +161,21 @@ export function CornerBadges({ top, pollCount = 0, mcqCount, exerciseCount, onMc
   onExercise: () => void
   /** Opens the live poll window (livePoll.tsx) */
   onPoll?: () => void
+  /** The same window, on the slide's word cloud */
+  onCloud?: () => void
   exerciseTitle?: string
 }) {
-  if (!pollCount && !mcqCount && exerciseCount == null) return null
+  if (!pollCount && !cloudCount && !mcqCount && exerciseCount == null) return null
   return (
     <div className="tst-corner" style={{ top }}>
       {pollCount > 0 && onPoll && (
         <button type="button" className="tst-badge tst-badge-poll" onClick={onPoll} title="Show the poll with its QR code">
           <BarChart3 size={14} color="#EA580C" /> Live poll{pollCount > 1 ? ` · ${pollCount}` : ""}
+        </button>
+      )}
+      {cloudCount > 0 && onCloud && (
+        <button type="button" className="tst-badge tst-badge-poll" onClick={onCloud} title="Show the word cloud with its QR code">
+          <Cloud size={14} color="#EA580C" /> Word cloud{cloudCount > 1 ? ` · ${cloudCount}` : ""}
         </button>
       )}
       {mcqCount > 0 && (

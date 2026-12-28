@@ -5,7 +5,7 @@ import React, { useState, useRef, useEffect } from "react"
 import {
   X, Check, Trash2, Plus, Loader, AlertCircle, Image as ImageIcon,
   CloudUpload, HelpCircle, Bold, Italic, Underline as UnderlineIcon,
-  GraduationCap, Hash, BookOpen, CheckCircle2, ChevronRight,
+  GraduationCap, Hash, BookOpen, CheckCircle2, ChevronRight, Cloud,
 } from "lucide-react"
 import { API_ORIGIN } from '@/lib/apiBase'
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
@@ -34,6 +34,8 @@ export interface FileMCQAnnotationFormProps {
   /** "Create Poll": the same form, but its questions are kept as the place's
    *  poll (slidePolls.ts), not as MCQs. Gets the whole list, answers with it as saved. */
   savePoll?: (questions: any[]) => Promise<any[]>
+  /** "Create Word Cloud": a poll answered with words, so only its question is asked for. */
+  cloud?: boolean
   onClose: () => void
 }
 
@@ -265,7 +267,7 @@ const ImageUploadModal: React.FC<{ onUpload: (url: string) => void; onClose: () 
 export default function FileMCQAnnotationForm({
   positionValue, positionLabel, positionField,
   entityType, entityId, tabType, subcategory, folderPath, fileId, apiBaseUrl,
-  initialQuestions, onQuestionsChanged, savePoll, onClose,
+  initialQuestions, onQuestionsChanged, savePoll, cloud = false, onClose,
 }: FileMCQAnnotationFormProps) {
   injectLmsStyles()
 
@@ -376,7 +378,7 @@ export default function FileMCQAnnotationForm({
     const titleText = getEditorText()
     if (!titleText) { setError("Question text is required."); editorRef.current?.focus(); return }
     const filledOpts = formOpts.filter(o => o.text.trim())
-    if (filledOpts.length < 2) { setError("At least 2 options are required."); return }
+    if (!cloud && filledOpts.length < 2) { setError("At least 2 options are required."); return }
     // A poll may ask for an opinion: no right answer
     if (!savePoll && !formOpts.some(o => o.isCorrect)) { setError("Please mark one correct answer via Set Answer Key."); return }
 
@@ -388,7 +390,8 @@ export default function FileMCQAnnotationForm({
 
     try {
       if (savePoll) {
-        const mcqQuestion = { questionTitle: titleHtml, options: opts.filter(o => o.text.trim()), explanation: formExpl.trim() }
+        const mcqQuestion = cloud ? { questionTitle: titleHtml, options: [] }
+          : { questionTitle: titleHtml, options: opts.filter(o => o.text.trim()), explanation: formExpl.trim() }
         const saved = await savePoll(editingId
           ? localQs.map(q => (q._id?.toString() || q.id) === editingId ? { ...q, mcqQuestion } : q)
           : [...localQs, { mcqQuestion }])
@@ -437,7 +440,9 @@ export default function FileMCQAnnotationForm({
         const updated = [...localQs, newQ]
         setLocalQs(updated); onQuestionsChanged(updated)
       }
-      if (andAnother) resetForm()
+      // A saved word cloud is in the list; the empty field is ready for another
+      if (cloud) { resetForm(); editorRef.current?.focus() }
+      else if (andAnother) resetForm()
       else { setEditingId(null); setError("") }
     } catch (e: any) {
       setError(e.message || (editingId ? "Failed to update." : "Failed to save."))
@@ -473,13 +478,13 @@ export default function FileMCQAnnotationForm({
           style={{ background: "var(--lms-bg-white)", borderBottom: "1.5px solid var(--lms-border)" }}>
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="lms-header-logo-mark">
-              <HelpCircle className="h-4 w-4 text-white" />
+              {cloud ? <Cloud className="h-4 w-4 text-white" /> : <HelpCircle className="h-4 w-4 text-white" />}
             </div>
             <div className="h-5 w-px flex-shrink-0" style={{ background: "var(--lms-border)" }} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[13px] font-bold" style={{ color: "var(--lms-text-main)", fontFamily: "var(--lms-font)" }}>
-                  {savePoll ? "Live Poll" : "MCQ Annotation"}
+                  {cloud ? "Word Cloud" : savePoll ? "Live Poll" : "MCQ Annotation"}
                 </span>
                 <span style={{ color: "var(--lms-orange)", fontWeight: 700, fontSize: 13 }}>›</span>
                 <span className="text-[13px]" style={{ color: "var(--lms-text-sec)", fontFamily: "var(--lms-font)" }}>
@@ -542,20 +547,22 @@ export default function FileMCQAnnotationForm({
                           </button>
                         )
                       })}
-                      <div className="w-px h-3.5 mx-1 flex-shrink-0" style={{ background: "var(--lms-border)" }} />
-                      {/* Image for question */}
-                      <button type="button" className="lms-fmt-btn" title="Insert image to question"
-                        onClick={() => setImgModal({ target: "question" })}>
-                        <ImageIcon className="h-3.5 w-3.5" style={{ color: formQImageUrl ? "var(--lms-info)" : undefined }} />
-                      </button>
+                      {!cloud && <>
+                        <div className="w-px h-3.5 mx-1 flex-shrink-0" style={{ background: "var(--lms-border)" }} />
+                        {/* Image for question */}
+                        <button type="button" className="lms-fmt-btn" title="Insert image to question"
+                          onClick={() => setImgModal({ target: "question" })}>
+                          <ImageIcon className="h-3.5 w-3.5" style={{ color: formQImageUrl ? "var(--lms-info)" : undefined }} />
+                        </button>
+                      </>}
                     </div>
 
                     <div className="flex-1" />
 
                     {/* Position label + type badge */}
                     <span className="lms-diff-underline-btn has-value" style={{ color: "var(--lms-info)", borderBottomColor: "var(--lms-info-bdr)", paddingRight: 0, cursor: "default" }}>
-                      <BookOpen style={{ width: 13, height: 13 }} />
-                      Multiple Choice
+                      {cloud ? <Cloud style={{ width: 13, height: 13 }} /> : <BookOpen style={{ width: 13, height: 13 }} />}
+                      {cloud ? "Word Cloud" : "Multiple Choice"}
                     </span>
                   </div>
                 </div>
@@ -617,8 +624,15 @@ export default function FileMCQAnnotationForm({
                   )}
                 </div>
 
+                {cloud && (
+                  <p className="flex items-start gap-2 px-5 pt-1" style={{ fontSize: 13.5, lineHeight: 1.6, color: "var(--lms-text-sec)", fontFamily: "var(--lms-font)" }}>
+                    <Cloud className="h-4 w-4 flex-shrink-0" style={{ color: "var(--lms-orange)", marginTop: 3 }} />
+                    Students scan the QR code and type a word, without signing in. The more students send a word, the bigger it gets.
+                  </p>
+                )}
+
                 {/* ── EXPLANATION TOGGLE ── */}
-                <div className="px-5 pt-2 pb-2 flex-shrink-0">
+                {!cloud && <div className="px-5 pt-2 pb-2 flex-shrink-0">
                   <label className="flex items-center gap-2 cursor-pointer group w-fit">
                     <input type="checkbox" checked={hasExpl} onChange={() => setHasExpl(v => !v)}
                       style={{ width: 15, height: 15, accentColor: "var(--lms-orange)", cursor: "pointer" }} />
@@ -651,10 +665,10 @@ export default function FileMCQAnnotationForm({
                       />
                     </div>
                   )}
-                </div>
+                </div>}
 
                 {/* ── OPTIONS ── */}
-                <div className="px-5 py-3">
+                {!cloud && <div className="px-5 py-3">
                   {showAnswerKey ? (
                     /* Answer Key Mode — exact lms-ak-option-btn */
                     <div>
@@ -764,7 +778,7 @@ export default function FileMCQAnnotationForm({
                       </div>
                     </div>
                   )}
-                </div>
+                </div>}
 
                 <div className="h-4 flex-shrink-0" />
               </div>
@@ -809,7 +823,7 @@ export default function FileMCQAnnotationForm({
 
                 {/* RIGHT: saved status */}
                 <div className="flex items-center justify-end gap-3">
-                  {editingId && !saving && !error ? (
+                  {(editingId || (cloud && isQuestionEmpty && localQs.length > 0)) && !saving && !error ? (
                     <span className="flex items-center gap-1.5 text-[11px] font-semibold flex-shrink-0"
                       style={{ color: "var(--lms-success)", fontFamily: "var(--lms-font)" }}>
                       <CheckCircle2 className="h-3.5 w-3.5" />Saved
@@ -857,7 +871,7 @@ export default function FileMCQAnnotationForm({
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontFamily: "var(--lms-font)", fontSize: 12.5, fontWeight: 700, color: "inherit" }}>Add New Question</div>
-                  <div style={{ fontFamily: "var(--lms-font)", fontSize: 10.5, color: "var(--lms-text-muted)", marginTop: 1 }}>Multiple choice · {positionLabel}</div>
+                  <div style={{ fontFamily: "var(--lms-font)", fontSize: 10.5, color: "var(--lms-text-muted)", marginTop: 1 }}>{cloud ? "Word cloud" : "Multiple choice"} · {positionLabel}</div>
                 </div>
                 <ChevronRight size={13} style={{ color: "var(--lms-text-hint)", flexShrink: 0 }} />
               </button>

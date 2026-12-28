@@ -6,6 +6,8 @@
 //     from its Live poll badge: the question with its votes on the left, the QR
 //     code on the right. With several questions, Next question or the Questions
 //     list changes the one on show.
+//   • A question may be a word cloud ("Create Word Cloud", wordCloud.tsx): the
+//     phones send words instead of votes, and the window shows them as a cloud.
 //   • Anyone in the room scans the QR and votes on /poll/<code>, without signing
 //     in (PollVote). Only how many people are there and how many picked each
 //     option is kept, no names.
@@ -15,15 +17,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import QRCode from "qrcode"
-import { BarChart3, Check, ChevronRight, ListChecks, Lock, Users, X } from "lucide-react"
+import { BarChart3, Check, ChevronRight, Cloud, ListChecks, Lock, MessageCircle, Users, X } from "lucide-react"
 import { getSocket, syncSocketAuth } from "@/apiServices/socketClient"
 import { API_ORIGIN } from "@/lib/apiBase"
 import { getToken } from "@/lib/session"
 import { mcqText } from "./mcqText"
+import type { CloudWord } from "./cloudLayout"
+import { CloudAnswer, CloudWords, Typing, WordCloud } from "./wordCloud"
 
 // ─── What goes to the poll ───────────────────────────────────────────────────
 
 export interface PollQuestion {
+  /** Answered with words: no options */
+  kind?: "cloud"
   key: string
   title: string
   options: { text: string; image?: string }[]
@@ -31,6 +37,7 @@ export interface PollQuestion {
 }
 
 export interface PollPublic {
+  kind?: "cloud"
   key: string
   label: string
   number: number
@@ -42,8 +49,15 @@ export interface PollPublic {
   correct: number[]
   votes: number[]
   voted: number
-  /** This phone's own vote (null: none yet), when asked for one phone. */
-  mine?: number | null
+  /** This phone's own vote (null: none yet) or words, when asked for one phone. */
+  mine?: number | string[] | null
+  /** A word cloud's words, the ones most people sent first; how many answers there are, from how many people; how many are typing */
+  words?: CloudWord[]
+  /** How many different words: more than `words` has when there are very many */
+  kinds?: number
+  answers?: number
+  people?: number
+  typing?: number
 }
 
 export interface PollState {
@@ -71,13 +85,14 @@ export function pollQuestionsOf(mcqs: any[], fileId: string, place: number): Pol
       const inner = q?.mcqQuestion || q || {}
       const raw: any[] = inner.options || inner.mcqQuestionOptions || q?.options || []
       return {
+        ...(q?.kind === "cloud" ? { kind: "cloud" as const } : {}),
         key: `${fileId}:${place}:${q?._id || q?.id || i}`,
         title: mcqText(inner.questionTitle || inner.mcqQuestionTitle || q?.questionTitle || inner.title || ""),
         options: raw.map(o => ({ text: optionText(o), ...(typeof o?.imageUrl === "string" && o.imageUrl ? { image: o.imageUrl } : {}) })),
         correct: raw.map((o, j) => (o?.isCorrect ? j : -1)).filter(j => j >= 0),
       }
     })
-    .filter(q => q.options.length >= 2)
+    .filter(q => (q.kind === "cloud" ? q.title : q.options.length >= 2))
 }
 
 const spaced = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`
@@ -123,6 +138,7 @@ export function pollDevice(): string {
 
 const HERE_MS = 30 * 1000 // say "still here" this often
 const ASK_MS = 8 * 1000 // no live connection: ask this often
+const TYPING_MS = 2 * 1000 // say "typing" this often (Server: 4 s without it is over)
 
 /**
  * The poll as this phone sees it, live. `state` null: still joining; `missing`:
@@ -131,17 +147,18 @@ const ASK_MS = 8 * 1000 // no live connection: ask this often
 export function usePollRoom(code: string | null, device: string | null) {
   const [state, setState] = useState<PollState | null>(null)
   const [missing, setMissing] = useState(false)
+  // This phone's own votes and words, by question: a room-wide push carries no
+  // "mine", and a question may be shown again later
+  const own = useRef(new Map<string, PollPublic["mine"]>())
   const take = useRef<(d: PollState) => void>(() => {})
   take.current = d => {
     if (!d || d.code !== code) return
     if (d.gone) { setMissing(true); return }
     setMissing(false)
-    // A room-wide push carries no "mine": keep this phone's own vote
-    setState(s => {
-      const q = d.question
-      if (q && q.mine === undefined) q.mine = s?.question?.key === q.key ? s.question.mine ?? null : null
-      return d
-    })
+    const q = d.question
+    if (q && q.mine !== undefined) own.current.set(q.key, q.mine)
+    else if (q) q.mine = own.current.get(q.key) ?? null
+    setState(d)
   }
   useEffect(() => {
     if (!code) return
@@ -174,25 +191,42 @@ export function usePollRoom(code: string | null, device: string | null) {
     }
   }, [code, device])
 
-  const vote = async (key: string, option: number) => {
+  // Answers with why it didn't go through, or null
+  const post = async (what: "vote" | "word", said: object): Promise<string | null> => {
     if (!code || !device) return "Open the poll page again"
-    // Shown at once; the server's answer follows
-    setState(s => (s?.question?.key === key ? { ...s, question: { ...s.question, mine: option } } : s))
     try {
-      const res = await fetch(`${API_ORIGIN}/live-poll/${code}/vote`, {
+      const res = await fetch(`${API_ORIGIN}/live-poll/${code}/${what}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device, key, option }),
+        body: JSON.stringify({ device, ...said }),
       })
       const body = await res.json().catch(() => null)
       if (body?.data) take.current(body.data)
-      return res.ok ? null : body?.message?.[0]?.value || "Your vote didn't go through. Try again"
+      return res.ok ? null : body?.message?.[0]?.value || `Your ${what} didn't go through. Try again`
     } catch {
       return "No connection. Try again"
     }
   }
-  return { state, missing, vote }
+  const vote = (key: string, option: number) => {
+    // Shown at once; the server's answer follows
+    if (code && device) {
+      own.current.set(key, option)
+      setState(s => (s?.question?.key === key ? { ...s, question: { ...s.question, mine: option } } : s))
+    }
+    return post("vote", { key, option })
+  }
+  const say = (key: string, text: string, name: string) => post("word", { key, text, name })
+  // The trainer's window shows how many are typing
+  const typedAt = useRef(0)
+  const typing = () => {
+    const socket = getSocket()
+    if (!code || !device || !socket.connected || Date.now() - typedAt.current < TYPING_MS) return
+    typedAt.current = Date.now()
+    socket.emit("poll:typing", { code, device })
+  }
+  return { state, missing, vote, say, typing }
 }
+export type PollRoom = ReturnType<typeof usePollRoom>
 
 const PV_CSS = `
   .pv { font-family: inherit; color: #111827; }
@@ -225,8 +259,8 @@ const PV_CSS = `
   @keyframes pv-dot { 0%, 80%, 100% { opacity: .25; transform: scale(.8) } 40% { opacity: 1; transform: scale(1) } }
 `
 
-/** The vote: the question on show, its options, and the votes once you voted. */
-export function PollVote({ room, waitingText = "Keep this page open" }: { room: ReturnType<typeof usePollRoom>; waitingText?: string }) {
+/** The vote: the question on show, its options, and the votes once you voted (a word cloud: its field for a word). */
+export function PollVote({ room, waitingText = "Keep this page open" }: { room: PollRoom; waitingText?: string }) {
   const { state, vote } = room
   const q = state?.question
   const [error, setError] = useState<string | null>(null)
@@ -241,6 +275,7 @@ export function PollVote({ room, waitingText = "Keep this page open" }: { room: 
       </div>
     )
   }
+  if (q.kind === "cloud") return <div className="pv"><style>{PV_CSS}</style><CloudAnswer key={q.key} room={room} q={q} /></div>
   const voted = q.mine !== null && q.mine !== undefined
   const showVotes = voted || !q.open
   return (
@@ -339,15 +374,20 @@ export const LPW_CSS = `
   .lpw-row-votes { font-size: 12px; color: #6B7280; }
   .lpw-now { height: 30px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 700; color: #15803D; }
   .lpw-small { height: 30px; padding: 0 11px; font-size: 13px; border-radius: 8px; }
+  .lpw-q.words { display: flex; flex-direction: column; padding-bottom: 22px; }
+  .lpw-q.words .lpw-q-title { flex-shrink: 0; margin-bottom: 14px; }
+  .lpw-q.words .wc { min-height: 220px; }
   @media (max-width: 760px) { .lpw-body { flex-direction: column; overflow-y: auto; } .lpw-join { width: auto; flex-direction: row; } .lpw-join img { max-width: 120px; } }
 `
 
-/** The trainer's poll window over the viewer. The first question is on from the start. */
-export function LivePollWindow({ fileId, label, questions, onClose }: {
+/** The trainer's poll window over the viewer. A question is on from the start. */
+export function LivePollWindow({ fileId, label, questions, from = 0, onClose }: {
   fileId: string
   /** "Slide 12", "Page 4", "At 3:20" */
   label: string
   questions: PollQuestion[]
+  /** The question it opens on (its place in the list) */
+  from?: number
   onClose: () => void
 }) {
   const [code, setCode] = useState<string | null>(() => {
@@ -355,9 +395,10 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
   })
   const [state, setState] = useState<PollState | null>(null)
   const [tallies, setTallies] = useState<Record<string, number>>({})
-  const [live, setLive] = useState(0) // index of the question on show
+  const [live, setLive] = useState(from) // index of the question on show
   const [revealed, setRevealed] = useState(false)
-  const [listOpen, setListOpen] = useState(false)
+  const [list, setList] = useState<"questions" | "words" | null>(null)
+  const [word, setWord] = useState<string | null>(null) // of the word cloud, clicked
   const [lost, setLost] = useState(false)
   const [qr, setQr] = useState("")
   const want = useRef({ live, revealed })
@@ -372,16 +413,17 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
   })
 
   // What the window shows goes to the server: now, on every change, and every 30 s
-  const say = useRef<() => void>(() => {})
-  say.current = async () => {
+  const say = useRef<(more?: object) => void>(() => {})
+  say.current = async (more = {}) => {
     const { live: i, revealed: r } = want.current
     const q = questions[i]
     try {
       const res = await sendPoll({
         code: codeRef.current,
-        question: q ? { key: q.key, fileId, label, number: i + 1, total: questions.length, title: q.title, options: q.options, correct: q.correct } : null,
+        question: q ? { kind: q.kind, key: q.key, fileId, label, number: i + 1, total: questions.length, title: q.title, options: q.options, correct: q.correct } : null,
         open: !r,
         reveal: r,
+        ...more,
       })
       if (!res.ok) throw new Error(String(res.status))
       const { data } = await res.json()
@@ -400,7 +442,8 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
       setLost(true)
     }
   }
-  useEffect(() => { say.current() }, [live, revealed])
+  const onShow = questions[live]?.key
+  useEffect(() => { say.current() }, [onShow, revealed])
   useEffect(() => {
     const t = setInterval(() => say.current(), SAY_MS)
     return () => {
@@ -443,23 +486,27 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return
       e.stopPropagation()
-      if (listOpen) setListOpen(false)
+      if (list) setList(null)
       else onClose()
     }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
-  }, [listOpen, onClose])
+  }, [list, onClose])
 
   const here = state?.here ?? 0
   const show = (i: number) => {
     if (i !== live) setRevealed(false)
     setLive(i)
-    setListOpen(false)
+    setList(null)
   }
+  const openWords = (key: string | null) => { setWord(key); setList("words") }
   const q = questions[live]
   const shown = state?.question && q && state.question.key === q.key ? state.question : null
   const votes = shown?.votes || (q ? q.options.map(() => 0) : [])
   const voted = shown?.voted ?? 0
+  const cloud = q?.kind === "cloud"
+  const answers = shown?.answers ?? 0
+  const people = shown?.people ?? 0
   const qrImg = qr ? <img src={qr} alt={`QR code for ${joinUrl}`} /> : <div style={{ width: "100%", aspectRatio: "1", background: "#F3F4F6", borderRadius: 12 }} />
   const root = useLayerRoot()
   if (!root) return null
@@ -468,33 +515,46 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
     <div ref={box} tabIndex={-1} className="lpw" role="dialog" aria-label="Live poll" onKeyDown={e => e.stopPropagation()} style={{ outline: "none" }}>
       <style>{LPW_CSS}</style>
       <div className="lpw-top">
-        <span className="lpw-live"><i /> Live poll</span>
+        <span className="lpw-live"><i /> {cloud ? "Word cloud" : "Live poll"}</span>
         <span className="lpw-where">{label}</span>
         {lost && <span className="lpw-where" style={{ color: "#B91C1C" }}>· No connection, trying again</span>}
         <span className="lpw-gap" />
         <span className="lpw-here" title="People on the vote page"><Users size={17} /> {here}</span>
+        {cloud && (
+          <button type="button" className={`lpw-btn${list === "words" ? " on" : ""}`} onClick={() => (list === "words" ? setList(null) : openWords(null))} aria-expanded={list === "words"}>
+            <MessageCircle size={17} /> Answers <span className="lpw-count">{answers}</span>
+          </button>
+        )}
         {questions.length > 1 && (
-          <button type="button" className={`lpw-btn${listOpen ? " on" : ""}`} onClick={() => setListOpen(o => !o)} aria-expanded={listOpen}>
+          <button type="button" className={`lpw-btn${list === "questions" ? " on" : ""}`} onClick={() => setList(l => (l === "questions" ? null : "questions"))} aria-expanded={list === "questions"}>
             <ListChecks size={17} /> Questions <span className="lpw-count">{questions.length}</span>
           </button>
         )}
         <button type="button" className="lpw-btn lpw-x" onClick={onClose} aria-label="Close the poll" title="Close the poll"><X size={18} /></button>
       </div>
 
-      {listOpen && (
+      {list === "words" && cloud && (
+        <CloudWords head={`${label} · Answers`} word={word} version={JSON.stringify([q.key, answers, shown?.words])}
+          onHide={(w, off) => say.current({ hide: { word: w, off } })} />
+      )}
+      {list === "questions" && (
         <div className="lpw-list" role="menu">
           <div className="lpw-list-head">{label} · Questions</div>
           {questions.map((item, i) => {
-            const n = live === i ? voted : tallies[item.key] || 0
+            const words = item.kind === "cloud"
+            const n = live === i ? (words ? answers : voted) : tallies[item.key] || 0
             return (
               <div key={item.key} className={`lpw-row${live === i ? " live" : ""}`}>
                 <span className="lpw-row-n">{i + 1}</span>
-                <span className="lpw-row-text">{item.title || "Untitled question"}</span>
+                <span className="lpw-row-text">
+                  {words && <Cloud size={15} color="#EA580C" style={{ display: "inline", marginRight: 6, verticalAlign: "-2px" }} aria-label="Word cloud" />}
+                  {item.title || "Untitled question"}
+                </span>
                 <span className="lpw-row-side">
                   {live === i
                     ? <span className="lpw-now">On now</span>
                     : <button type="button" className="lpw-btn lpw-small" onClick={() => show(i)}>Show</button>}
-                  {n > 0 && <span className="lpw-row-votes">{n} {n === 1 ? "vote" : "votes"}</span>}
+                  {n > 0 && <span className="lpw-row-votes">{n} {words ? "answer" : "vote"}{n === 1 ? "" : "s"}</span>}
                 </span>
               </div>
             )
@@ -506,9 +566,10 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
         {q && (
           <>
             <div className="lpw-card">
-              <div className="lpw-q">
+              <div className={`lpw-q${cloud ? " words" : ""}`}>
                 {questions.length > 1 && <p className="lpw-q-label">Question {live + 1} of {questions.length}</p>}
                 <p className="lpw-q-title">{q.title || "Untitled question"}</p>
+                {cloud && <WordCloud key={q.key} words={shown?.words || []} kinds={shown?.kinds} onWord={openWords} onMore={() => openWords(null)} />}
                 {q.options.map((o, i) => {
                   const pct = percent(votes, i)
                   const right = revealed && q.correct.includes(i)
@@ -527,10 +588,16 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
                 })}
               </div>
               <div className="lpw-foot">
-                <span className="lpw-foot-n">{revealed && <Lock size={15} />}{voted} {voted === 1 ? "vote" : "votes"}{revealed && " · Voting closed"}</span>
+                <span className="lpw-foot-n">
+                  {revealed && <Lock size={15} />}
+                  {cloud
+                    ? <>{answers} {answers === 1 ? "answer" : "answers"} from {people} {people === 1 ? "person" : "people"}{revealed && " · Answers closed"}</>
+                    : <>{voted} {voted === 1 ? "vote" : "votes"}{revealed && " · Voting closed"}</>}
+                </span>
+                {cloud && !revealed && <Typing n={shown?.typing} />}
                 <span className="lpw-gap" />
                 <button type="button" className={`lpw-btn${revealed ? " on" : ""}`} onClick={() => setRevealed(r => !r)}>
-                  {q.correct.length ? (revealed ? "Hide answer" : "Show answer") : revealed ? "Open voting" : "Close voting"}
+                  {q.correct.length ? (revealed ? "Hide answer" : "Show answer") : `${revealed ? "Open" : "Close"} ${cloud ? "answers" : "voting"}`}
                 </button>
                 {live < questions.length - 1
                   ? <button type="button" className="lpw-btn main" onClick={() => show(live + 1)}>Next question <ChevronRight size={16} /></button>
@@ -539,7 +606,7 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
             </div>
             <div className="lpw-join">
               {qrImg}
-              <div className="lpw-join-head">Scan to vote</div>
+              <div className="lpw-join-head">{cloud ? "Scan to answer" : "Scan to vote"}</div>
               <div className="lpw-join-at">or open <b>{joinAt}</b> and enter</div>
               <div className="lpw-code">{code ? spaced(code) : "··· ···"}</div>
             </div>
