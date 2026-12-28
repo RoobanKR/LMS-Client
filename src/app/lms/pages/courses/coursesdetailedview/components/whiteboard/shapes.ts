@@ -91,7 +91,7 @@ export function pathOf(t: ItemType, ax: number, ay: number, bx: number, by: numb
 export const itemPath = (it: BoardItem) => pathOf(it.t, it.p[0], it.p[1], it.p[2] ?? it.p[0], it.p[3] ?? it.p[1], 10 + it.w * 3)
 
 /** A path as lines from point to point: x, y, x, y… */
-function linesIn(path: string): number[][] {
+export function linesIn(path: string): number[][] {
   const lines: number[][] = []
   let on: number[] = []
   for (const [, cmd, rest] of path.matchAll(/([MLQCZ])([^MLQCZ]*)/g)) {
@@ -119,11 +119,21 @@ const once = <T,>(make: (it: BoardItem) => T) => {
     return known.get(it)!
   }
 }
-const linesOf = once(it => (it.t === "pen" || it.t === "hl" ? [it.p] : linesIn(itemPath(it))))
+export const linesOf = once(it => (it.t === "pen" || it.t === "hl" ? [it.p] : linesIn(itemPath(it))))
 
 export type Box = [left: number, top: number, right: number, bottom: number]
 
 export const LINE_HEIGHT = 1.25
+
+export const FONT = "'Poppins','Segoe UI',system-ui,sans-serif"
+let measure: CanvasRenderingContext2D | null | undefined
+/** How wide these letters are at size w. */
+export function textWidth(s: string, w: number, weight = 500): number {
+  if (measure === undefined) measure = document.createElement("canvas").getContext("2d")
+  if (!measure) return s.length * 0.6 * w
+  measure.font = `${weight} 100px ${FONT}`
+  return (measure.measureText(s).width * w) / 100
+}
 
 /** Its box, without the thickness of its line. */
 export const boxOf = once((it): Box => {
@@ -157,7 +167,8 @@ export function extentOf(items: BoardItem[]): [number, number] {
   return [right, bottom]
 }
 
-const toSegment = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
+/** How far x, y is from the line between two points. */
+export const toSegment = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
   const dx = bx - ax, dy = by - ay
   const len = dx * dx + dy * dy
   const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0

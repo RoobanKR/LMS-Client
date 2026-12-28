@@ -12,6 +12,8 @@
 //   • Pen, highlighter, text, 24 shapes (shapes.ts), photos and attached files
 //     (boardFiles.ts). Select picks what is there, to move it, make it bigger or
 //     smaller, give it another colour or delete it.
+//   • The eraser takes away only what it is rubbed over (erase.ts), as wide as the
+//     chosen thickness.
 //   • Save as keeps the drawing as a teacher note (teacherNotes.tsx): the
 //     students can open it on its slides from then on, in class or after.
 //   • Students in the class can open the board live and can't draw
@@ -26,8 +28,9 @@ import { Paperclip, PenLine } from "lucide-react"
 import { BarButton } from "../ViewerBar"
 import { fileUrl, shortName } from "./boardFiles"
 import { BoardStore, blankKey, keysFor, MAX_POINTS, pageKey, placeOf, sheetKey, type BoardItem, type BoardView, type ItemType } from "./boardStore"
+import { rubbed } from "./erase"
 import {
-  boxAround, boxOf, handlesOf, isLine, itemAt, itemPath, LINE_HEIGHT, moved, resized, strokePath, touches, typeOf, within,
+  boxAround, boxOf, FONT, handlesOf, isLine, itemAt, itemPath, LINE_HEIGHT, moved, resized, strokePath, textWidth, touches, typeOf, within,
   type ShapeTool,
 } from "./shapes"
 import { useTeacherNotes, type TeacherNote, type TeacherNotes } from "./teacherNotes"
@@ -321,8 +324,6 @@ export function WhiteboardButton({ wb }: { wb: Whiteboard | null }) {
 
 // ─── Drawing ─────────────────────────────────────────────────────────────────
 
-const FONT = "'Poppins','Segoe UI',system-ui,sans-serif"
-
 const Shape = memo(function Shape({ it }: { it: BoardItem }) {
   const [l, t, r, b] = boxOf(it)
   if (it.t === "text") {
@@ -354,10 +355,8 @@ const Shape = memo(function Shape({ it }: { it: BoardItem }) {
 const CHIP = { height: 2.2, icon: 0.3, text: 0.94, end: 0.34 }
 /** Width and height of an attached file with letters of size w. */
 export function chipSize(name: string, w: number): [number, number] {
-  const pen = document.createElement("canvas").getContext("2d"), h = CHIP.height * w
-  if (pen) pen.font = `600 100px ${FONT}`
-  const letters = pen ? pen.measureText(shortName(name)).width / 100 : shortName(name).length * 0.6
-  return [round(letters * w + h * (CHIP.text + CHIP.end)), round(h)]
+  const h = CHIP.height * w
+  return [round(textWidth(shortName(name), w, 600) + h * (CHIP.text + CHIP.end)), round(h)]
 }
 
 interface Gesture {
@@ -373,7 +372,9 @@ interface Gesture {
   held: BoardItem[]
   handle: number
   even: boolean
+  /** Rubbed over: as they were, and what is left of them */
   erased: BoardItem[]
+  rest: Set<string>
   /** The press that closed a list or panel: when it is no more than a click it leaves no dot. */
   closing: boolean
 }
@@ -386,9 +387,10 @@ const PALM_MS = 2000
 let stylusAt = 0
 
 const round = (n: number) => Math.round(n * 10) / 10
-const RUB = 11 // px around the pointer, as wide as its picture
-const ERASER_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26"><circle cx="13" cy="13" r="11" fill="white" fill-opacity=".7" stroke="#111827" stroke-width="1.5"/></svg>')}") 13 13, cell`
-const CURSORS: Partial<Record<Tool, string>> = { eraser: ERASER_CURSOR, text: "text", select: "default" }
+// The eraser for each thickness: px around the pointer, as wide as its picture
+const RUBS = [5, 9, 15, 24]
+const ERASERS = RUBS.map(r => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${r * 2 + 4}" height="${r * 2 + 4}"><circle cx="${r + 2}" cy="${r + 2}" r="${r}" fill="white" fill-opacity=".7" stroke="#111827" stroke-width="1.5"/></svg>`)}") ${r + 2} ${r + 2}, cell`)
+const CURSORS: Partial<Record<Tool, string>> = { text: "text", select: "default" }
 
 const LAYER: React.CSSProperties = { position: "absolute", inset: 0, zIndex: 3, overflow: "hidden", pointerEvents: "none" }
 
@@ -476,15 +478,20 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
   /** So many pixels of the screen, on this paper */
   const px = (n: number) => (n * 1000) / paper.current!.getBoundingClientRect().width
   const eraseTo = (g: Gesture, x: number, y: number) => {
-    const [fx, fy] = g.last, reach = px(RUB)
-    const steps = Math.max(1, Math.ceil(Math.hypot(x - fx, y - fy) / reach))
-    const hit = store.items(g.page).filter(it => {
-      if (it.t === "img" || it.t === "file") return false // rubbing out a line over a photo leaves the photo
-      for (let i = 1; i <= steps; i++) if (touches(it, fx + ((x - fx) * i) / steps, fy + ((y - fy) * i) / steps, reach)) return true
-      return false
-    })
-    g.erased.push(...hit)
-    store.del(g.page, hit.map(i => i.id))
+    const reach = px(RUBS[size]), gone: string[] = [], rest: BoardItem[] = []
+    for (const it of store.items(g.page)) {
+      const left = rubbed(it, [...g.last, x, y], reach)
+      if (!left) continue
+      gone.push(it.id)
+      if (!g.rest.delete(it.id)) g.erased.push(it)
+      for (const part of left) {
+        const made = { ...store.newItem(it.t, it.c, it.w, part.p, it.s), ...part, z: it.z }
+        g.rest.add(made.id)
+        rest.push(made)
+      }
+    }
+    store.put(g.page, rest)
+    store.del(g.page, gone)
   }
   const finish = useCallback(() => {
     const g = gesture.current
@@ -492,7 +499,7 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
     if (!g) return
     const now = store.items(g.page)
     const dx = round(g.last[0] - g.from[0]), dy = round(g.last[1] - g.from[1])
-    if (g.does === "erase") store.remember(g.page, g.erased, [])
+    if (g.does === "erase") store.remember(g.page, g.erased, now.filter(i => g.rest.has(i.id)))
     else if (g.does === "move" || g.does === "size") {
       setShift(null)
       setHeld(null)
@@ -532,7 +539,7 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
     if (does === "text") return // on click, below
     const [x, y] = at(e)
     const g: Gesture = {
-      pointer: e.pointerId, does: "write", page, from: [x, y], last: [x, y], made: [], held: [], handle: 0, even: e.shiftKey, erased: [],
+      pointer: e.pointerId, does: "write", page, from: [x, y], last: [x, y], made: [], held: [], handle: 0, even: e.shiftKey, erased: [], rest: new Set(),
       closing: closingPress.event === e.nativeEvent,
     }
     writeHere()
@@ -661,7 +668,7 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
       onContextMenu={on ? e => { e.preventDefault(); e.stopPropagation() } : undefined}
       style={{
         position: "absolute", inset: 0, zIndex: 3, overflow: "hidden",
-        pointerEvents: on ? "auto" : "none", touchAction: on ? "none" : undefined, userSelect: "none", cursor: CURSORS[tool] || "crosshair",
+        pointerEvents: on ? "auto" : "none", touchAction: on ? "none" : undefined, userSelect: "none", cursor: tool === "eraser" ? ERASERS[size] : CURSORS[tool] || "crosshair",
       }}
     >
       <div ref={paper} style={{ position: "relative", width: `${zoom * 100}%`, containerType: "inline-size" }}>
