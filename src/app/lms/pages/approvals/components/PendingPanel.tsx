@@ -12,8 +12,8 @@ import { fmtDate, itemType, type PendingApproval } from "./approvalShared";
 import { usePendingApprovals } from "./usePendingApprovals";
 
 // ─── Pending Approvals tab — flat DataTable listing (2026-09-04) ──────────────
-// Replaces the older "Waiting on you" card. Reuses the same primitives the
-// Approval Setup tab uses so both tabs feel like one system: shared
+// Replaces the older "Waiting on you" card. Uses the shared
+// list primitives:
 // DataTable, ClientAvatar in the Client column, auto-fit page size,
 // TableFooter for the pager. Data comes straight from the (server-enriched)
 // /approvals/pending endpoint — every row is an actual pending exercise
@@ -95,7 +95,7 @@ export default function PendingPanel() {
         });
     }, [items, clientFilter, courseFilter, typeFilter, search]);
 
-    // ── Pagination + auto-fit (same recipe as Approval Setup) ─────────────
+    // ── Pagination + auto-fit  ─────────────
     const [pageSize, setPageSize] = useState<number>(5);
     const [currentPage, setCurrentPage] = useState<number>(1);
     const [autoFitPageSize, setAutoFitPageSize] = useState<boolean>(true);

@@ -83,7 +83,7 @@ const GROUPS: NavGroup[] = [
       {
         // Approvals is a single top-level item (no sub-items) that opens the
         // shared admin Approvals page — /lms/pages/approvals hosts both the
-        // Pending Approvals queue and the Approval Setup tab, so the two
+        // Pending Approvals queue and its history, so the two
         // former L&D sub-views (#appr-queue, #appr-rules) collapse into that
         // one destination. Its badge is live (usePendingApprovals).
         id: "appr-queue", label: "Approvals", icon: "approvals",

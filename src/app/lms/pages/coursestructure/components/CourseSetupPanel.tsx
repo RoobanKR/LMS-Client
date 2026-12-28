@@ -124,7 +124,7 @@ export default function CourseSetupPanel({
         perBatchSections: [],
         sets: [],
     })
-    // Approvals live on their own endpoint (the one Approvals › Approval Setup
+    // Approvals live on their own endpoint (the one Course Actions › Approvals
     // saves to), so they are loaded and saved beside the course. `saved` is what
     // the server holds; null until it has answered.
     const [approvals, setApprovals] = useState<CourseApprovals>(DEFAULT_APPROVALS)
