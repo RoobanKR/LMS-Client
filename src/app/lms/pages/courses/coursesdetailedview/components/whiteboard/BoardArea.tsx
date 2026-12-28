@@ -114,7 +114,7 @@ export function BoardArea({ wb }: { wb: Whiteboard | null }) {
   return (
     <>
       <style>{CSS}</style>
-      <Grip way={beside ? "across" : "down"} label="Size of the whiteboard" size={size} min={beside ? 25 : 20} max={beside ? 70 : 80} onSize={beside ? setSide : setBelow} />
+      <Grip way={beside ? "across" : "down"} label="Size of the whiteboard" size={size} min={beside ? 25 : 20} max={90} onSize={beside ? setSide : setBelow} />
       <section className="wb-side" aria-label={wb.writing ? "Whiteboard" : "What your trainer wrote"} style={{ flex: `0 0 ${size}%` }}>
         {wb.writing ? <WriteOn wb={wb} store={wb.store!} /> : <Read wb={wb} />}
       </section>

@@ -31,7 +31,7 @@ import { boardKey, chipSize, closingPress, inUse, pageInUse, removePicked, width
 
 const CSS = `
   .wb-tools { position: relative; z-index: 50; flex-shrink: 0; margin: 0 10px 10px; color: #27303b; font-family: 'Poppins','Segoe UI',system-ui,sans-serif; user-select: none; touch-action: manipulation; }
-  :fullscreen .wb-tools { margin: 0 8px 8px; background: #101114; box-shadow: 0 8px 0 8px #101114; }
+  :fullscreen .wb-tools { margin: 0 8px 8px; }
   .wb-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 52px; padding: 0 12px; overflow: hidden; border-radius: 12px; border: 1px solid #d9dcdf; background: #fff; box-shadow: 0 2px 10px rgba(15,23,42,.06); }
   .wb-line.tight { gap: 2px; padding: 0 6px; }
   .wb-part { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
