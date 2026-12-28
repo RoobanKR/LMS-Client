@@ -36,14 +36,27 @@ type Props = {
     onPhaseChange?: (name: string) => void
 }
 
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20'
+
+/* One fact of the schedule: its name above its value, as tall as the controls
+ * beside it. With onClick the value opens the list behind the number. */
+function Fact({ label, value, onClick, title }: { label: string; value: string; onClick?: () => void; title?: string }) {
+    return <div className="shrink-0 whitespace-nowrap">
+        <span className="block text-xs text-subtle">{label}</span>
+        {onClick
+            ? <button type="button" onClick={onClick} title={title} className={`block rounded text-base font-medium text-brand-strong underline decoration-brand-strong/30 underline-offset-4 hover:decoration-brand-strong ${FOCUS}`}>{value}</button>
+            : <span className="block text-base font-medium text-heading">{value}</span>}
+    </div>
+}
+
 export default function ProgramCalendarToolbar(props: Props) {
     const phases = props.phases || []
-    return <div className="flex flex-wrap items-center gap-3 overflow-x-auto rounded-xl border border-hairline bg-surface px-3 py-2 text-xs [scrollbar-width:thin] lg:flex-nowrap">
-        {phases.length > 0 && <div className="flex shrink-0 items-center gap-2 border-r border-hairline pr-3">
+    return <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 2xl:gap-x-6">
+        {phases.length > 0 && <div className="flex shrink-0 items-center gap-2">
             <Layers className="size-4 text-subtle" />
-            <label htmlFor="program-calendar-phase" className="whitespace-nowrap font-medium text-heading">Phase</label>
+            <label htmlFor="program-calendar-phase" className="whitespace-nowrap text-sm font-medium text-heading">Phase</label>
             <Select value={props.phase || undefined} onValueChange={value => props.onPhaseChange?.(value)}>
-                <SelectTrigger id="program-calendar-phase" className="h-8 w-40 text-xs">
+                <SelectTrigger id="program-calendar-phase" className="h-9 w-40 text-sm sm:text-sm">
                     <SelectValue placeholder="Select Phase" />
                 </SelectTrigger>
                 <SelectContent>
@@ -51,46 +64,44 @@ export default function ProgramCalendarToolbar(props: Props) {
                 </SelectContent>
             </Select>
         </div>}
-        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 lg:max-w-none lg:flex-nowrap">
-            <CalendarDays className="size-4 text-subtle" />
-            <label htmlFor="program-calendar-start" className="whitespace-nowrap font-medium text-heading">Program start date</label>
+        <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="program-calendar-start" className="whitespace-nowrap text-base font-semibold text-heading">Program start date</label>
             <input id="program-calendar-start" type="date" value={props.startDate} disabled={!props.editable}
                 onChange={event => props.onStartDateChange(event.target.value)} title={props.restriction}
-                className="h-8 w-36 rounded-control border border-hairline-strong bg-surface px-2 text-xs text-body outline-none focus-visible:ring-2 focus-visible:ring-brand/20 disabled:cursor-not-allowed disabled:bg-canvas disabled:text-subtle" />
+                className={`h-9 w-36 rounded-control border border-hairline-strong bg-surface px-3 text-sm text-body disabled:cursor-not-allowed disabled:bg-canvas disabled:text-subtle ${FOCUS}`} />
             {props.editable && (props.dirty || props.saving
-                ? <Button size="sm" className="text-xs" disabled={!props.canSave || props.saving} onClick={props.onSave}>{props.saving ? 'Saving…' : 'Save'}</Button>
-                : props.startDate && <span className="inline-flex items-center gap-1 text-success-700"><Check className="size-3" />Saved</span>)}
+                ? <Button size="sm" className="h-9 text-sm" disabled={!props.canSave || props.saving} onClick={props.onSave}>{props.saving ? 'Saving…' : 'Save'}</Button>
+                : props.startDate && <span className="inline-flex items-center gap-1 text-xs text-success-700"><Check className="size-3.5" />Saved</span>)}
         </div>
-        {props.endDate && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 whitespace-nowrap text-subtle lg:max-w-none lg:flex-nowrap">
-            <span>Ends <span className="font-medium text-heading">{props.endDate}</span></span>
-            <span aria-hidden="true">·</span>
-            <button type="button" onClick={props.onWorkingDays} title="See every working day" className="rounded px-0.5 font-semibold text-info-700 underline decoration-info-700/30 underline-offset-4 hover:decoration-info-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20">{props.workingDays} working {props.workingDays === 1 ? 'day' : 'days'}</button>
-            <span aria-hidden="true">·</span>
-            <button type="button" onClick={props.onHolidays} title="See the holidays between the start and end dates" className="rounded px-0.5 font-semibold text-info-700 underline decoration-info-700/30 underline-offset-4 hover:decoration-info-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20">{props.holidays} {props.holidays === 1 ? 'holiday' : 'holidays'}</button>
-        </div>}
+        {props.endDate && <>
+            <Fact label="Program end date" value={props.endDate} />
+            <Fact label="Total working days" value={`${props.workingDays} ${props.workingDays === 1 ? 'day' : 'days'}`} onClick={props.onWorkingDays} title="See every working day" />
+            <Fact label="Total holidays" value={`${props.holidays} ${props.holidays === 1 ? 'day' : 'days'}`} onClick={props.onHolidays} title="See the holidays between the start and end dates" />
+        </>}
         {/* Only the locked case gets a chip: it explains a disabled input. An
             admin can still edit, so their "admin correction only" note lives
             on the date input's tooltip instead of taking toolbar space. */}
-        {props.restriction && !props.editable && <span title={props.restriction} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-canvas px-2 py-1.5 text-[11px] text-subtle"><LockKeyhole className="size-3" />Start date locked</span>}
-        {props.holidayWarning && <span className="max-w-full shrink-0 text-[11px] text-warn-700 lg:max-w-none">{props.holidayWarning}</span>}
-        <span aria-hidden="true" className="ml-auto hidden h-5 w-px shrink-0 bg-hairline lg:block" />
-        <Select value={props.mode} onValueChange={value => props.onModeChange(value as CalendarReportView)}>
-            <SelectTrigger aria-label="Calendar view" className="h-8 w-44 shrink-0 text-xs font-medium">
-                <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-                <SelectItem value="planned">Planned Calendar</SelectItem>
-                <SelectItem value="actual">Actual Calendar</SelectItem>
-                <SelectItem value="comparison">Planned vs Actual</SelectItem>
-            </SelectContent>
-        </Select>
-        {props.mode !== 'planned' && props.batches.length > 0 && <div role="group" aria-label="Calendar batch" className="flex max-w-full shrink-0 items-center gap-1 overflow-x-auto border-l border-hairline pl-3 lg:max-w-none lg:overflow-visible">
-            {props.batches.map(batch => <button key={batch.value} type="button" aria-pressed={props.batch === batch.value} onClick={() => props.onBatchChange(batch.value)}
-                className={`h-8 whitespace-nowrap rounded-control border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20 ${props.batch === batch.value ? 'border-brand-500/25 bg-brand-wash text-brand-strong' : 'border-transparent text-subtle hover:bg-canvas hover:text-heading'}`}>{batch.label}</button>)}
-        </div>}
-        {props.showViewToggle && <div role="group" aria-label="Schedule layout" className="flex shrink-0 gap-0.5 rounded-control border border-hairline p-0.5">
-            {([{ value: 'table', label: 'Table view', icon: LayoutList }, { value: 'calendar', label: 'Calendar grid', icon: CalendarDays }] as const).map(({ value, label, icon: Icon }) => <button key={value} type="button" aria-label={label} title={label} aria-pressed={props.view === value} onClick={() => props.onViewChange(value)}
-                className={`inline-flex size-7 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20 ${props.view === value ? 'bg-canvas text-heading' : 'text-subtle hover:text-heading'}`}><Icon className="size-3.5" /></button>)}
-        </div>}
+        {props.restriction && !props.editable && <span title={props.restriction} className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-chip bg-canvas px-2 text-xs text-subtle"><LockKeyhole className="size-3.5" />Start date locked</span>}
+        {props.holidayWarning && <span className="text-xs text-warn-700">{props.holidayWarning}</span>}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {props.mode !== 'planned' && props.batches.length > 0 && <div role="group" aria-label="Calendar batch" className="flex flex-wrap items-center gap-1">
+                {props.batches.map(batch => <button key={batch.value} type="button" aria-pressed={props.batch === batch.value} onClick={() => props.onBatchChange(batch.value)}
+                    className={`h-9 whitespace-nowrap rounded-control border px-3 text-sm font-medium transition-colors ${FOCUS} ${props.batch === batch.value ? 'border-brand-500/25 bg-brand-wash text-brand-strong' : 'border-transparent text-subtle hover:bg-canvas hover:text-heading'}`}>{batch.label}</button>)}
+            </div>}
+            <Select value={props.mode} onValueChange={value => props.onModeChange(value as CalendarReportView)}>
+                <SelectTrigger aria-label="Calendar view" className="h-9 w-44 shrink-0 text-sm font-medium sm:text-sm">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="planned">Planned Calendar</SelectItem>
+                    <SelectItem value="actual">Actual Calendar</SelectItem>
+                    <SelectItem value="comparison">Planned vs Actual</SelectItem>
+                </SelectContent>
+            </Select>
+            {props.showViewToggle && <div role="group" aria-label="Schedule layout" className="flex h-9 shrink-0 items-center gap-0.5 rounded-control border border-hairline-strong p-0.5">
+                {([{ value: 'table', label: 'Table view', icon: LayoutList }, { value: 'calendar', label: 'Calendar grid', icon: CalendarDays }] as const).map(({ value, label, icon: Icon }) => <button key={value} type="button" aria-label={label} title={label} aria-pressed={props.view === value} onClick={() => props.onViewChange(value)}
+                    className={`inline-flex size-[30px] items-center justify-center rounded-md transition-colors ${FOCUS} ${props.view === value ? 'bg-brand-wash text-brand-strong' : 'text-subtle hover:bg-canvas hover:text-heading'}`}><Icon className="size-4" /></button>)}
+            </div>}
+        </div>
     </div>
 }

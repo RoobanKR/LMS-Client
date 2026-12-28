@@ -19,6 +19,8 @@
  * ProgramCalendarContent already guards on `realBatches.length > 0`.
  */
 
+import type { SelectHTMLAttributes } from 'react'
+import { ChevronDown } from 'lucide-react'
 import ProgramCalendarTeachingElements from './ProgramCalendarTeachingElements'
 import type { CalendarGroupInfo } from './api/programCalendarApi'
 
@@ -47,6 +49,19 @@ type Props = {
     setHideYouDo: (value: boolean) => void
 }
 
+/* A native select (it can go back to "Select a batch") in the shared
+ * dropdown's clothes. */
+function NativeSelect({ children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+    return (
+        <span className="relative inline-flex max-w-full">
+            <select {...rest} className="h-9 min-w-48 max-w-full appearance-none truncate rounded-control border border-hairline-strong bg-surface pl-3 pr-9 text-sm font-medium text-body transition-colors hover:border-line-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20 disabled:cursor-not-allowed disabled:bg-canvas disabled:text-subtle">
+                {children}
+            </select>
+            <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-subtle" />
+        </span>
+    )
+}
+
 export default function ProgramCalendarBatchRow(props: Props) {
     const {
         calendarGroup,
@@ -64,54 +79,55 @@ export default function ProgramCalendarBatchRow(props: Props) {
     } = props
 
     return (
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3">
             {calendarGroup ? (
                 // Degree Program: each group here has (or will have) its own
                 // calendar. Switching loads that group's — the page remounts.
                 <>
-                    <label htmlFor="pc-group" className="text-[12px] font-semibold text-heading">Program Calendar for:</label>
-                    <select
+                    <label htmlFor="pc-group" className="text-base font-semibold text-heading">Program Calendar for</label>
+                    <NativeSelect
                         id="pc-group"
                         value={calendarGroup.key}
                         onChange={e => onCalendarGroupChange?.(e.target.value)}
-                        className="h-8 max-w-full rounded-control border border-hairline-strong bg-white px-2.5 text-[12px] font-medium text-body lg:max-w-none"
                     >
                         {calendarGroup.targets.map(t => (
                             <option key={t.id} value={t.id}>{t.name}</option>
                         ))}
-                    </select>
+                    </NativeSelect>
                     {calendarGroup.inherited ? (
-                        <span className="inline-flex items-center rounded-chip bg-warn-50 px-2 py-0.5 text-[11px] font-medium text-warn-700">
+                        <span className="inline-flex items-center rounded-chip bg-warn-50 px-2 py-1 text-xs font-medium text-warn-700">
                             Following {calendarGroup.inheritedFrom === 'Common calendar' ? 'the common calendar' : `${calendarGroup.inheritedFrom}'s calendar`}. Saving here gives {calendarGroup.label} its own.
                         </span>
                     ) : (
-                        <span className="text-[11px] text-faint">{calendarGroup.label} has its own calendar.</span>
+                        <span className="text-xs text-subtle">{calendarGroup.label} has its own calendar.</span>
                     )}
                 </>
             ) : (<>
-            <label className="text-[12px] font-semibold text-heading">Program Calendar for batch:</label>
-            <select
+            <label htmlFor="pc-batch" className="text-base font-semibold text-heading">Program Calendar for batch</label>
+            <NativeSelect
+                id="pc-batch"
                 value={programCalendarViewBatchId}
                 onChange={e => onBatchChange(e.target.value)}
                 disabled={programCalendarSameForAllBatches}
                 title={programCalendarSameForAllBatches ? 'Common program calendar for all batches' : undefined}
-                className={`h-8 max-w-full rounded-control border border-hairline-strong bg-white px-2.5 text-[12px] font-medium text-body lg:max-w-none ${programCalendarSameForAllBatches ? 'cursor-not-allowed opacity-60' : ''}`}
             >
                 <option value="">Select a batch</option>
                 {realBatches.map(batch => (
                     <option key={batch._id} value={batch._id}>{batch.batchName}</option>
                 ))}
-            </select>
+            </NativeSelect>
             {programCalendarSameForAllBatches && (
-                <span className="text-[11px] text-faint">Every batch follows the same schedule.</span>
+                <span className="text-xs text-subtle">Every batch follows the same schedule.</span>
             )}
             </>)}
 
             {/* Right-hand controls — Teaching Elements only. The dropdown
                 itself is a shared component so the Reports tab renders the
                 same UI wired to the same state. */}
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-2">
+                <span className="whitespace-nowrap text-base font-semibold text-heading">Teaching Elements</span>
                 <ProgramCalendarTeachingElements
+                    label=""
                     hideIDo={hideIDo}
                     hideWeDo={hideWeDo}
                     hideYouDo={hideYouDo}

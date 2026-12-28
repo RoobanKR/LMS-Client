@@ -9,7 +9,7 @@
  */
 
 import { useState } from 'react'
-import { Check, ChevronDownIcon, Sliders } from 'lucide-react'
+import { Check, ChevronDownIcon } from 'lucide-react'
 
 type Props = {
     // hideIDo / hideWeDo hide the two teaching columns; hideYouDo hides the
@@ -28,13 +28,11 @@ type Props = {
 }
 
 /* Element metadata — kept in a small array so the checkbox rows loop over
- * one definition instead of repeating three near-identical blocks. Colour
- * dots match the pedagogy palette (indigo for I Do, violet for We Do,
- * emerald for You Do). */
+ * one definition instead of repeating three near-identical blocks. */
 const ELEMENTS = [
-    { key: 'iDo',   label: 'I Do Activities',   dot: 'bg-indigo-500' },
-    { key: 'weDo',  label: 'We Do Activities',  dot: 'bg-violet-500' },
-    { key: 'youDo', label: 'You Do Activities', dot: 'bg-emerald-500' },
+    { key: 'iDo',   label: 'I Do Activities' },
+    { key: 'weDo',  label: 'We Do Activities' },
+    { key: 'youDo', label: 'You Do Activities' },
 ] as const
 type ElementKey = typeof ELEMENTS[number]['key']
 
@@ -68,61 +66,47 @@ export default function ProgramCalendarTeachingElements({
     return (
         <div className="flex items-center gap-2">
             {label && (
-                <label className="text-[12px] font-semibold text-heading">{label}</label>
+                <span className="text-[12px] font-semibold text-heading">{label}</span>
             )}
 
-            <div className="relative inline-block text-left">
+            <div className="relative inline-block text-left"
+                onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false) } }}>
                 <button
                     type="button"
+                    aria-label={`Teaching Elements: ${triggerLabel}`}
+                    aria-expanded={open}
                     onClick={() => setOpen(v => !v)}
-                    className={`group relative inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] sm:text-xs rounded-xl transition-all duration-200 ease-out cursor-pointer border
-${open
-                            ? 'border-[#F0701F] bg-[#FFF3EA] text-[#9A3F0A] shadow-[0_0_6px_rgba(240,112,31,0.2)]'
-                            : 'border-[#FB8C3C]/60 bg-white text-[#9A3F0A] hover:border-[#F0701F] hover:shadow-[0_0_6px_rgba(240,112,31,0.15)]'
-                        }`}
+                    className={`inline-flex h-9 min-w-40 cursor-pointer items-center justify-between gap-2 rounded-control border bg-surface px-3 text-sm font-medium text-body transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20 ${open ? 'border-brand-400' : 'border-hairline-strong hover:border-line-hover'}`}
                 >
-                    <div className="relative flex items-center gap-1.5 z-10">
-                        <span className="tracking-tight font-medium truncate max-w-[220px]">{triggerLabel}</span>
-                        <div className={`transition-transform duration-200 ${open ? 'rotate-180' : 'rotate-0'}`}>
-                            <ChevronDownIcon size={12} className="sm:size-3.5" />
-                        </div>
-                    </div>
+                    <span className="max-w-[220px] truncate">{triggerLabel}</span>
+                    <ChevronDownIcon aria-hidden="true" className={`size-4 shrink-0 text-subtle transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
                 </button>
 
                 {open && (
-                    <div className="absolute right-0 mt-2 w-56 sm:w-60 bg-white rounded-lg shadow-xl border border-gray-200 z-30 overflow-hidden text-sm">
-                        <div className="bg-gradient-to-r from-[#FFF3EA] to-white px-3 py-2 border-b border-gray-200">
-                            <div className="flex items-center gap-1.5">
-                                <Sliders className="w-3.5 h-3.5 text-[#F97316]" />
-                                <h3 className="text-xs font-semibold text-[#9A3F0A]">Teaching Elements</h3>
-                            </div>
-                        </div>
-                        <div className="p-1.5 space-y-0.5">
-                            {ELEMENTS.map(el => {
-                                const id = `pc-te-${el.key}`
-                                const on = visible[el.key]
-                                return (
-                                    <label
-                                        key={el.key}
-                                        htmlFor={id}
-                                        className="flex items-center gap-2 p-2 rounded-md hover:bg-gray-50 cursor-pointer"
-                                    >
-                                        <span className={`inline-flex items-center justify-center w-4 h-4 rounded border transition-colors ${on ? 'bg-[#F97316] border-[#F97316] text-white' : 'bg-white border-gray-300 text-transparent'}`}>
-                                            <Check className="w-3 h-3" />
-                                        </span>
-                                        <input
-                                            id={id}
-                                            type="checkbox"
-                                            checked={on}
-                                            onChange={e => setVisible(el.key, e.target.checked)}
-                                            className="sr-only"
-                                        />
-                                        <span className={`w-2.5 h-2.5 rounded-full ${el.dot}`} aria-hidden />
-                                        <span className="text-xs font-medium text-gray-800">{el.label}</span>
-                                    </label>
-                                )
-                            })}
-                        </div>
+                    <div role="group" aria-label="Teaching Elements" className="absolute right-0 z-30 mt-1 w-56 rounded-tile border border-hairline bg-surface p-1 shadow-lg">
+                        {ELEMENTS.map(el => {
+                            const id = `pc-te-${el.key}`
+                            const on = visible[el.key]
+                            return (
+                                <label
+                                    key={el.key}
+                                    htmlFor={id}
+                                    className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 hover:bg-row-hover"
+                                >
+                                    <input
+                                        id={id}
+                                        type="checkbox"
+                                        checked={on}
+                                        onChange={e => setVisible(el.key, e.target.checked)}
+                                        className="peer sr-only"
+                                    />
+                                    <span aria-hidden="true" className={`inline-flex size-4 shrink-0 items-center justify-center rounded border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand/40 ${on ? 'border-brand-strong bg-brand-strong text-white' : 'border-hairline-strong bg-surface text-transparent'}`}>
+                                        <Check className="size-3" />
+                                    </span>
+                                    <span className="text-sm font-medium text-body">{el.label}</span>
+                                </label>
+                            )
+                        })}
                     </div>
                 )}
 

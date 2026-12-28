@@ -44,6 +44,7 @@ import type { CalendarReportStructure } from './reports/calendarReportTable'
 import styles from './ProgramCalendar.module.css'
 import ProgramCalendarToolbar from './ProgramCalendarToolbar'
 import ProgramCalendarBatchRow from './ProgramCalendarBatchRow'
+import { AllDayTimes, CellAddButton, DateCell, EmptyCell } from './ProgramCalendarCells'
 import ProgramCalendarReportTab, { type ProgramCalendarReportRow, type ProgramCalendarComparisonRow } from './ProgramCalendarReportTab'
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
@@ -1401,6 +1402,17 @@ function ProgramCalendarScreen(
     const fmtDayHours = (entries: { date: Date; hours: number; startMins: number; endMins: number }[]) =>
         entries.map(e => `${fmtDateShort(e.date)} (${minsToDisplay(e.startMins)}-${minsToDisplay(e.endMins)})`).join(', ')
 
+    // "9:00 AM – 4:00 PM": the hours under a date.
+    const timeRangeText = (e: { startMins: number; endMins: number }) =>
+        `${minsToDisplay(e.startMins)} – ${minsToDisplay(e.endMins)}`
+    // The hours a block has on one day; '' when it has none recorded that day.
+    const timeOnDay = (entries: { date: Date; startMins: number; endMins: number }[], day?: Date) => {
+        const e = day && entries.find(x => isoDate(x.date) === isoDate(day))
+        return e ? timeRangeText(e) : ''
+    }
+    const dayTimesOf = (entries: { date: Date; startMins: number; endMins: number }[]) =>
+        entries.map(e => ({ date: fmtDate(e.date), time: timeRangeText(e) }))
+
     // ── Postponed column ──
     // A block's name in the Postpone modal: its topic (or sub topic / module),
     // first to last when the block spans several rows.
@@ -1419,7 +1431,7 @@ function ProgramCalendarScreen(
         return Object.fromEntries(Object.entries(byId).map(([id, rows]) => {
             const first = rows[0], last = rows[rows.length - 1]
             return [id, isoDate(first.date) === isoDate(last.date)
-                ? `${fmtDateShort(first.date)} (${minsToDisplay(first.startMins)}-${minsToDisplay(last.endMins)})`
+                ? `${fmtDateShort(first.date)}, ${timeRangeText({ startMins: first.startMins, endMins: last.endMins })}`
                 : `${fmtDateShort(first.date)} – ${fmtDateShort(last.date)}`]
         }))
     }, [generated])
@@ -1428,36 +1440,30 @@ function ProgramCalendarScreen(
     // block was planned, and + to postpone it (again): any number of hours, not
     // only the block's own.
     const renderPostponeCell = (blockKey: string, blockHours: number, label: string, planned: string) => {
-        if (!(blockHours > 0)) return <span className="text-ink-200">—</span>
+        if (!(blockHours > 0)) return <EmptyCell />
         const entries = postponements.filter(p => p.blockKey === blockKey)
         return (
             <div className="flex flex-col items-center gap-1">
-                {entries.map(p => p.purpose ? (
-                    <div key={p.id} className="flex flex-col items-center gap-0.5">
+                {entries.map(p => (
+                    <div key={p.id} className="flex flex-col items-center">
                         <button type="button"
-                            title={`${fmtHours(p.hours)} h for ${p.purpose} — click to change or remove`}
+                            title={p.purpose
+                                ? `${fmtHours(p.hours)} h for ${p.purpose} — click to change or remove`
+                                : `${p.mode === 'full' ? 'Full' : p.mode === 'half' ? 'Half' : 'Custom'} — click to change or remove`}
                             onClick={() => openPostponeModal(blockKey, blockHours, label, planned, p)}
-                            className="max-w-[170px] break-words rounded-[10px] border border-ink-300 bg-ink-100 px-2 py-0.5 text-center text-[10px] font-bold leading-snug text-ink-700 hover:brightness-95">
-                            {fmtHours(p.hours)} h · {p.purpose}
+                            className="inline-flex h-6 items-center whitespace-nowrap rounded-chip border border-warn-500/30 bg-warn-50 px-2 text-xs font-medium text-warn-700 transition-colors hover:border-warn-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warn-500/40">
+                            {fmtHours(p.hours)}h postponed
                         </button>
-                        {otherWorkWhen[p.id] && <span className="text-[9px] font-medium text-ink-500 whitespace-nowrap">{otherWorkWhen[p.id]}</span>}
+                        {p.purpose && <span className="mt-1 max-w-40 break-words text-xs text-body">For {p.purpose}</span>}
+                        {p.purpose && otherWorkWhen[p.id] && otherWorkWhen[p.id].split(', ').map(line => (
+                            <span key={line} className="whitespace-nowrap text-xs text-subtle">{line}</span>
+                        ))}
                     </div>
-                ) : (
-                    <button key={p.id} type="button"
-                        title={`${p.mode === 'full' ? 'Full' : p.mode === 'half' ? 'Half' : 'Custom'} — click to change or remove`}
-                        onClick={() => openPostponeModal(blockKey, blockHours, label, planned, p)}
-                        className="inline-flex items-center rounded-full border border-warn-500/40 bg-warn-50 px-2 py-0.5 text-[10px] font-bold text-warn-700 hover:brightness-95 whitespace-nowrap">
-                        {fmtHours(p.hours)} h postponed
-                    </button>
                 ))}
                 {entries.length > 0 && planned && (
-                    <span className="text-[9px] font-medium text-ink-400 whitespace-nowrap">Planned {planned}</span>
+                    <span className="text-xs text-subtle">Originally: <span className="whitespace-nowrap">{planned}</span></span>
                 )}
-                <button type="button" title={`Postpone ${label}`}
-                    onClick={() => openPostponeModal(blockKey, blockHours, label, planned, null)}
-                    className="h-6 w-6 rounded-full bg-ink-100 hover:bg-warn-50 border border-ink-200 hover:border-warn-500/40 text-ink-400 hover:text-warn-700 text-base font-light flex items-center justify-center transition-all leading-none">
-                    +
-                </button>
+                <CellAddButton label={`Postpone ${label}`} onClick={() => openPostponeModal(blockKey, blockHours, label, planned, null)} />
             </div>
         )
     }
@@ -2204,59 +2210,62 @@ function ProgramCalendarScreen(
         <Shell embedded={embedded}>
             <style>{`@keyframes savePulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.07)} }`}</style>
             <div className="min-h-screen">
-                <div className="max-w-full mx-auto rounded-2xl border border-hairline bg-surface px-3 sm:px-4 py-4 md:px-5 space-y-4">
+                <div className="max-w-full mx-auto rounded-2xl border border-hairline bg-surface px-4 py-4 md:px-6 space-y-4">
 
                     {/* ── Breadcrumb ── */}
                     <div className="flex min-w-0 items-center gap-3">
-                        <button onClick={() => router.back()} className="h-8 w-8 rounded-control flex items-center justify-center hover:bg-row-hover transition-colors shrink-0">
-                            <ArrowLeft className="h-4 w-4 text-subtle"/>
+                        <button type="button" aria-label="Go back" title="Go back" onClick={() => router.back()} className="flex size-9 shrink-0 items-center justify-center rounded-control border border-hairline-strong text-subtle transition-colors hover:bg-row-hover hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20">
+                            <ArrowLeft className="size-4"/>
                         </button>
-                        <Breadcrumb>
-                            <BreadcrumbList>
-                                <BreadcrumbItem><BreadcrumbLink href="/lms/pages/coursestructure" className="text-xs text-subtle hover:text-heading">Courses</BreadcrumbLink></BreadcrumbItem>
-                                <BreadcrumbSeparator/>
-                                <BreadcrumbItem><BreadcrumbPage className="text-xs font-semibold text-heading">{course?.courseName || '...'}</BreadcrumbPage></BreadcrumbItem>
-                                <BreadcrumbSeparator/>
-                                <BreadcrumbItem><BreadcrumbPage className="text-xs text-subtle font-mono">{course?.courseCode}</BreadcrumbPage></BreadcrumbItem>
-                                <BreadcrumbSeparator/>
-                                <BreadcrumbItem><BreadcrumbPage className="text-xs font-medium text-brand-strong">Program Calendar</BreadcrumbPage></BreadcrumbItem>
-                            </BreadcrumbList>
-                        </Breadcrumb>
+                        <div className="min-w-0">
+                            <Breadcrumb>
+                                <BreadcrumbList className="gap-1 text-xs text-subtle sm:gap-1">
+                                    <BreadcrumbItem><BreadcrumbLink href="/lms/pages/coursestructure" className="rounded hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20">Courses</BreadcrumbLink></BreadcrumbItem>
+                                    <BreadcrumbSeparator/>
+                                    <BreadcrumbItem>{course?.courseName || '...'}</BreadcrumbItem>
+                                    {course?.courseCode && <>
+                                        <BreadcrumbSeparator/>
+                                        <BreadcrumbItem>{course.courseCode}</BreadcrumbItem>
+                                    </>}
+                                    <BreadcrumbSeparator/>
+                                    <BreadcrumbItem><BreadcrumbPage className="font-semibold text-heading">Program Calendar</BreadcrumbPage></BreadcrumbItem>
+                                </BreadcrumbList>
+                            </Breadcrumb>
+                            <h1 className="text-2xl font-semibold text-heading">Program Calendar</h1>
+                        </div>
                     </div>
 
                     {/* ── Tabs + header save button ── */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline">
-                        <div className="flex flex-wrap gap-x-3 sm:gap-x-5">
-                            <button onClick={() => setActiveTab('session')}
-                                className={`relative px-1 py-2 text-sm font-semibold transition-colors flex items-center gap-1.5 ${activeTab==='session'?'text-heading':'text-subtle hover:text-heading'}`}>
-                                <Clock className="h-3.5 w-3.5"/> Session Details
-                                {startDate && <span className="h-1.5 w-1.5 rounded-full bg-success-500"/>}
-                                {activeTab==='session' && <motion.span layoutId="tab-underline" transition={{duration:0.2,ease:[0.2,0,0,1]}} className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-brand-500"/>}
-                            </button>
-                            <button onClick={() => setActiveTab('calendar')}
-                                className={`relative px-1 py-2 text-sm font-semibold transition-colors flex items-center gap-1.5 ${activeTab==='calendar'?'text-heading':'text-subtle hover:text-heading'}`}>
-                                <CalendarDays className="h-3.5 w-3.5"/> Program Calendar
-                                {activeTab==='calendar' && <motion.span layoutId="tab-underline" transition={{duration:0.2,ease:[0.2,0,0,1]}} className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-brand-500"/>}
-                            </button>
-                            {/* Reports — prints the same per-row schedule the
-                                Program Calendar tab renders (Module / Topic /
-                                Total Hours / Start Date / End Date). Picks a
-                                batch first when the course has any, so the
-                                dates on the sheet are the ones that batch will
-                                actually see. */}
-                            <button onClick={() => setActiveTab('reports')}
-                                className={`relative px-1 py-2 text-sm font-semibold transition-colors flex items-center gap-1.5 ${activeTab==='reports'?'text-heading':'text-subtle hover:text-heading'}`}>
-                                <BarChart3 className="h-3.5 w-3.5"/> Reports
-                                {activeTab==='reports' && <motion.span layoutId="tab-underline" transition={{duration:0.2,ease:[0.2,0,0,1]}} className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-brand-500"/>}
-                            </button>
-                        </div>
-                        <div className="mb-1 flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-hairline">
+                        {/* Reports prints the same per-row schedule the Program
+                            Calendar tab renders (Module / Topic / Total Hours /
+                            Start Date / End Date). It picks a batch first when
+                            the course has any, so the dates on the sheet are the
+                            ones that batch will actually see. */}
+                        <nav aria-label="Program Calendar sections" className="flex flex-wrap gap-x-6">
+                            {([
+                                { key: 'session',  label: 'Session Details',  icon: Clock },
+                                { key: 'calendar', label: 'Program Calendar', icon: CalendarDays },
+                                { key: 'reports',  label: 'Reports',          icon: BarChart3 },
+                            ] as const).map(({ key, label, icon: Icon }) => {
+                                const active = activeTab === key
+                                return (
+                                    <button key={key} type="button" aria-current={active ? 'page' : undefined} onClick={() => setActiveTab(key)}
+                                        className={`relative inline-flex h-12 items-center gap-2 whitespace-nowrap rounded-t text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20 ${active ? 'text-brand-strong' : 'text-subtle hover:text-heading'}`}>
+                                        <Icon className="size-4" aria-hidden="true"/> {label}
+                                        {key === 'session' && startDate && <span className="size-1.5 rounded-full bg-success-500"/>}
+                                        {active && <motion.span layoutId="tab-underline" transition={{duration:0.2,ease:[0.2,0,0,1]}} className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-brand-500"/>}
+                                    </button>
+                                )
+                            })}
+                        </nav>
+                        <div className="flex flex-wrap items-center gap-2 py-1">
                         {/* Phase — in the tab row so Session Details, Program
                             Calendar and Reports all work on the chosen phase.
                             Each phase keeps its own calendar; switching
                             remounts the screen on that phase's record. */}
                         {phaseOptions.length > 0 && (
-                            <div className="flex items-center gap-2 text-xs">
+                            <div className="flex items-center gap-2 text-sm">
                                 <Layers className="size-4 text-subtle" />
                                 <label htmlFor="program-calendar-phase" className="whitespace-nowrap font-medium text-heading">Phase</label>
                                 <Select
@@ -2267,7 +2276,7 @@ function ProgramCalendarScreen(
                                         onPhaseChange(name, phaseOptions.find(p => p.name === name)?.courseId || '')
                                     }}
                                 >
-                                    <SelectTrigger id="program-calendar-phase" className="h-8 w-40 text-xs">
+                                    <SelectTrigger id="program-calendar-phase" className="h-9 w-40 text-sm sm:text-sm">
                                         <SelectValue placeholder="Select Phase" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -2278,9 +2287,9 @@ function ProgramCalendarScreen(
                         )}
                         {/* Reset button — only show when there is saved data */}
                         {(savedCalendar as any)?._id && (
-                            <button onClick={()=>setResetConfirm(true)}
-                                className="flex h-8 items-center gap-1.5 px-2.5 rounded-control text-subtle hover:bg-row-hover hover:text-danger-700 text-xs font-medium transition-colors">
-                                <RotateCcw className="h-3.5 w-3.5"/> Reset Calendar
+                            <button type="button" onClick={()=>setResetConfirm(true)}
+                                className="inline-flex h-9 items-center gap-2 rounded-control border border-hairline-strong px-3 text-sm font-medium text-body transition-colors hover:border-danger-500/40 hover:bg-danger-50 hover:text-danger-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20">
+                                <RotateCcw className="size-4"/> Reset Calendar
                             </button>
                         )}
                         </div>
@@ -2469,6 +2478,7 @@ function ProgramCalendarScreen(
                                 course that actually has batches — a batchless
                                 or single-batch course has nothing to pick
                                 between. */}
+                            <section aria-label="Calendar configuration" className="divide-y divide-hairline rounded-xl border border-hairline bg-surface">
                             {(realBatches.length > 0 || calendarGroupInfo) && (
                                 <ProgramCalendarBatchRow
                                     calendarGroup={calendarGroupInfo}
@@ -2514,6 +2524,7 @@ function ProgramCalendarScreen(
                                     onViewChange={setScheduleView}
                                 />
                             </div>
+                            </section>
                             {/* No calendar placeholder */}
                             {!generated && (
                                 <div className="rounded-xl border border-dashed border-brand-300 bg-brand-50 px-6 py-10 text-center space-y-3">
@@ -2542,65 +2553,75 @@ function ProgramCalendarScreen(
                             return (
                                 <motion.div initial={{opacity:0}} animate={{opacity:1}} transition={{duration:0.2}}
                                     className={`${styles.calendarTable} ${tableFullscreen
-                                        ? 'fixed inset-0 z-modal bg-surface flex flex-col'
-                                        : 'overflow-auto max-h-[75vh] rounded-xl border border-hairline'}`}>
+                                        ? 'fixed inset-0 z-modal flex flex-col'
+                                        : 'overflow-hidden rounded-xl border border-hairline'}`}>
                                     {tableFullscreen && (
                                         <div className="flex items-center justify-between border-b border-hairline px-4 py-2 bg-surface shrink-0">
-                                            <span className="text-sm font-semibold text-heading">Program Calendar</span>
+                                            <span className="text-base font-semibold text-heading">Program Calendar</span>
                                             <button onClick={()=>setTableFullscreen(false)}
-                                                className="flex items-center gap-1.5 text-xs font-medium text-body hover:bg-row-hover border border-hairline-strong rounded-control px-3 py-1.5 transition-colors">
-                                                <Minimize2 className="h-3.5 w-3.5"/> Exit Full Screen
+                                                className="inline-flex h-9 items-center gap-2 text-sm font-medium text-body hover:bg-row-hover border border-hairline-strong rounded-control px-3 transition-colors">
+                                                <Minimize2 className="size-4"/> Exit Full Screen
                                             </button>
                                         </div>
                                     )}
-                                    <div className={tableFullscreen ? 'overflow-auto flex-1' : ''}>
-                                    <table className="w-full text-[11px] border-collapse">
-                                        <thead className="sticky top-0 z-20">
-                                            {/* Row 1: group headers */}
+                                    {/* The table scrolls in here, both ways: the page never does sideways. */}
+                                    <div role="region" aria-label="Program calendar" tabIndex={0}
+                                        className={`overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/20 ${tableFullscreen ? 'flex-1' : 'max-h-[75vh]'}`}>
+                                    {(() => {
+                                        // I Do / We Do columns the reader ticked in Teaching Elements.
+                                        const shownActs = (['iDo','weDo'] as const)
+                                            .filter(type => !(type==='iDo' ? hideIDo : hideWeDo) && (activityTypes[type] as string[]).length>0)
+                                            .map(type => ({ type, title: type==='iDo' ? 'I Do' : 'We Do', collapsed: type==='iDo' ? collapseIDo : collapseWeDo, activities: activityTypes[type] as string[] }))
+                                        const twoHeads = shownActs.some(g => !g.collapsed)
+                                        const headSpan = twoHeads ? 2 : 1
+                                        // Column widths, in shares of the whole. Module / Topic / hours /
+                                        // dates / Postponed are 16 / 32 / 10 / 15 / 15 / 12; a course with
+                                        // more columns shares the same proportions out.
+                                        const shares = [
+                                            ...(hasModule    ? [16] : []),
+                                            ...(hasSubModule ? [14] : []),
+                                            ...(hasTopic     ? [hasSubTopic ? 20 : 32] : []),
+                                            ...(hasSubTopic  ? [20] : []),
+                                            ...shownActs.flatMap(g => g.collapsed ? [8] : g.activities.map(() => 8)),
+                                            10, 15, 15, isActual ? 16 : 12,
+                                        ]
+                                        const shareTotal = shares.reduce((a, b) => a + b, 0)
+                                        const hierCols = [hasModule,hasSubModule,hasTopic,hasSubTopic].filter(Boolean).length
+                                        return (
+                                    <table style={{ minWidth: Math.round(shareTotal * 9.2) }}>
+                                        <colgroup>
+                                            {shares.map((share, i) => <col key={i} style={{ width: `${(share / shareTotal) * 100}%` }}/>)}
+                                        </colgroup>
+                                        <thead>
                                             <tr>
-                                                {hasModule    && <th rowSpan={2} style={{background:'var(--calendar-hierarchy-header)',color:'white'}} className="border border-ink-700 px-2.5 py-1.5 text-center font-bold align-middle min-w-[120px]">Module</th>}
-                                                {hasSubModule && <th rowSpan={2} style={{background:'var(--calendar-hierarchy-header)',color:'white'}} className="border border-ink-700 px-2.5 py-1.5 text-center font-bold align-middle min-w-[110px]">Sub Module</th>}
-                                                {hasTopic     && <th rowSpan={2} style={{background:'var(--calendar-hierarchy-header)',color:'white'}} className="border border-ink-700 px-2.5 py-1.5 text-center font-bold align-middle min-w-[130px]">Topic</th>}
-                                                {hasSubTopic  && <th rowSpan={2} style={{background:'var(--calendar-hierarchy-header)',color:'white'}} className="border border-ink-700 px-2.5 py-1.5 text-center font-bold align-middle min-w-[110px]">Sub Topic</th>}
-                                                {!hideIDo && activityTypes.iDo.length>0 && (
-                                                    collapseIDo
-                                                        ? <th rowSpan={2} style={{background:'var(--calendar-ido-header)',color:'white'}} className="border border-brand-900 px-2.5 py-1.5 text-center font-bold align-middle">I Do</th>
-                                                        : <th colSpan={activityTypes.iDo.length} style={{background:'var(--calendar-ido-header)',color:'white'}} className="border border-brand-900 px-2 py-1.5 text-center font-bold">I Do</th>
-                                                )}
-                                                {!hideWeDo && activityTypes.weDo.length>0 && (
-                                                    collapseWeDo
-                                                        ? <th rowSpan={2} style={{background:'var(--calendar-wedo-header)',color:'white'}} className="border border-brand-900 px-2.5 py-1.5 text-center font-bold align-middle">We Do</th>
-                                                        : <th colSpan={activityTypes.weDo.length} style={{background:'var(--calendar-wedo-header)',color:'white'}} className="border border-brand-900 px-2 py-1.5 text-center font-bold">We Do</th>
-                                                )}
-                                                <th rowSpan={2} style={{background:'var(--calendar-hours-header)',color:'white'}} className="border border-warn-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap">Total Hours</th>
+                                                {hasModule    && <th scope="col" rowSpan={headSpan}>Module</th>}
+                                                {hasSubModule && <th scope="col" rowSpan={headSpan}>Sub Module</th>}
+                                                {hasTopic     && <th scope="col" rowSpan={headSpan}>Topic</th>}
+                                                {hasSubTopic  && <th scope="col" rowSpan={headSpan}>Sub Topic</th>}
+                                                {shownActs.map(g => g.collapsed
+                                                    ? <th key={g.type} scope="col" rowSpan={headSpan} className={styles.center}>{g.title}</th>
+                                                    : <th key={g.type} scope="colgroup" colSpan={g.activities.length} className={styles.center}>{g.title}</th>)}
+                                                <th scope="col" rowSpan={headSpan} className={styles.center}>Total Hours</th>
                                                 {/* One date pair in both modes: the plan in Planned mode,
-                                                    the viewed batch's dates in Actual mode (amber pills
-                                                    mark drift from the plan). */}
-                                                <th rowSpan={2} style={{background:'var(--calendar-start-header)',color:'white'}} className="border border-success-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap">Start Date</th>
-                                                <th rowSpan={2} style={{background:'var(--calendar-end-header)',color:'white'}} className="border border-brand-900 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap">End Date</th>
+                                                    the viewed batch's dates in Actual mode (an amber date
+                                                    moved away from the plan). */}
+                                                <th scope="col" rowSpan={headSpan}>Start Date</th>
+                                                <th scope="col" rowSpan={headSpan}>End Date</th>
                                                 {/* Postponed hours belong to the plan itself (Actual
                                                     shows their dates, with its own Deviation column). */}
-                                                {!isActual && <th rowSpan={2} style={{background:'#C2410C',color:'white'}} className="border border-warn-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap min-w-[104px]">Postponed</th>}
-                                                {isActual && <th rowSpan={2} style={{background:'var(--calendar-deviation-header)',color:'white'}} className="border border-danger-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap min-w-[120px]">Deviation</th>}
+                                                <th scope="col" rowSpan={headSpan} className={styles.center}>{isActual ? 'Deviation' : 'Postponed'}</th>
                                             </tr>
-                                            {/* Row 2: activity sub-headers (only for expanded groups) */}
-                                            <tr>
-                                                {!hideIDo  && !collapseIDo  && activityTypes.iDo.map(a  => <th key={`i-${a}`} style={{background:'#E0E7FF',color:'#3730A3'}} className="border border-ink-900 px-2 py-1 text-center font-semibold text-[10px] whitespace-nowrap">{a}</th>)}
-                                                {!hideWeDo && !collapseWeDo && activityTypes.weDo.map(a => <th key={`w-${a}`} style={{background:'#EDE9FE',color:'#5B21B6'}} className="border border-ink-900 px-2 py-1 text-center font-semibold text-[10px] whitespace-nowrap">{a}</th>)}
-                                            </tr>
+                                            {/* Activity names (only for expanded groups) */}
+                                            {twoHeads && <tr>
+                                                {shownActs.filter(g => !g.collapsed).flatMap(g => g.activities.map(a => <th key={`${g.type}-${a}`} scope="col" className={styles.center}>{a}</th>))}
+                                            </tr>}
                                         </thead>
                                         <tbody>
                                             {(() => {
                                                 const { mSpan, smSpan, tSpan } = hierarchySpans
-                                                const hierCols = [hasModule,hasSubModule,hasTopic,hasSubTopic].filter(Boolean).length
-                                                const iDoCols  = (!hideIDo  && activityTypes.iDo.length>0)  ? (collapseIDo?1:activityTypes.iDo.length)  : 0
-                                                const weDoCols = (!hideWeDo && activityTypes.weDo.length>0) ? (collapseWeDo?1:activityTypes.weDo.length) : 0
-                                                // +4 = Total Hours, Start, End, plus Postponed (Planned)
-                                                // or Deviation (Actual).
-                                                const fullCols = hierCols + iDoCols + weDoCols + 4
 
-                                                // assessment banner keyed by its group's last row index.
-                                                // hideYouDo hides every banner across the whole table —
+                                                // assessment row keyed by its group's last row index.
+                                                // hideYouDo hides every assessment across the whole table —
                                                 // an empty map means the render below emits nothing
                                                 // where an Assessment row would have gone.
                                                 const asmtByLastRow: Record<number, {total:number;start?:Date;end?:Date;dayHours:{date:Date;hours:number;startMins:number;endMins:number}[];startRow:number;span:number}> = {}
@@ -2622,48 +2643,74 @@ function ProgramCalendarScreen(
                                                     }
                                                 })
 
-                                                // A rowSpan covers physical <tr> elements, but each Assessment banner
-                                                // injects an EXTRA <tr> that isn't one of tableRows. Any rowSpan whose
-                                                // logical range straddles a banner must grow by 1 per banner inside it,
-                                                // otherwise it eats into the banner's row and every row after loses
-                                                // alignment (the bug behind subsequent rows like h5 looking detached).
+                                                // A rowSpan covers physical <tr> elements, but each Assessment
+                                                // row is an EXTRA <tr> that isn't one of tableRows. Any rowSpan
+                                                // whose logical range straddles one must grow by 1 for it,
+                                                // otherwise it eats into the Assessment row and every row after
+                                                // loses alignment.
                                                 const physicalSpan = (start: number, span: number) => {
                                                     if (span <= 1) return span
                                                     let extra = 0
                                                     for (let k = start; k < start + span - 1; k++) { if (asmtByLastRow[k]) extra++ }
                                                     return span + extra
                                                 }
-
-                                                // For a banner anchored at ridx, does the Module/Sub Module GROUP that
-                                                // ridx belongs to have more rows after it? If yes, that hierarchy cell's
-                                                // rowSpan already inflates (via physicalSpan) to cover the banner row, so
-                                                // nothing needs rendering there. If no (the banner sits right at the
-                                                // group's own boundary), the banner row needs an explicit blank cell in
-                                                // that column so the table stays structurally aligned.
-                                                const groupContinuesAfter = (spanArr: number[], ridx: number): boolean => {
+                                                // First row of the Module / Sub Module / Topic group ridx is in.
+                                                const groupStart = (spanArr: number[], ridx: number): number => {
                                                     let g = ridx
-                                                    while (g >= 0 && !(spanArr[g] > 0)) g--
-                                                    if (g < 0) return false
+                                                    while (g > 0 && !(spanArr[g] > 0)) g--
+                                                    return g
+                                                }
+                                                // Does that group have more rows after ridx? Then its cell
+                                                // already covers the Assessment row that follows ridx.
+                                                const groupContinuesAfter = (spanArr: number[], ridx: number): boolean => {
+                                                    const g = groupStart(spanArr, ridx)
                                                     return ridx < g + spanArr[g] - 1
                                                 }
-                                                const hierColsBeforeTopic = (hasModule?1:0) + (hasSubModule?1:0)
+
+                                                // The column the word "Assessment" goes in: Topic / Sub Topic,
+                                                // or the last one a course without topics has.
+                                                const labelCol: 'topic'|'subModule'|'module'|'hours' =
+                                                    hasTopic || hasSubTopic ? 'topic' : hasSubModule ? 'subModule' : hasModule ? 'module' : 'hours'
+                                                // A Module / Sub Module cell also takes in the Assessment that
+                                                // closes it, when that assessment is all its own.
+                                                const closesWithAsmt = (col: 'module'|'subModule', spanArr: number[], start: number) => {
+                                                    const a = asmtByLastRow[start + spanArr[start] - 1]
+                                                    return Boolean(a && a.startRow >= start && labelCol !== col)
+                                                }
+                                                const hierSpan = (col: 'module'|'subModule', spanArr: number[], start: number) =>
+                                                    physicalSpan(start, spanArr[start]) + (closesWithAsmt(col, spanArr, start) ? 1 : 0)
+                                                const hierFree = (col: 'module'|'subModule', spanArr: number[], ridx: number) =>
+                                                    !groupContinuesAfter(spanArr, ridx) && !closesWithAsmt(col, spanArr, groupStart(spanArr, ridx))
 
                                                 // Start/End Date pertain to the whole merged teaching block (the
                                                 // schedule was built as ONE content item for the group), so the
                                                 // date cells must merge across the same rows as the iDo/weDo cells.
                                                 const getRowGroupSpan = scheduleGroupAt
                                                 const getGroupTotalHours = teachingHoursOver
+                                                // A merged block can run on past an assessment. Its cells then
+                                                // cover the Assessment row too, so those columns are taken there.
+                                                const blockCovers = (ridx: number): boolean => {
+                                                    for (let g = ridx; g >= 0; g--) {
+                                                        const grp = getRowGroupSpan(g)
+                                                        if (!grp.anyMerged) return false
+                                                        if (grp.isStart) return ridx < g + grp.span - 1
+                                                    }
+                                                    return false
+                                                }
+                                                const activityCovers = (type: 'iDo'|'weDo', activities: string[], ridx: number): boolean =>
+                                                    activities.some(activity => {
+                                                        for (let g = ridx; g >= 0; g--) {
+                                                            const mi = isCellMerged(g, type, activity, pedagogyViews as any[], tableRows)
+                                                            if (!mi.isMerged) return false
+                                                            if (mi.isStart) return ridx < g + mi.rowSpan - 1
+                                                        }
+                                                        return false
+                                                    })
 
+                                                const hoursText = (n: number) => n>0 ? `${fmtHours(n)}h` : <EmptyCell/>
                                                 const renderActivityCells = (row: TableRowItem, ridx: number) =>
-                                                    (['iDo','weDo'] as const).map(type => {
-                                                        if (type==='iDo' && hideIDo)  return null
-                                                        if (type==='weDo' && hideWeDo) return null
-                                                        const isCollapsed = type==='iDo'?collapseIDo:collapseWeDo
-                                                        const cellBg  = type==='iDo' ? '#EEF2FF' : '#F5F3FF'
-                                                        const cellClr = type==='iDo' ? '#3730A3' : '#5B21B6'
-                                                        const activities = activityTypes[type] as string[]
-                                                        if (activities.length === 0) return null
-                                                        if (isCollapsed) {
+                                                    shownActs.map(({ type, collapsed, activities }) => {
+                                                        if (collapsed) {
                                                             // If any activity is merged across rows, the whole collapsed
                                                             // cell must merge too — one cell spanning the group, showing
                                                             // the combined total instead of repeating/splitting per row.
@@ -2681,209 +2728,181 @@ function ProgramCalendarScreen(
                                                                     else total += getSingleHour(tableRows[r], type, activity)
                                                                 })
                                                             }
-                                                            return <td key={type} rowSpan={anyMerged ? physicalSpan(ridx, span) : 1} style={total>0?{background:cellBg}:{}} className="border border-ink-900 px-2 py-1.5 text-center align-middle">{total>0 ? <span className="font-bold" style={{color:cellClr}}>{total}</span> : <span className="text-ink-200">—</span>}</td>
+                                                            return <td key={type} rowSpan={anyMerged ? physicalSpan(ridx, span) : 1} className={styles.center}>{hoursText(total)}</td>
                                                         }
                                                         return activities.map(activity => {
                                                             const mi = isCellMerged(ridx, type, activity, pedagogyViews as any[], tableRows)
                                                             if (mi.isMerged && !mi.isStart) return null
                                                             const val = mi.isMerged ? mi.value : getSingleHour(row, type, activity)
-                                                            return (
-                                                                <td key={`${type}-${activity}`} rowSpan={mi.isMerged ? physicalSpan(ridx, mi.rowSpan) : 1} style={val>0?{background:cellBg}:{}} className="border border-ink-900 px-2 py-1.5 text-center align-middle">
-                                                                    {val>0 ? <span className="font-bold" style={{color:cellClr}}>{val}</span> : <span className="text-ink-200">—</span>}
-                                                                </td>
-                                                            )
+                                                            return <td key={`${type}-${activity}`} rowSpan={mi.isMerged ? physicalSpan(ridx, mi.rowSpan) : 1} className={styles.center}>{hoursText(val)}</td>
                                                         })
                                                     })
 
+                                                const named = (name?: string) => name && name !== '-' ? name : '—'
                                                 return tableRows.map((row, ridx) => {
-                                                    const stripe = ridx%2===0 ? '#ffffff' : '#FFF7ED'
                                                     const grp = getRowGroupSpan(ridx)
-                                                    const dates = getGroupDates(useDateMap, ridx, grp.anyMerged ? grp.span : 1)
-                                                    const plannedDates = isActual ? getGroupDates(rowDateMap, ridx, grp.anyMerged ? grp.span : 1) : dates
-                                                    const groupDayHours = getGroupDayHours(useDayHoursMap, ridx, grp.anyMerged ? grp.span : 1)
+                                                    const blockSpan = grp.anyMerged ? grp.span : 1
+                                                    const startsBlock = !(grp.anyMerged && !grp.isStart)
+                                                    const dates = getGroupDates(useDateMap, ridx, blockSpan)
+                                                    const plannedDates = isActual ? getGroupDates(rowDateMap, ridx, blockSpan) : dates
+                                                    const groupDayHours = getGroupDayHours(useDayHoursMap, ridx, blockSpan)
                                                     const asmt = asmtByLastRow[ridx]
                                                     const dateRowSpan = grp.anyMerged ? physicalSpan(ridx, grp.span) : 1
+                                                    // Actual only: the planned date, when this one moved away from it.
+                                                    const movedFrom = (now?: Date, plan?: Date) =>
+                                                        isActual && now && plan && isoDate(now)!==isoDate(plan) ? fmtDate(plan) : undefined
                                                     const mainRow = (
-                                                        <tr key={row.rowId} style={{background: stripe}} className="hover:brightness-95 transition-all">
-                                                            {hasModule    && mSpan[ridx]>0  && <td rowSpan={physicalSpan(ridx, mSpan[ridx])}  style={{background:'#FFEDD5'}} className="border border-ink-900 px-2.5 py-1.5 font-bold text-info-700 text-center align-middle">{row.moduleName&&row.moduleName!=='-'?row.moduleName:'—'}</td>}
-                                                            {hasSubModule && smSpan[ridx]>0 && <td rowSpan={physicalSpan(ridx, smSpan[ridx])} style={{background:'#F0F9FF'}} className="border border-ink-900 px-2.5 py-1.5 font-medium text-info-700 text-center align-middle">{row.subModuleName&&row.subModuleName!=='-'?row.subModuleName:'—'}</td>}
-                                                            {hasTopic     && tSpan[ridx]>0  && <td rowSpan={physicalSpan(ridx, tSpan[ridx])}  style={{background:'#F8FAFC'}} className="border border-ink-900 px-2.5 py-1.5 font-medium text-ink-700 text-center align-middle">{row.topicName&&row.topicName!=='-'?row.topicName:'—'}</td>}
-                                                            {hasSubTopic  && <td style={{background: stripe}} className="border border-ink-900 px-2.5 py-1.5 text-ink-600 text-center align-middle">{row.subtopicName&&row.subtopicName!=='-'?row.subtopicName:'—'}</td>}
+                                                        <tr key={row.rowId} className={blockSpan > 1 || !startsBlock ? styles.sharedDates : undefined}>
+                                                            {hasModule    && mSpan[ridx]>0  && <td rowSpan={hierSpan('module', mSpan, ridx)} className={`${styles.groupCell} font-semibold text-heading`}>{named(row.moduleName)}</td>}
+                                                            {hasSubModule && smSpan[ridx]>0 && <td rowSpan={hierSpan('subModule', smSpan, ridx)} className={`${styles.groupCell} font-medium text-heading`}>{named(row.subModuleName)}</td>}
+                                                            {hasTopic     && tSpan[ridx]>0  && <td rowSpan={physicalSpan(ridx, tSpan[ridx])} className="font-medium text-heading">{named(row.topicName)}</td>}
+                                                            {hasSubTopic  && <td className="text-body">{named(row.subtopicName)}</td>}
 
                                                             {renderActivityCells(row, ridx)}
 
-                                                            {!(grp.anyMerged && !grp.isStart) && (() => {
-                                                                const groupTotal = getGroupTotalHours(ridx, grp.anyMerged ? grp.span : 1)
-                                                                return (
-                                                                    <td rowSpan={dateRowSpan} style={groupTotal>0?{background:'#FEF3C7'}:{}} className="border border-ink-200 px-2 py-1.5 text-center align-middle">
-                                                                        {groupTotal>0 ? <span className="font-bold text-warn-700">{groupTotal}</span> : <span className="text-ink-200">—</span>}
-                                                                    </td>
-                                                                )
-                                                            })()}
-                                                            {!(grp.anyMerged && !grp.isStart) && (
-                                                                <td rowSpan={dateRowSpan} className="border border-ink-900 px-2 py-1.5 text-center whitespace-nowrap align-middle">
-                                                                    {dates.start ? (
-                                                                        <span className={`inline-block font-semibold rounded px-1.5 py-0.5 text-[10px] ${isActual && plannedDates.start && isoDate(dates.start)!==isoDate(plannedDates.start) ? 'text-warn-700 bg-warn-50 border border-warn-500/30' : 'text-success-700 bg-success-50 border border-success-500/30'}`}>
-                                                                            {fmtDateLong(dates.start)}
-                                                                        </span>
-                                                                    ) : <span className="text-ink-300">—</span>}
+                                                            {startsBlock && <>
+                                                                <td rowSpan={dateRowSpan} className={`${styles.center} font-medium text-heading`}>{hoursText(getGroupTotalHours(ridx, blockSpan))}</td>
+                                                                <td rowSpan={dateRowSpan}>
+                                                                    <DateCell date={dates.start && fmtDate(dates.start)} time={timeOnDay(groupDayHours, dates.start)} movedFrom={movedFrom(dates.start, plannedDates.start)}/>
                                                                 </td>
-                                                            )}
-                                                            {!(grp.anyMerged && !grp.isStart) && (
-                                                                <td rowSpan={dateRowSpan} className="border border-ink-900 px-2 py-1.5 text-center whitespace-nowrap align-middle">
-                                                                    {dates.end ? (
-                                                                        <span className={`inline-block font-semibold rounded px-1.5 py-0.5 text-[10px] ${isActual && plannedDates.end && isoDate(dates.end)!==isoDate(plannedDates.end) ? 'text-warn-700 bg-warn-50 border border-warn-500/30' : 'text-brand-700 bg-brand-50 border border-brand-200'}`}>
-                                                                            {fmtDateLong(dates.end)}
-                                                                        </span>
-                                                                    ) : <span className="text-ink-300">—</span>}
-                                                                    {groupDayHours.length > 0 && (
-                                                                        <div className="text-[9px] text-ink-400 font-medium mt-0.5 text-center">
-                                                                            {groupDayHours.map((e,i) => (
-                                                                                <div key={i}>{fmtDateShort(e.date)} ({minsToDisplay(e.startMins)}-{minsToDisplay(e.endMins)})</div>
-                                                                            ))}
-                                                                        </div>
-                                                                    )}
+                                                                <td rowSpan={dateRowSpan}>
+                                                                    <DateCell date={dates.end && fmtDate(dates.end)} time={timeOnDay(groupDayHours, dates.end)} movedFrom={movedFrom(dates.end, plannedDates.end)}/>
+                                                                    <AllDayTimes days={dayTimesOf(groupDayHours)}/>
                                                                 </td>
-                                                            )}
+                                                            </>}
                                                             {/* Postponed cell — planned calendar only */}
-                                                            {!isActual && !(grp.anyMerged && !grp.isStart) && (() => {
-                                                                const span = grp.anyMerged ? grp.span : 1
-                                                                const blockKey = `t:${row.rowId}`
-                                                                const base = hasPostponements ? getGroupDates(baseRowDateMap, ridx, span) : dates
+                                                            {!isActual && startsBlock && (() => {
+                                                                const base = hasPostponements ? getGroupDates(baseRowDateMap, ridx, blockSpan) : dates
                                                                 return (
-                                                                    <td rowSpan={dateRowSpan} className="border border-ink-900 px-2 py-1.5 text-center align-middle"
-                                                                        style={postponements.some(p => p.blockKey === blockKey) ? {background:'#FFF7ED'} : {}}>
-                                                                        {renderPostponeCell(blockKey, getGroupTotalHours(ridx, span), blockLabelOf(ridx, span), plannedRangeText(base))}
+                                                                    <td rowSpan={dateRowSpan} className={styles.center}>
+                                                                        {renderPostponeCell(`t:${row.rowId}`, getGroupTotalHours(ridx, blockSpan), blockLabelOf(ridx, blockSpan), plannedRangeText(base))}
                                                                     </td>
                                                                 )
                                                             })()}
                                                             {/* Deviation cell — actual calendar only */}
-                                                            {isActual && !(grp.anyMerged && !grp.isStart) && (() => {
+                                                            {isActual && startsBlock && (() => {
                                                                 const pStart = plannedDates.start ? isoDate(plannedDates.start) : null
                                                                 const pEnd   = plannedDates.end   ? isoDate(plannedDates.end)   : null
                                                                 const groupDevs = deviations.filter(d => devInActualView(d) && pStart && pEnd && d.date >= pStart && d.date <= pEnd)
                                                                 return (
-                                                                    <td rowSpan={dateRowSpan} className="border border-danger-500/30 px-2 py-1.5 text-center align-middle" style={{background: groupDevs.length>0 ? '#FFF1F2' : '#FAFAFA'}}>
-                                                                        {groupDevs.length > 0 ? (
-                                                                            <div className="space-y-1">
-                                                                                {groupDevs.map(dv => (
-                                                                                    <div key={dv.id} className="flex items-start gap-1">
-                                                                                        <div className="text-left">
-                                                                                            <span className="block text-[9px] font-bold text-danger-500">{new Date(dv.date+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short'})}</span>
-                                                                                            <span className="text-[10px] text-danger-700">{dv.reason}</span>
-                                                                                            {/* Scoped cancellations name their batches —
-                                                                                                unlabeled they read as course-wide. */}
-                                                                                            {(dv.appliesTo?.length ?? 0) > 0 && (
-                                                                                                <span className="block text-[9px] font-semibold text-warn-700">
-                                                                                                    {dv.appliesTo!.map(batchNameOf).join(', ')} only
-                                                                                                </span>
-                                                                                            )}
-                                                                                        </div>
-                                                                                        <button onClick={()=>{
-                                                                                            const nextDevs = deviations.filter(x=>x.id!==dv.id)
-                                                                                            setDeviations(nextDevs)
-                                                                                            if (courseId) saveCalendar({ ...savePayload(), deviations: nextDevs }, { onSuccess: ()=>{ queryClient.invalidateQueries({ queryKey: ['programCalendar', courseId, currentPhase] }); showSaveToast('Deviation removed.') } })
-                                                                                        }} className="text-danger-500/40 hover:text-danger-700 text-xs shrink-0 mt-0.5">×</button>
+                                                                    <td rowSpan={dateRowSpan} className={styles.center}>
+                                                                        <div className="flex flex-col items-center gap-2">
+                                                                            {groupDevs.map(dv => (
+                                                                                <div key={dv.id} className="flex w-full items-start justify-between gap-1 text-left text-xs">
+                                                                                    <div className="min-w-0">
+                                                                                        <span className="block font-medium text-danger-700">{fmtDateShort(new Date(dv.date+'T00:00:00'))}</span>
+                                                                                        <span className="block break-words text-body">{dv.reason}</span>
+                                                                                        {/* Scoped cancellations name their batches —
+                                                                                            unlabeled they read as course-wide. */}
+                                                                                        {(dv.appliesTo?.length ?? 0) > 0 && (
+                                                                                            <span className="block text-subtle">
+                                                                                                {dv.appliesTo!.map(batchNameOf).join(', ')} only
+                                                                                            </span>
+                                                                                        )}
                                                                                     </div>
-                                                                                ))}
-                                                                                <button onClick={()=>openDeviationModal(pStart||'')}
-                                                                                    className="text-[10px] text-brand-500 hover:underline mt-0.5">+ Add</button>
-                                                                            </div>
-                                                                        ) : (
-                                                                            <button onClick={()=>openDeviationModal(pStart||'')}
-                                                                                className="h-6 w-6 rounded-full bg-ink-100 hover:bg-danger-50 border border-ink-200 hover:border-danger-500/40 text-ink-400 hover:text-danger-500 text-base font-light flex items-center justify-center transition-all mx-auto leading-none">
-                                                                                +
-                                                                            </button>
-                                                                        )}
+                                                                                    <button type="button" title="Remove this deviation" aria-label={`Remove the deviation on ${fmtDateShort(new Date(dv.date+'T00:00:00'))}`} onClick={()=>{
+                                                                                        const nextDevs = deviations.filter(x=>x.id!==dv.id)
+                                                                                        setDeviations(nextDevs)
+                                                                                        if (courseId) saveCalendar({ ...savePayload(), deviations: nextDevs }, { onSuccess: ()=>{ queryClient.invalidateQueries({ queryKey: ['programCalendar', courseId, currentPhase] }); showSaveToast('Deviation removed.') } })
+                                                                                    }} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-colors hover:bg-danger-50 hover:text-danger-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"><X className="size-3.5"/></button>
+                                                                                </div>
+                                                                            ))}
+                                                                            <CellAddButton label={`Add a deviation for ${blockLabelOf(ridx, blockSpan)}`} onClick={()=>openDeviationModal(pStart||'')}/>
+                                                                        </div>
                                                                     </td>
                                                                 )
                                                             })()}
                                                         </tr>
                                                     )
                                                     if (!asmt) return mainRow
-                                                    // ── Horizontal assessment banner after the group's last row ──
+
+                                                    // ── Assessment row, after the group's last row ──
+                                                    const covered = blockCovers(ridx)
+                                                    const asmtHours = `${fmtHours(asmt.total)}h`
+                                                    const asmtDays = dayTimesOf(asmt.dayHours)
+                                                    const asmtStart = <DateCell date={asmt.start && asmt.end && fmtDate(asmt.start)} time={timeOnDay(asmt.dayHours, asmt.start)}/>
+                                                    const asmtEnd = <>
+                                                        <DateCell date={asmt.start && asmt.end && fmtDate(asmt.end)} time={timeOnDay(asmt.dayHours, asmt.end)}/>
+                                                        <AllDayTimes days={asmtDays}/>
+                                                    </>
+                                                    // The Assessment's own Postponed control (planned only)
+                                                    const asmtPostpone = isActual ? null : (() => {
+                                                        let base: { start?: Date; end?: Date } = { start: asmt.start, end: asmt.end }
+                                                        if (hasPostponements) {
+                                                            base = {}
+                                                            for (let r = asmt.startRow; r < asmt.startRow + asmt.span && r < tableRows.length; r++) {
+                                                                const d = baseYouDoDateMap[tableRows[r].rowId]
+                                                                if (d) { if (!base.start || d.start < base.start) base.start = new Date(d.start); if (!base.end || d.end > base.end) base.end = new Date(d.end) }
+                                                            }
+                                                        }
+                                                        return renderPostponeCell(`a:${tableRows[asmt.startRow].rowId}`, asmt.total, `Assessment · ${blockLabelOf(asmt.startRow, asmt.span)}`, plannedRangeText(base))
+                                                    })()
+                                                    const asmtLabel = (
+                                                        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                                                            <span className="inline-flex items-center gap-2 font-semibold text-success-700">
+                                                                <Target className="size-4 shrink-0" aria-hidden="true"/>Assessment
+                                                            </span>
+                                                            {globalAsmtGapDays > 0 && (
+                                                                <span className="text-xs text-subtle">+{globalAsmtGapDays} day{globalAsmtGapDays>1?'s':''} gap</span>
+                                                            )}
+                                                            {/* The dates' own columns belong to the block around
+                                                                this assessment: its details stay in this cell. */}
+                                                            {covered && <>
+                                                                <span className="font-medium text-heading">{asmtHours}</span>
+                                                                <div className="flex items-start gap-4">{asmtStart}<div>{asmtEnd}</div></div>
+                                                                {asmtPostpone}
+                                                            </>}
+                                                        </div>
+                                                    )
+                                                    const topicCols = (hasTopic && !groupContinuesAfter(tSpan, ridx) ? 1 : 0) + (hasSubTopic ? 1 : 0)
                                                     return (
                                                         <Fragment key={row.rowId}>
                                                             {mainRow}
-                                                            <tr className={styles.assessmentRow} style={{background:'#ECFDF5'}}>
-                                                                {hasModule    && !groupContinuesAfter(mSpan, ridx)  && <td style={{background:'#FFEDD5'}} className="border-x border-ink-900"/>}
-                                                                {hasSubModule && !groupContinuesAfter(smSpan, ridx) && <td style={{background:'#F0F9FF'}} className="border-x border-ink-900"/>}
-                                                                <td colSpan={fullCols - hierColsBeforeTopic - (isActual ? 0 : 1)} className="border-y-2 border-success-500 px-4 py-1.5">
-                                                                    <div className="flex items-center justify-center gap-3 flex-wrap">
-                                                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-success-700"><Target className="h-3.5 w-3.5"/>Assessment</span>
-                                                                        <span className="text-[13px] font-extrabold text-success-700">{asmt.total}<span className="text-[10px] font-medium text-success-500 ml-0.5">hrs</span></span>
-                                                                        {asmt.start && asmt.end && <>
-                                                                            <span className="text-[10px] font-semibold text-success-700 bg-success-50 border border-success-500/40 rounded px-1.5 py-0.5"><span className="text-success-500">Start</span> {fmtDateLong(asmt.start)}</span>
-                                                                            <span className="text-[10px] font-semibold text-success-700 bg-success-50 border border-success-500/40 rounded px-1.5 py-0.5"><span className="text-success-500">End</span> {fmtDateLong(asmt.end)}</span>
-                                                                        </>}
-                                                                        {globalAsmtGapDays > 0 && (
-                                                                            <span className="text-[10px] font-semibold text-warn-700 bg-warn-50 border border-warn-500/30 rounded px-1.5 py-0.5">
-                                                                                ⏸ +{globalAsmtGapDays} day{globalAsmtGapDays>1?'s':''} gap
-                                                                            </span>
-                                                                        )}
-                                                                    </div>
-                                                                    {asmt.dayHours.length > 0 && (
-                                                                        <div className="text-center text-[9px] text-success-700 font-medium mt-0.5">
-                                                                            {asmt.dayHours.map((e,i) => (
-                                                                                <div key={i}>{fmtDateShort(e.date)} ({minsToDisplay(e.startMins)}-{minsToDisplay(e.endMins)})</div>
-                                                                            ))}
-                                                                        </div>
-                                                                    )}
-                                                                </td>
-                                                                {/* The Assessment bar's own Postponed cell (planned only) */}
-                                                                {!isActual && (() => {
-                                                                    const blockKey = `a:${tableRows[asmt.startRow].rowId}`
-                                                                    let base: { start?: Date; end?: Date } = { start: asmt.start, end: asmt.end }
-                                                                    if (hasPostponements) {
-                                                                        base = {}
-                                                                        for (let r = asmt.startRow; r < asmt.startRow + asmt.span && r < tableRows.length; r++) {
-                                                                            const d = baseYouDoDateMap[tableRows[r].rowId]
-                                                                            if (d) { if (!base.start || d.start < base.start) base.start = new Date(d.start); if (!base.end || d.end > base.end) base.end = new Date(d.end) }
-                                                                        }
-                                                                    }
-                                                                    return (
-                                                                        <td className="border-y-2 border-l border-success-500 px-2 py-1.5 text-center align-middle"
-                                                                            style={postponements.some(p => p.blockKey === blockKey) ? {background:'#FFF7ED'} : {}}>
-                                                                            {renderPostponeCell(blockKey, asmt.total, `Assessment · ${blockLabelOf(asmt.startRow, asmt.span)}`, plannedRangeText(base))}
-                                                                        </td>
-                                                                    )
-                                                                })()}
+                                                            <tr className={styles.assessmentRow}>
+                                                                {hasModule    && hierFree('module', mSpan, ridx)     && <td className={labelCol==='module' ? undefined : styles.groupCell}>{labelCol==='module' && asmtLabel}</td>}
+                                                                {hasSubModule && hierFree('subModule', smSpan, ridx) && <td className={labelCol==='subModule' ? undefined : styles.groupCell}>{labelCol==='subModule' && asmtLabel}</td>}
+                                                                {topicCols > 0 && <td colSpan={topicCols}>{asmtLabel}</td>}
+                                                                {shownActs.map(({ type, collapsed, activities }) => (collapsed ? [activities] : activities.map(a => [a]))
+                                                                    .map(acts => activityCovers(type, acts, ridx) ? null : <td key={`${type}-${acts.join()}`}/>))}
+                                                                {!covered && <>
+                                                                    <td className={`${styles.center} font-medium text-heading`}>{labelCol==='hours' && asmtLabel}{asmtHours}</td>
+                                                                    <td>{asmtStart}</td>
+                                                                    <td>{asmtEnd}</td>
+                                                                    <td className={styles.center}>{isActual ? <EmptyCell/> : asmtPostpone}</td>
+                                                                </>}
                                                             </tr>
                                                         </Fragment>
                                                     )
                                                 })
                                             })()}
-                                            {/* Total row — in Actual mode the grand total also spans
-                                                the Deviation column. */}
-                                            <tr className={styles.totalRow} style={{background:'#F1F5F9'}}>
-                                                <td colSpan={[hasModule,hasSubModule,hasTopic,hasSubTopic].filter(Boolean).length} className="border border-ink-900 px-2.5 py-1.5 text-center font-extrabold text-ink-800">Total</td>
-                                                {(['iDo','weDo'] as const).map(type => {
-                                                    if (type==='iDo' && hideIDo)  return null
-                                                    if (type==='weDo' && hideWeDo) return null
-                                                    const isCollapsed = type==='iDo'?collapseIDo:collapseWeDo
-                                                    const activities = activityTypes[type] as string[]
-                                                    if (activities.length === 0) return null
-                                                    if (isCollapsed) {
+                                            {/* Total row: the hours stand under Total Hours, their split
+                                                into teaching and assessment beside them. */}
+                                            <tr className={styles.totalRow}>
+                                                {hierCols > 0 && <td colSpan={hierCols}>Total</td>}
+                                                {shownActs.map(({ type, collapsed, activities }) => {
+                                                    if (collapsed) {
                                                         const total = activities.reduce((s,a) => s + (activityTotals[type]?.[a] || 0), 0)
-                                                        return <td key={type} className="border border-ink-900 px-2 py-1.5 text-center font-bold text-ink-700">{total || '—'}</td>
+                                                        return <td key={type} className={styles.center}>{total ? `${fmtHours(total)}h` : '—'}</td>
                                                     }
                                                     return activities.map(activity => (
-                                                        <td key={`t-${type}-${activity}`} className="border border-ink-900 px-2 py-1.5 text-center font-bold text-ink-700">
-                                                            {activityTotals[type]?.[activity] ?? '—'}
+                                                        <td key={`t-${type}-${activity}`} className={styles.center}>
+                                                            {activityTotals[type]?.[activity] != null ? `${fmtHours(activityTotals[type][activity])}h` : '—'}
                                                         </td>
                                                     ))
                                                 })}
-                                                <td colSpan={4} className="border border-ink-900 bg-warn-50 px-2 py-1.5 text-center font-extrabold text-warn-700">
-                                                    <span className="text-[13px]">{totalContentHours}h</span>
+                                                <td className={styles.center}>{fmtHours(totalContentHours)}h</td>
+                                                <td colSpan={3}>
                                                     {totalContentHours !== teachingContentHours && (
-                                                        <div className="text-[9px] font-medium text-warn-700 mt-0.5 leading-tight">
-                                                            {teachingContentHours}h teaching + {totalContentHours - teachingContentHours}h assessment
-                                                        </div>
+                                                        <span className="text-xs font-normal text-subtle">
+                                                            {fmtHours(teachingContentHours)}h teaching + {fmtHours(totalContentHours - teachingContentHours)}h assessment
+                                                        </span>
                                                     )}
                                                 </td>
                                             </tr>
                                         </tbody>
                                     </table>
+                                        )
+                                    })()}
                                     </div>
                                 </motion.div>
                             )
@@ -3204,13 +3223,13 @@ function ProgramCalendarScreen(
                             {calendarMode === 'comparison' && (
                                 <motion.div initial={{opacity:0}} animate={{opacity:1}} className="space-y-3">
                                     <div className="flex items-center gap-3 flex-wrap">
-                                        <div className="flex items-center gap-2 text-[11px] font-semibold">
-                                            <span className="h-3 w-3 rounded-full bg-success-500 inline-block"/> On Track
-                                            <span className="h-3 w-3 rounded-full bg-warn-500 inline-block ml-2"/> Rescheduled
-                                            <span className="h-3 w-3 rounded-full bg-danger-500 inline-block ml-2"/> Cancelled
+                                        <div className="flex items-center gap-2 text-xs text-body">
+                                            <span className="size-2 rounded-full bg-success-500 inline-block"/> On Track
+                                            <span className="size-2 rounded-full bg-warn-500 inline-block ml-2"/> Rescheduled
+                                            <span className="size-2 rounded-full bg-danger-500 inline-block ml-2"/> Cancelled
                                         </div>
                                         {(() => { const n = deviations.filter(devInActualView).length; return n > 0 && (
-                                            <span className="text-[11px] text-ink-500 ml-auto">{n} deviation{n>1?'s':''} recorded</span>
+                                            <span className="text-xs text-subtle ml-auto">{n} deviation{n>1?'s':''} recorded</span>
                                         )})()}
                                     </div>
 
@@ -3219,7 +3238,7 @@ function ProgramCalendarScreen(
                                             <p className="text-sm text-ink-400">Configure the calendar first to see the comparison.</p>
                                         </div>
                                     ) : (
-                                        <div className={`${styles.calendarTable} overflow-auto max-h-[75vh] rounded-xl border border-hairline`}>
+                                        <div role="region" aria-label="Planned and actual dates" tabIndex={0} className={`${styles.calendarTable} overflow-auto max-h-[75vh] rounded-xl border border-hairline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20`}>
                                         {(() => {
                                             // One row per content item (module/topic/subtopic/activity),
                                             // in first-appearance order. Planned range = min/max of the
@@ -3265,28 +3284,25 @@ function ProgramCalendarScreen(
                                                 }
                                             }
                                             return (
-                                                <table className="w-full text-[11px] border-collapse">
-                                                    <thead className="sticky top-0 z-10">
-                                                        {/* Row 1: hierarchy + grouped date headers.
-                                                            Palette mirrors the Planned/Actual view: dark
-                                                            navy for identity cols, amber for hours, blue
-                                                            for Planned dates, green for Actual dates,
-                                                            dark red for Deviation. */}
+                                                <table className="min-w-[1080px]">
+                                                    <colgroup>
+                                                        {[4, 14, 24, 8, 10, 10, 10, 10, 10].map((w, i) => <col key={i} style={{ width: `${w}%` }}/>)}
+                                                    </colgroup>
+                                                    <thead>
                                                         <tr>
-                                                            <th rowSpan={2} style={{background:'var(--calendar-hierarchy-header)',color:'white'}} className="border border-ink-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap min-w-[40px]">#</th>
-                                                            <th rowSpan={2} style={{background:'var(--calendar-hierarchy-header)',color:'white'}} className="border border-ink-700 px-2.5 py-1.5 text-center font-bold align-middle min-w-[130px]">Module</th>
-                                                            <th rowSpan={2} style={{background:'var(--calendar-hierarchy-header)',color:'white'}} className="border border-ink-700 px-2.5 py-1.5 text-center font-bold align-middle min-w-[140px]">Topic</th>
-                                                            <th rowSpan={2} style={{background:'var(--calendar-hours-header)',color:'white'}} className="border border-warn-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap">Total Hours</th>
-                                                            <th colSpan={2} style={{background:'var(--calendar-planned-header)',color:'white'}} className="border border-info-700 px-2.5 py-1.5 text-center font-bold whitespace-nowrap">Planned</th>
-                                                            <th colSpan={2} style={{background:'var(--calendar-start-header)',color:'white'}} className="border border-success-700 px-2.5 py-1.5 text-center font-bold whitespace-nowrap">Actual</th>
-                                                            <th rowSpan={2} style={{background:'var(--calendar-deviation-header)',color:'white'}} className="border border-danger-700 px-2.5 py-1.5 text-center font-bold align-middle whitespace-nowrap min-w-[120px]">Deviation</th>
+                                                            <th scope="col" rowSpan={2} className={styles.center}>#</th>
+                                                            <th scope="col" rowSpan={2}>Module</th>
+                                                            <th scope="col" rowSpan={2}>Topic</th>
+                                                            <th scope="col" rowSpan={2} className={styles.center}>Total Hours</th>
+                                                            <th scope="colgroup" colSpan={2}>Planned</th>
+                                                            <th scope="colgroup" colSpan={2}>Actual</th>
+                                                            <th scope="col" rowSpan={2}>Deviation</th>
                                                         </tr>
-                                                        {/* Row 2: Start / End sub-headers per date group */}
                                                         <tr>
-                                                            <th style={{background:'#DBEAFE',color:'#075985'}} className="border border-info-700 px-2 py-1 text-center font-semibold text-[10px] whitespace-nowrap">Start Date</th>
-                                                            <th style={{background:'#DBEAFE',color:'#075985'}} className="border border-info-700 px-2 py-1 text-center font-semibold text-[10px] whitespace-nowrap">End Date</th>
-                                                            <th style={{background:'#DCFCE7',color:'#166534'}} className="border border-success-700 px-2 py-1 text-center font-semibold text-[10px] whitespace-nowrap">Start Date</th>
-                                                            <th style={{background:'#DCFCE7',color:'#166534'}} className="border border-success-700 px-2 py-1 text-center font-semibold text-[10px] whitespace-nowrap">End Date</th>
+                                                            <th scope="col">Start Date</th>
+                                                            <th scope="col">End Date</th>
+                                                            <th scope="col">Start Date</th>
+                                                            <th scope="col">End Date</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -3302,59 +3318,39 @@ function ProgramCalendarScreen(
                                                             const topicLabel = row.topic && row.topic !== '-'
                                                                 ? (row.subTopic && row.subTopic !== '-' ? `${row.topic} › ${row.subTopic}` : row.topic)
                                                                 : (row.subTopic && row.subTopic !== '-' ? row.subTopic : '—')
-                                                            const stripe = i%2===0 ? '#ffffff' : '#FFF7ED'
-                                                            // Date pill colors mirror the Actual view:
-                                                            // - Planned dates keep their info/brand tint;
-                                                            //   when the actual has slipped they gain a
-                                                            //   struck line so the drift reads instantly.
-                                                            // - Actual dates take amber on rescheduled,
-                                                            //   ink-300 on cancelled, else the matching
-                                                            //   green (start) / purple (end) pill.
-                                                            const plannedStartPill = status!=='on-track'
-                                                                ? 'text-info-700 bg-info-50 border border-info-200 line-through opacity-70'
-                                                                : 'text-info-700 bg-info-50 border border-info-200'
-                                                            const plannedEndPill = plannedStartPill
-                                                            const actualStartPill = status==='rescheduled'
-                                                                ? 'text-warn-700 bg-warn-50 border border-warn-500/30'
-                                                                : status==='cancelled'
-                                                                    ? 'text-ink-400 bg-ink-50 border border-ink-200'
-                                                                    : 'text-success-700 bg-success-50 border border-success-500/30'
-                                                            const actualEndPill = status==='rescheduled'
-                                                                ? 'text-warn-700 bg-warn-50 border border-warn-500/30'
-                                                                : status==='cancelled'
-                                                                    ? 'text-ink-400 bg-ink-50 border border-ink-200'
-                                                                    : 'text-brand-700 bg-brand-50 border border-brand-200'
+                                                            // Planned dates are struck through once the actual
+                                                            // ones moved; actual dates carry the legend's dot.
+                                                            const plannedCls = `whitespace-nowrap font-medium ${status!=='on-track' ? 'text-subtle line-through' : 'text-heading'}`
+                                                            const actualCls = `whitespace-nowrap font-medium ${status==='rescheduled' ? 'text-warn-700' : 'text-heading'}`
+                                                            const statusDot = status==='on-track' ? 'bg-success-500' : status==='rescheduled' ? 'bg-warn-500' : 'bg-danger-500'
+                                                            const statusName = status==='on-track' ? 'On Track' : status==='rescheduled' ? 'Rescheduled' : 'Cancelled'
                                                             return (
-                                                                <tr key={k} style={{background: stripe}} className="hover:brightness-95 transition-all">
-                                                                    <td className="border border-ink-200 px-2 py-1.5 text-center text-ink-400 align-middle">{i+1}</td>
+                                                                <tr key={k}>
+                                                                    <td className={`${styles.center} text-subtle`}>{i+1}</td>
                                                                     {modSpans[i] > 0 && (
-                                                                        <td rowSpan={modSpans[i]} style={{background:'#FFEDD5'}} className="border border-ink-900 px-2.5 py-1.5 font-bold text-info-700 text-center align-middle">
+                                                                        <td rowSpan={modSpans[i]} className={`${styles.groupCell} font-semibold text-heading`}>
                                                                             {row.module && row.module !== '-' ? row.module : '—'}
                                                                         </td>
                                                                     )}
-                                                                    <td className="border border-ink-900 px-2.5 py-1.5 text-left text-ink-700 align-middle" style={{background:'#F8FAFC'}} title={topicLabel !== '—' ? topicLabel : undefined}>{topicLabel}</td>
-                                                                    <td className="border border-ink-200 px-2 py-1.5 text-center align-middle" style={hours>0?{background:'#FEF3C7'}:{}}>
-                                                                        {hours>0 ? <span className="font-bold text-warn-700">{hours}</span> : <span className="text-ink-200">—</span>}
+                                                                    <td className="font-medium text-heading" title={topicLabel !== '—' ? topicLabel : undefined}>{topicLabel}</td>
+                                                                    <td className={`${styles.center} font-medium text-heading`}>{hours>0 ? `${hours}h` : <EmptyCell/>}</td>
+                                                                    <td>{pStart ? <span className={plannedCls}>{fmt(pStart)}</span> : <EmptyCell/>}</td>
+                                                                    <td>{pEnd ? <span className={plannedCls}>{fmt(pEnd)}</span> : <EmptyCell/>}</td>
+                                                                    <td>
+                                                                        <span className="inline-flex items-center gap-2" title={statusName}>
+                                                                            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${statusDot}`}/>
+                                                                            <span className="sr-only">{statusName}</span>
+                                                                            {aStart ? <span className={actualCls}>{fmt(aStart)}</span> : <EmptyCell/>}
+                                                                        </span>
                                                                     </td>
-                                                                    <td className="border border-ink-900 px-2 py-1.5 text-center whitespace-nowrap align-middle" style={{background:'#F0F9FF'}}>
-                                                                        {pStart ? <span className={`inline-block font-semibold rounded px-1.5 py-0.5 text-[10px] ${plannedStartPill}`}>{fmt(pStart)}</span> : <span className="text-ink-300">—</span>}
-                                                                    </td>
-                                                                    <td className="border border-ink-900 px-2 py-1.5 text-center whitespace-nowrap align-middle" style={{background:'#F0F9FF'}}>
-                                                                        {pEnd ? <span className={`inline-block font-semibold rounded px-1.5 py-0.5 text-[10px] ${plannedEndPill}`}>{fmt(pEnd)}</span> : <span className="text-ink-300">—</span>}
-                                                                    </td>
-                                                                    <td className="border border-ink-900 px-2 py-1.5 text-center whitespace-nowrap align-middle" style={{background:'#ECFDF5'}}>
-                                                                        {aStart ? <span className={`inline-block font-semibold rounded px-1.5 py-0.5 text-[10px] ${actualStartPill}`}>{fmt(aStart)}</span> : <span className="text-ink-300">—</span>}
-                                                                    </td>
-                                                                    <td className="border border-ink-900 px-2 py-1.5 text-center whitespace-nowrap align-middle" style={{background:'#ECFDF5'}}>
-                                                                        {aEnd ? <span className={`inline-block font-semibold rounded px-1.5 py-0.5 text-[10px] ${actualEndPill}`}>{fmt(aEnd)}</span> : <span className="text-ink-300">—</span>}
-                                                                    </td>
-                                                                    <td className="border border-danger-500/30 px-2 py-1.5 text-center align-middle" style={{background: rowDevs.length>0 ? '#FFF1F2' : '#FAFAFA'}}>
+                                                                    <td>{aEnd ? <span className={actualCls}>{fmt(aEnd)}</span> : <EmptyCell/>}</td>
+                                                                    <td>
                                                                         {rowDevs.length ? rowDevs.map(dv => (
-                                                                            <div key={dv.id} className="text-[10px] whitespace-nowrap">
-                                                                                <span className="font-bold text-danger-500">{new Date(dv.date+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short'})}</span>
-                                                                                {dv.reason && <span className="text-danger-700 italic"> — {dv.reason}</span>}
+                                                                            <div key={dv.id} className="text-xs">
+                                                                                <span className="font-medium text-danger-700">{fmtDateShort(new Date(dv.date+'T00:00:00'))}</span>
+                                                                                {dv.reason && <span className="text-subtle"> — {dv.reason}</span>}
                                                                             </div>
-                                                                        )) : <span className="text-ink-300">—</span>}
+                                                                        )) : <EmptyCell/>}
                                                                     </td>
                                                                 </tr>
                                                             )

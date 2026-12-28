@@ -1,85 +1,98 @@
-/* Spreadsheet grid with coordinated header colours and soft cell fills.
-   Cell colours stay intact across merged hierarchy and assessment rows. */
+/* Program Calendar tables (Planned / Actual and Planned vs Actual): one
+   neutral header, horizontal separators, and colour only where it means
+   something. Borders are separate, not collapsed: collapsed borders scroll
+   away from under a sticky header. */
 .calendarTable {
-    --calendar-grid: #a6b4c5;
-    --calendar-grid-strong: #70849b;
-    --calendar-hierarchy-header: #344b63;
-    --calendar-ido-header: #4b5fa6;
-    --calendar-wedo-header: #7560a0;
-    --calendar-hours-header: #946923;
-    --calendar-start-header: #2f7662;
-    --calendar-end-header: #75608e;
-    --calendar-deviation-header: #a04f5c;
-    --calendar-planned-header: #367397;
-    border-color: var(--calendar-grid-strong);
     background: var(--surface);
-    box-shadow: 0 1px 3px rgb(30 41 59 / 5%);
 }
 
 .calendarTable table {
-    font-size: 12px;
-    line-height: 1.55;
-    border-collapse: collapse;
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 14px;
+    line-height: 20px;
     font-variant-numeric: tabular-nums;
+    color: var(--body);
 }
 
 .calendarTable th,
 .calendarTable td {
-    border: 1px solid var(--calendar-grid) !important;
-    padding: 9px 11px;
+    border-bottom: 1px solid var(--hairline);
+    text-align: left;
+    vertical-align: middle;
+}
+
+.calendarTable thead {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
 }
 
 .calendarTable thead th {
-    border-color: var(--calendar-grid-strong) !important;
-    box-shadow: inset 0 0 0 0.5px var(--calendar-grid-strong);
-    font-size: 12px;
+    height: 44px;
+    padding: 8px 16px;
+    border-bottom-color: var(--hairline-strong);
+    background: var(--surface-sunken);
+    color: var(--color-ink-600);
+    font-size: 13px;
+    line-height: 18px;
     font-weight: 600;
-    text-transform: none;
+    white-space: nowrap;
 }
 
+/* I Do / We Do names, Planned / Actual start and end. */
 .calendarTable thead tr + tr th {
-    font-size: 11px;
-    padding-top: 6px;
-    padding-bottom: 6px;
+    height: 32px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
 }
 
-.calendarTable tbody tr {
-    filter: none !important;
+.calendarTable tbody td {
+    height: 72px;
+    padding: 16px;
+}
+
+/* Topics that share one date cell carry no dates of their own, so they need
+   only their own line. */
+.calendarTable tbody tr.sharedDates td {
+    height: auto;
+}
+
+.calendarTable th.center,
+.calendarTable td.center {
+    text-align: center;
+}
+
+/* A module's cell spans all of its rows, so it gets the only vertical line. */
+.calendarTable tbody td.groupCell {
+    border-right: 1px solid var(--hairline);
+}
+
+.calendarTable tbody td:not(.groupCell) {
+    transition: background-color 150ms ease;
 }
 
 .calendarTable tbody tr:hover td:not([rowspan]),
 .calendarTable tbody tr:hover td[rowspan="1"] {
-    box-shadow: inset 0 0 0 9999px rgb(51 65 85 / 3%);
+    background: var(--color-row-hover);
 }
 
-.calendarTable .assessmentRow td[colspan] {
-    border-top: 2px solid #81ad9a !important;
-    border-bottom: 2px solid #81ad9a !important;
-    background: #eaf6ef;
+.calendarTable tbody tr.assessmentRow td:not(.groupCell) {
+    background: color-mix(in srgb, var(--color-success-50) 70%, var(--surface));
 }
 
-.calendarTable .assessmentRow td:not([colspan]) {
-    border-top: 0 !important;
-    border-bottom: 0 !important;
+.calendarTable tbody tr.assessmentRow:hover td:not(.groupCell) {
+    background: var(--color-success-50);
 }
 
-.calendarTable .totalRow td {
-    border-top: 2px solid var(--calendar-grid-strong) !important;
-    background: #e8eef5;
-    font-weight: 700;
-}
-
-.calendarTable .totalRow td:last-child {
-    background: #fff0c7;
-}
-
-.calendarTable td > span {
-    font-size: 12px;
-}
-
-@media (max-width: 640px) {
-    .calendarTable th,
-    .calendarTable td {
-        padding: 8px;
-    }
+.calendarTable tbody tr.totalRow td {
+    height: 56px;
+    border-bottom: 0;
+    background: var(--surface-sunken);
+    color: var(--heading);
+    font-weight: 600;
 }
