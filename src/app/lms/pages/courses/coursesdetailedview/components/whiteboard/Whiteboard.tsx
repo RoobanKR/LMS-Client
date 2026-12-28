@@ -7,9 +7,13 @@
 //     slim bar of tools under both (WhiteboardBar.tsx).
 //   • Every slide / page has whiteboards of its own; they come back with it. With
 //     "Write on the slide too" the tools also write on the slide itself.
+//   • The whiteboard can be put away (the bar's whiteboard icon, on at first): the
+//     slide has all the room and the tools write on the slide itself.
 //   • Pen, highlighter, text, 24 shapes (shapes.ts), photos and attached files
 //     (boardFiles.ts). Select picks what is there, to move it, make it bigger or
 //     smaller, give it another colour or delete it.
+//   • The eraser takes away only what it is rubbed over (erase.ts), as wide as the
+//     chosen thickness.
 //   • Save as keeps the drawing as a teacher note (teacherNotes.tsx): the
 //     students can open it on its slides from then on, in class or after.
 //   • Students in the class can open the board live and can't draw
@@ -24,8 +28,9 @@ import { Paperclip, PenLine } from "lucide-react"
 import { BarButton } from "../ViewerBar"
 import { fileUrl, shortName } from "./boardFiles"
 import { BoardStore, blankKey, keysFor, MAX_POINTS, pageKey, placeOf, sheetKey, type BoardItem, type BoardView, type ItemType } from "./boardStore"
+import { rubbed } from "./erase"
 import {
-  boxAround, boxOf, handlesOf, isLine, itemAt, itemPath, LINE_HEIGHT, moved, resized, strokePath, touches, typeOf, within,
+  boxAround, boxOf, FONT, handlesOf, isLine, itemAt, itemPath, LINE_HEIGHT, moved, resized, strokePath, textWidth, touches, typeOf, within,
   type ShapeTool,
 } from "./shapes"
 import { useTeacherNotes, type TeacherNote, type TeacherNotes } from "./teacherNotes"
@@ -36,7 +41,7 @@ export const whiteboardOn = (resourcesType: any, kind: "ppt" | "pdf"): boolean =
   return type?.enabled === true && type?.whiteboard === true
 }
 
-export type Tool = "select" | "move" | "eraser" | "pen" | "hl" | "text" | ShapeTool
+export type Tool = "select" | "eraser" | "pen" | "hl" | "text" | ShapeTool
 
 // In thousandths of the slide's width
 const WIDTHS = [2, 4, 8, 14]
@@ -52,7 +57,7 @@ const OVER = 26
 
 interface Pens { tool: Tool; color: string; hlColor: string; size: number }
 
-/** What is picked with Select or Move, on one board or slide. */
+/** What is picked with Select, on one board or slide. */
 export interface Picked { page: string; ids: string[] }
 export const NOTHING: Picked = { page: "", ids: [] }
 
@@ -99,6 +104,9 @@ export interface Whiteboard {
   /** The pens write on the slide itself too. */
   onSlide: boolean
   setOnSlide: (on: boolean) => void
+  /** The whiteboard is beside the slide. Put away, the tools write on the slide alone. */
+  side: boolean
+  setSide: (side: boolean) => void
   picked: Picked
   setPicked: (picked: Picked) => void
   told: Told | null
@@ -122,7 +130,10 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
   const [store, setStore] = useState<BoardStore | null>(null)
   const [wanted, setWanted] = useState(false) // the trainer pressed the button
   const [pens, setPens] = useState<Pens>({ tool: "pen", color: "#dc2626", hlColor: "#facc15", size: 1 })
-  const [onSlide, setOnSlide] = useState(false)
+  const [onSlideToo, setOnSlide] = useState(false)
+  const [sideOn, setSide] = useState(true)
+  const side = sideOn || place === null // which slide it is must be known to write on it
+  const onSlide = onSlideToo || !side
   const [picked, setPicked] = useState<Picked>(NOTHING)
   const [told, tell] = useState<Told | null>(null)
   const [asking, setAsking] = useState<Whiteboard["asking"]>(null)
@@ -174,7 +185,7 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
   }, [teacher, store, link, notes.list])
 
   // Another tool or another board: nothing is picked any more
-  const picks = pens.tool === "select" || pens.tool === "move", board = boardKey(view, place)
+  const picks = pens.tool === "select", board = pageInUse({ view, place, side })
   useEffect(() => { if (!picks) setPicked(NOTHING) }, [picks])
   useEffect(() => setPicked(NOTHING), [board, writing])
   useEffect(() => {
@@ -197,18 +208,18 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
       const key = e.key.toLowerCase()
       if (!(e.ctrlKey || e.metaKey) || (key !== "z" && key !== "y")) return
       e.preventDefault()
-      const pages = inUse({ view, place: placeRef.current, word, onSlide })
+      const pages = inUse({ view, place: placeRef.current, word, onSlide, side })
       if (key === "y" || e.shiftKey) store.redo(pages)
       else store.undo(pages)
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
-  }, [writing, store, view, word, onSlide, picked])
+  }, [writing, store, view, word, onSlide, side, picked])
 
   if (!on) return null
-  const startWriting = () => { setPens(p => ({ ...p, tool: "pen" })); tell(null) }
+  const startWriting = () => { setPens(p => ({ ...p, tool: "pen" })); setSide(true); tell(null) }
   return {
-    store, notes, teacher, word, place, view, writing, writings, here, pens, setPens, onSlide, setOnSlide, picked, setPicked, told, tell, asking, setAsking,
+    store, notes, teacher, word, place, view, writing, writings, here, pens, setPens, onSlide, setOnSlide, side, setSide, picked, setPicked, told, tell, asking, setAsking,
     drop: () => { answered.current = true; setWanted(false) },
     toggle: () => {
       if (!writing) startWriting()
@@ -265,9 +276,9 @@ export const closeWithBoard = (wb: Whiteboard | null, close: () => void) => {
 
 /** The whiteboard has its place beside the slides now: written on, or looked at. */
 export const boardOpen = (wb: Whiteboard | null): boolean =>
-  !!wb && (wb.writing || !!wb.notes.reading || (wb.notes.open && !!wb.here?.boards.length))
+  !!wb && (wb.writing ? wb.side : !!wb.notes.reading || (wb.notes.open && !!wb.here?.boards.length))
 
-/** For the slides' part of the viewer's middle column: with the whiteboard beside it, the slide fits what is left (--slide-max). */
+/** For the slides' part of the viewer's middle column: with the whiteboard beside it, or the tools under it, the slide fits what is left (--slide-max). */
 export const stageStyle = (board: boolean): React.CSSProperties => ({
   position: "relative", flex: "1 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden",
   ...(board ? { containerType: "size", "--slide-max": "calc(100cqh - 12px)", "--slide-min": "0px" } : {}),
@@ -282,6 +293,10 @@ const showing = (s: BoardStore, place: number | null): Partial<BoardView> =>
 export const boardKey = (view: BoardView, place: number | null): string =>
   view.board || place === null ? blankKey(view.board || 1) : sheetKey(place, view.sheet)
 
+/** What the trainer works on, as a key of the drawing: the whiteboard on show, or the slide itself while that is put away. */
+export const pageInUse = ({ view, place, side }: Pick<Whiteboard, "view" | "place" | "side">): string =>
+  side || place === null ? boardKey(view, place) : pageKey(place)
+
 /** Takes away what is picked; false = nothing is. */
 export const removePicked = ({ store, picked, setPicked }: Pick<Whiteboard, "store" | "picked" | "setPicked">): boolean => {
   const its = store?.items(picked.page).filter(i => picked.ids.includes(i.id)) || []
@@ -292,10 +307,10 @@ export const removePicked = ({ store, picked, setPicked }: Pick<Whiteboard, "sto
   return true
 }
 
-/** What Undo and Redo work on: the board on show, and the slides the trainer can write on. */
-export const inUse = ({ view, place, word, onSlide }: Pick<Whiteboard, "view" | "place" | "word" | "onSlide">): string[] => {
+/** What Undo and Redo work on: the board on show (not while it is put away), and the slides the trainer can write on. */
+export const inUse = ({ view, place, word, onSlide, side }: Pick<Whiteboard, "view" | "place" | "word" | "onSlide" | "side">): string[] => {
   const slides = !onSlide || place === null ? [] : word === "slide" ? [place] : [place - 1, place, place + 1]
-  return [boardKey(view, place), ...slides.map(pageKey)]
+  return [...(side ? [boardKey(view, place)] : []), ...slides.map(pageKey)]
 }
 
 /** The trainer's button in the viewer's bar. */
@@ -308,8 +323,6 @@ export function WhiteboardButton({ wb }: { wb: Whiteboard | null }) {
 }
 
 // ─── Drawing ─────────────────────────────────────────────────────────────────
-
-const FONT = "'Poppins','Segoe UI',system-ui,sans-serif"
 
 const Shape = memo(function Shape({ it }: { it: BoardItem }) {
   const [l, t, r, b] = boxOf(it)
@@ -342,10 +355,8 @@ const Shape = memo(function Shape({ it }: { it: BoardItem }) {
 const CHIP = { height: 2.2, icon: 0.3, text: 0.94, end: 0.34 }
 /** Width and height of an attached file with letters of size w. */
 export function chipSize(name: string, w: number): [number, number] {
-  const pen = document.createElement("canvas").getContext("2d"), h = CHIP.height * w
-  if (pen) pen.font = `600 100px ${FONT}`
-  const letters = pen ? pen.measureText(shortName(name)).width / 100 : shortName(name).length * 0.6
-  return [round(letters * w + h * (CHIP.text + CHIP.end)), round(h)]
+  const h = CHIP.height * w
+  return [round(textWidth(shortName(name), w, 600) + h * (CHIP.text + CHIP.end)), round(h)]
 }
 
 interface Gesture {
@@ -361,7 +372,9 @@ interface Gesture {
   held: BoardItem[]
   handle: number
   even: boolean
+  /** Rubbed over: as they were, and what is left of them */
   erased: BoardItem[]
+  rest: Set<string>
   /** The press that closed a list or panel: when it is no more than a click it leaves no dot. */
   closing: boolean
 }
@@ -374,9 +387,10 @@ const PALM_MS = 2000
 let stylusAt = 0
 
 const round = (n: number) => Math.round(n * 10) / 10
-const RUB = 11 // px around the pointer, as wide as its picture
-const ERASER_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26"><circle cx="13" cy="13" r="11" fill="white" fill-opacity=".7" stroke="#111827" stroke-width="1.5"/></svg>')}") 13 13, cell`
-const CURSORS: Partial<Record<Tool, string>> = { eraser: ERASER_CURSOR, text: "text", move: "move", select: "default" }
+// The eraser for each thickness: px around the pointer, as wide as its picture
+const RUBS = [5, 9, 15, 24]
+const ERASERS = RUBS.map(r => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${r * 2 + 4}" height="${r * 2 + 4}"><circle cx="${r + 2}" cy="${r + 2}" r="${r}" fill="white" fill-opacity=".7" stroke="#111827" stroke-width="1.5"/></svg>`)}") ${r + 2} ${r + 2}, cell`)
+const CURSORS: Partial<Record<Tool, string>> = { text: "text", select: "default" }
 
 const LAYER: React.CSSProperties = { position: "absolute", inset: 0, zIndex: 3, overflow: "hidden", pointerEvents: "none" }
 
@@ -464,15 +478,20 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
   /** So many pixels of the screen, on this paper */
   const px = (n: number) => (n * 1000) / paper.current!.getBoundingClientRect().width
   const eraseTo = (g: Gesture, x: number, y: number) => {
-    const [fx, fy] = g.last, reach = px(RUB)
-    const steps = Math.max(1, Math.ceil(Math.hypot(x - fx, y - fy) / reach))
-    const hit = store.items(g.page).filter(it => {
-      if (it.t === "img" || it.t === "file") return false // rubbing out a line over a photo leaves the photo
-      for (let i = 1; i <= steps; i++) if (touches(it, fx + ((x - fx) * i) / steps, fy + ((y - fy) * i) / steps, reach)) return true
-      return false
-    })
-    g.erased.push(...hit)
-    store.del(g.page, hit.map(i => i.id))
+    const reach = px(RUBS[size]), gone: string[] = [], rest: BoardItem[] = []
+    for (const it of store.items(g.page)) {
+      const left = rubbed(it, [...g.last, x, y], reach)
+      if (!left) continue
+      gone.push(it.id)
+      if (!g.rest.delete(it.id)) g.erased.push(it)
+      for (const part of left) {
+        const made = { ...store.newItem(it.t, it.c, it.w, part.p, it.s), ...part, z: it.z }
+        g.rest.add(made.id)
+        rest.push(made)
+      }
+    }
+    store.put(g.page, rest)
+    store.del(g.page, gone)
   }
   const finish = useCallback(() => {
     const g = gesture.current
@@ -480,7 +499,7 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
     if (!g) return
     const now = store.items(g.page)
     const dx = round(g.last[0] - g.from[0]), dy = round(g.last[1] - g.from[1])
-    if (g.does === "erase") store.remember(g.page, g.erased, [])
+    if (g.does === "erase") store.remember(g.page, g.erased, now.filter(i => g.rest.has(i.id)))
     else if (g.does === "move" || g.does === "size") {
       setShift(null)
       setHeld(null)
@@ -520,14 +539,14 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
     if (does === "text") return // on click, below
     const [x, y] = at(e)
     const g: Gesture = {
-      pointer: e.pointerId, does: "write", page, from: [x, y], last: [x, y], made: [], held: [], handle: 0, even: e.shiftKey, erased: [],
+      pointer: e.pointerId, does: "write", page, from: [x, y], last: [x, y], made: [], held: [], handle: 0, even: e.shiftKey, erased: [], rest: new Set(),
       closing: closingPress.event === e.nativeEvent,
     }
     writeHere()
     if (does === "eraser") {
       g.does = "erase"
       eraseTo(g, x, y)
-    } else if (does === "select" || does === "move") {
+    } else if (does === "select") {
       const pick = (its: BoardItem[]) => setPicked({ page, ids: its.map(i => i.id) })
       const handle = (e.target as HTMLElement).dataset?.handle, reach = px(8)
       const hit = itemAt(items, x, y, reach)
@@ -543,7 +562,6 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
         g.held = [hit]
       } else {
         pick([])
-        if (does === "move") return
         g.does = "frame"
       }
     } else if (does === "pen" || does === "hl") {
@@ -620,7 +638,7 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
   }
   // With Select: into a text, or an attached file
   const onDouble = (e: React.MouseEvent) => {
-    if (!on || (tool !== "select" && tool !== "move")) return
+    if (!on || tool !== "select") return
     const hit = itemAt(items, ...at(e), px(8))
     if (hit?.t === "text") typeOver(hit)
     else if (hit?.t === "file") window.open(fileUrl(hit.u), "_blank", "noopener")
@@ -650,7 +668,7 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
       onContextMenu={on ? e => { e.preventDefault(); e.stopPropagation() } : undefined}
       style={{
         position: "absolute", inset: 0, zIndex: 3, overflow: "hidden",
-        pointerEvents: on ? "auto" : "none", touchAction: on ? "none" : undefined, userSelect: "none", cursor: CURSORS[tool] || "crosshair",
+        pointerEvents: on ? "auto" : "none", touchAction: on ? "none" : undefined, userSelect: "none", cursor: tool === "eraser" ? ERASERS[size] : CURSORS[tool] || "crosshair",
       }}
     >
       <div ref={paper} style={{ position: "relative", width: `${zoom * 100}%`, containerType: "inline-size" }}>

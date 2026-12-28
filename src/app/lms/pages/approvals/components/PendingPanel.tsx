@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import TableFooter from "@/app/lms/shared/listing/TableFooter";
 import DataTable, { type Column } from "@/app/lms/shared/listing/DataTable";
 import { ClientAvatar } from "@/app/lms/pages/servicemapping/components/workspaceShared";
@@ -9,41 +8,20 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Search, X } from "lucide-react";
-import { api } from "@/app/lms/pages/clientmanagement/lib/apiClient";
-import { queryKeys } from "@/lib/queryKeys";
-import { readStoredUserData } from "@/app/lms/shared/ui/navItems";
-import { fmtDate, tabLabel, type PendingApproval } from "./approvalShared";
+import { fmtDate, itemType, type PendingApproval } from "./approvalShared";
+import { usePendingApprovals } from "./usePendingApprovals";
 
 // ─── Pending Approvals tab — flat DataTable listing (2026-09-04) ──────────────
-// Replaces the older "Waiting on you" card. Reuses the same primitives the
-// Approval Setup tab uses so both tabs feel like one system: shared
+// Replaces the older "Waiting on you" card. Uses the shared
+// list primitives:
 // DataTable, ClientAvatar in the Client column, auto-fit page size,
 // TableFooter for the pager. Data comes straight from the (server-enriched)
 // /approvals/pending endpoint — every row is an actual pending exercise
 // assigned to the logged-in user's current approval level, so there is no
 // static/placeholder content.
 export default function PendingPanel() {
-    // Per-user query key: a shared browser must never paint another
-    // account's queue from cache.
-    const [userId] = useState<string | null>(() => readStoredUserData()?._id ?? null);
-    const queueQuery = useQuery<{ success?: boolean; data?: PendingApproval[] }>({
-        queryKey: queryKeys.approvals.pending(userId),
-        queryFn: () => api.get("/approvals/pending"),
-        enabled: !!userId,
-        staleTime: 30_000,
-        // Approvals are also acted on from OTHER pages (view-resources)
-        // that don't invalidate this key — match the old fetch-per-mount
-        // freshness rather than showing a stale row after an approve there.
-        refetchOnMount: "always",
-    });
-    const items: PendingApproval[] = useMemo(
-        () => (Array.isArray(queueQuery.data?.data) ? queueQuery.data.data : []),
-        [queueQuery.data],
-    );
-    const isLoading = queueQuery.isPending;
-    const loadError = queueQuery.isError
-        ? (queueQuery.error as Error)?.message || "Could not load pending approvals"
-        : "";
+    const { items, isLoading, error: failure } = usePendingApprovals({ fresh: true });
+    const loadError = failure ? failure.message || "Could not load pending approvals" : "";
 
     // ── Filter state ──────────────────────────────────────────────────────
     const [search, setSearch] = useState("");
@@ -81,6 +59,11 @@ export default function PendingPanel() {
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [items, clientFilter]);
 
+    const typeOptions = useMemo(
+        () => [...new Set(items.map(itemType))].filter((t) => t !== "—").sort(),
+        [items],
+    );
+
     // Snap course filter back to "all" when the current selection isn't in
     // the narrowed list any more (e.g. after switching to a different
     // client).
@@ -96,7 +79,7 @@ export default function PendingPanel() {
         let list = items;
         if (clientFilter !== "all") list = list.filter((it) => String(it.clientId || "") === clientFilter);
         if (courseFilter !== "all") list = list.filter((it) => String(it.courseId || "") === courseFilter);
-        if (typeFilter !== "all") list = list.filter((it) => tabLabel(it.tabType).toLowerCase() === typeFilter);
+        if (typeFilter !== "all") list = list.filter((it) => itemType(it) === typeFilter);
         const q = search.trim().toLowerCase();
         if (q) {
             list = list.filter((it) => (
@@ -112,7 +95,7 @@ export default function PendingPanel() {
         });
     }, [items, clientFilter, courseFilter, typeFilter, search]);
 
-    // ── Pagination + auto-fit (same recipe as Approval Setup) ─────────────
+    // ── Pagination + auto-fit  ─────────────
     const [pageSize, setPageSize] = useState<number>(5);
     const [currentPage, setCurrentPage] = useState<number>(1);
     const [autoFitPageSize, setAutoFitPageSize] = useState<boolean>(true);
@@ -166,7 +149,8 @@ export default function PendingPanel() {
 
     // Review link — same URL shape the old queue used (view-resources
     // page reads ?from=… to render a Back button that returns here).
-    const buildReviewHref = (it: PendingApproval) =>
+    // Everything but exercises has its own review page.
+    const buildReviewHref = (it: PendingApproval) => it.requestId ? `/lms/pages/approvals/review?id=${it.requestId}` :
         `/lms/pages/coursestructure/view-resources?courseId=${encodeURIComponent(it.courseId || "")}&tabType=${encodeURIComponent(it.tabType || "You_Do")}&from=${encodeURIComponent("/lms/pages/approvals")}`;
 
     // Column widths — reflowed 2026-09-04 so the Actions column and its
@@ -193,7 +177,7 @@ export default function PendingPanel() {
         {
             key: "client",
             label: "Client",
-            className: "w-[14%] px-3 text-left align-middle",
+            className: "w-[13%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
                 const name = row.clientName || "—";
@@ -208,7 +192,7 @@ export default function PendingPanel() {
         {
             key: "course",
             label: "Course",
-            className: "w-[14%] px-3 text-left align-middle",
+            className: "w-[13%] px-3 text-left align-middle",
             skeletonWidth: "70%",
             render: (row) => {
                 const name = row.courseName || "—";
@@ -241,13 +225,13 @@ export default function PendingPanel() {
         {
             key: "type",
             label: "Type",
-            className: "w-[8%] px-3 text-left align-middle",
+            className: "w-[14%] px-3 text-left align-middle",
             skeletonWidth: "60px",
             render: (row) => {
-                const t = tabLabel(row.tabType);
+                const t = itemType(row);
                 if (t === "—") return <span className="text-line-muted">—</span>;
                 return (
-                    <span className="inline-flex items-center h-[20px] px-2 rounded-chip bg-info-50 text-info-700 border border-info-500/25 text-2xs font-semibold whitespace-nowrap">
+                    <span title={t} className="inline-block max-w-full truncate align-middle leading-[18px] px-2 rounded-chip bg-info-50 text-info-700 border border-info-500/25 text-2xs font-semibold">
                         {t}
                     </span>
                 );
@@ -256,7 +240,7 @@ export default function PendingPanel() {
         {
             key: "submittedBy",
             label: "Submitted By",
-            className: "w-[12%] px-3 text-left align-middle",
+            className: "w-[10%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
                 const name = row.submittedBy?.name || row.submittedBy?.email || "—";
@@ -266,7 +250,7 @@ export default function PendingPanel() {
         {
             key: "submittedOn",
             label: "Submitted On",
-            className: "w-[10%] px-3 text-left align-middle whitespace-nowrap",
+            className: "w-[11%] px-3 text-left align-middle whitespace-nowrap",
             skeletonWidth: "60px",
             render: (row) => (
                 <span className="tabular-nums text-body">{fmtDate(row.initiatedAt)}</span>
@@ -275,7 +259,7 @@ export default function PendingPanel() {
         {
             key: "level",
             label: "Approval Level",
-            className: "w-[14%] px-3 text-left align-middle",
+            className: "w-[12%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
                 const cur = row.currentStep || 1;
@@ -300,7 +284,7 @@ export default function PendingPanel() {
             // whitespace-nowrap so the button hugs the right side of the
             // cell and never wraps.
             label: "Actions",
-            className: "w-[10%] no-print pl-4 pr-4 sm:pr-5 text-right whitespace-nowrap align-middle",
+            className: "w-[9%] no-print pl-4 pr-4 sm:pr-5 text-right whitespace-nowrap align-middle",
             skeletonWidth: "72px",
             render: (row) => (
                 <a
@@ -382,8 +366,9 @@ export default function PendingPanel() {
                         className="max-h-[280px]"
                     >
                         <SelectItem value="all">All types</SelectItem>
-                        <SelectItem value="assessment">Assessment</SelectItem>
-                        <SelectItem value="assignment">Assignment</SelectItem>
+                        {typeOptions.map((t) => (
+                            <SelectItem key={t} value={t}>{t}</SelectItem>
+                        ))}
                     </SelectContent>
                 </Select>
 
@@ -415,11 +400,12 @@ export default function PendingPanel() {
                         isFiltered={hasActiveFilters}
                         fillHeight
                         fixedLayout
+                        minTableWidth={1200}
                         emptyTitle={hasActiveFilters ? "No pending approvals match these filters" : "No pending approvals"}
                         emptyHint={
                             hasActiveFilters
                                 ? "Try widening or clearing them to see more."
-                                : "Exercises and assessments assigned to you for approval will appear here."
+                                : "What you are asked to approve will appear here."
                         }
                         emptyAction={hasActiveFilters ? "Clear filters" : undefined}
                         onEmptyAction={hasActiveFilters ? clearFilters : undefined}

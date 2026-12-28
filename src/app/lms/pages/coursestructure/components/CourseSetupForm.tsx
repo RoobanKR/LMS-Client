@@ -19,6 +19,8 @@ import {
     type BatchResourcesConfig, type ProgramCalendarConfig,
 } from './DegreeGroupSettings'
 
+import { ApprovalItems, ApproverRows, type ApproverDirectory, type CourseApprovals } from './ApprovalSettingsFields'
+
 // Moodle-style settings form for the course setup panel: collapsible full-width
 // sections, label-left field rows, and error reveal on failed saves. Layout
 // only — every piece of state lives in the panel and arrives through props, so
@@ -50,6 +52,12 @@ export type SetupFormProps = {
     // has more than one batch.
     programCalendarByBatch: ProgramCalendarConfig
     onProgramCalendarByBatch: (next: ProgramCalendarConfig) => void
+    // Who approves this course's content, and what needs it. `directory` is null
+    // while the people to pick from are loading, or when they could not be.
+    approvals: CourseApprovals
+    onApprovals: (next: CourseApprovals) => void
+    approverDirectory: ApproverDirectory | null
+    approvalsError: string
     readOnly: boolean
     // Rendered in the same row as Expand all, to its left. The panel puts its
     // view ⇄ edit switch here so the control sits with the fields it governs
@@ -73,7 +81,7 @@ export type SetupFormProps = {
     mappingResources?: MappingResources | null
 }
 
-type SectionId = 'general' | 'hierarchy' | 'resources' | 'testconfig' | 'studentview' | 'chat' | 'batchres' | 'batchcalendar'
+type SectionId = 'general' | 'hierarchy' | 'resources' | 'testconfig' | 'studentview' | 'chat' | 'batchres' | 'batchcalendar' | 'approvals'
 
 // Which error keys live in which section, so a failed save knows exactly which
 // collapsed sections to open.
@@ -86,6 +94,7 @@ const SECTION_ERROR_KEYS: Record<SectionId, string[]> = {
     chat: [],
     batchres: ['batchResources'],
     batchcalendar: ['programCalendarByBatch'],
+    approvals: ['approvals'],
 }
 
 // Moodle's default: identity visible, the heavier sections folded.
@@ -98,6 +107,7 @@ const DEFAULT_OPEN: Record<SectionId, boolean> = {
     chat: false,
     batchres: false,
     batchcalendar: false,
+    approvals: false,
 }
 
 // Controls sit in a capped column rather than stretching to the row's full
@@ -346,6 +356,10 @@ export default function CourseSetupForm({
     onBatchResources,
     programCalendarByBatch,
     onProgramCalendarByBatch,
+    approvals,
+    onApprovals,
+    approverDirectory,
+    approvalsError,
     readOnly,
     headerActions,
     fileInputRef,
@@ -414,7 +428,7 @@ export default function CourseSetupForm({
     const allOpen = Object.values(open).every(Boolean)
     const toggleAll = () => {
         const to = !allOpen
-        setOpen({ general: to, hierarchy: to, resources: to, testconfig: to, studentview: to, chat: to, batchres: to, batchcalendar: to })
+        setOpen({ general: to, hierarchy: to, resources: to, testconfig: to, studentview: to, chat: to, batchres: to, batchcalendar: to, approvals: to })
     }
     const toggle = (id: SectionId) => () => setOpen((prev) => ({ ...prev, [id]: !prev[id] }))
 
@@ -1009,6 +1023,55 @@ export default function CourseSetupForm({
                         </div>
                     </Section>
                 )}
+
+                {/* ── Approvals ───────────────────────────────────────────────
+                    What is ticked here waits for the approvers, level by level,
+                    before students see it. */}
+                <Section title="Approvals" open={open.approvals} onToggle={toggle('approvals')} readOnly={readOnly}>
+                    {approvalsError ? (
+                        <p className="py-2 text-[13px] text-danger-700">{approvalsError}</p>
+                    ) : !approverDirectory ? (
+                        <p className="py-2 text-[13px] text-subtle">Loading…</p>
+                    ) : (
+                        <>
+                            <FieldRow label="Approval needed" tooltip="Students see the items ticked below only after every level approves them. What the course already has stays visible">
+                                <ChatSwitch
+                                    checked={approvals.settings.enabled}
+                                    onChange={(v) => onApprovals({ ...approvals, settings: { ...approvals.settings, enabled: v } })}
+                                    label="Approval needed"
+                                    note={approvals.settings.enabled ? 'On' : 'Off'}
+                                />
+                            </FieldRow>
+                            {approvals.settings.enabled && (
+                                <>
+                                    <FieldRow
+                                        label="Approvers"
+                                        required
+                                        tooltip="Pick the role, then the person. With more than one level, each approves after the one before"
+                                        hint="Approvers work from the Approvals page, so their role needs the Approvals permission."
+                                        error={validationErrors.approvals}
+                                    >
+                                        <ApproverRows
+                                            steps={approvals.steps}
+                                            directory={approverDirectory}
+                                            onChange={(steps) => onApprovals({ ...approvals, steps })}
+                                            readOnly={readOnly}
+                                        />
+                                    </FieldRow>
+                                    {approvals.steps.some((s) => s.userId) && (
+                                        <FieldRow label="What needs approval">
+                                            <ApprovalItems
+                                                settings={approvals.settings}
+                                                activities={{ I_Do: formData.iDo, We_Do: formData.weDo, You_Do: formData.youDo }}
+                                                onChange={(settings) => onApprovals({ ...approvals, settings })}
+                                            />
+                                        </FieldRow>
+                                    )}
+                                </>
+                            )}
+                        </>
+                    )}
+                </Section>
             </div>
         </div>
     )

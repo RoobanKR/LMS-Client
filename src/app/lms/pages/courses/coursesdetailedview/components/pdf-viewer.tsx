@@ -618,7 +618,7 @@ export default function PDFViewer({
       if (!el?.clientHeight || !size) return
       if (was && was.scale !== scale) return void (stay.current = null) // the reader took another zoom since
       const fits = Math.min(upright ? Infinity : (el.clientHeight - 16) / size.height, (el.clientWidth - 24) / size.width) * size.scale
-      to = Math.min(to, Math.max(0.3, Math.floor(fits * 1000) / 1000))
+      to = Math.min(to, Math.max(0.1, Math.floor(fits * 1000) / 1000))
       if (upright && to === scale) {
         // Fits as it is: only a page that is barely in view any more is brought back
         fitted.current = { before: was?.before ?? scale, scale: to }
@@ -1045,7 +1045,6 @@ export default function PDFViewer({
             flex:1, display:"flex",
             padding: isFullscreen ? 0 : GAP, gap:0,
             minHeight:0, overflow:"hidden",
-            background: isFullscreen ? "#101114" : undefined,
           }}
         >
           {/* ─── LEFT: AI Panel ─────────────────────────────────────────── */}

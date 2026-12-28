@@ -1,6 +1,7 @@
 import React from "react";
 import { useQuery, UseQueryResult } from "@tanstack/react-query";
 import { api } from "@/lib/apiClient";
+import type { CourseAccess } from "@/lib/courseAccess";
 import {
   courseMatchesUserHierarchy,
   enrollmentStatusOf,
@@ -71,6 +72,8 @@ export interface Course {
   // below. Absent when they reach the course through their hierarchy rather
   // than a roster entry — there is no enrolment to gate on in that case.
   enrollmentStatus?: CourseEnrollmentStatus;
+  // When students may open it (Participants page › Course access).
+  accessControl?: CourseAccess;
 }
 
 // /courses-structure/getAll returns { message, data } — it has never paged,

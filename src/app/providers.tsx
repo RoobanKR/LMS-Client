@@ -455,6 +455,12 @@ const hasPermissionForRoute = (pathname: string): { hasAccess: boolean; required
   if (pathname.startsWith('/lms/pages/notifications') && getActivePermissionKeys().includes('lddashboard')) {
     return { hasAccess: true, requiredPermission: 'notifications' }
   }
+  // One request's page is where "approved" / "rejected" notifications lead, so
+  // the staff member who sent it needs no grant. The server shows a request
+  // only to its sender and its approvers.
+  if (pathname === '/lms/pages/approvals/review') {
+    return { hasAccess: !isStudent, requiredPermission: 'approvals' }
+  }
   if (pathname.startsWith('/lms/pages/approvals')) {
     const keys = getActivePermissionKeys()
     if (keys.includes('lddashboard')) {

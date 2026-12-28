@@ -39,6 +39,7 @@ import {
 import { useQuery } from "@tanstack/react-query"
 import { notificationsService, notificationKeys } from "@/apiServices/notifications"
 import { getToken } from "@/lib/session"
+import { usePendingApprovals } from "@/app/lms/pages/approvals/components/usePendingApprovals"
 import { chatKeys, fetchChatSummary } from "@/app/lms/pages/messages/api/peopleChat"
 import { useChatLive } from "@/app/lms/pages/messages/useChatLive"
 import { TRAINER_COURSE_ROUTE, trainerCourseRoute } from "@/app/lms/shared/trainerCourseRoute"
@@ -335,6 +336,11 @@ export function StaffSidebar({ isCollapsed: desktopCollapsed, setIsCollapsed, on
     enabled: typeof window !== "undefined" && !!getToken(),
   })
   useChatLive()
+  // How many approvals wait for this user, on the Approvals item.
+  const approvalsHref = `${BASE_PATH}approvals`
+  const pendingApprovals = usePendingApprovals({
+    enabled: sidebarItems.some((i) => i.href === approvalsHref),
+  }).items.length
   const railItems = useMemo(() => {
     const href = `${BASE_PATH}messages`
     const badge = chatSummary?.unread ? chatSummary.unread : undefined
@@ -415,7 +421,8 @@ export function StaffSidebar({ isCollapsed: desktopCollapsed, setIsCollapsed, on
   // Same sections, same order, same buckets as the admin sidebar — one shared
   // implementation, keeping permission order inside each group and dropping
   // empty ones.
-  const navGroups = groupSidebarItems(railItems)
+  const navGroups = groupSidebarItems(railItems.map((i) =>
+    i.href === approvalsHref ? { ...i, badge: pendingApprovals || undefined } : i))
 
   return (
     <TooltipPrimitive.Provider delayDuration={200} skipDelayDuration={100}>

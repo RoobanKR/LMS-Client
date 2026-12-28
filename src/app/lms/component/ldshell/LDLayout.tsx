@@ -12,6 +12,7 @@ import { ReactNode, useEffect, useRef, useState, type KeyboardEvent } from "reac
 import { usePathname } from "next/navigation";
 import LDAccountMenu from "./LDAccountMenu";
 import { useQuery } from "@tanstack/react-query";
+import { usePendingApprovals } from "@/app/lms/pages/approvals/components/usePendingApprovals";
 import { notificationsService, notificationKeys } from "../../pages/notifications/api/notifications";
 import { useAccountMenu } from "../../pages/courses/coursesdetailedview/components/useAccountMenu";
  
@@ -82,9 +83,9 @@ const GROUPS: NavGroup[] = [
       {
         // Approvals is a single top-level item (no sub-items) that opens the
         // shared admin Approvals page — /lms/pages/approvals hosts both the
-        // Pending Approvals queue and the Approval Setup tab, so the two
+        // Pending Approvals queue and its history, so the two
         // former L&D sub-views (#appr-queue, #appr-rules) collapse into that
-        // one destination. The badge is still LIVE via the `apprBadge` prop.
+        // one destination. Its badge is live (usePendingApprovals).
         id: "appr-queue", label: "Approvals", icon: "approvals",
         href: "/lms/pages/approvals",
       },
@@ -348,7 +349,9 @@ const ADMIN_HOST_VIEWS = new Set<LDView>(["business", "approvals", "course-mgmt"
 /* `filter` is accepted but unused: the scope pickers now live inside the pages
    (page.tsx ScopeFilters). Kept optional so older callers (page2.tsx) still
    type-check. */
-export default function LDLayout({ active, children, apprBadge }: { active: LDView; children: ReactNode; filter?: FilterBar; apprBadge?: number }) {
+export default function LDLayout({ active, children }: { active: LDView; children: ReactNode; filter?: FilterBar }) {
+  // Live on every page this rail is around, not only the console.
+  const apprBadge = usePendingApprovals().items.length;
   const navActive = SIDEBAR_ALIAS[active] ?? active;
   // Unread count for the Notification item — the same query (and cache entry)
   // the bell and the admin sidebar's NotificationDot read.
@@ -470,7 +473,7 @@ export default function LDLayout({ active, children, apprBadge }: { active: LDVi
             {g.items.map((it) => {
               // Live approvals badge — everything else keeps its static badge.
               const badgeFor = (id: LDView, fallback?: number) =>
-                id === "appr-queue" ? (apprBadge && apprBadge > 0 ? apprBadge : undefined)
+                id === "appr-queue" ? (apprBadge || undefined)
                   : id === "notifications" ? (unreadNotifs > 0 ? unreadNotifs : undefined)
                   : fallback;
               if (it.children) {

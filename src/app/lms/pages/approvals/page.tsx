@@ -1,29 +1,15 @@
 "use client";
 
 /**
- * Admin-side Approvals — two tabs:
+ * Admin-side Approvals — three tabs:
  *
  *   • Queue           — approvals waiting on the signed-in user (unchanged).
- *   • Approval Chains — one flat table of every client's course, with filters
- *                       and per-row actions to open the Set-Approval modal.
+ *   • My Requests     — what the signed-in user sent for approval, with where
+ *                       each one stands.
+ *   • Approvals Status — what the signed-in user approved or rejected.
  *
- * Chains redesign (2026-09-04):
- *   The old design was a three-step drill-down (Clients → Courses → Modal).
- *   With ~50-200 courses across a handful of clients the two clicks to reach
- *   the useful screen felt like busywork, so the tab is now a single
- *   Client Management-style table. All the state — search text, client
- *   filter, course filter, status filter, page — lives on the flat table.
- *
- * Data sources — the same ones the old design used:
- *   • useClients()                        — institution's clients (for the
- *                                            Client filter and the row avatar/
- *                                            name/logo lookup)
- *   • courseStructuresSummaryQuery()      — every course, with the
- *                                            approvalHierarchy and
- *                                            defaultApproverRole scalars
- *                                            already on the summary projection
- *   • GET /approvals/pending              — the queue
- *   • PUT /courses/:id/approval-hierarchy — save (or clear, on empty steps)
+ * Who approves a course is picked in Course Setup › Approvals, or from the
+ * course's Course Actions › Approvals.
  *
  * Layout: the shared "non-scrolling shell + inner scrollable table body +
  * sticky pager footer" recipe (as used by Client Management / Service
@@ -35,10 +21,10 @@
 import { useState } from "react";
 import { Info } from "lucide-react";
 import DashboardLayout from "../../component/layout";
-import ChainsPanel from "./components/ChainsPanel";
 import PendingPanel from "./components/PendingPanel";
+import RequestsPanel from "./components/RequestsPanel";
 
-type Tab = "queue" | "chains";
+type Tab = "queue" | "requests" | "status";
 
 export default function ApprovalsPage() {
     const [tab, setTab] = useState<Tab>("queue");
@@ -86,28 +72,34 @@ export default function ApprovalsPage() {
                 </div>
 
                 {/* Tab strip — natural height. Labels renamed 2026-09-04
-                    from "Queue" / "Approval chains" so each tab's purpose
+                    from "Queue" so each tab's purpose
                     reads off the label alone; the info icon (and the tab's
                     own hover tooltip) still surface the fuller meaning for
                     anyone who wants it. */}
-                <div className="shrink-0 flex gap-1 border-b border-gray-200 mb-4">
+                <div className="shrink-0 flex gap-1 border-b border-gray-200 mb-4 overflow-x-auto overflow-y-hidden">
                     {tabBtn(
                         "queue",
                         "Pending Approvals",
                         "Review requests waiting for approval.",
                     )}
                     {tabBtn(
-                        "chains",
-                        "Approval Setup",
-                        "Configure approvers and approval levels for each course.",
+                        "requests",
+                        "My Requests",
+                        "What you sent for approval and where it stands.",
+                    )}
+                    {tabBtn(
+                        "status",
+                        "Approvals Status",
+                        "Everything you approved or rejected. Use the filter to see only one.",
                     )}
                 </div>
 
                 {/* ── Pending Approvals: flat table (redesigned 2026-09-04) ── */}
                 {tab === "queue" && <PendingPanel />}
 
-                {/* ── Chains: flat table (redesigned 2026-09-04) ── */}
-                {tab === "chains" && <ChainsPanel />}
+                {tab === "requests" && <RequestsPanel key="sent" view="sent" />}
+
+                {tab === "status" && <RequestsPanel key="reviewed" view="reviewed" />}
             </div>
         </DashboardLayout>
     );

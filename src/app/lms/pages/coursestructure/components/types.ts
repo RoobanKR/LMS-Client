@@ -255,6 +255,8 @@ export interface ValidationErrors {
     programmingConfiguration?: string;
     // Resources-by-batch: answered No but no element ticked.
     batchResources?: string;
+    // Approvals switched on without a complete approver list.
+    approvals?: string;
 }
 
 export interface PreviewData {

@@ -4,12 +4,14 @@ import { useState, useEffect, useMemo, Fragment } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import {
-  ArrowLeft, BookOpen, GitBranch, Layers, UserPlus, SearchX, UsersRound,
+  ArrowLeft, BookOpen, GitBranch, Layers, Lock, LockOpen, UserPlus, SearchX, UsersRound,
 } from "lucide-react"
 import { groupBatchPart, sectionLabel } from '@/app/lms/shared/courseGroups'
 import ApprovalHierarchyModal from '@/app/lms/pages/approvals/components/ApprovalHierarchyModal'
 import DashboardLayout from '@/app/lms/component/layout'
 import EnrollmentTab from '@/app/lms/pages/coursestructure/components/EnrollmentTab'
+import CourseAccessModal, { useCourseAccess } from '@/app/lms/pages/coursestructure/components/CourseAccessModal'
+import { COURSE_CLOSED_LABEL, courseClosedReason } from '@/lib/courseAccess'
 import { EmptyState, Skeleton, SkeletonTable, StatusPill } from '@/app/lms/shared/ui'
 import { useCourseBatchesQuery } from '@/app/lms/pages/coursestructure/course-batches/queries/courseBatches'
 import { useServiceMapping } from '@/app/lms/pages/servicemapping/api/serviceMappingService'
@@ -45,6 +47,8 @@ export default function CourseParticipantsContent(
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false)
+  const [isAccessModalOpen, setIsAccessModalOpen] = useState(false)
+  const closedReason = courseClosedReason(useCourseAccess(courseId || '').data)
   // The service-picker enroll flow (pick client's service by id → hierarchy →
   // students → enroll), separate from the in-tab EnrollmentTab add modal.
 
@@ -334,7 +338,7 @@ export default function CourseParticipantsContent(
                     everything a subtitle would repeat. */}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 h-8 px-3 rounded-control border border-hairline-strong bg-surface text-xs font-semibold text-body hover:bg-row-hover transition-colors"
@@ -342,6 +346,20 @@ export default function CourseParticipantsContent(
               >
                 <GitBranch className="h-3.5 w-3.5" />
                 Approval Hierarchy
+              </button>
+              {/* Whether students may open the course: switch or dates. The
+                  label carries the state, so a closed course is seen here. */}
+              <button
+                type="button"
+                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-control border text-xs font-semibold transition-colors ${
+                  closedReason
+                    ? 'border-warn-500/50 bg-warn-50 text-warn-700 hover:brightness-95'
+                    : 'border-hairline-strong bg-surface text-body hover:bg-row-hover'
+                }`}
+                onClick={() => setIsAccessModalOpen(true)}
+              >
+                {closedReason ? <Lock className="h-3.5 w-3.5" /> : <LockOpen className="h-3.5 w-3.5" />}
+                Course access{closedReason && `: ${COURSE_CLOSED_LABEL[closedReason]}`}
               </button>
               {/* Manage Course & Enroll — opens the full-screen picker of ALL
                   users in the system (search + role tabs + multi-select) and
@@ -492,6 +510,12 @@ export default function CourseParticipantsContent(
             </div>
           </div>
         </div>
+
+        <CourseAccessModal
+          open={isAccessModalOpen}
+          onClose={() => setIsAccessModalOpen(false)}
+          courseId={courseId || ''}
+        />
 
         <ApprovalHierarchyModal
           open={isApprovalModalOpen}

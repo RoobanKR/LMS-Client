@@ -80,6 +80,16 @@ export const queryKeys = {
     all: ["approvals"] as const,
     pending: (userId: string | null) =>
       ["approvals", "pending", { userId }] as const,
+    // Structure, calendar, resource and feedback requests (exercises are above).
+    requests: (userId: string | null) =>
+      ["approvals", "requests", { userId }] as const,
+    history: (userId: string | null, view: string) =>
+      ["approvals", "history", { userId, view }] as const,
+    request: (userId: string | null, id: string) =>
+      ["approvals", "request", { userId, id }] as const,
+    // `nodeCount` re-asks whenever something is added to or deleted from it.
+    structure: (courseId: string, nodeCount: number) =>
+      ["approvals", "structure", { courseId, nodeCount }] as const,
   },
   // Reference lists for the user-management modals ride the services' own
   // factories (clientManagementKeys / serviceMappingKeys / plain ['degrees'])

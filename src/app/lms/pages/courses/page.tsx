@@ -34,6 +34,7 @@ import { feedbackKeys } from '../coursestructure/feedback/hooks/useFeedback';
 import { fetchPublishedFeedbackFlag } from '@/app/lms/pages/coursestructure/feedback/api/feedbackService';
 import { StudentLayout } from '../../component/student/student-layout';
 import { isBlockedEnrollment } from '@/lib/api/courses';
+import { COURSE_CLOSED_LABEL, courseClosedMessage, courseClosedReason } from '@/lib/courseAccess';
 import DashboardLayout from '../../component/layout';
 import { StaffLayout } from '../../component/stafflayout/staff-layout';
 import { NotificationBell } from '@/app/lms/component/NotificationBell';
@@ -136,6 +137,10 @@ const fallbackGradient = (name: string) => {
   const h = hues[(name.charCodeAt(0) || 0) % hues.length];
   return `linear-gradient(135deg, hsl(${h},65%,45%) 0%, hsl(${(h + 40) % 360},70%,60%) 100%)`;
 };
+// Staff in Student View are let through by the server, so by the card too.
+const studentClosedReason = (course?: Course) =>
+  isPreviewingAsStudent() ? null : courseClosedReason(course?.accessControl);
+
 const getBanner = (course: Course) =>
   BANNER_GRADIENTS[course.courseLevel] || fallbackGradient(course.courseName || '');
 
@@ -279,9 +284,17 @@ const CourseCard = React.memo(function CourseCard({
   // raise with an administrator. What changes is that nothing opens: the CTA is
   // disabled, a status chip names the state, and hovering the card says why and
   // what to do about it.
-  const blocked = isStudent && isBlockedEnrollment(course.enrollmentStatus);
-  const blockedLabel = course.enrollmentStatus === 'dropped' ? 'Dropped' : 'Suspended';
-  const BLOCKED_MESSAGE = "You're not allowed in this course. Please contact administration.";
+  // The same treatment when the whole course is closed to students (Course
+  // access: switched off, not open yet, or ended).
+  const enrolmentBlocked = isBlockedEnrollment(course.enrollmentStatus);
+  const closedReason = studentClosedReason(course);
+  const blocked = isStudent && (enrolmentBlocked || !!closedReason);
+  const blockedLabel = closedReason && !enrolmentBlocked
+    ? COURSE_CLOSED_LABEL[closedReason]
+    : course.enrollmentStatus === 'dropped' ? 'Dropped' : 'Suspended';
+  const BLOCKED_MESSAGE = closedReason && !enrolmentBlocked
+    ? courseClosedMessage(closedReason, course.accessControl)
+    : "You're not allowed in this course. Please contact administration.";
 
   // ── LIST view ────────────────────────────────────────────────────────────────
   if (viewMode === 'list') {
@@ -883,7 +896,7 @@ export default function CoursesPage() {
     // else called it.
     if (isStudent) {
       const course = (allCourses || []).find((c) => c._id === id);
-      if (isBlockedEnrollment(course?.enrollmentStatus)) return;
+      if (isBlockedEnrollment(course?.enrollmentStatus) || studentClosedReason(course)) return;
       router.push(`/lms/pages/courses/coursesdetailedview/${id}`);
     }
     else router.push(`/lms/pages/courses/uploadcourseresources?${new URLSearchParams({ courseId: id }).toString()}`);
@@ -894,7 +907,7 @@ export default function CoursesPage() {
   const onPrefetch = useCallback((id: string) => {
     if (!isStudent) return;
     const course = (allCourses || []).find((c) => c._id === id);
-    if (isBlockedEnrollment(course?.enrollmentStatus)) return;
+    if (isBlockedEnrollment(course?.enrollmentStatus) || studentClosedReason(course)) return;
     prefetchCourseDetail(id);
   }, [isStudent, prefetchCourseDetail, allCourses]);
 

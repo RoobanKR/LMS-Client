@@ -2,33 +2,37 @@
 
 // The trainer's tools for the whiteboard: one slim bar over the full width of the
 // viewer, under the slide and the whiteboard.
-//   Pen, More tools | Select, Move, Highlighter, Eraser, Text | colour, thickness |
-//   Undo, Redo, Delete | whiteboard page ‹ 1 / 2 › + | Save for students | Collapse
+//   Pen, More tools, Whiteboard on / off | Select, Highlighter, Eraser, Text | colour,
+//   thickness | Undo, Redo, Delete | whiteboard page ‹ 1 / 2 › + | Save for students |
+//   Collapse, Close
+//   • Whiteboard off: it is put away and all of this works on the slide itself.
+//   • Close asks to save first when something new is drawn (SaveQuestion).
 //   • More tools opens upward over the lower left of the slide, never over the
 //     whiteboard: photos, files, all colours, thickness, "Write on the slide too" and
 //     the 24 shapes (shapes.ts).
-//   • Where not all of it fits, what is needed least goes into "…" (useRoom); Pen and
-//     More tools always stay.
+//   • Where not all of it fits, what is needed least goes into "…" (useRoom); Pen,
+//     More tools, Whiteboard and Close always stay.
 //   • Collapsed, "Expand tools" is left in its place.
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { flushSync } from "react-dom"
 import {
-  ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Eraser, FilePlus2, FolderOpen, Highlighter, ImagePlus, Loader2, MousePointer2, Move,
-  Paperclip, PenLine, Plus, Redo2, Save, SaveAll, Trash2, Type, Undo2, type LucideIcon,
+  ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Eraser, FilePlus2, FolderOpen, Highlighter, ImagePlus, Loader2, MousePointer2,
+  Paperclip, PenLine, Plus, Presentation, Redo2, Save, SaveAll, Trash2, Type, Undo2, X, type LucideIcon,
 } from "lucide-react"
 import { Switch } from "@/components/ui/switch"
 import { ConfirmBox } from "../ViewerBar"
+import { Said } from "./BoardArea"
 import { addPhoto, attachFile, shortName } from "./boardFiles"
 import { blankKey, MAX_BOARDS, pageKey, sheetKey, type BoardItem, type BoardStore } from "./boardStore"
 import { clearsAt } from "./localBoards"
 import { boxOf, pathOf, SHAPES, shapeName, typeOf, type ShapeTool } from "./shapes"
 import { nextNoteName, placesOf, placesText, type TeacherNote } from "./teacherNotes"
-import { boardKey, chipSize, closingPress, inUse, removePicked, widthOf, type Tool, type Whiteboard } from "./Whiteboard"
+import { boardKey, chipSize, closingPress, inUse, pageInUse, removePicked, widthOf, type Tool, type Whiteboard } from "./Whiteboard"
 
 const CSS = `
   .wb-tools { position: relative; z-index: 50; flex-shrink: 0; margin: 0 10px 10px; color: #27303b; font-family: 'Poppins','Segoe UI',system-ui,sans-serif; user-select: none; touch-action: manipulation; }
-  :fullscreen .wb-tools { margin: 0 8px 8px; background: #101114; box-shadow: 0 8px 0 8px #101114; }
-  .wb-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 58px; padding: 0 12px; overflow: hidden; border-radius: 12px; border: 1px solid #d9dcdf; background: #fff; box-shadow: 0 2px 10px rgba(15,23,42,.06); }
+  :fullscreen .wb-tools { margin: 0 8px 8px; }
+  .wb-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 52px; padding: 0 12px; overflow: hidden; border-radius: 12px; border: 1px solid #d9dcdf; background: #fff; box-shadow: 0 2px 10px rgba(15,23,42,.06); }
   .wb-line.tight { gap: 2px; padding: 0 6px; }
   .wb-part { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
   .wb-part.wide { gap: 8px; }
@@ -46,6 +50,9 @@ const CSS = `
   .wb-t.main, .wb-t[aria-pressed=true] { border-color: #0f766e; background: #0f766e; color: #fff; }
   .wb-t.main:hover:not(:disabled), .wb-t[aria-pressed=true]:hover { background: #115e59; }
   .wb-t.bare { border-color: transparent; padding: 0 9px; }
+  /* In the bar itself they are a little smaller than in its panels */
+  .wb-line .wb-t { gap: 5px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; }
+  .wb-line .wb-t.bare { padding: 0 7px; }
   .wb-b {
     display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 38px; flex-shrink: 0; padding: 0;
     border: none; border-radius: 9px; background: transparent; color: #27303b; cursor: pointer; transition: background .1s, color .1s;
@@ -53,6 +60,9 @@ const CSS = `
   .wb-b:hover:not(:disabled) { background: #eef2f1; }
   .wb-b:disabled { opacity: .32; cursor: not-allowed; }
   .wb-b[aria-pressed=true] { background: #0f766e; color: #fff; }
+  .wb-b.board { height: 32px; border: 1px solid #d5d9dc; border-radius: 8px; }
+  .wb-b.board[aria-pressed=true] { border-color: #0f766e; background: #e3f1ee; color: #0f766e; }
+  .wb-tools > [role=status] > .wb-told { bottom: calc(100% + 14px); }
   .wb-b.edged { border: 1px solid #d5d9dc; height: 34px; width: 34px; }
   .wb-b.named { flex-direction: column; gap: 3px; width: 72px; height: 54px; font: inherit; font-size: 11px; font-weight: 500; }
   .wb-size { width: 30px; height: 33px; }
@@ -118,7 +128,7 @@ const CSS = `
   /* A touch board: room for a finger */
   @media (pointer: coarse) {
     .wb-line { height: 62px; }
-    .wb-b, .wb-t { min-width: 42px; height: 44px; }
+    .wb-b, .wb-t, .wb-line .wb-t, .wb-b.board { min-width: 42px; height: 44px; }
     .wb-shapes > .wb-b { min-width: 0; }
     .wb-c { width: 32px; height: 32px; }
   }
@@ -130,8 +140,7 @@ const COLORS: [string, string][] = [
 ]
 const SIZE_NAMES = ["Thin", "Medium", "Thick", "Extra thick"]
 const TOOLS: { tool: Tool; Icon: LucideIcon; label: string }[] = [
-  { tool: "select", Icon: MousePointer2, label: "Select — click what you drew, or drag a frame around it" },
-  { tool: "move", Icon: Move, label: "Move — drag what you drew to another place" },
+  { tool: "select", Icon: MousePointer2, label: "Select and move — click what you drew, or drag a frame around it, then drag it to another place" },
   { tool: "hl", Icon: Highlighter, label: "Highlighter" },
   { tool: "eraser", Icon: Eraser, label: "Eraser — rub over what should go" },
   { tool: "text", Icon: Type, label: "Text — click where it should go" },
@@ -275,7 +284,7 @@ function Pop({ name, label, width, bySlide, onClose, children }: { name: string;
 const SIZES = 1, WORD = 2, LABEL = 3, SAVE_AS = 4, SOME_TOOLS = 5, PAGES = 6, SAVE = 7, ALL = 8, TIGHT = 9
 
 /** How many steps of that it takes. */
-function useRoom(line: React.RefObject<HTMLDivElement | null>, there: boolean): number {
+function useRoom(line: React.RefObject<HTMLDivElement | null>, there: string): number {
   const [out, setOut] = useState(0)
   const [, measure] = useReducer((n: number) => n + 1, 0)
   useLayoutEffect(() => {
@@ -285,6 +294,8 @@ function useRoom(line: React.RefObject<HTMLDivElement | null>, there: boolean): 
   useLayoutEffect(() => {
     const el = line.current
     if (!el) return
+    setOut(0) // the bar is back, or has other things in it: measured from the start
+    measure()
     let width = el.clientWidth, gone = false
     const again = () => { if (!gone) flushSync(() => { setOut(0); measure() }) }
     const watch = new ResizeObserver(() => {
@@ -311,9 +322,9 @@ type Ask = { title: string; text: string; yes: string; go: () => void } | null
 type Open = "more" | "ink" | "rest" | "notes" | "save" | "save-as" | null
 
 function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (place: number) => void }) {
-  const { view, pens, setPens, place, word, picked, tell } = wb
+  const { view, pens, setPens, place, word, side, setSide, picked, tell } = wb
   const { tool, color, hlColor, size } = pens
-  const page = boardKey(view, place), pages = inUse(wb)
+  const page = pageInUse(wb), pages = inUse(wb)
   const use = <T,>(read: () => T) => useSyncExternalStore(store.subscribe, read, read)
   const canUndo = use(() => store.canUndo(pages))
   const canRedo = use(() => store.canRedo(pages))
@@ -322,7 +333,7 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
   const [folded, setFolded] = useState(false)
   const [ask, setAsk] = useState<Ask>(null)
   const line = useRef<HTMLDivElement>(null)
-  const out = useRoom(line, !folded)
+  const out = useRoom(line, `${folded} ${side}`)
   const shut = useCallback(() => setOpen(null), [])
   const turnOpen = (what: Open) => setOpen(o => (o === what ? null : what))
   const saving = useSaving(wb, store, onGo, setAsk, shut)
@@ -338,7 +349,7 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
   }
   const ink = tool === "hl" ? hlColor : color
   const setInk = (c: string, done: boolean) => {
-    setPens(p => (p.tool === "hl" ? { ...p, hlColor: c } : { ...p, color: c, tool: !anyPicked && ["select", "move", "eraser"].includes(p.tool) ? "pen" : p.tool }))
+    setPens(p => (p.tool === "hl" ? { ...p, hlColor: c } : { ...p, color: c, tool: !anyPicked && ["select", "eraser"].includes(p.tool) ? "pen" : p.tool }))
     if (done && anyPicked) restyle(it => ({ ...it, c }))
   }
   const setSize = (n: number) => {
@@ -389,8 +400,8 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
       store.put(page, [item])
       store.remember(page, [], [item])
       tell(null)
-      const { view, place, setPens, setPicked } = now.current
-      if (boardKey(view, place) !== page) return tell({ text: `"${shortName(item.s!)}" is on the whiteboard you added it to` })
+      const { setPens, setPicked } = now.current
+      if (pageInUse(now.current) !== page) return tell({ text: `"${shortName(item.s!)}" is on the ${page[0] === "p" ? word : "whiteboard"} you added it to` })
       setPens(p => ({ ...p, tool: "select" }))
       setPicked({ page, ids: [item.id] })
     } catch (e: any) {
@@ -416,13 +427,14 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
   const remove = () => {
     if (removePicked(wb)) return
     store.clear(page)
-    tell({ text: "This whiteboard page is cleared", undo: true })
+    tell({ text: side ? "This whiteboard page is cleared" : `What was on this ${word} is cleared`, undo: true })
   }
 
   if (folded) {
     return (
       <div className="wb-tools folded">
         {inputs}
+        {!side && <Said wb={wb} store={store} page={page} />}
         <button type="button" className="wb-t teal" title="Show the whiteboard's tools again" onMouseDown={e => e.preventDefault()} onClick={() => setFolded(false)}><ChevronUp size={16} /> Expand tools</button>
       </div>
     )
@@ -436,7 +448,7 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
   const undo = <Button label="Undo — Ctrl+Z" Icon={Undo2} disabled={!canUndo} onClick={() => store.undo(pages)} />
   const redoDelete = <>
     <Button label="Redo — Ctrl+Y" Icon={Redo2} disabled={!canRedo} onClick={() => store.redo(pages)} />
-    <Button label={anyPicked ? "Delete — what is selected" : "Delete — everything on this whiteboard page"} Icon={Trash2} disabled={empty && !anyPicked} onClick={remove} />
+    <Button label={anyPicked ? "Delete — what is selected" : `Delete — everything on this ${side ? "whiteboard page" : word}`} Icon={Trash2} disabled={empty && !anyPicked} onClick={remove} />
   </>
   const paging = (
     <div className="wb-part" role="group" aria-label="Whiteboard pages">
@@ -450,11 +462,11 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
   const save = (
     <button type="button" className="wb-t main" data-opens="save" disabled={busy} title={note ? `Save over "${note.name}"` : "Save as a teacher note your students can open"}
       onClick={() => { if (press()) turnOpen("save") }}>
-      {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save
+      {busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save
     </button>
   )
   const saveAs = (
-    <button type="button" className="wb-t" data-opens="save-as" disabled={busy} title="Save as another note" onClick={() => { if (press(true)) turnOpen("save-as") }}><SaveAll size={16} /> Save as</button>
+    <button type="button" className="wb-t" data-opens="save-as" disabled={busy} title="Save as another note" onClick={() => { if (press(true)) turnOpen("save-as") }}><SaveAll size={14} /> Save as</button>
   )
 
   return (
@@ -467,15 +479,21 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
       onMouseDown={e => { if (!(e.target as HTMLElement).matches("input")) e.preventDefault() }}
     >
       {inputs}
+      {!side && <Said wb={wb} store={store} page={page} />}
       <div className={`wb-line${out < TIGHT ? "" : " tight"}`} ref={line}>
         <div className="wb-part wide">
-          <button type="button" className="wb-t" title="Pen" aria-label="Pen" aria-pressed={tool === "pen"} onClick={() => choose("pen")}><PenLine size={18} />{out < SAVE && " Pen"}</button>
-          <button type="button" className="wb-t teal" data-opens="more" aria-haspopup="dialog" aria-expanded={open === "more"} aria-pressed={!!shape}
+          <button type="button" className="wb-t" title="Pen" aria-label="Pen" aria-pressed={tool === "pen"} onClick={() => choose("pen")}><PenLine size={15} />{out < SAVE && " Pen"}</button>
+          <button type="button" className="wb-t teal" data-opens="more" aria-label="More tools" aria-haspopup="dialog" aria-expanded={open === "more"} aria-pressed={!!shape}
             title={shape ? `${shape} — drag on the whiteboard to draw it. Click for more tools` : "Photos, files, colours and shapes"} onClick={() => turnOpen("more")}>
-            {shape && <ShapeIcon shape={tool as ShapeTool} size={18} />} More tools {out < TIGHT && (open === "more" ? <ChevronDown size={16} /> : <ChevronUp size={16} />)}
+            {shape && <ShapeIcon shape={tool as ShapeTool} size={16} />} {out < TIGHT ? "More tools" : "More"} {out < TIGHT && (open === "more" ? <ChevronDown size={14} /> : <ChevronUp size={14} />)}
           </button>
           {open === "more" && <MoreTools wb={wb} store={store} ink={ink} onInk={setInk} onSize={setSize} onShape={choose} onClose={shut}
             onPhoto={() => { shut(); photoBox.current!.click() }} onFile={() => { shut(); fileBox.current!.click() }} />}
+          {place !== null && (
+            <button type="button" className="wb-b board" aria-label="Whiteboard" aria-pressed={side}
+              title={side ? `Whiteboard is on — click to put it away and write on the ${word} alone` : `Whiteboard is off, you write on the ${word} — click to bring it back`}
+              onClick={() => { shut(); setSide(!side) }}><Presentation size={18} /></button>
+          )}
         </div>
         {out < ALL && <><hr /><div className="wb-part">{tools(false)}</div></>}
         {out < TIGHT && <hr />}
@@ -491,7 +509,7 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
           {out < SIZES && <Sizes size={size} onSize={setSize} />}
         </div>
         {out < ALL && <><hr /><div className="wb-part">{undo}{out < PAGES && redoDelete}</div></>}
-        {out < PAGES && <><hr />{paging}</>}
+        {side && out < PAGES && <><hr />{paging}</>}
         {out < TIGHT && <hr />}
         <div className="wb-part wide">
           {out < LABEL && (mine.length || note ? (
@@ -508,6 +526,7 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
         </div>
         {out < WORD && <hr />}
         <button type="button" className="wb-t bare" title="Collapse the tools" aria-label="Collapse the tools" onClick={() => { shut(); setFolded(true) }}><ChevronDown size={17} />{out < WORD && " Collapse"}</button>
+        <button type="button" className="wb-t" title="Close the whiteboard and its tools" aria-label="Close the whiteboard" onClick={() => { shut(); wb.toggle() }}><X size={15} />{out < WORD && " Close"}</button>
       </div>
       {open === "notes" && <Pop name="notes" label="Your saved notes" width={330} onClose={shut}><NotesList saving={saving} word={word} /></Pop>}
       {(open === "save" || open === "save-as") && (
@@ -516,7 +535,7 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
       {open === "rest" && (
         <Pop name="rest" label="More of the toolbar" width={344} onClose={shut}>
           {out >= SOME_TOOLS && <><h4>Tools</h4><div className="wb-rows">{tools(true)}</div></>}
-          {out >= PAGES && <><h4>Whiteboard page</h4><div className="wb-rows">{paging}{out >= ALL && undo}{redoDelete}</div></>}
+          {out >= PAGES && <><h4>{side ? "Whiteboard page" : "Undo and delete"}</h4><div className="wb-rows">{side && paging}{out >= ALL && undo}{redoDelete}</div></>}
           <h4>Save for students</h4>
           {out >= SAVE_AS && <div className="wb-rows" style={{ marginBottom: 8 }}>{out >= SAVE && save}{saveAs}</div>}
           <NotesList saving={saving} word={word} said />
@@ -544,7 +563,7 @@ function MoreTools({ wb, store, ink, onInk, onSize, onShape, onPhoto, onFile, on
   onFile: () => void
   onClose: () => void
 }) {
-  const { place, word, pens, onSlide, setOnSlide } = wb
+  const { place, word, pens, onSlide, setOnSlide, side } = wb
   const onIt = () => place !== null && store.items(pageKey(place)).length > 0
   const inked = useSyncExternalStore(store.subscribe, onIt, onIt)
   return (
@@ -560,7 +579,7 @@ function MoreTools({ wb, store, ink, onInk, onSize, onShape, onPhoto, onFile, on
           <Swatches ink={ink} onInk={onInk} />
           <h4>Thickness</h4>
           <div className="wb-sizes"><Sizes size={pens.size} onSize={onSize} /></div>
-          {place !== null && (
+          {place !== null && side && (
             <label className="wb-switch" title={`Off: the ${word} stays as it is. On: you can write on it too, and your class sees that at once`}>
               <Switch checked={onSlide} onCheckedChange={setOnSlide} className="data-[state=checked]:bg-teal-700 data-[state=unchecked]:bg-gray-300" />
               Write on the {word} too
@@ -736,13 +755,13 @@ function SaveQuestion({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
       <div className="wb-ask">
         <button type="button" className="vb-cf-btn" disabled={busy} onClick={() => wb.setAsking(null)}>Cancel</button>
         {any ? <>
-          {choice(busy ? "Saving…" : "Save for students", `They can open it on the ${wb.word}s, also after class`, forClass, true)}
+          {choice(busy ? "Saving…" : "Save", `Your students can open it on the ${wb.word}s, also after class`, forClass, true)}
           {choice("Keep for today", `Only on this computer, until 8 PM ${today ? "today" : "tomorrow"}`, forToday)}
-          {choice("Don't save", store.saved ? "Only what you saved before stays" : "The drawing is removed", close)}
+          {choice("Close without saving", store.saved ? "Only what you saved before stays" : "The drawing is removed", close)}
         </> : <>
           {note ? choice(`Delete "${note.name}"`, "Students will not see this note any more", () => work(() => wb.notes.remove(note.id)))
             : choice("Keep it empty", "The drawing you kept for today is removed too", forToday)}
-          {choice("Don't save", note ? "The note stays as it was" : "The drawing you kept for today stays", close)}
+          {choice("Close without saving", note ? "The note stays as it was" : "The drawing you kept for today stays", close)}
         </>}
       </div>
     </ConfirmBox>
