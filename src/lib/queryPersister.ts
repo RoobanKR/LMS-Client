@@ -158,6 +158,9 @@ const NON_PERSISTED_KEYS = new Set<string>([
   // own answer (see the restore effect there), so a copy kept here for up to
   // 24 h would never be used.
   "programCalendar",
+  // The session hours of a course's structure: teaching days worked out from a
+  // day-old copy would show beside the phase as if they were current.
+  "sessionAllocation",
 ]);
 
 /** Hard ceiling on a single re-admitted entry (see `isReadmittedEntry`). A

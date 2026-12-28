@@ -19,6 +19,7 @@ import { popupVariants } from "./constants"
 import LevelMultiSelect from "./LevelMultiSelect"
 import PreviewTable from "./PreviewTable"
 import PrintOptionsBar from "./PrintOptionsBar"
+import { SessionAllocationSummary } from "./SessionAllocationResult"
 
 export interface PedagogyDialogsDeps {
     activateGlobalDeleteMode?: any;
@@ -28,6 +29,7 @@ export interface PedagogyDialogsDeps {
     areAllSubModulesCompleted?: any;
     arraysEqual?: any;
     calculateSectionTotal?: any;
+    sessionAllocation?: any;
     calculateTotalHours?: any;
     clearLevelMergeSelections?: any;
     clearPedagogyMergeSelections?: any;
@@ -230,7 +232,7 @@ export function renderErrorDialog(deps: PedagogyDialogsDeps) {
 }
 
 export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
-    const { activityTypes, calculateSectionTotal, calculateTotalHours, setShowSummaryDialog, showSummaryDialog } = deps
+    const { activityTypes, calculateSectionTotal, calculateTotalHours, sessionAllocation, setShowSummaryDialog, showSummaryDialog } = deps
     return (
                 <Dialog open={showSummaryDialog} onOpenChange={setShowSummaryDialog}>
                     <DialogContent className="sm:max-w-2xl" onInteractOutside={(e) => e.preventDefault()}>
@@ -327,6 +329,8 @@ export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
                                         </TableRow>
                                     </TableBody>
                                 </Table>
+                                {/* Session hours: weekday and weekend teaching days */}
+                                <SessionAllocationSummary allocation={sessionAllocation} />
                             </div>
                         </motion.div>
                     </DialogContent>

@@ -101,6 +101,8 @@ import { exportToExcelImpl } from "./exportToExcel"
 import { checkAndDeleteExistingMergedCellsImpl } from "./pedagogyDeletions"
 import { handleModuleDropImpl, handleSubModuleDropImpl, handleTopicDropImpl, handleSubtopicDropImpl } from "./dragDropHandlers"
 import { handleModuleSubmitImpl, handleSubModuleSubmitImpl, handleTopicSubmitImpl, handleSubTopicSubmitImpl } from "./submitHandlers"
+import { buildAllocationModules } from "./sessionAllocation"
+import { useSessionAllocation } from "./useSessionAllocation"
 import { createTableRowsImpl, createDuplicateTableRowsImpl, processPedagogyDataImpl, collectCompleteHierarchyIdsImpl, getAllSelectedHierarchyIdsImpl, fetchAndSetPedagogyDataImpl } from "./dataBuilders"
 import { isOwnPedagogyRow, isOwnLevelRow, type HierarchyType } from "./pedagogyRowIdentity"
 import { confirmUnmergeImpl, confirmCellDeleteImpl, handleDeleteLevelImpl, isCellMergedImpl, isLevelMergedImpl } from "./mergeHelpers"
@@ -153,7 +155,7 @@ export function usePedagogyManagement(
     // mapping is the only place that knows whether this course is phased at
     // all; it shares the ['service-mapping','detail',id] cache entry with the
     // Business Management pages, so it is usually already warm.
-    const { data: courseMapping } = useServiceMapping(selectedCourse?.mappingId || undefined)
+    const { data: courseMapping, isLoading: isMappingLoading } = useServiceMapping(selectedCourse?.mappingId || undefined)
     // EVERY phase the mapping configures, whether or not it has a Program
     // Calendar yet. Course Structure is where a phase's modules and hours are
     // built, and the calendar is derived FROM those hours — so gating the list
@@ -5772,7 +5774,28 @@ export function usePedagogyManagement(
         }
     };
 
+    // ── Session hours ─────────────────────────────────────────────────────
+    // Same rows and same hours as the table's Total Hours and View Summary,
+    // read again from the source: `courseHours` in state can still be the one
+    // from before the topics arrived.
+    const allocationModules = useMemo(() => {
+        const { newCourseHours, newMergedCells } = processPedagogyData(pedagogyViews || []);
+        return buildAllocationModules({ tableRows, courseHours: newCourseHours, mergedCells: newMergedCells, activityTypes });
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- tableRows and activityTypes are rebuilt every render from these
+    }, [selectedCourse, modules, subModules, topics, subTopics, pedagogyViews]);
+    const sessionAllocation = useSessionAllocation({
+        courseId: selectedCourse?._id || '',
+        courseName: selectedCourse?.courseName || '',
+        phase: currentPhase,
+        isFirstPhase: phaseOptions[0]?.name === currentPhase,
+        structureReady: !isMappingLoading && !isModulesLoading && !isSubModulesLoading && !isTopicsLoading && !isSubTopicsLoading
+            && (modules.length === 0 || Boolean(pedagogyViews)),
+        modules: allocationModules,
+    });
+
     const pedagogyExtras = {
+        // session hours per topic → teaching days
+        sessionAllocation,
         // move
         canMove, moveItem, movingItemId, moveNotice, dismissMoveNotice: () => setMoveNotice(null),
         // template
