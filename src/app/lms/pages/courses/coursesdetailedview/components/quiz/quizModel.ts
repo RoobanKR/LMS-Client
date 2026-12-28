@@ -1,14 +1,9 @@
 // A file's MCQ (PPT slide, PDF / Word page, moment of a video) as the student's
 // quiz shows it, out of the question as it is stored.
 import { mcqText } from "../mcqText"
+import { answerSide, answerText, givenToSend, isChoice, isText, markAnswer, rightAnswer, type AnswerSide, type Given } from "./mcqTypes"
 
-export interface QuizOption {
-  text: string
-  /** "" = none */
-  image: string
-  right: boolean
-}
-export interface QuizQuestion {
+export interface QuizQuestion extends AnswerSide {
   id: string
   /** Its slide, page or second */
   place: number
@@ -18,10 +13,9 @@ export interface QuizQuestion {
   image: string
   /** The trainer's explanation, shown after the answer */
   why: string
-  options: QuizOption[]
 }
-/** `pick`: the option chosen, -1 when the trainer has taken it out since. */
-export interface QuizAnswer { pick: number; right: boolean }
+/** An answer given. `right`: null = the trainer reads it, it is not marked */
+export interface QuizAnswer extends Given { right: boolean | null }
 
 /** One answer as POST /student-file-progress takes it; the MCQ report reads it back. */
 export interface FileMcqAnswer {
@@ -29,24 +23,15 @@ export interface FileMcqAnswer {
   questionTitle: string
   topic: string
   selectedChoice: string
+  given?: ReturnType<typeof givenToSend>
   correctChoice: string
   isCorrect: boolean
 }
-
-export const letterOf = (i: number) => String.fromCharCode(65 + i)
 
 const placeOf = (q: any): number => {
   const raw = q?.videoTimestamp ?? q?.pageNumber ?? q?.timestamp ?? q?.slideNumber ?? 0
   return typeof raw === "number" ? Math.round(raw) : parseInt(String(raw)) || 0
 }
-
-// Some old options were saved as one character per key
-const optionText = (o: any): string =>
-  typeof o?.text === "string" ? o.text : Object.entries(o || {})
-    .filter(([k]) => !isNaN(Number(k)))
-    .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([, v]) => v)
-    .join("")
 
 export function quizQuestion(q: any): QuizQuestion {
   const inner = q?.mcqQuestion || q || {}
@@ -57,19 +42,24 @@ export function quizQuestion(q: any): QuizQuestion {
     topic: String(inner.topic || ""),
     image: inner.questionImage?.imageUrl || inner.questionImageUrl || "",
     why: mcqText(inner.explanation || inner.mcqQuestionDescription || ""),
-    options: (inner.options || inner.mcqQuestionOptions || []).map((o: any) => ({ text: optionText(o), image: o?.imageUrl || "", right: !!o?.isCorrect })),
+    ...answerSide(inner),
   }
 }
 
-/** The questions a student can be asked: not switched off, and with something to choose. */
+/** The questions a student can be asked: not switched off, and with something to answer. */
 export const quizQuestions = (list: any[] | null | undefined): QuizQuestion[] =>
-  (list || []).filter(q => q && q.isActive !== false).map(quizQuestion).filter(q => q.id && q.options.length > 0)
+  (list || []).filter(q => q && q.isActive !== false).map(quizQuestion)
+    .filter(q => q.id && (isText(q.type) || q.type === "numeric" || (isChoice(q.type) ? q.options : q.pairs || q.items || []).length > 0))
 
-export const answerToSend = (q: QuizQuestion, pick: number): FileMcqAnswer => ({
+export const quizAnswer = (q: QuizQuestion, given: Given): QuizAnswer => ({ ...given, right: markAnswer(q, given) })
+
+export const answerToSend = (q: QuizQuestion, given: Given): FileMcqAnswer => ({
   questionId: q.id,
   questionTitle: q.title,
   topic: q.topic,
-  selectedChoice: q.options[pick]?.text || "",
-  correctChoice: q.options.find(o => o.right)?.text || "",
-  isCorrect: !!q.options[pick]?.right,
+  selectedChoice: answerText(q, given),
+  given: givenToSend(q, given),
+  correctChoice: rightAnswer(q),
+  // The other reports know only right and wrong: an answer nobody marks doesn't count against the student
+  isCorrect: markAnswer(q, given) !== false,
 })

@@ -1180,6 +1180,7 @@ export default function PPTViewer({
                 focus={quiz.open.byHand}
                 back="Back to the slide"
                 onAnswer={quiz.answer}
+                drafts={quiz.drafts}
                 onLater={quiz.later}
                 onClose={quiz.close}
               />

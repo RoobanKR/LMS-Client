@@ -12,15 +12,19 @@
 //     (utils/fileAnswers.js) and the window reads the figures again.
 //   • Trial participants are listed too, marked, and not counted (as on the Live
 //     Dashboard).
+//   • The left side goes by the question's type (Answers): the options with how many
+//     chose each; what was written; of a matching or ordering question, how many had
+//     each row right. What is right stays hidden until "Show answer".
 //   • The Report (FileReport.tsx) and Edit MCQ open from here.
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Check, ChevronLeft, ChevronRight, ClipboardList, Pencil, Users, X } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, ClipboardList, Pencil, Quote, Users, X } from "lucide-react"
 import { syncSocketAuth } from "@/apiServices/socketClient"
 import { TrialBadge } from "@/components/TrialBadge"
 import type { SlideExerciseTarget } from "../slide-exercise/slideExercises"
 import { LPW_CSS, useLayerRoot } from "../livePoll"
-import { buildView, letterOf, pctOf, wordOf } from "./reportModel"
+import { isChoice, isText, MCQ_TYPES, rightAnswer } from "../quiz/mcqTypes"
+import { briefly, buildView, pctOf, wordOf, type QuestionLine } from "./reportModel"
 import { useFileReport } from "./useFileReport"
 
 const AGAIN_MS = 1500 // answers come in bunches: read them together
@@ -36,20 +40,66 @@ const CSS = `
   .lmq-list li + li { border-top: 1px solid #F3F4F6; }
   .lmq-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lmq-list li.wait .lmq-name { color: #6B7280; }
-  .lmq-pick { font-size: 13px; font-weight: 700; color: #4B5563; }
+  .lmq-pick { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; color: #4B5563; }
   .lmq-wait { font-size: 12px; color: #6B7280; }
   .lmq-hint { font-size: 14px; color: #4B5563; }
+  .lmq-note { margin: -8px 0 16px; font-size: 15px; color: #4B5563; }
+  .lmq-right { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 20px; padding: 12px 16px; border-radius: 12px; background: #DCFCE7; color: #14532D; font-size: clamp(16px, 1.5vw, 20px); line-height: 1.45; }
+  .lmq-right svg { flex-shrink: 0; margin-top: 4px; }
+  .lmq-right span { min-width: 0; white-space: pre-line; overflow-wrap: anywhere; }
+  .lmq-goal { font-weight: 700; color: #166534; }
+  .lmq-essay { margin: 0 0 12px; padding: 14px 18px; border: 1px solid #E5E7EB; border-radius: 12px; }
+  .lmq-essay p { margin: 0; font-size: clamp(15px, 1.35vw, 19px); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+  .lmq-essay b { display: block; margin-top: 8px; font-size: 13.5px; font-weight: 600; color: #4B5563; }
   @media (max-width: 760px) { .lmq-side { width: auto; min-height: 260px; } }
 `
 
-/** A green tick or a red cross in a circle. */
-export function RightWrong({ right, size = 20 }: { right: boolean; size?: number }) {
-  const Icon = right ? Check : X
+/** A green tick or a red cross in a circle; a blue tick for an answer nobody marks. */
+export function RightWrong({ right, size = 20 }: { right: boolean | null; size?: number }) {
+  const Icon = right === false ? X : Check
+  const name = right === null ? "Answered" : right ? "Correct" : "Wrong"
   return (
-    <span role="img" aria-label={right ? "Correct" : "Wrong"} title={right ? "Correct" : "Wrong"}
-      style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, width: size, height: size, borderRadius: 99, background: right ? "#16A34A" : "#DC2626", color: "#fff" }}>
+    <span role="img" aria-label={name} title={name}
+      style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, width: size, height: size, borderRadius: 99, background: right === null ? "#2563EB" : right ? "#16A34A" : "#DC2626", color: "#fff" }}>
       <Icon size={size * 0.65} strokeWidth={3} />
     </span>
+  )
+}
+
+/** What the class answered, and with `revealed` what is right. */
+function Answers({ line, revealed }: { line: QuestionLine; revealed: boolean }) {
+  const side = line.side!
+  const byRow = !!(side.pairs || side.items)
+  const written = !byRow && !isChoice(side.type)
+  // An ordering question's rows stand in the right order: mixed until it is shown
+  const rows = side.items && !revealed ? [...line.rows].sort((a, b) => a.text.localeCompare(b.text)) : line.rows
+  const note = byRow ? "How many had each one right"
+    : side.type === "multiple_select" ? "Students can choose more than one"
+    : written && !rows.length ? "Your students' answers show here as they come in" : ""
+  return (
+    <>
+      {revealed && written && (
+        <div className="lmq-right"><Check size={20} strokeWidth={3} /><span><b>{isText(side.type) ? "Expected answer" : "Right answer"}:</b> {rightAnswer(side)}</span></div>
+      )}
+      {note && <p className="lmq-note">{note}</p>}
+      {rows.map((r, n) => {
+        if (side.type === "essay") return <div key={r.who[0].id} className="lmq-essay"><p>{r.text}</p><b>{r.who[0].name}</b></div>
+        const pct = pctOf(r.who.length, line.done.length) || 0
+        const right = revealed && !!r.right
+        return (
+          <div key={written ? r.text : n} className={`lpw-opt${right ? " right" : ""}`}>
+            <div className="lpw-opt-row">
+              <span className="lpw-opt-letter">{right && !byRow ? <Check size={17} /> : written ? <Quote size={14} /> : side.items && !revealed ? "?" : r.mark}</span>
+              <span className="lpw-opt-text">{r.text}{revealed && r.goal && <span className="lmq-goal"> → {r.goal}</span>}</span>
+              {r.image && <img src={r.image} alt="" />}
+              <span className="lpw-opt-pct">{pct}%</span>
+              <span className="lpw-opt-n">{r.who.length}</span>
+            </div>
+            <div className="lpw-bar"><span style={{ width: `${pct}%` }} /></div>
+          </div>
+        )
+      })}
+    </>
   )
 }
 
@@ -155,30 +205,14 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
           <>
             <div className="lpw-card">
               <div className="lpw-q">
-                {(lines.length > 1 || line.q.topic) && <p className="lpw-q-label">{[lines.length > 1 && `Question ${i + 1} of ${lines.length}`, line.q.topic && `Topic: ${line.q.topic}`].filter(Boolean).join(" · ")}</p>}
+                <p className="lpw-q-label">{[lines.length > 1 && `Question ${i + 1} of ${lines.length}`, MCQ_TYPES[line.side!.type].label, line.q.topic && `Topic: ${line.q.topic}`].filter(Boolean).join(" · ")}</p>
                 <p className="lpw-q-title">{line.text}</p>
-                {(line.q.options || []).map((o, n) => {
-                  if (!o.text.trim() && !o.image) return null // a box of the form left empty
-                  const pct = pctOf(line.picks[n], line.done.length) || 0
-                  const right = revealed && o.correct
-                  return (
-                    <div key={n} className={`lpw-opt${right ? " right" : ""}`}>
-                      <div className="lpw-opt-row">
-                        <span className="lpw-opt-letter">{right ? <Check size={17} /> : letterOf(n)}</span>
-                        <span className="lpw-opt-text">{o.text}</span>
-                        {o.image && <img src={o.image} alt="" />}
-                        <span className="lpw-opt-pct">{pct}%</span>
-                        <span className="lpw-opt-n">{line.picks[n]}</span>
-                      </div>
-                      <div className="lpw-bar"><span style={{ width: `${pct}%` }} /></div>
-                    </div>
-                  )
-                })}
+                <Answers line={line} revealed={revealed} />
               </div>
               <div className="lpw-foot">
                 <span className="lmq-hint">{inClass ? "Your students have this on their screens now" : onPlace ? `Students on this ${word.toLowerCase()} have this on their screens` : `Students get this ${word === "Video" ? "at this moment of the video" : `when they go on from the ${word.toLowerCase()}`}`}</span>
                 <span className="lpw-gap" />
-                <button type="button" className={`lpw-btn${revealed ? " on" : ""}`} onClick={() => setRevealed(r => !r)}>{revealed ? "Hide answer" : "Show answer"}</button>
+                {line.marked && <button type="button" className={`lpw-btn${revealed ? " on" : ""}`} onClick={() => setRevealed(r => !r)}>{revealed ? "Hide answer" : "Show answer"}</button>}
                 {lines.length > 1 && <>
                   <button type="button" className="lpw-btn lpw-x" disabled={!i} style={{ opacity: i ? 1 : 0.4 }} onClick={() => show(i - 1)} aria-label="Previous question" title="Previous question"><ChevronLeft size={18} /></button>
                   <button type="button" className="lpw-btn main" disabled={i === lines.length - 1} style={{ opacity: i === lines.length - 1 ? 0.4 : 1 }} onClick={() => show(i + 1)}>Next question <ChevronRight size={16} /></button>
@@ -188,14 +222,14 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
             <div className="lmq-side">
               <div className="lmq-head" aria-live="polite">
                 <b><Users size={16} style={{ display: "inline", verticalAlign: "-2px" }} /> {line.done.length} / {total} answered</b>
-                <p>{line.correct} correct · {line.done.length - line.correct} wrong</p>
+                <p>{line.marked ? `${line.correct} correct · ${line.done.length - line.correct} wrong` : "For you to read: no expected answer is set"}</p>
               </div>
               <ul className="lmq-list">
                 {answered.map(m => (
                   <li key={m.student.id}>
                     <span className="lmq-name" title={m.student.regNo || undefined}>{m.student.name}</span>
                     {m.student.isTrial && <TrialBadge />}
-                    {m.answer.pick >= 0 && <span className="lmq-pick">{letterOf(m.answer.pick)}</span>}
+                    <span className="lmq-pick" title={m.answer.text}>{briefly(line.side!, m.answer)}</span>
                     <RightWrong right={m.answer.correct} />
                   </li>
                 ))}

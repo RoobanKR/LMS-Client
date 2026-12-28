@@ -4,14 +4,15 @@
 //   - Topic-wise:    one row per topic of the MCQs
 //   - Student-wise:  one row per student
 //   - Answer sheet:  students down, questions across: 1 correct, 0 wrong,
-//                    – not attended (a coding exercise has no right or wrong: Done);
-//                    under it, which question is about which topic
+//                    – not attended (a coding exercise, or an MCQ without a right
+//                    answer: Done); under it, which question is about which topic
 //   - Topic marks:   students down, topics across: how many correct
 // designedExport.ts sizes some columns by their exact header words.
 import type { FieldRow } from "@/app/lms/pages/businessreports/components/PrintPreviewModal"
 import type { ReportAppendix, ReportClientBlock } from "@/app/lms/pages/servicemapping/components/serviceReport"
+import { MCQ_TYPES, rightAnswer } from "../quiz/mcqTypes"
 import type { PlaceWord } from "../slide-exercise/slideExercises"
-import { letterOf, placeOf, placesText, toneOfPct, topicName, whenText, type FileReportView, type QuestionLine } from "./reportModel"
+import { placeOf, placesText, toneOfPct, topicName, whenText, type FileReportView, type QuestionLine } from "./reportModel"
 
 export type PrintLayout = "questions" | "topics" | "students" | "sheet" | "topicMarks"
 /** `mcq`: only for a report with MCQs in it */
@@ -29,7 +30,7 @@ const field = (key: string, label: string, column = label, required = false): Fi
 const pct = (p: number | null) => (p == null ? "—" : `${p}%`)
 
 const trapText = (l: QuestionLine) =>
-  l.trap ? `${letterOf(l.trap.index)} (${l.trap.count})` : "—"
+  l.trap ? `${l.trap.mark || l.trap.text} (${l.trap.count})` : "—"
 
 export function printTable(view: FileReportView, layout: PrintLayout, word: PlaceWord): { fields: FieldRow[]; enabled: Set<string>; blocks: ReportClientBlock[]; appendix?: ReportAppendix[] } {
   let fields: FieldRow[]
@@ -55,7 +56,7 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
       places: placesText(word, t.questions.map(l => l.q.position), Infinity).replace(/^(Slide|Page)s? /, ""),
       mcqs: String(t.questions.length),
       answered: `${t.students.length} / ${total}`,
-      correct: `${t.correct} / ${t.answers}`,
+      correct: t.marked ? `${t.correct} / ${t.answers}` : "—",
       correctPct: pct(t.correctPct),
       help: t.students.filter(s => toneOfPct(s.pct) === "bad").map(s => s.student.name).join(", ") || "—",
       remarks: t.remark.text,
@@ -83,12 +84,12 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
       code: l.code,
       question: l.text.replace(/\s+/g, " "),
       topic: l.q.topic || "—",
-      type: l.q.kind === "mcq" ? "MCQ" : "Coding",
+      type: l.side ? MCQ_TYPES[l.side.type].label : "Coding",
       answered: `${l.done.length} / ${total}`,
       missing: String(l.missing.length),
-      correct: l.q.kind === "mcq" ? String(l.correct) : "—",
+      correct: l.marked ? String(l.correct) : "—",
       correctPct: pct(l.correctPct),
-      answer: (l.q.options || []).flatMap((o, i) => (o.correct ? [`${letterOf(i)}. ${o.text}`] : [])).join("; ") || "—",
+      answer: (l.side && rightAnswer(l.side, true)) || "—",
       trap: trapText(l),
       remarks: l.remark.text,
     }))
@@ -107,7 +108,7 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
       fields.push(
         ...(layout === "sheet"
           ? view.questions.map((l, i) => ({ ...field(`q${i}`, `${l.code} · ${placeOf(word, l.q.position)}`, l.code), number: true }))
-          : view.topics.map((t, i) => ({ ...field(`t${i}`, topicName(t.topic), `${topicName(t.topic)} (out of ${t.questions.length})`), number: true }))),
+          : view.topics.map((t, i) => ({ ...field(`t${i}`, topicName(t.topic), t.marked ? `${topicName(t.topic)} (out of ${t.marked})` : topicName(t.topic)), number: true }))),
         ...(view.mcqs ? [field("mcq", "MCQs attended", "Attended"), field("correct", "Correct"), field("score", "Score %")] : []),
       )
     }
@@ -117,20 +118,20 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
         rows: view.questions.filter(l => l.q.kind === "mcq").map(l => ({ cells: [l.code, placeOf(word, l.q.position), topicName(l.q.topic)] })),
       }]
     }
-    const marks = view.topics.map(t => new Map(t.students.map(s => [s.student.id, s.correct])))
+    const marks = view.topics.map(t => new Map(t.students.map(s => [s.student.id, t.marked ? String(s.correct) : "Done"])))
     rows = view.students.map(l => ({
       regNo: l.student.regNo || "—",
       student: l.student.name,
       batch: l.batch || "—",
       email: l.student.email || "—",
       mcq: `${l.mcqDone} / ${view.mcqs}`,
-      correct: `${l.mcqCorrect} / ${view.mcqs}`,
+      correct: view.marked ? `${l.mcqCorrect} / ${view.marked}` : "—",
       score: pct(l.scorePct),
       coding: `${l.codeDone} / ${view.codes}`,
       last: whenText(l.last),
       remarks: l.remark.text,
-      ...Object.fromEntries(l.marks.map((m, i) => [`q${i}`, !m ? "–" : m.kind === "code" ? "Done" : m.answer.correct ? "1" : "0"])),
-      ...Object.fromEntries(marks.map((m, i) => [`t${i}`, String(m.get(l.student.id) ?? "–")])),
+      ...Object.fromEntries(l.marks.map((m, i) => [`q${i}`, !m ? "–" : m.kind === "code" || m.answer.correct === null ? "Done" : m.answer.correct ? "1" : "0"])),
+      ...Object.fromEntries(marks.map((m, i) => [`t${i}`, m.get(l.student.id) ?? "–"])),
     }))
   }
   return {

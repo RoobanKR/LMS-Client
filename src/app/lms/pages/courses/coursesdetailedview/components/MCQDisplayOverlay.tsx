@@ -4,7 +4,8 @@
 // its moment, with the same card as on a slide (quiz/QuizCard.tsx) in the middle.
 import { useEffect, useMemo, useState } from "react"
 import QuizCard, { QUIZ_CSS } from "./quiz/QuizCard"
-import { answerToSend, quizQuestions, type FileMcqAnswer, type QuizAnswer, type QuizQuestion } from "./quiz/quizModel"
+import type { Given } from "./quiz/mcqTypes"
+import { answerToSend, quizAnswer, quizQuestions, type FileMcqAnswer, type QuizAnswer, type QuizQuestion } from "./quiz/quizModel"
 
 const TYPING = "input, textarea, select, [contenteditable='true']"
 
@@ -35,10 +36,10 @@ export default function MCQDisplayOverlay({ questions, label, back, screen, agai
   useEffect(() => { if (nothing) onClose() }, [nothing])
   if (nothing) return null
 
-  const answer = (q: QuizQuestion, pick: number) => {
-    const next = new Map(answers).set(q.id, { pick, right: q.options[pick].right })
+  const answer = (q: QuizQuestion, given: Given) => {
+    const next = new Map(answers).set(q.id, quizAnswer(q, given))
     setAnswers(next)
-    onAnswer(answerToSend(q, pick))
+    onAnswer(answerToSend(q, given))
     if (list.every(x => next.has(x.id))) onComplete()
   }
   return (

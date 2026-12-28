@@ -7,17 +7,20 @@
 //     is on the slide ("file:mcqs", Server utils/fileAnswers.js).
 //   • Leaving the slide closes the card. What is still open, or was put aside with
 //     Later, waits behind a button (`waiting`).
-//   • A tap on an option is the answer: it is sent at once and again until the
-//     server has it, so the trainer's Live MCQ window and the MCQ report show it
-//     with the student's name.
+//   • An answer is sent at once and again until the server has it, so the
+//     trainer's Live MCQ window and the MCQ report show it with the student's name.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { syncSocketAuth } from "@/apiServices/socketClient"
 import { getToken } from "@/lib/session"
-import { answerToSend, quizQuestions, type QuizAnswer, type QuizQuestion } from "./quizModel"
+import { isMarked, type Given } from "./mcqTypes"
+import type { Draft } from "./QuizAnswer"
+import { answerToSend, quizAnswer, quizQuestions, type QuizAnswer, type QuizQuestion } from "./quizModel"
 
 const LOOK_MS = 700 // the slide first, then its quiz
 const RETRY_MS = [2000, 4000, 8000, 15000, 30000]
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+// One of this student's answers, as GET /student-file-progress has it (an older server: only `pick`)
+const storedAnswer = (a: any): QuizAnswer => ({ picks: a.picks || [a.pick ?? -1], text: a.text || "", rows: a.rows || [], right: a.correct ?? null })
 
 export interface QuizTarget {
   apiBaseUrl: string
@@ -37,7 +40,9 @@ export interface FileQuiz {
   answers: ReadonlyMap<string, QuizAnswer>
   /** The answers given: on the way, not taken by the server so far, or one it will not take */
   saving: "" | "saving" | "trying" | "refused"
-  answer: (q: QuizQuestion, pick: number) => void
+  answer: (q: QuizQuestion, given: Given) => void
+  /** Half-done answers: still there when the card is opened again */
+  drafts: Map<string, Draft>
   /** Puts the card aside */
   later: () => void
   close: () => void
@@ -46,7 +51,7 @@ export interface FileQuiz {
   waiting: { place: number; left: number; more: number } | null
   /** How many questions of a slide this student hasn't answered */
   leftOn: (place: number) => number
-  /** All questions of the slide on show are answered */
+  /** All questions of the slide on show are answered; `total`: those that are marked */
   done: { right: number; total: number } | null
 }
 
@@ -74,6 +79,7 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
   const [stored, setStored] = useState<{ questions: QuizQuestion[]; before: ReadonlySet<number> } | null>(null)
   const [answers, setAnswers] = useState<ReadonlyMap<string, QuizAnswer>>(new Map())
   const [unsaved, setUnsaved] = useState({ on: 0, trying: 0, refused: false })
+  const drafts = useRef(new Map<string, Draft>())
   const came = useRef(initial)
   came.current = initial
   const newest = useRef(0)
@@ -92,12 +98,13 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
     if (!data || turn !== newest.current) return
     // An older server says only which slides were done
     setStored({ questions: quizQuestions(data.questions || came.current), before: new Set(data.mine ? [] : data.attemptedPages || []) })
-    if (data.mine) setAnswers(m => new Map([...m, ...data.mine.map((a: any) => [String(a.questionId), { pick: a.pick, right: !!a.correct }] as const)]))
+    if (data.mine) setAnswers(m => new Map([...m, ...data.mine.map((a: any) => [String(a.questionId), storedAnswer(a)] as const)]))
   }, [url, tabType, subcategory, folders, fileId])
 
   useEffect(() => {
     setStored(null)
     setAnswers(new Map())
+    drafts.current.clear()
     setUnsaved(u => ({ ...u, refused: false }))
     if (!on || !known) return
     load()
@@ -194,16 +201,16 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
     setUnsaved(u => ({ on: u.on - 1, trying: u.trying - (tried ? 1 : 0), refused: u.refused || (!last && taken !== "saved") }))
   }
   const sending = useRef(new Map<number, Promise<void>[]>())
-  const given = useRef(new Set<string>()) // two taps at once: the first
-  const answer = (q: QuizQuestion, pick: number) => {
-    if (answers.has(q.id) || given.current.has(q.id) || !q.options[pick]) return
-    given.current.add(q.id)
-    const now = new Map(answers).set(q.id, { pick, right: q.options[pick].right })
+  const answered = useRef(new Set<string>()) // two taps at once: the first
+  const answer = (q: QuizQuestion, given: Given) => {
+    if (answers.has(q.id) || answered.current.has(q.id)) return
+    answered.current.add(q.id)
+    const now = new Map(answers).set(q.id, quizAnswer(q, given))
     setAnswers(m => new Map(m).set(q.id, now.get(q.id)!))
     if (!known) return
     const mine = sending.current.get(q.place) || []
     sending.current.set(q.place, mine)
-    mine.push(send({ attendedPageNumber: q.place, answers: [answerToSend(q, pick)], partial: true }))
+    mine.push(send({ attendedPageNumber: q.place, answers: [answerToSend(q, given)], partial: true }))
     // The slide's last one: the slide counts as done
     if ((byPlace.get(q.place) || []).every(x => now.has(x.id))) Promise.all(mine).then(() => send({ attendedPageNumber: q.place }, true))
   }
@@ -228,6 +235,7 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
     answers,
     saving: unsaved.trying ? "trying" : unsaved.on ? "saving" : unsaved.refused ? "refused" : "",
     answer,
+    drafts: drafts.current,
     later: () => {
       if (open) setAside(s => new Set([...s, open.place]))
       setOpen(null)
@@ -236,6 +244,6 @@ export function useFileQuiz({ on, target, initial, place, called, busy, reading 
     show,
     leftOn: p => leftOn(p).length,
     waiting: last === undefined ? null : { place: last, left: leftOn(last).length, more: unfinished.length - 1 },
-    done: here.length && here.every(q => answers.has(q.id)) ? { right: here.filter(q => answers.get(q.id)!.right).length, total: here.length } : null,
+    done: here.length && here.every(q => answers.has(q.id)) ? { right: here.filter(q => answers.get(q.id)!.right).length, total: here.filter(isMarked).length } : null,
   }
 }

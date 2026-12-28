@@ -17,9 +17,10 @@ import { createPortal } from "react-dom"
 import { AlertCircle, Check, ChevronDown, ChevronRight, ClipboardList, Code2, HelpCircle, Loader2, MapPin, Printer, RefreshCw, Search, X } from "lucide-react"
 import { PrintPreviewModal } from "@/app/lms/pages/businessreports/components/PrintPreviewModal"
 import { usePrintSetup } from "@/app/lms/pages/courses/courseReport/usePrintSetup"
+import { isChoice, isText, MCQ_TYPES, rightAnswer } from "../quiz/mcqTypes"
 import type { PlaceWord, SlideExerciseTarget } from "../slide-exercise/slideExercises"
 import {
-  buildView, letterOf, pctOf, placeOf, placesText, toneOfPct, topicName, whenText, wordOf,
+  briefly, buildView, inFull, pctOf, placeOf, placesText, toneOfPct, topicName, whenText, wordOf,
   type KindFilter, type Mark, type QuestionLine, type Remark, type ReportStudent, type StudentLine, type Tone, type TopicLine,
 } from "./reportModel"
 import { RightWrong } from "./LiveMcq"
@@ -157,7 +158,7 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
               <Tile label="Students attended" value={`${view.attended} / ${view.students.length}`} note={view.students.length > view.attended ? `${view.students.length - view.attended} not started` : view.students.length ? "Everyone has started" : "No students in this batch"} />
               <Tile label="Completed everything" value={`${view.finished} / ${view.students.length}`} note={`${pctOf(view.finished, view.students.length) ?? 0}% of the class`} />
               {view.mcqs > 0
-                ? <Tile label="Correct answers" value={view.accuracyPct == null ? "—" : `${view.accuracyPct}%`} note="of the MCQs answered" />
+                ? <Tile label="Correct answers" value={view.accuracyPct == null ? "—" : `${view.accuracyPct}%`} note={view.marked ? "of the MCQs answered" : "No MCQ here has a right answer set"} />
                 : <Tile label="Coding runs" value={String(view.questions.reduce((n, l) => n + l.done.reduce((r, m) => r + (m.kind === "code" ? m.run.runs : 0), 0), 0))} note="by all students" />}
             </div>
 
@@ -261,11 +262,11 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
                                 {l.q.kind === "mcq" ? <HelpCircle size={14} className="text-orange-600" /> : <Code2 size={14} className="text-blue-700" />}{l.code}
                               </span>
                             </td>
-                            <td className={TD}><span className="line-clamp-2 whitespace-pre-line">{l.text}</span></td>
+                            <td className={TD}><span className="line-clamp-2 whitespace-pre-line">{l.text}</span>{l.side && <span className="mt-0.5 block text-xs text-gray-600">{MCQ_TYPES[l.side.type].label}</span>}</td>
                             {view.mcqs > 0 && <td className={`${TD} max-w-[180px] break-words`}>{l.q.topic || "—"}</td>}
                             <td className={`${TD} tabular-nums`}><b className="font-semibold">{l.done.length}</b> / {view.students.length}<Meter pct={donePct} tone={l.done.length ? "good" : "idle"} /></td>
                             {view.mcqs > 0 && <td className={`${TD} tabular-nums`}>{l.correctPct == null ? "—" : <><b className="font-semibold">{l.correctPct}%</b> <span className="text-gray-600">({l.correct})</span><Meter pct={l.correctPct} tone={toneOfPct(l.correctPct)} /></>}</td>}
-                            {view.mcqs > 0 && <td className={TD}>{l.trap ? <span className="line-clamp-2"><b className="font-semibold">{letterOf(l.trap.index)}.</b> {l.q.options![l.trap.index].text || "Image"} <span className="text-gray-600">({l.trap.count})</span></span> : "—"}</td>}
+                            {view.mcqs > 0 && <td className={TD}>{l.trap ? <span className="line-clamp-2">{l.trap.mark && <b className="font-semibold">{l.trap.mark}. </b>}{l.trap.text} <span className="text-gray-600">({l.trap.count})</span></span> : "—"}</td>}
                             <td className={TD}><Chip remark={l.remark} /></td>
                           </tr>
                           {open && <tr><td colSpan={view.mcqs > 0 ? 9 : 6} className="border-b border-gray-200 bg-[#FBFAF8] px-4 py-4 sm:pl-12"><QuestionDetail line={l} /></td></tr>}
@@ -283,7 +284,7 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
                       <th className={TH}>Student</th>
                       {data.batches.length > 1 && <th className={TH}>Batch</th>}
                       {view.mcqs > 0 && <th className={TH}>Attended</th>}
-                      {view.mcqs > 0 && <th className={TH}>Correct</th>}
+                      {view.marked > 0 && <th className={TH}>Correct</th>}
                       {view.codes > 0 && <th className={TH}>Coding attended</th>}
                       <th className={TH}>Last activity</th>
                       <th className={TH}>Remarks</th>
@@ -300,7 +301,7 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
                             <td className={`${TD} font-medium`}>{l.student.name}</td>
                             {data.batches.length > 1 && <td className={TD}>{l.batch || "—"}</td>}
                             {view.mcqs > 0 && <td className={`${TD} tabular-nums`}><b className="font-semibold">{l.mcqDone}</b> / {view.mcqs}</td>}
-                            {view.mcqs > 0 && <td className={`${TD} tabular-nums`}><b className="font-semibold">{l.mcqCorrect}</b> / {view.mcqs}<Meter pct={l.scorePct} tone={l.mcqDone ? toneOfPct(l.scorePct) : "idle"} /></td>}
+                            {view.marked > 0 && <td className={`${TD} tabular-nums`}><b className="font-semibold">{l.mcqCorrect}</b> / {view.marked}<Meter pct={l.scorePct} tone={l.mcqDone ? toneOfPct(l.scorePct) : "idle"} /></td>}
                             {view.codes > 0 && <td className={`${TD} tabular-nums`}>{l.codeDone} / {view.codes}</td>}
                             <td className={`${TD} whitespace-nowrap`}>{whenText(l.last)}</td>
                             <td className={TD}><Chip remark={l.remark} /></td>
@@ -344,30 +345,43 @@ export default function FileReport({ target, trail = [], mcqEnabled, exerciseEna
 
 // ─── Pieces ────────────────────────────────────────
 
-const cell = (m: Mark | null) =>
-  !m ? <span className="text-gray-500">Not attended</span>
-    : m.kind === "code" ? <span className="text-emerald-700">Attended · {plural(m.run.runs, "run")}{m.run.language ? ` · ${m.run.language}` : ""}</span>
-      : <span className={`inline-flex items-center gap-2 ${m.answer.correct ? "text-emerald-700" : "text-rose-700"}`}><RightWrong right={m.answer.correct} />{m.answer.correct ? "Correct" : "Wrong"}{m.answer.tries > 1 ? ` · ${m.answer.tries} tries` : ""}</span>
+const cell = (m: Mark | null, side: QuestionLine["side"]) => {
+  if (!m) return <span className="text-gray-500">Not attended</span>
+  if (m.kind === "code") return <span className="text-emerald-700">Attended · {plural(m.run.runs, "run")}{m.run.language ? ` · ${m.run.language}` : ""}</span>
+  const { correct, tries } = m.answer
+  const partly = correct === false && (side?.pairs || side?.items) ? ` · ${briefly(side, m.answer)} right` : ""
+  return (
+    <span className={`inline-flex items-center gap-2 ${correct === null ? "text-blue-700" : correct ? "text-emerald-700" : "text-rose-700"}`}>
+      <RightWrong right={correct} />{correct === null ? "Answered" : correct ? "Correct" : "Wrong"}{partly}{tries > 1 ? ` · ${tries} tries` : ""}
+    </span>
+  )
+}
 
 function QuestionDetail({ line }: { line: QuestionLine }) {
   const names = (list: ReportStudent[]) => list.map(s => s.name).join(", ")
+  const { side } = line
+  const written = !!side && (isText(side.type) || side.type === "numeric")
   return (
     <div className="flex max-w-4xl flex-col gap-3 text-[13px] text-gray-800">
+      {side && written && (
+        <p className="m-0 whitespace-pre-line break-words"><b className="font-semibold">{side.type === "numeric" ? "Right" : "Expected"} answer:</b> {rightAnswer(side) || "none set, so the answers are not marked"}</p>
+      )}
+      {side && !written && !isChoice(side.type) && <p className="m-0 text-gray-600">{side.items ? "In the right order, with how many had each one in its place" : "How many had each pair right"}</p>}
       {line.q.exercise && <p className="m-0 text-gray-600">Exercise: {line.q.exercise}{line.q.module ? ` · ${line.q.module}` : ""}</p>}
-      {(line.q.options || []).map((o, i) => {
-        if (!o.text.trim() && !o.image) return null // a box of the form left empty
-        const n = line.picks[i]
+      {line.rows.map((r, i) => {
+        const n = r.who.length
         const p = pctOf(n, line.done.length) || 0
-        const who = line.done.flatMap(m => (m.kind === "mcq" && m.answer.pick === i ? [m.student] : []))
+        const good = r.right && !r.wrong
         return (
-          <div key={i} className={`rounded-lg border bg-white px-3 py-2 ${o.correct ? "border-emerald-300" : "border-gray-200"}`}>
-            <div className="flex items-center gap-2">
-              <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold ${o.correct ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700"}`}>{o.correct ? <Check size={14} /> : letterOf(i)}</span>
-              <span className="min-w-0 flex-1 break-words">{o.text}{o.image && <img src={o.image} alt="" className="mt-1 max-h-20 rounded" />}</span>
-              <span className="whitespace-nowrap tabular-nums"><b className="font-semibold">{n}</b> · {p}%</span>
+          <div key={i} className={`rounded-lg border bg-white px-3 py-2 ${good ? "border-emerald-300" : "border-gray-200"}`}>
+            <div className="flex items-start gap-2">
+              {(r.mark || good) && <span className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md px-1 text-xs font-semibold ${good ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700"}`}>{good ? <Check size={14} aria-label="Right" /> : r.mark}</span>}
+              <span className="min-w-0 flex-1 whitespace-pre-line break-words leading-6">{r.text}{r.goal && <><span className="text-gray-500"> → </span><b className="font-semibold">{r.goal}</b></>}{r.image && <img src={r.image} alt="" className="mt-1 max-h-20 rounded" />}</span>
+              {side!.type !== "essay" && <span className="whitespace-nowrap leading-6 tabular-nums"><b className="font-semibold">{n}</b> · {p}%</span>}
             </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100"><div className={`h-full rounded-full ${o.correct ? "bg-emerald-500" : "bg-orange-400"}`} style={{ width: `${p}%` }} /></div>
-            {who.length > 0 && <p className="m-0 mt-1.5 text-xs text-gray-600">{names(who)}</p>}
+            {side!.type !== "essay" && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100"><div className={`h-full rounded-full ${r.right ? "bg-emerald-500" : "bg-orange-400"}`} style={{ width: `${p}%` }} /></div>}
+            {r.wrong ? r.wrong.length > 0 && <p className="m-0 mt-1.5 text-xs text-gray-600">Not right: {names(r.wrong)}</p>
+              : n > 0 && <p className="m-0 mt-1.5 text-xs text-gray-600">{names(r.who)}</p>}
           </div>
         )
       })}
@@ -380,7 +394,7 @@ function QuestionDetail({ line }: { line: QuestionLine }) {
   )
 }
 
-const GROUPS: { tone: Tone; label: string }[] = [{ tone: "bad", label: "Needs help" }, { tone: "warn", label: "Revise" }, { tone: "good", label: "Good" }]
+const GROUPS: { tone: Tone; label: string }[] = [{ tone: "bad", label: "Needs help" }, { tone: "warn", label: "Revise" }, { tone: "good", label: "Good" }, { tone: "idle", label: "Answered, not marked" }]
 
 /** A topic: its MCQs, then the students by how much of it they had right. */
 function TopicDetail({ line, word, go }: { line: TopicLine; word: PlaceWord; go?: (position: number) => void }) {
@@ -392,14 +406,14 @@ function TopicDetail({ line, word, go }: { line: TopicLine; word: PlaceWord; go?
             <span className="w-20 shrink-0"><Place text={placeOf(word, l.q.position)} onGo={go && (() => go(l.q.position))} /></span>
             <b className="w-8 shrink-0 font-semibold">{l.code}</b>
             <span className="min-w-0 flex-1 truncate" title={l.text}>{l.text}</span>
-            <span className="whitespace-nowrap tabular-nums">{l.correctPct == null ? "Not attended yet" : `${l.correctPct}% correct`}</span>
+            <span className="whitespace-nowrap tabular-nums">{!l.done.length ? "Not attended yet" : l.correctPct == null ? `${l.done.length} answered` : `${l.correctPct}% correct`}</span>
           </li>
         ))}
       </ul>
       {GROUPS.map(({ tone, label }) => {
         const list = line.students.filter(s => toneOfPct(s.pct) === tone)
         return list.length > 0 && (
-          <p key={tone} className="m-0 leading-6"><Chip remark={{ tone, text: `${label} (${list.length})` }} /> {list.map(s => `${s.student.name} (${s.correct} of ${s.done})`).join(", ")}</p>
+          <p key={tone} className="m-0 leading-6"><Chip remark={{ tone, text: `${label} (${list.length})` }} /> {list.map(s => (s.done ? `${s.student.name} (${s.correct} of ${s.done})` : s.student.name)).join(", ")}</p>
         )
       })}
       <p className="m-0"><b className="font-semibold">Not attended ({line.missing.length}):</b> {line.missing.length ? line.missing.map(s => s.name).join(", ") : "Nobody, everyone is done"}</p>
@@ -414,7 +428,7 @@ function StudentDetail({ line, questions: all, topics, word, go }: { line: Stude
         <span className="font-semibold text-gray-700">By topic:</span>
         {topics.map(t => {
           const own = t.students.find(s => s.student.id === line.student.id)
-          return <Chip key={t.topic} remark={{ tone: own ? toneOfPct(own.pct) : "idle", text: `${topicName(t.topic)} · ${own ? `${own.correct} of ${own.done}` : "not attended"}` }} />
+          return <Chip key={t.topic} remark={{ tone: own ? toneOfPct(own.pct) : "idle", text: `${topicName(t.topic)} · ${!own ? "not attended" : own.done ? `${own.correct} of ${own.done}` : "answered"}` }} />
         })}
       </p>
     )}
@@ -427,8 +441,8 @@ function StudentDetail({ line, questions: all, topics, word, go }: { line: Stude
               <td className="w-24 py-2 pr-3 align-top"><Place text={placeOf(word, l.q.position)} onGo={go && (() => go(l.q.position))} /></td>
               <td className="w-12 py-2 pr-3 align-top font-semibold">{l.code}</td>
               <td className="py-2 pr-3 align-top"><span className="line-clamp-2 whitespace-pre-line">{l.text}</span>{l.q.topic && <span className="block text-xs text-gray-600">{l.q.topic}</span>}</td>
-              <td className="w-[28%] py-2 pr-3 align-top text-gray-700">{m?.kind === "mcq" ? `${m.answer.pick >= 0 ? `${letterOf(m.answer.pick)}. ` : ""}${m.answer.text}` : ""}</td>
-              <td className="w-44 py-2 align-top font-medium">{cell(m)}</td>
+              <td className="w-[30%] py-2 pr-3 align-top text-gray-700">{m?.kind === "mcq" && l.side && <div className="max-h-40 overflow-y-auto whitespace-pre-line break-words">{inFull(l.side, m.answer)}</div>}</td>
+              <td className="w-48 py-2 align-top font-medium">{cell(m, l.side)}</td>
             </tr>
           )
         })}

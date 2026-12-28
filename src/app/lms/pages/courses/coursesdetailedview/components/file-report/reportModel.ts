@@ -2,17 +2,17 @@
 // Word / video viewer): what the server sends (Server: fileReportController.js)
 // counted per question and per student. Counting only, no React.
 import { mcqText } from "../mcqText"
+import { isChoice, isMarked, isText, markOf, rowsRight, sameText, typedNumber, type AnswerSide } from "../quiz/mcqTypes"
 import { clock, placeName, type PlaceWord } from "../slide-exercise/slideExercises"
 
-export interface ReportOption { text: string; correct: boolean; image?: string }
-export interface ReportQuestion {
+/** An MCQ also has its type and what is right about it (AnswerSide). */
+export interface ReportQuestion extends Partial<AnswerSide> {
   id: string
   kind: "mcq" | "code"
   position: number // slide / page number, or the second of a video
   title: string
   /** What an MCQ is about; empty on those made before it was asked */
   topic?: string
-  options?: ReportOption[]
   exercise?: string
   module?: string
 }
@@ -25,7 +25,20 @@ export interface ReportStudent {
   /** A trial participant: only in the Live MCQ window, and never counted */
   isTrial?: boolean
 }
-export interface ReportAnswer { studentId: string; questionId: string; pick: number; text: string; correct: boolean; tries: number; at: string | null }
+export interface ReportAnswer {
+  studentId: string
+  questionId: string
+  /** The option chosen; `picks`: all of them. -1 = one the trainer has changed since */
+  pick: number
+  picks?: number[]
+  /** Matching: what was put at each left item; ordering: the items as arranged */
+  rows?: string[]
+  text: string
+  /** null: the question has no right answer set, the trainer reads what was written */
+  correct: boolean | null
+  tries: number
+  at: string | null
+}
 export interface ReportRun { studentId: string; questionId: string; runs: number; language: string; at: string | null }
 export interface FileReportData {
   courseName: string
@@ -44,23 +57,43 @@ export type KindFilter = "all" | "mcq" | "code"
 export type Tone = "good" | "warn" | "bad" | "idle"
 export interface Remark { text: string; tone: Tone }
 
+interface McqMark { kind: "mcq"; student: ReportStudent; answer: ReportAnswer }
 /** What one student did on one question; absent when nothing. */
-export type Mark =
-  | { kind: "mcq"; student: ReportStudent; answer: ReportAnswer }
-  | { kind: "code"; student: ReportStudent; run: ReportRun }
+export type Mark = McqMark | { kind: "code"; student: ReportStudent; run: ReportRun }
+
+/** One line of an MCQ's answers: an option, something written, or a row of a
+ *  matching or ordering question. */
+export interface AnswerRow {
+  /** The option's letter, the row's number; "" of something written */
+  mark: string
+  text: string
+  image?: string
+  /** Matching: what goes with it */
+  goal?: string
+  /** null: nobody marks it */
+  right: boolean | null
+  /** Who chose or wrote it; of a matching or ordering row, who had it right… */
+  who: ReportStudent[]
+  /** … and who hadn't */
+  wrong?: ReportStudent[]
+}
 
 export interface QuestionLine {
   q: ReportQuestion
   code: string // "M1", "C2": numbered through the file, whatever is filtered
   text: string
+  /** An MCQ's type and right answer; null for a coding question */
+  side: AnswerSide | null
+  /** It has a right answer to be marked with */
+  marked: boolean
   done: Mark[]
   missing: ReportStudent[]
   correct: number
-  correctPct: number | null
-  picks: number[] // per option
+  correctPct: number | null // null: nobody answered, or it isn't marked
+  rows: AnswerRow[]
   otherPicks: number // answers whose option has since been changed
-  /** The wrong option picked most, when two or more picked it */
-  trap: { index: number; count: number } | null
+  /** The wrong answer given most, when two or more gave it */
+  trap: { mark: string; text: string; count: number } | null
   remark: Remark
 }
 export interface StudentLine {
@@ -70,7 +103,7 @@ export interface StudentLine {
   mcqDone: number
   mcqCorrect: number
   codeDone: number
-  /** Correct out of all the MCQs of the file; null when it has none */
+  /** Correct out of all the marked MCQs of the file; null when it has none */
   scorePct: number | null
   last: string | null
   remark: Remark
@@ -79,11 +112,14 @@ export interface StudentLine {
 export interface TopicLine {
   topic: string // "" = the MCQs without one, always last
   questions: QuestionLine[]
+  /** How many of them are marked */
+  marked: number
+  /** Answers that are marked, and those of them that are right */
   answers: number
   correct: number
   correctPct: number | null
-  /** Who answered any of them, the weakest first; `pct` of what they answered */
-  students: { student: ReportStudent; done: number; correct: number; pct: number }[]
+  /** Who answered any of them, the weakest first; `done`: marked answers, `pct` of them right (null: none is marked) */
+  students: { student: ReportStudent; done: number; correct: number; pct: number | null }[]
   missing: ReportStudent[]
   remark: Remark
 }
@@ -92,14 +128,15 @@ export interface FileReportView {
   topics: TopicLine[]
   students: StudentLine[]
   mcqs: number
+  /** Of the MCQs, those with a right answer to be marked with */
+  marked: number
   codes: number
   attended: number
   finished: number
-  /** Correct out of the MCQs answered */
+  /** Correct out of the marked MCQs answered */
   accuracyPct: number | null
 }
 
-export const letterOf = (i: number) => String.fromCharCode(65 + i)
 export const wordOf = (fileType: string): PlaceWord => (fileType === "video" ? "Video" : fileType === "ppt" ? "Slide" : "Page")
 export const placeOf = (word: PlaceWord, position: number) => (position > 0 || word === "Video" ? placeName(word, position) : "—")
 export const pctOf = (part: number, whole: number): number | null => (whole ? Math.round((part / whole) * 100) : null)
@@ -119,7 +156,8 @@ function questionRemark(kind: ReportQuestion["kind"], done: number, total: numbe
     return few ? { text: "Few attended", tone: "bad" } : { text: `${total - done} yet to attend`, tone: "warn" }
   }
   if (few) return { text: "Few answered", tone: "idle" }
-  const p = correctPct ?? 0
+  if (correctPct == null) return { text: "For you to read", tone: "idle" }
+  const p = correctPct
   if (p >= GOOD) return { text: "Well understood", tone: "good" }
   if (p >= WEAK) return { text: "Revise briefly", tone: "warn" }
   return { text: "Explain again", tone: "bad" }
@@ -139,6 +177,65 @@ function studentRemark(l: Omit<StudentLine, "remark">, questions: ReportQuestion
   if (pending.length) return { text: `Pending: ${placesText(word, pending)}`, tone: "warn" }
   if (l.scorePct != null && l.scorePct < WEAK) return { text: "Completed, needs help", tone: "bad" }
   return { text: "Completed", tone: "good" }
+}
+
+// ─── An MCQ's answers, added up ───────────────────
+
+const picksOf = (a: ReportAnswer) => a.picks || [a.pick]
+
+function answerRows(side: AnswerSide, done: McqMark[]): AnswerRow[] {
+  const those = (has: (a: ReportAnswer) => boolean) => done.filter(m => has(m.answer)).map(m => m.student)
+  if (isChoice(side.type)) {
+    // A box of the form left empty is no option
+    return side.options.flatMap((o, i) => (o.text.trim() || o.image
+      ? [{ mark: markOf(side, i), text: o.text, image: o.image, right: o.correct, who: those(a => picksOf(a).includes(i)) }] : []))
+  }
+  if (!isText(side.type) && side.type !== "numeric") {
+    const rows = side.pairs ? side.pairs.map(p => ({ text: p.left, goal: p.right })) : (side.items || []).map(text => ({ text }))
+    return rows.map((r, i) => {
+      const has = (a: ReportAnswer) => rowsRight(side, a.rows || [])[i]
+      return { mark: String(i + 1), ...r, right: true, who: those(has), wrong: those(a => !has(a)) }
+    })
+  }
+  // Written: an answer that many gave is one line, the most given first. Essays are read one by one
+  const same = (a: string, b: string) => (side.type === "numeric" && typedNumber(a) !== null ? typedNumber(a) === typedNumber(b) : sameText(a, b))
+  const list: AnswerRow[] = []
+  for (const { student, answer } of done) {
+    const known = side.type !== "essay" && list.find(r => same(r.text, answer.text))
+    if (known) known.who.push(student)
+    else list.push({ mark: "", text: answer.text, right: answer.correct, who: [student] })
+  }
+  return list.sort((a, b) => b.who.length - a.who.length)
+}
+
+/** The wrong answer given most, when two or more gave it. */
+function trapOf(side: AnswerSide, rows: AnswerRow[], done: McqMark[]): QuestionLine["trap"] {
+  const wrong = new Map<string, NonNullable<QuestionLine["trap"]>>()
+  if (rows.some(r => r.wrong)) {
+    for (const { answer: { rows: put = [] } } of done) {
+      rowsRight(side, put).forEach((right, i) => {
+        if (right || !put[i]) return
+        const text = side.pairs ? `${side.pairs[i].left} → ${put[i]}` : `${i + 1}. ${put[i]}`
+        wrong.set(text, { mark: "", text, count: (wrong.get(text)?.count || 0) + 1 })
+      })
+    }
+  } else rows.forEach((r, i) => { if (r.right === false) wrong.set(String(i), { mark: r.mark, text: r.text.trim() || "Image", count: r.who.length }) })
+  return [...wrong.values()].filter(w => w.count >= 2).sort((a, b) => b.count - a.count)[0] || null
+}
+
+/** An answer as short as it fits beside a name: "B", "A, C", "42", "3 of 4". "" for an essay. */
+export function briefly(side: AnswerSide, a: ReportAnswer): string {
+  if (isChoice(side.type)) return picksOf(a).filter(i => i >= 0).map(i => markOf(side, i)).join(", ")
+  if (side.type === "essay") return ""
+  if (isText(side.type) || side.type === "numeric") return a.text
+  const right = rowsRight(side, a.rows || [])
+  return `${right.filter(Boolean).length} of ${right.length}`
+}
+
+/** … and in full: an option with its letter. */
+export function inFull(side: AnswerSide, a: ReportAnswer): string {
+  const picks = isChoice(side.type) && side.type !== "true_false" ? picksOf(a) : []
+  return picks.length && !picks.includes(-1) ? picks.map(i => `${markOf(side, i)}. ${side.options[i].text}`.trim()).join(", ") : a.text
 }
 
 export function buildView(data: FileReportData, { word, batchId, kind }: { word: PlaceWord; batchId: string; kind: KindFilter }): FileReportView {
@@ -165,25 +262,21 @@ export function buildView(data: FileReportData, { word, batchId, kind }: { word:
   const questionLines = questions.map(({ q, code }): QuestionLine => {
     const done: Mark[] = []
     const missing: ReportStudent[] = []
-    const picks = (q.options || []).map(() => 0)
-    let correct = 0
-    let otherPicks = 0
     for (const s of students) {
       const m = marks.get(`${s.id}:${q.id}`)
-      if (!m) { missing.push(s); continue }
-      done.push(m)
-      if (m.kind !== "mcq") continue
-      if (m.answer.correct) correct++
-      if (m.answer.pick >= 0 && m.answer.pick < picks.length) picks[m.answer.pick]++
-      else otherPicks++
+      if (m) done.push(m)
+      else missing.push(s)
     }
-    let trap: QuestionLine["trap"] = null
-    picks.forEach((count, index) => {
-      if (!q.options![index].correct && count >= 2 && count > (trap?.count ?? 0)) trap = { index, count }
-    })
-    const correctPct = q.kind === "mcq" ? pctOf(correct, done.length) : null
+    const side: AnswerSide | null = q.kind === "mcq" ? { ...q, type: q.type || "multiple_choice", options: q.options || [] } : null
+    const answers = done.flatMap(m => (m.kind === "mcq" ? [m] : []))
+    const marked = !!side && isMarked(side)
+    const correct = answers.filter(m => m.answer.correct).length
+    const correctPct = marked ? pctOf(correct, done.length) : null
+    const rows = side ? answerRows(side, answers) : []
     return {
-      q, code, text: mcqText(q.title) || "Untitled question", done, missing, correct, correctPct, picks, otherPicks, trap,
+      q, code, text: mcqText(q.title) || "Untitled question", side, marked, done, missing, correct, correctPct, rows,
+      otherPicks: side && isChoice(side.type) ? answers.filter(m => picksOf(m.answer).includes(-1)).length : 0,
+      trap: side && trapOf(side, rows, answers),
       remark: questionRemark(q.kind, done.length, students.length, correctPct),
     }
   })
@@ -201,22 +294,24 @@ export function buildView(data: FileReportData, { word, batchId, kind }: { word:
         return m?.kind === "mcq" ? [m.answer.correct] : []
       })
       const correct = given.filter(Boolean).length
-      return { student, done: given.length, correct, pct: pctOf(correct, given.length) ?? 0 }
+      const done = given.filter(c => c !== null).length
+      return { student, any: given.length > 0, done, correct, pct: pctOf(correct, done) }
     })
-    const attended = own.filter(s => s.done).sort((a, b) => a.pct - b.pct)
+    const attended = own.filter(s => s.any).sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101))
     const answers = attended.reduce((n, s) => n + s.done, 0)
     const correct = attended.reduce((n, s) => n + s.correct, 0)
     const correctPct = pctOf(correct, answers)
     return {
-      topic: list[0].q.topic || "", questions: list, answers, correct, correctPct,
+      topic: list[0].q.topic || "", questions: list, marked: list.filter(l => l.marked).length, answers, correct, correctPct,
       students: attended,
-      missing: own.filter(s => !s.done).map(s => s.student),
+      missing: own.filter(s => !s.any).map(s => s.student),
       remark: questionRemark("mcq", attended.length, students.length, correctPct),
     }
   }).sort((a, b) => Number(!a.topic) - Number(!b.topic))
 
   const batchName = new Map(data.batches.map(b => [b.id, b.name]))
   const mcqs = questions.filter(({ q }) => q.kind === "mcq").length
+  const marked = questionLines.filter(l => l.marked).length
   const codes = questions.length - mcqs
   const list = questions.map(({ q }) => q)
   const studentLines = students.map((student): StudentLine => {
@@ -232,20 +327,19 @@ export function buildView(data: FileReportData, { word, batchId, kind }: { word:
     const line = {
       student,
       batch: student.batchIds.filter(id => !batchId || id === batchId).map(id => batchName.get(id)).filter(Boolean).join(", "),
-      marks: own, mcqDone, mcqCorrect, codeDone, scorePct: pctOf(mcqCorrect, mcqs), last,
+      marks: own, mcqDone, mcqCorrect, codeDone, scorePct: pctOf(mcqCorrect, marked), last,
     }
     return { ...line, remark: studentRemark(line, list, word) }
   })
 
-  const answered = studentLines.reduce((n, l) => n + l.mcqDone, 0)
   return {
     questions: questionLines,
     topics,
     students: studentLines,
-    mcqs, codes,
+    mcqs, marked, codes,
     attended: studentLines.filter(l => l.mcqDone || l.codeDone).length,
     finished: list.length ? studentLines.filter(l => l.marks.every(Boolean)).length : 0,
-    accuracyPct: pctOf(studentLines.reduce((n, l) => n + l.mcqCorrect, 0), answered),
+    accuracyPct: pctOf(topics.reduce((n, t) => n + t.correct, 0), topics.reduce((n, t) => n + t.answers, 0)),
   }
 }
 

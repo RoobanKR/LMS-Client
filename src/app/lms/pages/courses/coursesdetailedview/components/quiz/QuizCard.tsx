@@ -2,23 +2,18 @@
 
 // The quiz as a student sees it: a card beside the slide (under it on a phone),
 // so the slide stays readable; over a PDF, a Word file or a video a pop-up
-// (../MCQDisplayOverlay.tsx). One tap on an option is the answer: it lights up,
-// a right one with confetti, a wrong one with the right answer and the trainer's
-// explanation, and it is saved at once (useFileQuiz.ts).
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
+// (../MCQDisplayOverlay.tsx). What a question is answered with goes by its type
+// (QuizAnswer.tsx). The answer lights up, a right one with confetti, a wrong one
+// with the right answer and the trainer's explanation, and it is saved at once
+// (useFileQuiz.ts).
+import React, { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"
 import { ArrowLeft, ArrowRight, Check, Lightbulb, X } from "lucide-react"
 import { getSessionItem, isPreviewingAsStudent, SESSION_KEYS } from "@/lib/session"
-import { letterOf, type QuizAnswer, type QuizQuestion } from "./quizModel"
+import { ANSWER_CSS, AnswerBox, AnswerShown, givenOf, HINTS, isReady, isTap, newDraft, type Draft } from "./QuizAnswer"
+import { isChoice, isMarked, isText, rightAnswer, sameText, type Given } from "./mcqTypes"
+import type { QuizAnswer, QuizQuestion } from "./quizModel"
 
-// One colour per option. No green or red: those say right and wrong.
-const COLOURS = [
-  { main: "#1468ff", soft: "#eaf1ff", edge: "#b9d0ff" },
-  { main: "#d9480f", soft: "#fff1e8", edge: "#ffcfb3" },
-  { main: "#7c3aed", soft: "#f3ecff", edge: "#d8c4fd" },
-  { main: "#c2255c", soft: "#ffeef4", edge: "#fbc2d5" },
-  { main: "#0b7285", soft: "#e6f7fb", edge: "#a9dfea" },
-  { main: "#8a5a00", soft: "#fff6dd", edge: "#f0d796" },
-]
+
 const PAPER = ["#1468ff", "#ffc907", "#ff6f61", "#43c6a5", "#7c3aed"]
 const TOO_SOON_MS = 450 // a click meant for the slide, as the card comes up
 
@@ -47,43 +42,27 @@ export const QUIZ_CSS = `
   .fq-steps .now { border-color: #1468ff; color: #1468ff; box-shadow: 0 0 0 3px rgba(20,104,255,.18); }
   .fq-steps .right { border-color: #15803d; background: #15803d; color: #fff; }
   .fq-steps .wrong { border-color: #f59e0b; background: #fff4d6; color: #7a4a00; }
+  .fq-steps .sent { border-color: #1468ff; background: #1468ff; color: #fff; }
 
   .fq-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 16px 14px; }
   .fq-q { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.38; white-space: pre-line; overflow-wrap: anywhere; outline: none; }
   .fq-q.long { font-size: 16.5px; }
   .fq-pic { display: block; max-width: 100%; max-height: 220px; margin: 12px 0 0; border-radius: 12px; }
-  .fq-options { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
-  .fq-opt { position: relative; display: flex; align-items: center; gap: 13px; width: 100%; min-height: 62px; padding: 11px 14px 11px 12px; border: 2px solid var(--edge); border-radius: 18px; background: #fff; color: #0b203c;
-    font: inherit; font-size: 16px; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; box-shadow: 0 5px 0 var(--edge); transition: transform .12s ease, box-shadow .12s ease, background .15s, border-color .15s, opacity .25s;
-    animation: fq-in .45s cubic-bezier(.2,1.3,.4,1) backwards; animation-delay: calc(.12s + var(--n) * .07s); }
-  .fq-opt:hover:enabled { transform: translateY(-3px); border-color: var(--main); background: var(--soft); box-shadow: 0 8px 0 var(--main); }
-  .fq-opt:active:enabled { transform: translateY(4px); border-color: var(--main); background: var(--soft); box-shadow: 0 1px 0 var(--main); }
-  .fq-letter { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 13px; background: var(--main); color: #fff; font-size: 18px; font-weight: 800; transition: transform .2s cubic-bezier(.2,1.6,.4,1); }
-  .fq-opt:hover:enabled .fq-letter { transform: rotate(-8deg) scale(1.1); }
-  .fq-opt:enabled .fq-letter { animation: fq-hello .7s ease-in-out calc(3s + var(--n) * .16s) 2; }
-  .fq-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .fq-text img { display: block; max-width: 100%; max-height: 130px; margin-top: 8px; border-radius: 10px; }
-  .fq-tag { flex-shrink: 0; padding: 4px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 700; line-height: 1.2; }
-  .fq-opt:disabled { cursor: default; animation: none; box-shadow: none; border-color: #dfe6f2; background: #fbfcff; color: #55637a; }
-  .fq-opt:disabled .fq-letter { background: #dde5f3; color: #55637a; }
-  .fq-opt.right:disabled { border-color: #15803d; background: #e9f9ef; color: #0b4a26; }
-  .fq-opt.right:disabled .fq-letter { background: #15803d; color: #fff; }
-  .fq-opt.right .fq-tag { background: #15803d; color: #fff; }
-  .fq-opt.wrong:disabled { border-color: #e5484d; background: #fff2f1; color: #7d1a1e; }
-  .fq-opt.wrong:disabled .fq-letter { background: #d43a40; color: #fff; }
-  .fq-opt.wrong .fq-tag { background: #ffd9d8; color: #7d1a1e; }
-  .fq-opt.fresh.right { animation: fq-yes .55s cubic-bezier(.2,1.5,.4,1); }
-  .fq-opt.fresh.wrong { animation: fq-no .4s ease-in-out; }
-
+${ANSWER_CSS}
   .fq-foot { position: relative; flex-shrink: 0; padding: 12px 16px 16px; border-radius: 0 0 24px 24px; }
-  .fq-foot.right, .fq-foot.wrong { padding-top: 14px; animation: fq-up .32s cubic-bezier(.2,1.1,.4,1) backwards; }
+  .fq-foot.right, .fq-foot.wrong, .fq-foot.sent { padding-top: 14px; animation: fq-up .32s cubic-bezier(.2,1.1,.4,1) backwards; }
   .fq-foot.right { background: #dcf7e6; }
   .fq-foot.wrong { background: #ffefc9; }
-  .fq-hint { margin: 0; text-align: center; font-size: 13px; font-weight: 500; color: #45536b; }
+  .fq-foot.sent { background: #dfe9ff; }
+  .fq-hint { margin: 0; text-align: center; font-size: 13px; font-weight: 500; line-height: 1.4; color: #45536b; }
+  .fq-hint + .fq-go { margin-top: 9px; }
   .fq-say { margin: 0; font-size: 19px; font-weight: 800; line-height: 1.25; letter-spacing: -.01em; }
   .fq-foot.right .fq-say { color: #0b5a2c; }
   .fq-foot.wrong .fq-say { color: #6b4100; }
-  .fq-answer { margin: 4px 0 0; font-size: 14.5px; font-weight: 500; line-height: 1.45; color: #3f2a00; overflow-wrap: anywhere; }
+  .fq-foot.sent .fq-say { color: #0d3a94; }
+  .fq-answer { max-height: 96px; overflow-y: auto; margin: 4px 0 0; font-size: 14.5px; font-weight: 500; line-height: 1.45; color: #3f2a00; white-space: pre-line; overflow-wrap: anywhere; }
+  .fq-foot.right .fq-answer { color: #0b4a26; }
+  .fq-foot.sent .fq-answer { color: #22314a; }
   .fq-why { display: flex; gap: 9px; max-height: 128px; overflow-y: auto; margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.72); font-size: 14px; line-height: 1.5; color: #22314a; }
   .fq-why svg { flex-shrink: 0; margin-top: 2px; color: #b45309; }
   .fq-why p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
@@ -94,6 +73,7 @@ export const QUIZ_CSS = `
     box-shadow: 0 4px 0 #0d47b0; transition: transform .1s, box-shadow .1s, background .15s; }
   .fq-btn:hover { background: #2b78ff; }
   .fq-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #0d47b0; }
+  .fq-btn:disabled { background: #d3def2; color: #55637a; box-shadow: none; transform: none; cursor: not-allowed; }
   .fq-btn.plain { background: #fff; color: #0b203c; box-shadow: 0 4px 0 #c9d8f5; }
   .fq-btn.plain:hover { background: #f4f8ff; }
   .fq-btn.icon { flex: 0 0 50px; padding: 0; }
@@ -129,7 +109,8 @@ export const QUIZ_CSS = `
     .fq { overflow-y: auto; }
     .fq-body { flex: none; overflow: visible; }
     .fq-foot { margin-top: auto; }
-    .fq-why { max-height: none; }
+    .fq-why, .fq-answer { max-height: none; }
+    .fq-tray { bottom: 0; max-height: 130px; }
     .fq-head { padding: 10px 12px; }
     .fq-buddy { width: 48px; height: 48px; }
     .fq-titles b { font-size: 20px; }
@@ -224,7 +205,9 @@ export interface QuizCardProps {
   focus?: boolean
   /** Where the button at the end goes back to */
   back: string
-  onAnswer: (q: QuizQuestion, pick: number) => void
+  onAnswer: (q: QuizQuestion, given: Given) => void
+  /** Where a half-done answer waits while the card is closed */
+  drafts?: Map<string, Draft>
   /** Puts an unfinished quiz aside */
   onLater: () => void
   /** "Skip" where it doesn't come back */
@@ -235,7 +218,7 @@ export interface QuizCardProps {
   onAgain?: () => void
 }
 
-export default function QuizCard({ label, questions, answers, saving, focus, back, onAnswer, onLater, laterText = "Later", onClose, onAgain }: QuizCardProps) {
+export default function QuizCard({ label, questions, answers, saving, focus, back, onAnswer, drafts, onLater, laterText = "Later", onClose, onAgain }: QuizCardProps) {
   const [name] = useState(firstName)
   // A trainer trying it out in Student View: the server keeps nothing of it
   const [preview] = useState(isPreviewingAsStudent)
@@ -248,7 +231,11 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
   const title = useRef<HTMLParagraphElement>(null)
   const next = useRef<HTMLButtonElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const check = useRef<HTMLButtonElement>(null)
   const cameAt = useRef(Date.now())
+  const own = useRef(new Map<string, Draft>())
+  const kept = drafts || own.current
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
   useEffect(() => { cameAt.current = Date.now() }, [at])
   useEffect(() => { if (focus) title.current?.focus() }, [focus])
 
@@ -258,6 +245,7 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
   const q = questions[i]
   const given = q && answers.get(q.id)
   const total = questions.length
+  const marked = questions.filter(isMarked).length
   const right = questions.filter(x => answers.get(x.id)?.right).length
   const isFresh = !!given && fresh?.id === q.id
   // The tapped option stays in view above what is said about it; on a small
@@ -270,27 +258,33 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
       if (r.bottom > s.bottom) scroll.scrollTop += r.bottom - s.bottom + 20
       else if (r.top < s.top) scroll.scrollTop -= s.top - r.top + 20
     }
-    into(scroller.current, scroller.current?.querySelector(".fq-opt.fresh"))
+    into(scroller.current, scroller.current?.querySelector(".fq-opt.fresh, .fq-rows li:has(.wrong)"))
     into(box.current, box.current?.querySelector(".fq-foot"))
   }, [isFresh])
   if (!q) return null
 
   const go = (n: number) => { setAt(n); setResult(false); setFresh(null); box.current?.scrollTo?.({ top: 0 }) }
-  const tap = (pick: number, e: React.MouseEvent<HTMLButtonElement>) => {
-    if (given || Date.now() - cameAt.current < TOO_SOON_MS) return
-    const tile = e.currentTarget.getBoundingClientRect(), card = box.current!.getBoundingClientRect()
+  const send = (answer: Given, from: HTMLElement, byKey: boolean) => {
+    if (given) return
+    const spot = from.getBoundingClientRect(), card = box.current!.getBoundingClientRect()
     const zoom = (box.current as { currentCSSZoom?: number }).currentCSSZoom || 1 // the page is zoomed to 95% (globals.css)
-    setFresh({ id: q.id, x: (tile.left - card.left + tile.width / 2) / zoom, y: (tile.top - card.top + tile.height / 2) / zoom + box.current!.scrollTop })
-    // The option goes dead now: the keyboard goes on to the next button, after a click back to the slides
-    if (e.detail) e.currentTarget.blur()
-    else setTimeout(() => next.current?.focus(), 0)
-    onAnswer(q, pick)
+    setFresh({ id: q.id, x: (spot.left - card.left + spot.width / 2) / zoom, y: (spot.top - card.top + spot.height / 2) / zoom + box.current!.scrollTop })
+    // What was tapped goes dead now: the keyboard goes on to the next button, after a click back to the slides
+    if (byKey) setTimeout(() => next.current?.focus(), 0)
+    else (document.activeElement as HTMLElement | null)?.blur?.()
+    onAnswer(q, answer)
   }
+  // Put together so far. Of the question as it is: when the trainer changes its answers it starts anew
+  const draftOf = JSON.stringify([q.id, q.type, q.options, q.pairs, q.items])
+  const draft = kept.get(draftOf) || newDraft(q)
+  const ready = isReady(q, draft)
+  const sendDraft = (byKey: boolean) => { if (ready && check.current) send(givenOf(q, draft), check.current, byKey) }
   const finished = firstLeft < 0
-  const answerAt = q.options.findIndex(o => o.right)
   const called = name ? `, ${name}!` : "!"
   const words = given?.right ? YES : NO
-  const said = words[(q.place + i) % words.length] + called
+  const look = !given ? "" : given.right === null ? "sent" : given.right ? "right" : "wrong"
+  const said = (look === "sent" ? "Thank you" : words[(q.place + i) % words.length]) + called
+  const several = q.options.filter(o => o.correct).length > 1
   // After an answer: the next open question, then the score; looking back: the next one
   const [goOn, goOnText] = isFresh
     ? !finished ? [() => go(firstLeft), "Next question"] as const : total > 1 ? [() => { setFresh(null); setResult(true) }, "See my result"] as const : [onClose, back] as const
@@ -305,13 +299,14 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
         : <><Check size={14} strokeWidth={3} aria-hidden="true" /> Saved. Your trainer can see your answer</>}
     </p>
   )
-  const share = right / total
+  const share = marked ? right / marked : 1
+  const forTrainer = total - marked
   const stars = share === 1 ? 3 : share >= 0.6 ? 2 : 1
 
   return (
     <section ref={box} className="fq" aria-label={`Quiz, ${label}`}>
       <div className="fq-head">
-        <span className="fq-buddy"><QuizStar key={result ? "end" : `${q.id}${isFresh}`} mood={result ? (stars > 1 ? "happy" : "") : isFresh ? (given!.right ? "happy" : "kind") : ""} /></span>
+        <span className="fq-buddy"><QuizStar key={result ? "end" : `${q.id}${isFresh}`} mood={result ? (stars > 1 ? "happy" : "") : isFresh ? (look === "wrong" ? "kind" : "happy") : ""} /></span>
         <div className="fq-titles">
           <b>{result ? "Quiz done!" : finished && !isFresh ? "Your answers" : "Quiz time!"}</b>
           <span>{label}{total > 1 && !result && ` · Question ${i + 1} of ${total}`}</span>
@@ -331,9 +326,10 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
                 </svg>
               ))}
             </div>
-            <h3>{(stars === 3 ? "Perfect" : stars === 2 ? "Great work" : "Well done for finishing") + called}</h3>
-            <p>{stars === 3 ? "You know this by heart." : "Have another look at the ones you missed."}</p>
-            <span className="fq-score">{right} of {total} right</span>
+            <h3>{(!marked ? "Thank you" : stars === 3 ? "Perfect" : stars === 2 ? "Great work" : "Well done for finishing") + called}</h3>
+            <p>{!marked ? "Your trainer will read your answers." : stars === 3 ? "You know this by heart." : "Have another look at the ones you missed."}</p>
+            <span className="fq-score">{marked ? `${right} of ${marked} right` : `${total} answered`}</span>
+            {marked > 0 && forTrainer > 0 && <p>{forTrainer} more for your trainer to read</p>}
           </div>
           <div className="fq-foot">
             {saved}
@@ -350,12 +346,13 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
             <ol className="fq-steps" aria-label="Questions">
               {questions.map((x, n) => {
                 const a = answers.get(x.id)
-                const look = `${n === i ? "now " : ""}${a ? (a.right ? "right" : "wrong") : ""}`
-                const mark = a?.right ? <Check size={15} strokeWidth={3.2} /> : n + 1
+                const how = !a ? "" : a.right === null ? "sent" : a.right ? "right" : "wrong"
+                const look = `${n === i ? "now " : ""}${how}`
+                const mark = a && a.right !== false ? <Check size={15} strokeWidth={3.2} /> : n + 1
                 return (
                   <li key={x.id}>
                     {a || n === firstLeft
-                      ? <button type="button" className={look} onClick={() => go(n)} aria-current={n === i ? "step" : undefined} aria-label={`Question ${n + 1}${a ? (a.right ? ", right" : ", not right") : ""}`}>{mark}</button>
+                      ? <button type="button" className={look} onClick={() => go(n)} aria-current={n === i ? "step" : undefined} aria-label={`Question ${n + 1}${{ "": "", sent: ", answered", right: ", right", wrong: ", not right" }[how]}`}>{mark}</button>
                       : <span className={look} aria-label={`Question ${n + 1}`}>{mark}</span>}
                   </li>
                 )
@@ -365,30 +362,28 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
           <div className="fq-body" ref={scroller} key={q.id}>
             <p ref={title} tabIndex={-1} className={`fq-q${q.title.length > 170 ? " long" : ""}`}>{q.title}</p>
             {q.image && <img className="fq-pic" src={q.image} alt="" />}
-            <div className="fq-options">
-              {q.options.map((o, n) => {
-                if (!o.text.trim() && !o.image) return null // a box of the trainer's form left empty
-                const c = COLOURS[n % COLOURS.length]
-                const mine = given?.pick === n
-                const look = !given ? "" : o.right ? " right" : mine ? " wrong" : ""
-                return (
-                  <button key={n} type="button" className={`fq-opt${look}${isFresh && mine ? " fresh" : ""}`} disabled={!!given} onClick={e => tap(n, e)}
-                    style={{ "--main": c.main, "--soft": c.soft, "--edge": c.edge, "--n": n } as React.CSSProperties}>
-                    <span className="fq-letter" aria-hidden="true">{look === " right" ? <Check size={22} strokeWidth={3.2} /> : look === " wrong" ? <X size={22} strokeWidth={3.2} /> : letterOf(n)}</span>
-                    <span className="fq-text">{o.text}{o.image && <img src={o.image} alt="" />}</span>
-                    {look && <span className="fq-tag">{mine ? "Your answer" : "Right answer"}</span>}
-                  </button>
-                )
-              })}
-            </div>
+            {given
+              ? <AnswerShown q={q} given={given} fresh={isFresh} />
+              : <AnswerBox key={draftOf} q={q} draft={draft} onDraft={change => { kept.set(draftOf, { ...draft, ...change }); redraw() }} onEnter={() => sendDraft(true)}
+                  onTap={(pick, e) => { if (Date.now() - cameAt.current >= TOO_SOON_MS) send({ picks: [pick], text: "", rows: [] }, e.currentTarget, !e.detail) }} />}
           </div>
           {!given ? (
-            <div className="fq-foot"><p className="fq-hint">{preview ? "Tap an answer. In Student View it is not saved." : "Tap your answer. It is saved right away."}</p></div>
+            <div className="fq-foot">
+              <p className="fq-hint">{preview ? `${HINTS[q.type].split(". ")[0]}. In Student View it is not saved.` : HINTS[q.type]}</p>
+              {!isTap(q.type) && (
+                <div className="fq-go">
+                  <button ref={check} type="button" className="fq-btn fq-check" disabled={!ready} onClick={e => sendDraft(!e.detail)}>{isMarked(q) ? "Check my answer" : "Send my answer"}</button>
+                </div>
+              )}
+            </div>
           ) : (
-            <div className={`fq-foot ${given.right ? "right" : "wrong"}`}>
+            <div className={`fq-foot ${look}`}>
               <div aria-live="polite">
                 <p className="fq-say">{said}</p>
-                {!given.right && answerAt >= 0 && <p className="fq-answer">The right answer is <b>{letterOf(answerAt)}. {q.options[answerAt].text}</b></p>}
+                {look === "sent" ? <p className="fq-answer">Your trainer will read your answer.</p>
+                  : isText(q.type) ? !sameText(given.text, q.expected!) && <p className="fq-answer" tabIndex={0}>Expected answer: <b>{q.expected}</b></p>
+                  : look === "wrong" && (isChoice(q.type) || q.type === "numeric") ? <p className="fq-answer">{several ? "The right answers are" : "The right answer is"} <b>{rightAnswer(q, true)}</b></p>
+                  : look === "wrong" && <p className="fq-answer">{q.pairs ? "The right matches are in green." : "The right order is in green."}</p>}
               </div>
               {q.why && <div className="fq-why"><Lightbulb size={17} aria-hidden="true" /><p>{q.why}</p></div>}
               {saved}
@@ -398,7 +393,7 @@ export default function QuizCard({ label, questions, answers, saving, focus, bac
               </div>
             </div>
           )}
-          {isFresh && given!.right && <Paper key={`paper-${fresh!.id}`} x={fresh!.x} y={fresh!.y} />}
+          {isFresh && look !== "wrong" && <Paper key={`paper-${fresh!.id}`} x={fresh!.x} y={fresh!.y} />}
         </>
       )}
     </section>
@@ -415,12 +410,12 @@ export function QuizPill({ title, note, onClick }: { title: string; note: string
   )
 }
 
-/** On a slide whose questions are all answered: another look at them. */
+/** On a slide whose questions are all answered: another look at them. `total`: those that are marked. */
 export function QuizDone({ right, total, onClick }: { right: number; total: number; onClick: () => void }) {
   return (
     <button type="button" className="fq-pill done" onClick={onClick} title="See your answers again">
       <span><Check size={17} strokeWidth={3.2} aria-hidden="true" /></span>
-      <b>Quiz done · {right}/{total} right</b>
+      <b>Quiz done{total > 0 && ` · ${right}/${total} right`}</b>
     </button>
   )
 }
