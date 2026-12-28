@@ -14,6 +14,8 @@ import type { ServiceMapping } from '@/app/lms/pages/servicemapping/api/serviceM
 import { batchPlacementLabel, placementLabel, type CourseGroup } from './mappingTree'
 import { groupLabelsFromSections, type SectionGroup } from '@/app/lms/shared/courseGroups'
 import { effectiveSets, highestSet, type BatchResourcesConfig, type ProgramCalendarConfig, type SetAssignment } from './DegreeGroupSettings'
+import { DEFAULT_APPROVALS, approversProblem, type ApprovalSettings, type ApprovalTab, type ApproverDirectory, type ApproverStep, type CourseApprovals } from './ApprovalSettingsFields'
+import { api } from '@/app/lms/pages/clientmanagement/lib/apiClient'
 import { toast } from 'react-toastify'
 import { usePermissions } from '@/hooks/usePermissions'
 import { PERMISSION_IDS } from '@/app/lms/pages/usermanagement/components/permissions/index'
@@ -122,6 +124,13 @@ export default function CourseSetupPanel({
         perBatchSections: [],
         sets: [],
     })
+    // Approvals live on their own endpoint (the one Approvals › Approval Setup
+    // saves to), so they are loaded and saved beside the course. `saved` is what
+    // the server holds; null until it has answered.
+    const [approvals, setApprovals] = useState<CourseApprovals>(DEFAULT_APPROVALS)
+    const [savedApprovals, setSavedApprovals] = useState<CourseApprovals | null>(null)
+    const [approverDirectory, setApproverDirectory] = useState<ApproverDirectory | null>(null)
+    const [approvalsError, setApprovalsError] = useState('')
     // Which save is in flight, not just whether one is: both buttons must show
     // the spinner only on themselves, while all actions stay disabled.
     const [savingAction, setSavingAction] = useState<'return' | 'display' | null>(null)
@@ -246,6 +255,48 @@ export default function CourseSetupPanel({
         // re-runs the fetch; it is here only to keep the dependency list honest.
     }, [existingCourseId, generatedCode])
 
+    useEffect(() => {
+        let cancelled = false
+        type Answer = { data: ApproverDirectory & { steps: Partial<ApproverStep>[]; source: string; settings?: ApprovalSettings } }
+        api.get<Answer>(existingCourseId ? `/courses/${existingCourseId}/approval-hierarchy` : '/approval-hierarchy/options')
+            .then(({ data }) => {
+                if (cancelled) return
+                const loaded: CourseApprovals = {
+                    settings: data.settings ?? DEFAULT_APPROVALS.settings,
+                    // 'default' is the L&D fallback, not something picked here.
+                    steps: data.source === 'course'
+                        ? data.steps.map((s) => ({ roleId: s.roleId || '', userId: s.userId || '' }))
+                        : [],
+                }
+                setApprovals(loaded)
+                setSavedApprovals(loaded)
+                setApproverDirectory({ availableRoles: data.availableRoles, availableUsersByRole: data.availableUsersByRole })
+            })
+            .catch((e: Error) => {
+                if (!cancelled) setApprovalsError(`Could not load the approvals of this course. ${e.message}`)
+            })
+        return () => { cancelled = true }
+    }, [existingCourseId])
+
+    // After the course itself is saved. Left alone when approvals were never on
+    // (the chain may be set on the Approvals page) or nothing changed.
+    const saveApprovals = async (courseId: string) => {
+        if (!savedApprovals || (!approvals.settings.enabled && !savedApprovals.settings.enabled)) return
+        const picked: Record<ApprovalTab, string[]> = { I_Do: formData.iDo, We_Do: formData.weDo, You_Do: formData.youDo }
+        const only = (tab: ApprovalTab) => approvals.settings.resources[tab].filter((name) => picked[tab].includes(name))
+        const next: CourseApprovals = {
+            steps: approvals.settings.enabled ? approvals.steps : savedApprovals.steps,
+            settings: { ...approvals.settings, resources: { I_Do: only('I_Do'), We_Do: only('We_Do'), You_Do: only('You_Do') } },
+        }
+        if (JSON.stringify(next) === JSON.stringify(savedApprovals)) return
+        try {
+            await api.put(`/courses/${courseId}/approval-hierarchy`, next)
+        } catch (e) {
+            throw new Error(`The course is saved, but its approvals are not: ${(e as Error).message}`)
+        }
+        setSavedApprovals(next)
+    }
+
     // Whether the loaded record HAD a stored image — see the load effect.
     const imageWasStoredRef = useRef(false)
 
@@ -327,6 +378,10 @@ export default function CourseSetupPanel({
             errors.batchResources = course.sectionGroups.length
                 ? 'Tick at least one element that differs — or answer Yes'
                 : 'Tick at least one element that differs per batch — or answer Yes'
+        }
+        if (approvals.settings.enabled && approverDirectory) {
+            const problem = approversProblem(approvals.steps, approverDirectory)
+            if (problem) errors.approvals = problem
         }
         setValidationErrors(errors)
 
@@ -453,12 +508,20 @@ export default function CourseSetupPanel({
             // Program Calendar, not by setting the course up again.
             if (existingCourseId) {
                 await updateCourseStructure(existingCourseId, { ...payload, _id: existingCourseId })
+                await saveApprovals(existingCourseId)
                 toast.success('Course setup updated')
                 onSaved(existingCourseId, courseCode, action)
             } else {
                 const res = await createCourseStructure(payload)
                 const newId = res?.data?._id || res?.data?.id || res?.courseId || ''
-                toast.success('Course setup saved')
+                // The course exists now, so a failure here must not leave the
+                // form open to create it a second time.
+                try {
+                    await saveApprovals(String(newId))
+                    toast.success('Course setup saved')
+                } catch (e) {
+                    toast.error(`${(e as Error).message}. Open Edit Course and set them again.`)
+                }
                 onSaved(String(newId), courseCode, action)
             }
         } catch (e: unknown) {
@@ -586,6 +649,13 @@ export default function CourseSetupPanel({
                         }}
                         programCalendarByBatch={programCalendarByBatch}
                         onProgramCalendarByBatch={(next) => setProgramCalendarByBatch(next)}
+                        approvals={approvals}
+                        onApprovals={(next) => {
+                            setApprovals(next)
+                            setValidationErrors((prev) => ({ ...prev, approvals: undefined }))
+                        }}
+                        approverDirectory={approverDirectory}
+                        approvalsError={approvalsError}
                         readOnly={readOnly}
                         headerActions={modeToggle}
                         fileInputRef={fileInputRef as React.RefObject<HTMLInputElement>}

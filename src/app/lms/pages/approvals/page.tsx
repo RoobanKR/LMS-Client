@@ -1,9 +1,11 @@
 "use client";
 
 /**
- * Admin-side Approvals — two tabs:
+ * Admin-side Approvals — three tabs:
  *
  *   • Queue           — approvals waiting on the signed-in user (unchanged).
+ *   • My Requests     — what the signed-in user sent for approval, and what
+ *                       they decided, with where each one stands.
  *   • Approval Chains — one flat table of every client's course, with filters
  *                       and per-row actions to open the Set-Approval modal.
  *
@@ -37,8 +39,9 @@ import { Info } from "lucide-react";
 import DashboardLayout from "../../component/layout";
 import ChainsPanel from "./components/ChainsPanel";
 import PendingPanel from "./components/PendingPanel";
+import RequestsPanel from "./components/RequestsPanel";
 
-type Tab = "queue" | "chains";
+type Tab = "queue" | "requests" | "chains";
 
 export default function ApprovalsPage() {
     const [tab, setTab] = useState<Tab>("queue");
@@ -97,6 +100,11 @@ export default function ApprovalsPage() {
                         "Review requests waiting for approval.",
                     )}
                     {tabBtn(
+                        "requests",
+                        "My Requests",
+                        "What you sent for approval and what you reviewed.",
+                    )}
+                    {tabBtn(
                         "chains",
                         "Approval Setup",
                         "Configure approvers and approval levels for each course.",
@@ -105,6 +113,8 @@ export default function ApprovalsPage() {
 
                 {/* ── Pending Approvals: flat table (redesigned 2026-09-04) ── */}
                 {tab === "queue" && <PendingPanel />}
+
+                {tab === "requests" && <RequestsPanel />}
 
                 {/* ── Chains: flat table (redesigned 2026-09-04) ── */}
                 {tab === "chains" && <ChainsPanel />}

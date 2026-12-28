@@ -12,7 +12,7 @@ import { Search, X } from "lucide-react";
 import { api } from "@/app/lms/pages/clientmanagement/lib/apiClient";
 import { queryKeys } from "@/lib/queryKeys";
 import { readStoredUserData } from "@/app/lms/shared/ui/navItems";
-import { fmtDate, tabLabel, type PendingApproval } from "./approvalShared";
+import { fmtDate, itemType, type ApprovalRequestRow, type PendingApproval } from "./approvalShared";
 
 // ─── Pending Approvals tab — flat DataTable listing (2026-09-04) ──────────────
 // Replaces the older "Waiting on you" card. Reuses the same primitives the
@@ -36,14 +36,38 @@ export default function PendingPanel() {
         // freshness rather than showing a stale row after an approve there.
         refetchOnMount: "always",
     });
-    const items: PendingApproval[] = useMemo(
-        () => (Array.isArray(queueQuery.data?.data) ? queueQuery.data.data : []),
-        [queueQuery.data],
-    );
-    const isLoading = queueQuery.isPending;
-    const loadError = queueQuery.isError
-        ? (queueQuery.error as Error)?.message || "Could not load pending approvals"
-        : "";
+    // Course structure, program calendar, resources and feedback (Course Setup ›
+    // Approvals) wait in their own list; both show here as one queue.
+    const requestsQuery = useQuery<{ data?: ApprovalRequestRow[] }>({
+        queryKey: queryKeys.approvals.requests(userId),
+        queryFn: () => api.get("/approval-requests/pending"),
+        enabled: !!userId,
+        staleTime: 30_000,
+        refetchOnMount: "always",
+    });
+    const items: PendingApproval[] = useMemo(() => [
+        ...(Array.isArray(queueQuery.data?.data) ? queueQuery.data.data : []),
+        ...(requestsQuery.data?.data ?? []).map((r): PendingApproval => ({
+            exerciseId: r.id,
+            requestId: r.id,
+            kind: r.kind,
+            exerciseName: r.title,
+            courseId: r.courseId,
+            courseName: r.courseName,
+            clientId: r.clientId,
+            clientName: r.clientName,
+            clientLogo: r.clientLogo,
+            submittedBy: r.submittedBy,
+            step: r.steps[r.currentStep - 1],
+            currentStep: r.currentStep,
+            totalSteps: r.totalSteps,
+            initiatedAt: r.submittedAt ?? undefined,
+            resubmissionCount: r.resubmissionCount,
+        })),
+    ], [queueQuery.data, requestsQuery.data]);
+    const isLoading = queueQuery.isPending || requestsQuery.isPending;
+    const failure = queueQuery.error || requestsQuery.error;
+    const loadError = failure ? failure.message || "Could not load pending approvals" : "";
 
     // ── Filter state ──────────────────────────────────────────────────────
     const [search, setSearch] = useState("");
@@ -81,6 +105,11 @@ export default function PendingPanel() {
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [items, clientFilter]);
 
+    const typeOptions = useMemo(
+        () => [...new Set(items.map(itemType))].filter((t) => t !== "—").sort(),
+        [items],
+    );
+
     // Snap course filter back to "all" when the current selection isn't in
     // the narrowed list any more (e.g. after switching to a different
     // client).
@@ -96,7 +125,7 @@ export default function PendingPanel() {
         let list = items;
         if (clientFilter !== "all") list = list.filter((it) => String(it.clientId || "") === clientFilter);
         if (courseFilter !== "all") list = list.filter((it) => String(it.courseId || "") === courseFilter);
-        if (typeFilter !== "all") list = list.filter((it) => tabLabel(it.tabType).toLowerCase() === typeFilter);
+        if (typeFilter !== "all") list = list.filter((it) => itemType(it) === typeFilter);
         const q = search.trim().toLowerCase();
         if (q) {
             list = list.filter((it) => (
@@ -166,7 +195,8 @@ export default function PendingPanel() {
 
     // Review link — same URL shape the old queue used (view-resources
     // page reads ?from=… to render a Back button that returns here).
-    const buildReviewHref = (it: PendingApproval) =>
+    // Everything but exercises has its own review page.
+    const buildReviewHref = (it: PendingApproval) => it.requestId ? `/lms/pages/approvals/review?id=${it.requestId}` :
         `/lms/pages/coursestructure/view-resources?courseId=${encodeURIComponent(it.courseId || "")}&tabType=${encodeURIComponent(it.tabType || "You_Do")}&from=${encodeURIComponent("/lms/pages/approvals")}`;
 
     // Column widths — reflowed 2026-09-04 so the Actions column and its
@@ -193,7 +223,7 @@ export default function PendingPanel() {
         {
             key: "client",
             label: "Client",
-            className: "w-[14%] px-3 text-left align-middle",
+            className: "w-[13%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
                 const name = row.clientName || "—";
@@ -208,7 +238,7 @@ export default function PendingPanel() {
         {
             key: "course",
             label: "Course",
-            className: "w-[14%] px-3 text-left align-middle",
+            className: "w-[13%] px-3 text-left align-middle",
             skeletonWidth: "70%",
             render: (row) => {
                 const name = row.courseName || "—";
@@ -241,13 +271,13 @@ export default function PendingPanel() {
         {
             key: "type",
             label: "Type",
-            className: "w-[8%] px-3 text-left align-middle",
+            className: "w-[14%] px-3 text-left align-middle",
             skeletonWidth: "60px",
             render: (row) => {
-                const t = tabLabel(row.tabType);
+                const t = itemType(row);
                 if (t === "—") return <span className="text-line-muted">—</span>;
                 return (
-                    <span className="inline-flex items-center h-[20px] px-2 rounded-chip bg-info-50 text-info-700 border border-info-500/25 text-2xs font-semibold whitespace-nowrap">
+                    <span title={t} className="inline-block max-w-full truncate align-middle leading-[18px] px-2 rounded-chip bg-info-50 text-info-700 border border-info-500/25 text-2xs font-semibold">
                         {t}
                     </span>
                 );
@@ -256,7 +286,7 @@ export default function PendingPanel() {
         {
             key: "submittedBy",
             label: "Submitted By",
-            className: "w-[12%] px-3 text-left align-middle",
+            className: "w-[10%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
                 const name = row.submittedBy?.name || row.submittedBy?.email || "—";
@@ -266,7 +296,7 @@ export default function PendingPanel() {
         {
             key: "submittedOn",
             label: "Submitted On",
-            className: "w-[10%] px-3 text-left align-middle whitespace-nowrap",
+            className: "w-[11%] px-3 text-left align-middle whitespace-nowrap",
             skeletonWidth: "60px",
             render: (row) => (
                 <span className="tabular-nums text-body">{fmtDate(row.initiatedAt)}</span>
@@ -275,7 +305,7 @@ export default function PendingPanel() {
         {
             key: "level",
             label: "Approval Level",
-            className: "w-[14%] px-3 text-left align-middle",
+            className: "w-[12%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
                 const cur = row.currentStep || 1;
@@ -300,7 +330,7 @@ export default function PendingPanel() {
             // whitespace-nowrap so the button hugs the right side of the
             // cell and never wraps.
             label: "Actions",
-            className: "w-[10%] no-print pl-4 pr-4 sm:pr-5 text-right whitespace-nowrap align-middle",
+            className: "w-[9%] no-print pl-4 pr-4 sm:pr-5 text-right whitespace-nowrap align-middle",
             skeletonWidth: "72px",
             render: (row) => (
                 <a
@@ -382,8 +412,9 @@ export default function PendingPanel() {
                         className="max-h-[280px]"
                     >
                         <SelectItem value="all">All types</SelectItem>
-                        <SelectItem value="assessment">Assessment</SelectItem>
-                        <SelectItem value="assignment">Assignment</SelectItem>
+                        {typeOptions.map((t) => (
+                            <SelectItem key={t} value={t}>{t}</SelectItem>
+                        ))}
                     </SelectContent>
                 </Select>
 
@@ -415,11 +446,12 @@ export default function PendingPanel() {
                         isFiltered={hasActiveFilters}
                         fillHeight
                         fixedLayout
+                        minTableWidth={1200}
                         emptyTitle={hasActiveFilters ? "No pending approvals match these filters" : "No pending approvals"}
                         emptyHint={
                             hasActiveFilters
                                 ? "Try widening or clearing them to see more."
-                                : "Exercises and assessments assigned to you for approval will appear here."
+                                : "What you are asked to approve will appear here."
                         }
                         emptyAction={hasActiveFilters ? "Clear filters" : undefined}
                         onEmptyAction={hasActiveFilters ? clearFilters : undefined}
