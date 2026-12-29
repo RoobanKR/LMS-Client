@@ -75,6 +75,14 @@ export const fmtDate = (iso?: string): string => {
         : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
 };
 
+export const fmtTime = (iso?: string): string => {
+    const d = iso ? new Date(iso) : null;
+    return d && !isNaN(d.getTime()) ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
+};
+
+/** "29 Dec, 10:37 AM" */
+export const fmtDateTime = (iso?: string): string => [fmtDate(iso), fmtTime(iso)].filter(Boolean).join(", ");
+
 export const tabLabel = (t?: string): string =>
     t === "You_Do" ? "Assessment" : t === "We_Do" ? "Assignment" : t || "—";
 

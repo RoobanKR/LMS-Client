@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ClientAvatar } from "@/app/lms/pages/servicemapping/components/workspaceShared";
+import { fmtDate, fmtTime } from "./approvalShared";
 
 /** A value with a smaller line under it. Both cut off with the full text on hover. */
 export function TwoLines({ top, under, children }: { top: string; under: string; children?: ReactNode }) {
@@ -10,6 +11,17 @@ export function TwoLines({ top, under, children }: { top: string; under: string;
                 {children}
             </div>
             <span className="block truncate text-2xs text-subtle" title={under}>{under}</span>
+        </div>
+    );
+}
+
+/** The day, with the time under it. */
+export function DateCell({ at }: { at?: string | null }) {
+    const time = fmtTime(at ?? undefined);
+    return (
+        <div className="tabular-nums">
+            <span className="block">{fmtDate(at ?? undefined)}</span>
+            {time && <span className="block text-2xs text-subtle">{time}</span>}
         </div>
     );
 }

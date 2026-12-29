@@ -13,7 +13,7 @@ import RichTextDisplay from "@/app/lms/component/RichTextDisplay";
 import { ratingEmoji } from "@/app/lms/pages/courses/feedback/components/ratingLook";
 import { queryKeys } from "@/lib/queryKeys";
 import { readStoredUserData } from "@/app/lms/shared/ui/navItems";
-import { fmtDate, itemType, type ApprovalKind, type ApprovalRequestRow, type ApprovalStepView } from "../components/approvalShared";
+import { fmtDate, fmtDateTime, itemType, type ApprovalKind, type ApprovalRequestRow, type ApprovalStepView } from "../components/approvalShared";
 
 const PdfPreview = dynamic(
     () => import("@/app/lms/pages/courses/coursesdetailedview/components/UploadedPdfPreview"),
@@ -221,8 +221,8 @@ function Stop({ look, title, text, comment, last }: { look: "done" | "no" | "now
 
 const stepLook = { approved: "done", rejected: "no", pending: "now", waiting: "later" } as const;
 const stepText = (s: ApprovalStepView, mine: boolean): string => {
-    if (s.status === "approved") return `Approved on ${fmtDate(s.decidedAt ?? undefined)}`;
-    if (s.status === "rejected") return `Rejected on ${fmtDate(s.decidedAt ?? undefined)}`;
+    if (s.status === "approved") return `Approved on ${fmtDateTime(s.decidedAt ?? undefined)}`;
+    if (s.status === "rejected") return `Rejected on ${fmtDateTime(s.decidedAt ?? undefined)}`;
     if (s.status === "pending") return mine ? "Waiting for your decision" : "Has to decide now";
     return "Decides after the one before";
 };
@@ -305,7 +305,7 @@ function Review() {
                             ["Course", request.courseName],
                             ["Type", itemType(request)],
                             ["Sent by", request.submittedBy.name || request.submittedBy.email || "—"],
-                            ["Sent on", fmtDate(request.submittedAt ?? undefined)],
+                            ["Sent on", fmtDateTime(request.submittedAt ?? undefined)],
                             ["Sent again", request.resubmissionCount > 0 && `${request.resubmissionCount} time${request.resubmissionCount > 1 ? "s" : ""}, after changes`],
                         ]} />
                     </section>
@@ -362,7 +362,7 @@ function Review() {
                         <ol>
                             {request.status === "not_sent"
                                 ? <Stop look="now" title={request.submittedBy.name || request.submittedBy.email || "Sender"} text="Not sent yet" />
-                                : <Stop look="done" title={request.submittedBy.name || request.submittedBy.email || "Sender"} text={`Sent on ${fmtDate(request.submittedAt ?? undefined)}`} />}
+                                : <Stop look="done" title={request.submittedBy.name || request.submittedBy.email || "Sender"} text={`Sent on ${fmtDateTime(request.submittedAt ?? undefined)}`} />}
                             {request.steps.map((s) => {
                                 const mine = request.canDecide && s.status === "pending";
                                 const name = s.decidedByName || s.userName || s.roleName;

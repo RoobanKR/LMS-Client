@@ -12,9 +12,9 @@ import {
 import { api } from "@/app/lms/pages/clientmanagement/lib/apiClient";
 import { queryKeys } from "@/lib/queryKeys";
 import { readStoredUserData } from "@/app/lms/shared/ui/navItems";
-import { fmtDate, itemType, type ApprovalRequestRow, type ApprovalState } from "./approvalShared";
+import { fmtDateTime, itemType, type ApprovalRequestRow, type ApprovalState, type ApprovalStepView } from "./approvalShared";
 import StatusPill from "./StatusPill";
-import { CourseCell, TwoLines } from "./cells";
+import { CourseCell, DateCell, TwoLines } from "./cells";
 import { useColumnPick, type PickableColumn } from "./ColumnsMenu";
 
 type View = "sent" | "reviewed";
@@ -40,6 +40,9 @@ const decisionNote = (row: ApprovalRequestRow): string => {
     }
     return statusNote(row);
 };
+
+/** Who approved or rejected so far, first level first. */
+const deciders = (row: ApprovalRequestRow) => row.steps.filter((s) => s.status === "approved" || s.status === "rejected");
 
 // My Requests (view "sent") and Approvals Status (view "reviewed"): everything
 // the signed-in user sent for approval, or decided on — which client and
@@ -87,15 +90,15 @@ export default function RequestsPanel({ view }: { view: View }) {
     // when some are off, so the table never needs to scroll sideways.
     const { shown, menu } = useColumnPick<ApprovalRequestRow>(view, [
         {
-            key: "item", label: "Item", show: "always", className: "w-[21%] py-1.5 pl-5 pr-3 text-left align-middle",
+            key: "item", label: "Item", show: "always", className: "w-[17%] py-1.5 pl-5 pr-3 text-left align-middle",
             render: (r) => <TwoLines top={r.title} under={itemType(r)} />,
         },
         {
-            key: "course", label: "Course", show: "default", className: "w-[18%] px-3 text-left align-middle",
+            key: "course", label: "Course", show: "default", className: "w-[17%] px-3 text-left align-middle",
             render: (r) => <CourseCell course={r.courseName} client={r.clientName} logo={r.clientLogo} />,
         },
         {
-            key: "status", label: sent ? "Status" : "Your decision", show: "always", className: "w-[17%] px-3 py-1.5 text-left align-middle",
+            key: "status", label: sent ? "Status" : "Your decision", show: "always", className: "w-[14%] px-3 py-1.5 text-left align-middle",
             render: (r) => {
                 const note = sent ? statusNote(r) : decisionNote(r);
                 return (
@@ -107,26 +110,34 @@ export default function RequestsPanel({ view }: { view: View }) {
             },
         },
         ...(sent ? [] : [{
-            key: "decidedOn", label: "Decided on", show: "default", className: `w-[10%] ${DATE}`,
-            render: (r) => <span className="tabular-nums">{fmtDate(r.myDecidedAt ?? undefined)}</span>,
-        } satisfies PickableColumn<ApprovalRequestRow>]),
-        {
-            key: "sentOn", label: "Sent on", show: sent ? "default" : "extra", className: `w-[8%] ${DATE}`,
-            render: (r) => <span className="tabular-nums">{fmtDate(r.submittedAt ?? undefined)}</span>,
-        },
-        ...(sent ? [] : [{
-            key: "by", label: "Sent by", show: "extra", className: "w-[9%] px-3 text-left align-middle",
+            key: "by", label: "Sent by", show: "default", className: "w-[9%] px-3 text-left align-middle",
             render: (r) => {
                 const name = r.submittedBy.name || r.submittedBy.email || "—";
                 return <span className="block truncate" title={name}>{name}</span>;
             },
         } satisfies PickableColumn<ApprovalRequestRow>]),
         {
-            key: "level", label: "Level", show: "extra", className: "w-[7%] px-3 text-left align-middle",
+            key: "sentOn", label: "Sent on", show: "default", className: `w-[9%] ${DATE}`,
+            render: (r) => <DateCell at={r.status === "not_sent" ? null : r.submittedAt} />,
+        },
+        {
+            key: "decidedBy", label: "Decided by", show: sent ? "default" : "extra", className: "w-[10%] px-3 text-left align-middle",
+            render: (r) => {
+                const name = (s: ApprovalStepView) => s.decidedByName || s.userName || s.roleName;
+                const all = deciders(r).map((s) => `${name(s)}: ${s.status} on ${fmtDateTime(s.decidedAt ?? undefined)}`);
+                return <span className="block truncate" title={all.join("\n")}>{deciders(r).map(name).join(", ") || "—"}</span>;
+            },
+        },
+        {
+            key: "decidedOn", label: "Decided on", show: "default", className: `w-[10%] ${DATE}`,
+            render: (r) => <DateCell at={sent ? deciders(r).at(-1)?.decidedAt : r.myDecidedAt} />,
+        },
+        {
+            key: "level", label: "Level", show: "extra", className: "w-[6%] px-3 text-left align-middle",
             render: (r) => <span className="whitespace-nowrap">{r.currentStep} of {r.totalSteps}</span>,
         },
         {
-            key: "actions", label: "", show: "always", className: "w-[10%] pl-1 pr-5 text-right align-middle whitespace-nowrap",
+            key: "actions", label: "", show: "always", className: "w-[8%] pl-1 pr-3 text-right align-middle whitespace-nowrap",
             render: (r) => (
                 <Link
                     href={r.href}

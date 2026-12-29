@@ -7,9 +7,9 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Search, X } from "lucide-react";
-import { fmtDate, itemType, type PendingApproval } from "./approvalShared";
+import { itemType, type PendingApproval } from "./approvalShared";
 import { usePendingApprovals } from "./usePendingApprovals";
-import { CourseCell, TwoLines } from "./cells";
+import { CourseCell, DateCell, TwoLines } from "./cells";
 import { useColumnPick } from "./ColumnsMenu";
 
 // ─── Pending Approvals tab — flat DataTable listing (2026-09-04) ──────────────
@@ -201,7 +201,7 @@ export default function PendingPanel() {
             show: "default",
             className: "w-[10%] px-3 text-left align-middle whitespace-nowrap",
             skeletonWidth: "60px",
-            render: (row) => <span className="tabular-nums">{fmtDate(row.initiatedAt)}</span>,
+            render: (row) => <DateCell at={row.initiatedAt} />,
         },
         {
             key: "level",
