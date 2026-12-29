@@ -12,7 +12,7 @@ import {
 import { api } from "@/app/lms/pages/clientmanagement/lib/apiClient";
 import { queryKeys } from "@/lib/queryKeys";
 import { readStoredUserData } from "@/app/lms/shared/ui/navItems";
-import { fmtDateTime, itemType, type ApprovalRequestRow, type ApprovalState, type ApprovalStepView } from "./approvalShared";
+import { fmtDateTime, itemType, openFrom, type ApprovalRequestRow, type ApprovalState, type ApprovalStepView } from "./approvalShared";
 import StatusPill from "./StatusPill";
 import { CourseCell, DateCell, TwoLines } from "./cells";
 
@@ -139,7 +139,7 @@ export default function RequestsPanel({ view }: { view: View }) {
             key: "actions", label: "", className: "w-[8%] pl-1 pr-3 text-right align-middle whitespace-nowrap",
             render: (r) => (
                 <Link
-                    href={r.href}
+                    href={openFrom(r.href, sent ? "requests" : "status")}
                     aria-label={`Open ${r.title}`}
                     className="inline-flex items-center h-7 px-2.5 rounded-chip border border-brand-500/30 bg-brand-wash text-brand-strong text-2xs font-semibold hover:bg-brand-100 transition-colors"
                 >

@@ -67,6 +67,20 @@ export interface ApprovalRequestRow {
     myDecidedAt?: string | null;
 }
 
+export type ApprovalTab = "queue" | "requests" | "status";
+
+/** The Approvals page, open on one of its tabs. */
+export const approvalsUrl = (tab: ApprovalTab): string =>
+    tab === "queue" ? "/lms/pages/approvals" : `/lms/pages/approvals?tab=${tab}`;
+
+/** An item's link, telling the page it opens which tab to come back to. */
+export const openFrom = (href: string, tab: ApprovalTab): string => {
+    const [path, query] = href.split("?");
+    const params = new URLSearchParams(query);
+    params.set("from", approvalsUrl(tab));
+    return `${path}?${params}`;
+};
+
 export const fmtDate = (iso?: string): string => {
     if (!iso) return "—";
     const d = new Date(iso);

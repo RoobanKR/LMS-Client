@@ -18,26 +18,32 @@
  * behind an internal scrollbar.
  */
 
-import { useState } from "react";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import DashboardLayout from "../../component/layout";
 import PendingPanel from "./components/PendingPanel";
 import RequestsPanel from "./components/RequestsPanel";
+import { approvalsUrl, type ApprovalTab } from "./components/approvalShared";
 
-type Tab = "queue" | "requests" | "status";
-
-const ABOUT: Record<Tab, string> = {
+const ABOUT: Record<ApprovalTab, string> = {
     queue: "These wait for your decision. Click Review to approve or reject.",
     requests: "What you sent for approval, and where it stands now.",
     status: "What you approved or rejected.",
 };
 
 export default function ApprovalsPage() {
-    const [tab, setTab] = useState<Tab>("queue");
+    return <Suspense fallback={null}><Approvals /></Suspense>;
+}
 
-    const tabBtn = (id: Tab, label: string) => (
+function Approvals() {
+    // The open tab lives in the URL, so coming back from an item lands on it.
+    const asked = useSearchParams().get("tab");
+    const tab: ApprovalTab = asked === "requests" || asked === "status" ? asked : "queue";
+
+    const tabBtn = (id: ApprovalTab, label: string) => (
         <button
             type="button"
-            onClick={() => setTab(id)}
+            onClick={() => window.history.replaceState(null, "", approvalsUrl(id))}
             aria-pressed={tab === id}
             className={`inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 sm:px-3.5 py-2 text-sm rounded-t-md border-b-2 -mb-px transition-colors ${
                 tab === id

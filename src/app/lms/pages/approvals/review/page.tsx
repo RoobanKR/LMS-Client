@@ -381,15 +381,22 @@ function Review() {
     );
 }
 
+/** Back to the tab the request was opened from. */
+function BackLink() {
+    const from = useSearchParams().get("from") || "";
+    return (
+        <Link href={/^\/lms\/pages\/approvals(\?|$)/.test(from) ? from : "/lms/pages/approvals"} className="mb-4 inline-flex items-center gap-1.5 text-xs text-subtle hover:text-heading">
+            <ArrowLeft size={14} /> Back to Approvals
+        </Link>
+    );
+}
+
 export default function ApprovalReviewPage() {
     return (
         <DashboardLayout>
             <div className="h-full overflow-y-auto p-4 sm:p-6">
                 <div className="max-w-6xl">
-                    <Link href="/lms/pages/approvals" className="mb-4 inline-flex items-center gap-1.5 text-xs text-subtle hover:text-heading">
-                        <ArrowLeft size={14} /> Back to Approvals
-                    </Link>
-                    <Suspense fallback={null}><Review /></Suspense>
+                    <Suspense fallback={null}><BackLink /><Review /></Suspense>
                 </div>
             </div>
         </DashboardLayout>
