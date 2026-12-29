@@ -3,7 +3,7 @@
 /**
  * Admin-side Approvals — three tabs:
  *
- *   • Queue           — approvals waiting on the signed-in user (unchanged).
+ *   • Queue           — approvals waiting on the signed-in user.
  *   • My Requests     — what the signed-in user sent for approval, with where
  *                       each one stands.
  *   • Approvals Status — what the signed-in user approved or rejected.
@@ -19,25 +19,26 @@
  */
 
 import { useState } from "react";
-import { Info } from "lucide-react";
 import DashboardLayout from "../../component/layout";
 import PendingPanel from "./components/PendingPanel";
 import RequestsPanel from "./components/RequestsPanel";
 
 type Tab = "queue" | "requests" | "status";
 
+const ABOUT: Record<Tab, string> = {
+    queue: "These wait for your decision. Click Review to approve or reject.",
+    requests: "What you sent for approval, and where it stands now.",
+    status: "What you approved or rejected.",
+};
+
 export default function ApprovalsPage() {
     const [tab, setTab] = useState<Tab>("queue");
 
-    const tabBtn = (id: Tab, label: string, hint?: string) => (
+    const tabBtn = (id: Tab, label: string) => (
         <button
             type="button"
             onClick={() => setTab(id)}
-            // Native `title` on the whole tab so a hover anywhere on the
-            // label — not just the info icon beside it — surfaces the
-            // meaning as a tooltip. Screen readers announce the same string
-            // through `aria-label` on the icon.
-            title={hint}
+            aria-pressed={tab === id}
             className={`inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 sm:px-3.5 py-2 text-sm rounded-t-md border-b-2 -mb-px transition-colors ${
                 tab === id
                     ? "border-orange-500 text-orange-700 font-bold"
@@ -45,17 +46,6 @@ export default function ApprovalsPage() {
             }`}
         >
             {label}
-            {hint && (
-                <span
-                    role="img"
-                    aria-label={hint}
-                    title={hint}
-                    className="inline-flex items-center text-gray-400 hover:text-gray-600 cursor-help"
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    <Info size={13} />
-                </span>
-            )}
         </button>
     );
 
@@ -71,28 +61,13 @@ export default function ApprovalsPage() {
                     </h1>
                 </div>
 
-                {/* Tab strip — natural height. Labels renamed 2026-09-04
-                    from "Queue" so each tab's purpose
-                    reads off the label alone; the info icon (and the tab's
-                    own hover tooltip) still surface the fuller meaning for
-                    anyone who wants it. */}
-                <div className="shrink-0 flex gap-1 border-b border-gray-200 mb-4 overflow-x-auto overflow-y-hidden">
-                    {tabBtn(
-                        "queue",
-                        "Pending Approvals",
-                        "Review requests waiting for approval.",
-                    )}
-                    {tabBtn(
-                        "requests",
-                        "My Requests",
-                        "What you sent for approval and where it stands.",
-                    )}
-                    {tabBtn(
-                        "status",
-                        "Approvals Status",
-                        "Everything you approved or rejected. Use the filter to see only one.",
-                    )}
+                <div className="shrink-0 flex gap-1 border-b border-gray-200 mb-3 overflow-x-auto overflow-y-hidden">
+                    {tabBtn("queue", "Pending Approvals")}
+                    {tabBtn("requests", "My Requests")}
+                    {tabBtn("status", "Approvals Status")}
                 </div>
+
+                <p className="shrink-0 mb-3 text-sm text-subtle">{ABOUT[tab]}</p>
 
                 {/* ── Pending Approvals: flat table (redesigned 2026-09-04) ── */}
                 {tab === "queue" && <PendingPanel />}

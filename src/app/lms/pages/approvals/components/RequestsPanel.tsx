@@ -5,8 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import TableFooter from "@/app/lms/shared/listing/TableFooter";
-import DataTable, { type Column } from "@/app/lms/shared/listing/DataTable";
-import { ClientAvatar } from "@/app/lms/pages/servicemapping/components/workspaceShared";
+import DataTable from "@/app/lms/shared/listing/DataTable";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -15,6 +14,8 @@ import { queryKeys } from "@/lib/queryKeys";
 import { readStoredUserData } from "@/app/lms/shared/ui/navItems";
 import { fmtDate, itemType, type ApprovalRequestRow, type ApprovalState } from "./approvalShared";
 import StatusPill from "./StatusPill";
+import { CourseCell, TwoLines } from "./cells";
+import { useColumnPick, type PickableColumn } from "./ColumnsMenu";
 
 type View = "sent" | "reviewed";
 type Decision = "approved" | "rejected";
@@ -28,7 +29,7 @@ const statusNote = (row: ApprovalRequestRow): string => {
     }
     if (row.status !== "in_progress") return "";
     const step = row.steps[row.currentStep - 1];
-    return step ? `With ${step.userName || step.roleName}` : "";
+    return step ? `Waiting for ${step.userName || step.roleName}` : "";
 };
 
 /** The line under the user's own decision: where the item stands after it. */
@@ -80,76 +81,102 @@ export default function RequestsPanel({ view }: { view: View }) {
     const from = (safePage - 1) * pageSize;
     const isFiltered = Boolean(q) || status !== "all" || decision !== "all" || course !== "all";
 
-    const columns: Column<ApprovalRequestRow>[] = [
+    const DATE = "px-3 text-left align-middle whitespace-nowrap";
+    const sent = view === "sent";
+    // The percentages add up to 100 with every column on, and stretch
+    // when some are off, so the table never needs to scroll sideways.
+    const { shown, menu } = useColumnPick<ApprovalRequestRow>(view, [
         {
-            key: "client", label: "Client", className: "w-[16%] pl-5 pr-3 text-left align-middle",
-            render: (r) => (
-                <div className="flex items-center gap-2 min-w-0">
-                    <ClientAvatar name={r.clientName || "—"} size="sm" logoUrl={r.clientLogo || undefined} />
-                    <span className="block truncate" title={r.clientName}>{r.clientName || "—"}</span>
-                </div>
-            ),
+            key: "item", label: "Item", show: "always", className: "w-[21%] py-1.5 pl-5 pr-3 text-left align-middle",
+            render: (r) => <TwoLines top={r.title} under={itemType(r)} />,
         },
         {
-            key: "course", label: "Course", className: "w-[16%] px-3 text-left align-middle",
-            render: (r) => <span className="block truncate" title={r.courseName}>{r.courseName || "—"}</span>,
+            key: "course", label: "Course", show: "default", className: "w-[18%] px-3 text-left align-middle",
+            render: (r) => <CourseCell course={r.courseName} client={r.clientName} logo={r.clientLogo} />,
         },
         {
-            key: "item", label: "Item", className: "w-[20%] px-3 text-left align-middle",
-            render: (r) => (
-                <div className="min-w-0">
-                    <span className="block truncate" title={r.title}>{r.title}</span>
-                    <span className="block truncate text-2xs text-subtle">{itemType(r)}</span>
-                </div>
-            ),
-        },
-        {
-            key: "status", label: view === "sent" ? "Status" : "Your decision", className: "w-[19%] px-3 text-left align-middle",
+            key: "status", label: sent ? "Status" : "Your decision", show: "always", className: "w-[17%] px-3 py-1.5 text-left align-middle",
             render: (r) => {
-                const note = view === "sent" ? statusNote(r) : decisionNote(r);
+                const note = sent ? statusNote(r) : decisionNote(r);
                 return (
                     <div className="min-w-0">
-                        <StatusPill status={(view === "reviewed" && r.myDecision) || r.status} />
+                        <StatusPill status={(!sent && r.myDecision) || r.status} />
                         {note && <span className="block truncate text-2xs text-subtle mt-0.5" title={note}>{note}</span>}
                     </div>
                 );
             },
         },
-        view === "sent"
-            ? {
-                key: "level", label: "Level", className: "w-[10%] px-3 text-left align-middle",
-                render: (r) => <span className="text-body whitespace-nowrap">{r.currentStep} of {r.totalSteps}</span>,
-            }
-            : {
-                key: "by", label: "Submitted by", className: "w-[10%] px-3 text-left align-middle",
-                render: (r) => {
-                    const name = r.submittedBy.name || r.submittedBy.email || "—";
-                    return <span className="block truncate" title={name}>{name}</span>;
-                },
-            },
+        ...(sent ? [] : [{
+            key: "decidedOn", label: "Decided on", show: "default", className: `w-[10%] ${DATE}`,
+            render: (r) => <span className="tabular-nums">{fmtDate(r.myDecidedAt ?? undefined)}</span>,
+        } satisfies PickableColumn<ApprovalRequestRow>]),
         {
-            key: "date",
-            label: view === "sent" ? "Submitted on" : decision === "all" ? "Decided on" : decision === "approved" ? "Approved on" : "Rejected on",
-            className: "w-[10%] px-3 text-left align-middle whitespace-nowrap",
-            render: (r) => <span className="tabular-nums text-body">{fmtDate((view === "sent" ? r.submittedAt : r.myDecidedAt) ?? undefined)}</span>,
+            key: "sentOn", label: "Sent on", show: sent ? "default" : "extra", className: `w-[8%] ${DATE}`,
+            render: (r) => <span className="tabular-nums">{fmtDate(r.submittedAt ?? undefined)}</span>,
+        },
+        ...(sent ? [] : [{
+            key: "by", label: "Sent by", show: "extra", className: "w-[9%] px-3 text-left align-middle",
+            render: (r) => {
+                const name = r.submittedBy.name || r.submittedBy.email || "—";
+                return <span className="block truncate" title={name}>{name}</span>;
+            },
+        } satisfies PickableColumn<ApprovalRequestRow>]),
+        {
+            key: "level", label: "Level", show: "extra", className: "w-[7%] px-3 text-left align-middle",
+            render: (r) => <span className="whitespace-nowrap">{r.currentStep} of {r.totalSteps}</span>,
         },
         {
-            key: "actions", label: "Actions", className: "w-[9%] pl-3 pr-5 text-right align-middle whitespace-nowrap",
+            key: "actions", label: "", show: "always", className: "w-[10%] pl-1 pr-5 text-right align-middle whitespace-nowrap",
             render: (r) => (
                 <Link
                     href={r.href}
+                    aria-label={`Open ${r.title}`}
                     className="inline-flex items-center h-7 px-2.5 rounded-chip border border-brand-500/30 bg-brand-wash text-brand-strong text-2xs font-semibold hover:bg-brand-100 transition-colors"
                 >
                     Open
                 </Link>
             ),
         },
-    ];
+    ]);
+
+    // The filter by outcome: every choice in sight, with how many it has.
+    const outcomes: { value: string; label: string; n: number }[] = sent
+        ? [
+            { value: "all", label: "All", n: inScope.length },
+            { value: "in_progress", label: "Waiting", n: count("in_progress") },
+            { value: "approved", label: "Approved", n: count("approved") },
+            { value: "rejected", label: "Rejected", n: count("rejected") },
+            ...(count("not_sent") > 0 || status === "not_sent" ? [{ value: "not_sent", label: "Not finished", n: count("not_sent") }] : []),
+        ]
+        : [
+            { value: "all", label: "All", n: inScope.length },
+            { value: "approved", label: "Approved", n: decided("approved") },
+            { value: "rejected", label: "Rejected", n: decided("rejected") },
+        ];
+    const outcome = sent ? status : decision;
+    const setOutcome = (v: string) => {
+        if (sent) setStatus(v as ApprovalState | "all");
+        else setDecision(v as Decision | "all");
+        setPage(1);
+    };
 
     const pick = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
 
     return (
         <>
+            <div role="group" aria-label={sent ? "Filter by status" : "Filter by your decision"} className="shrink-0 mb-3 flex flex-wrap gap-2">
+                {outcomes.map((o) => (
+                    <button
+                        key={o.value}
+                        type="button"
+                        aria-pressed={outcome === o.value}
+                        onClick={() => setOutcome(o.value)}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${outcome === o.value ? "border-brand-strong bg-brand-wash text-brand-strong" : "border-hairline-strong bg-surface text-body hover:bg-row-hover"}`}
+                    >
+                        {o.label} <span className="font-medium tabular-nums opacity-80">{o.n}</span>
+                    </button>
+                ))}
+            </div>
             <div className="shrink-0 mb-3 flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 min-w-[200px] max-w-xs">
                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-faint pointer-events-none" />
@@ -171,29 +198,7 @@ export default function RequestsPanel({ view }: { view: View }) {
                         {courses.map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
                     </SelectContent>
                 </Select>
-                {view === "reviewed" ? (
-                    <Select value={decision} onValueChange={(v) => pick(setDecision)(v as Decision | "all")}>
-                        <SelectTrigger aria-label="Filter by your decision" className="h-9 min-w-[210px] rounded-md border-hairline">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="all">Approved and rejected ({decided("approved") + decided("rejected")})</SelectItem>
-                            <SelectItem value="approved">Approved by me ({decided("approved")})</SelectItem>
-                            <SelectItem value="rejected">Rejected by me ({decided("rejected")})</SelectItem>
-                        </SelectContent>
-                    </Select>
-                ) : <Select value={status} onValueChange={(v) => pick(setStatus)(v as ApprovalState | "all")}>
-                    <SelectTrigger aria-label="Filter by status" className="h-9 min-w-[150px] rounded-md border-hairline">
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All statuses ({inScope.length})</SelectItem>
-                        <SelectItem value="in_progress">Waiting ({count("in_progress")})</SelectItem>
-                        <SelectItem value="approved">Approved ({count("approved")})</SelectItem>
-                        <SelectItem value="rejected">Rejected ({count("rejected")})</SelectItem>
-                        {count("not_sent") > 0 && <SelectItem value="not_sent">Not finished ({count("not_sent")})</SelectItem>}
-                    </SelectContent>
-                </Select>}
+                <div className="sm:ml-auto">{menu}</div>
             </div>
 
             <div className="flex flex-1 min-h-0 flex-col">
@@ -204,7 +209,7 @@ export default function RequestsPanel({ view }: { view: View }) {
                 ) : (
                     <DataTable<ApprovalRequestRow>
                         rows={filtered.slice(from, from + pageSize)}
-                        columns={columns}
+                        columns={shown}
                         rowKey={(r) => `${r.source}-${r.id}`}
                         sortKey={null}
                         sortDir="asc"
@@ -213,7 +218,7 @@ export default function RequestsPanel({ view }: { view: View }) {
                         isFiltered={isFiltered}
                         fillHeight
                         fixedLayout
-                        minTableWidth={1040}
+                        mobileMinWidthClass="min-w-[600px]"
                         emptyTitle={isFiltered ? "Nothing matches these filters" : view === "sent" ? "You have not sent anything for approval" : "You have not approved or rejected anything yet"}
                         emptyHint={isFiltered ? "Try widening them to see more." : "It will appear here with its status."}
                     />

@@ -2,19 +2,20 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import TableFooter from "@/app/lms/shared/listing/TableFooter";
-import DataTable, { type Column } from "@/app/lms/shared/listing/DataTable";
-import { ClientAvatar } from "@/app/lms/pages/servicemapping/components/workspaceShared";
+import DataTable from "@/app/lms/shared/listing/DataTable";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Search, X } from "lucide-react";
 import { fmtDate, itemType, type PendingApproval } from "./approvalShared";
 import { usePendingApprovals } from "./usePendingApprovals";
+import { CourseCell, TwoLines } from "./cells";
+import { useColumnPick } from "./ColumnsMenu";
 
 // ─── Pending Approvals tab — flat DataTable listing (2026-09-04) ──────────────
 // Replaces the older "Waiting on you" card. Uses the shared
 // list primitives:
-// DataTable, ClientAvatar in the Client column, auto-fit page size,
+// DataTable, the Columns menu, auto-fit page size,
 // TableFooter for the pager. Data comes straight from the (server-enriched)
 // /approvals/pending endpoint — every row is an actual pending exercise
 // assigned to the logged-in user's current approval level, so there is no
@@ -107,7 +108,7 @@ export default function PendingPanel() {
         const cardEl = tableCardRef.current;
         if (!cardEl) return;
         const HEADER_H = 40;
-        const ROW_H = 48;
+        const ROW_H = 50;
         const SAFETY = Math.round(ROW_H / 2);
         const compute = () => {
             if (cardEl.clientHeight <= 0) return;
@@ -153,94 +154,41 @@ export default function PendingPanel() {
     const buildReviewHref = (it: PendingApproval) => it.requestId ? `/lms/pages/approvals/review?id=${it.requestId}` :
         `/lms/pages/coursestructure/view-resources?courseId=${encodeURIComponent(it.courseId || "")}&tabType=${encodeURIComponent(it.tabType || "You_Do")}&from=${encodeURIComponent("/lms/pages/approvals")}`;
 
-    // Column widths — reflowed 2026-09-04 so the Actions column and its
-    // Review button are never clipped.
-    //
-    // Widths are percentages of the container under DataTable's fixedLayout
-    // (columns sum to 100% and each cell truncates its own text on overflow
-    // — no horizontal scrollbar). Actions gets a comfortable 10% + pl-4
-    // gutter so the Review button stays fully inside the cell at every
-    // supported viewport width (the workspace is capped at max-w-6xl ≈
-    // 1104px inner, so 10% ≈ 110px — enough for the Review button ~65px
-    // and 20px right padding, with 25px to spare). The four text-heavy
-    // columns (Client, Course, Approval Item, Submitted By) truncate on
-    // overflow and reveal the full value in a title tooltip on hover,
-    // per the layout brief.
-    const columns: Column<PendingApproval>[] = [
+    // The percentages add up to 100 with every column on, and stretch
+    // when some are off, so the table never needs to scroll sideways.
+    const { shown, menu } = useColumnPick<PendingApproval>("pending", [
         {
-            key: "num",
-            label: "#",
-            className: "w-[4%] pl-5 pr-2 text-left text-xs text-faint tabular-nums align-middle",
-            skeletonWidth: "20px",
-            render: (_r, i) => (safePage - 1) * pageSize + i + 1,
-        },
-        {
-            key: "client",
-            label: "Client",
-            className: "w-[13%] px-3 text-left align-middle",
+            key: "item",
+            label: "Item",
+            show: "always",
+            className: "w-[26%] py-1.5 pl-5 pr-3 text-left align-middle",
             skeletonWidth: "80%",
-            render: (row) => {
-                const name = row.clientName || "—";
-                return (
-                    <div className="flex items-center gap-2 min-w-0">
-                        <ClientAvatar name={name} size="sm" logoUrl={row.clientLogo || undefined} />
-                        <span className="block truncate" title={name}>{name}</span>
-                    </div>
-                );
-            },
+            render: (row) => (
+                <TwoLines top={row.exerciseName || "Untitled"} under={itemType(row)}>
+                    {(row.resubmissionCount || 0) > 0 && (
+                        <span
+                            title="It was rejected before, then changed and sent again."
+                            className="inline-flex items-center h-[18px] px-1.5 rounded-chip bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-semibold flex-shrink-0"
+                        >
+                            Sent again
+                        </span>
+                    )}
+                </TwoLines>
+            ),
         },
         {
             key: "course",
             label: "Course",
-            className: "w-[13%] px-3 text-left align-middle",
+            show: "default",
+            className: "w-[23%] px-3 text-left align-middle",
             skeletonWidth: "70%",
-            render: (row) => {
-                const name = row.courseName || "—";
-                return <span className="block truncate" title={name}>{name}</span>;
-            },
-        },
-        {
-            key: "item",
-            label: "Approval Item",
-            className: "w-[14%] px-3 text-left align-middle",
-            skeletonWidth: "80%",
-            render: (row) => {
-                const name = row.exerciseName || "Untitled";
-                const reRequest = (row.resubmissionCount || 0) > 0;
-                return (
-                    <div className="flex items-center gap-1.5 min-w-0" title={name}>
-                        <span className="block truncate min-w-0">{name}</span>
-                        {reRequest && (
-                            <span
-                                title="The trainer addressed earlier feedback and re-requested approval."
-                                className="inline-flex items-center h-[18px] px-1.5 rounded-chip bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-semibold flex-shrink-0"
-                            >
-                                Re-request
-                            </span>
-                        )}
-                    </div>
-                );
-            },
-        },
-        {
-            key: "type",
-            label: "Type",
-            className: "w-[14%] px-3 text-left align-middle",
-            skeletonWidth: "60px",
-            render: (row) => {
-                const t = itemType(row);
-                if (t === "—") return <span className="text-line-muted">—</span>;
-                return (
-                    <span title={t} className="inline-block max-w-full truncate align-middle leading-[18px] px-2 rounded-chip bg-info-50 text-info-700 border border-info-500/25 text-2xs font-semibold">
-                        {t}
-                    </span>
-                );
-            },
+            render: (row) => <CourseCell course={row.courseName} client={row.clientName} logo={row.clientLogo} />,
         },
         {
             key: "submittedBy",
-            label: "Submitted By",
-            className: "w-[10%] px-3 text-left align-middle",
+            label: "Sent by",
+            show: "default",
+            className: "w-[14%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
                 const name = row.submittedBy?.name || row.submittedBy?.email || "—";
@@ -249,46 +197,33 @@ export default function PendingPanel() {
         },
         {
             key: "submittedOn",
-            label: "Submitted On",
-            className: "w-[11%] px-3 text-left align-middle whitespace-nowrap",
+            label: "Sent on",
+            show: "default",
+            className: "w-[10%] px-3 text-left align-middle whitespace-nowrap",
             skeletonWidth: "60px",
-            render: (row) => (
-                <span className="tabular-nums text-body">{fmtDate(row.initiatedAt)}</span>
-            ),
+            render: (row) => <span className="tabular-nums">{fmtDate(row.initiatedAt)}</span>,
         },
         {
             key: "level",
-            label: "Approval Level",
-            className: "w-[12%] px-3 text-left align-middle",
+            label: "Level",
+            show: "extra",
+            className: "w-[17%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
-                const cur = row.currentStep || 1;
-                const total = row.totalSteps || 1;
-                const role = row.step?.roleName || "";
-                const label = role
-                    ? `Level ${cur} of ${total} · ${role}`
-                    : `Level ${cur} of ${total}`;
-                return (
-                    <span className="block truncate text-body" title={label}>
-                        Level {cur} of {total}
-                        {role ? <span className="text-subtle"> · {role}</span> : null}
-                    </span>
-                );
+                const label = [`${row.currentStep || 1} of ${row.totalSteps || 1}`, row.step?.roleName].filter(Boolean).join(" · ");
+                return <span className="block truncate" title={label}>{label}</span>;
             },
         },
         {
             key: "actions",
-            // pl-4 (not pl-2) gives visible breathing room between Approval
-            // Level and the Review button. pr-4/sm:pr-5 keeps the button
-            // from hugging the right edge of the container. text-right +
-            // whitespace-nowrap so the button hugs the right side of the
-            // cell and never wraps.
-            label: "Actions",
-            className: "w-[9%] no-print pl-4 pr-4 sm:pr-5 text-right whitespace-nowrap align-middle",
-            skeletonWidth: "72px",
+            label: "",
+            show: "always",
+            className: "w-[10%] no-print pl-1 pr-5 text-right whitespace-nowrap align-middle",
+            skeletonWidth: "56px",
             render: (row) => (
                 <a
                     href={buildReviewHref(row)}
+                    aria-label={`Review ${row.exerciseName || "item"}`}
                     className="inline-flex items-center gap-1 h-7 px-2.5 rounded-chip border border-brand-500/30 bg-brand-wash text-brand-strong text-2xs font-semibold hover:bg-brand-100 transition-colors duration-150 whitespace-nowrap"
                     onClick={(e) => e.stopPropagation()}
                 >
@@ -296,7 +231,7 @@ export default function PendingPanel() {
                 </a>
             ),
         },
-    ];
+    ]);
 
     return (
         <>
@@ -381,6 +316,7 @@ export default function PendingPanel() {
                         <X size={12} /> Clear filters
                     </button>
                 )}
+                <div className="sm:ml-auto">{menu}</div>
             </div>
 
             <div ref={tableCardRef} className="flex flex-1 min-h-0 flex-col">
@@ -391,7 +327,7 @@ export default function PendingPanel() {
                 ) : (
                     <DataTable<PendingApproval>
                         rows={pageRows}
-                        columns={columns}
+                        columns={shown}
                         rowKey={(row) => row.exerciseId}
                         sortKey={null}
                         sortDir="asc"
@@ -400,7 +336,7 @@ export default function PendingPanel() {
                         isFiltered={hasActiveFilters}
                         fillHeight
                         fixedLayout
-                        minTableWidth={1200}
+                        mobileMinWidthClass="min-w-[600px]"
                         emptyTitle={hasActiveFilters ? "No pending approvals match these filters" : "No pending approvals"}
                         emptyHint={
                             hasActiveFilters
