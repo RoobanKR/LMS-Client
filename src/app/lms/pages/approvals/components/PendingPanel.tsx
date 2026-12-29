@@ -210,7 +210,7 @@ export default function PendingPanel() {
         },
         {
             key: "actions",
-            label: "",
+            label: "Action",
             className: "w-[10%] no-print pl-1 pr-5 text-right whitespace-nowrap align-middle",
             skeletonWidth: "56px",
             render: (row) => (

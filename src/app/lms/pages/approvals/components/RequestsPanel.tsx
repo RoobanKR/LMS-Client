@@ -136,7 +136,7 @@ export default function RequestsPanel({ view }: { view: View }) {
             render: (r) => <span className="whitespace-nowrap">{r.currentStep} of {r.totalSteps}</span>,
         },
         {
-            key: "actions", label: "", className: "w-[8%] pl-1 pr-3 text-right align-middle whitespace-nowrap",
+            key: "actions", label: "Action", className: "w-[8%] pl-1 pr-3 text-right align-middle whitespace-nowrap",
             render: (r) => (
                 <Link
                     href={openFrom(r.href, sent ? "requests" : "status")}
