@@ -10,7 +10,7 @@ import type { ApprovalRequestRow, PendingApproval } from "./approvalShared";
 /**
  * Everything waiting for the signed-in user's decision: exercises, and the
  * course structure, program calendar, resource and feedback requests, which
- * wait in a list of their own. The Pending Approvals tab lists it and the
+ * wait in a list of their own. The Need My Approval tab lists it and the
  * sidebars count it, from the same cache.
  */
 export function usePendingApprovals({ enabled = true, fresh = false }: {

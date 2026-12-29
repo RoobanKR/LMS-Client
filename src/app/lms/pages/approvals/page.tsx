@@ -3,10 +3,10 @@
 /**
  * Admin-side Approvals — three tabs:
  *
- *   • Queue           — approvals waiting on the signed-in user.
- *   • My Requests     — what the signed-in user sent for approval, with where
- *                       each one stands.
- *   • Approvals Status — what the signed-in user approved or rejected.
+ *   • Need My Approval          — approvals waiting on the signed-in user.
+ *   • Sent by Me                — what the signed-in user sent for approval,
+ *                                 with where each one stands.
+ *   • Approved / Rejected by Me — what the signed-in user decided.
  *
  * Who approves a course is picked in Course Setup › Approvals, or from the
  * course's Course Actions › Approvals.
@@ -23,6 +23,7 @@ import { useSearchParams } from "next/navigation";
 import DashboardLayout from "../../component/layout";
 import PendingPanel from "./components/PendingPanel";
 import RequestsPanel from "./components/RequestsPanel";
+import { usePendingApprovals } from "./components/usePendingApprovals";
 import { approvalsUrl, type ApprovalTab } from "./components/approvalShared";
 
 const ABOUT: Record<ApprovalTab, string> = {
@@ -39,8 +40,9 @@ function Approvals() {
     // The open tab lives in the URL, so coming back from an item lands on it.
     const asked = useSearchParams().get("tab");
     const tab: ApprovalTab = asked === "requests" || asked === "status" ? asked : "queue";
+    const waiting = usePendingApprovals().items.length;
 
-    const tabBtn = (id: ApprovalTab, label: string) => (
+    const tabBtn = (id: ApprovalTab, label: string, count = 0) => (
         <button
             type="button"
             onClick={() => window.history.replaceState(null, "", approvalsUrl(id))}
@@ -52,6 +54,9 @@ function Approvals() {
             }`}
         >
             {label}
+            {count > 0 && (
+                <span className="min-w-5 rounded-full bg-brand-500 px-1.5 text-center text-2xs font-semibold leading-5 text-white tabular-nums">{count}</span>
+            )}
         </button>
     );
 
@@ -68,14 +73,14 @@ function Approvals() {
                 </div>
 
                 <div className="shrink-0 flex gap-1 border-b border-gray-200 mb-3 overflow-x-auto overflow-y-hidden">
-                    {tabBtn("queue", "Pending Approvals")}
-                    {tabBtn("requests", "My Requests")}
-                    {tabBtn("status", "Approvals Status")}
+                    {tabBtn("queue", "Need My Approval", waiting)}
+                    {tabBtn("requests", "Sent by Me")}
+                    {tabBtn("status", "Approved / Rejected by Me")}
                 </div>
 
                 <p className="shrink-0 mb-3 text-sm text-subtle">{ABOUT[tab]}</p>
 
-                {/* ── Pending Approvals: flat table (redesigned 2026-09-04) ── */}
+                {/* ── Need My Approval: flat table (redesigned 2026-09-04) ── */}
                 {tab === "queue" && <PendingPanel />}
 
                 {tab === "requests" && <RequestsPanel key="sent" view="sent" />}

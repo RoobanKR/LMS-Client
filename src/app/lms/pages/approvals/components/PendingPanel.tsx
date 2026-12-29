@@ -11,7 +11,7 @@ import { itemType, type PendingApproval } from "./approvalShared";
 import { usePendingApprovals } from "./usePendingApprovals";
 import { CourseCell, DateCell, TwoLines } from "./cells";
 
-// ─── Pending Approvals tab — flat DataTable listing (2026-09-04) ──────────────
+// ─── Need My Approval tab — flat DataTable listing (2026-09-04) ──────────────
 // Replaces the older "Waiting on you" card. Uses the shared
 // list primitives:
 // DataTable, auto-fit page size,

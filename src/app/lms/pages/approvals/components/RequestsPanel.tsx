@@ -45,7 +45,7 @@ const decisionNote = (row: ApprovalRequestRow): string => {
 /** Who approved or rejected so far, first level first. */
 const deciders = (row: ApprovalRequestRow) => row.steps.filter((s) => s.status === "approved" || s.status === "rejected");
 
-// My Requests (view "sent") and Approvals Status (view "reviewed"): everything
+// Sent by Me (view "sent") and Approved / Rejected by Me (view "reviewed"): everything
 // the signed-in user sent for approval, or decided on — which client and
 // course, and whether it was approved, rejected or waits. It is a log: an item
 // that was rejected, sent again and approved has a row for both.
