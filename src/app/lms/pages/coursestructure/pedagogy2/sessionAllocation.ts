@@ -1,17 +1,17 @@
 // Session hours → teaching days, for the Course Structure page.
 // ─────────────────────────────────────────────────────────────────────────────
 // The course hours are already in the structure (I Do / We Do / You Do cells).
-// The user only says how long ONE session is, per topic row; everything else
-// here is worked out.
+// The user only says how many session hours ONE day has, per topic row;
+// everything else here is worked out.
 //
 // THE ONE RULE: hours are added up first and turned into days last. Topics with
-// the same session hours share their sessions, so a 3 h topic and a 1 h topic at
-// 4 h per session are one day together, not two. That is why a module's days, or
-// the topics' days, need not add up to the total.
+// the same hours per day share their days, so a 3 h topic and a 1 h topic at 4 h
+// per day are one day together, not two. That is why a module's days, or the
+// topics' days, need not add up to the total.
 
 import type { CourseHours, MergedCell, PedagogyType } from "./types"
 
-/** Hours per session by row key. A row without them has not been set yet. */
+/** Hours per day by row key. A row without them has not been set yet. */
 export type SessionSettings = Record<string, number>
 
 export const MAX_SESSION_HOURS = 24
@@ -20,6 +20,8 @@ const PEDAGOGY_TYPES: PedagogyType[] = ["iDo", "weDo", "youDo"]
 export type AllocationRow = {
     /** The deepest real id of the row: sub topic, else topic, sub module, module. */
     key: string
+    /** The same row in the page's table. */
+    rowId: string
     /** The ids above it, nearest first — see settingFor. */
     parentKeys: string[]
     name: string
@@ -75,6 +77,7 @@ export function buildAllocationModules(input: {
 
         const entry: AllocationRow = {
             key: own.id,
+            rowId: row.rowId,
             parentKeys: levels.slice(0, -1).map((level) => level.id).reverse(),
             name: own.name || "Untitled",
             context: levels.slice(1, -1).map((level) => level.name).filter(Boolean).join(" › "),
@@ -115,7 +118,7 @@ export function buildAllocationModules(input: {
 }
 
 /**
- * A row's hours per session. A topic split into sub topics after the allocation
+ * A row's hours per day. A topic split into sub topics after the allocation
  * was saved passes its own on to them, so nearest first, up to the module.
  */
 export const settingFor = (settings: SessionSettings, row: Pick<AllocationRow, "key" | "parentKeys">): number | undefined => {
@@ -125,14 +128,14 @@ export const settingFor = (settings: SessionSettings, row: Pick<AllocationRow, "
 
 // ── Days ────────────────────────────────────────────────────────────────────
 
-/** Full days, plus what is left over: exactly half a session, or other hours. */
+/** Full days, plus what is left over: exactly half a day, or other hours. */
 export type Days = { full: number; half: number; restHours: number }
 
-export const daysOf = (hours: number, perSession: number): Days => {
-    const full = Math.floor(round2(hours) / perSession + 1e-9)
-    const left = round2(hours - full * perSession)
+export const daysOf = (hours: number, perDay: number): Days => {
+    const full = Math.floor(round2(hours) / perDay + 1e-9)
+    const left = round2(hours - full * perDay)
     if (left <= 0) return { full, half: 0, restHours: 0 }
-    return Math.abs(left * 2 - perSession) < 0.005 ? { full, half: 1, restHours: 0 } : { full, half: 0, restHours: left }
+    return Math.abs(left * 2 - perDay) < 0.005 ? { full, half: 1, restHours: 0 } : { full, half: 0, restHours: left }
 }
 
 const addDays = (list: Days[]): Days => list.reduce<Days>(
@@ -144,26 +147,26 @@ export type AllocationSummary = {
     /** Every course hour of the rows given, set or not. */
     hours: number
     total: Days
-    /** Hours on rows that have no session hours yet, and how many rows. */
+    /** Hours on rows that have no hours per day yet, and how many rows. */
     unset: { hours: number; rows: number }
 }
 
 export function summarise(rows: AllocationRow[], settings: SessionSettings): AllocationSummary {
-    const bySession = new Map<number, number>()
+    const byHoursPerDay = new Map<number, number>()
     const unset = { hours: 0, rows: 0 }
     let hours = 0
     for (const row of rows) {
         if (row.hours <= 0) continue
         hours += row.hours
-        const perSession = settingFor(settings, row)
-        if (!perSession) {
+        const perDay = settingFor(settings, row)
+        if (!perDay) {
             unset.hours = round2(unset.hours + row.hours)
             unset.rows += 1
             continue
         }
-        bySession.set(perSession, (bySession.get(perSession) || 0) + row.hours)
+        byHoursPerDay.set(perDay, (byHoursPerDay.get(perDay) || 0) + row.hours)
     }
-    return { hours: round2(hours), total: addDays([...bySession].map(([perSession, sum]) => daysOf(sum, perSession))), unset }
+    return { hours: round2(hours), total: addDays([...byHoursPerDay].map(([perDay, sum]) => daysOf(sum, perDay))), unset }
 }
 
 // ── Words ───────────────────────────────────────────────────────────────────
@@ -185,18 +188,18 @@ export const formatDays = (days: Days, noun = "day") => {
     return days.restHours ? `${text} + ${formatHours(days.restHours)}` : text
 }
 
-/** The hours per session most of these rows share, and how many rows differ from it. */
+/** The hours per day most of these rows share, and how many rows differ from it. */
 export function commonSetting(rows: AllocationRow[], settings: SessionSettings): { usual?: number; custom: number } {
     const counts = new Map<number | undefined, number>()
     for (const row of rows) {
-        const perSession = settingFor(settings, row)
-        counts.set(perSession, (counts.get(perSession) || 0) + 1)
+        const perDay = settingFor(settings, row)
+        counts.set(perDay, (counts.get(perDay) || 0) + 1)
     }
     const top = [...counts].sort((a, b) => b[1] - a[1])[0]
     return top ? { usual: top[0], custom: rows.length - top[1] } : { custom: 0 }
 }
 
-/** What is typed in an hours box, or null when it is not a session length. */
+/** What is typed in an hours box, or null when it cannot be a day's hours. */
 export const parseSessionHours = (text: string): number | null => {
     const value = Number(text.trim())
     return text.trim() !== "" && Number.isFinite(value) && round2(value) > 0 && value <= MAX_SESSION_HOURS ? round2(value) : null

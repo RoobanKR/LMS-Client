@@ -1,17 +1,18 @@
 "use client"
 
 // Allocate session hours — the screen behind the button beside the phase
-// dropdown. The course hours come from the structure and are read-only here;
-// the user sets how long a session is, for the ticked topics together or for
-// one topic in its row.
+// dropdown. The course hours come from the structure; a topic's Edit goes there
+// to change them. The user sets the hours per day, for the ticked topics together
+// or for one topic in its row.
 
 import React, { useEffect, useMemo, useRef, useState } from "react"
-import { ArrowLeft, ChevronRight, Loader2 } from "lucide-react"
+import { ArrowLeft, ChevronRight, Loader2, Pencil } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
     MAX_SESSION_HOURS, commonSetting, daysOf, formatDays, formatHours, parseSessionHours, settingFor, summarise,
     type AllocationModule, type AllocationRow, type SessionSettings,
 } from "./sessionAllocation"
+import type { PausedAllocation } from "./useSessionAllocation"
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 const CARD = "rounded-xl border border-[#F0EFEE] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
@@ -21,6 +22,7 @@ const CLEAR_OF_BAR = "scroll-mb-48"
 const PRIMARY = "inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-gradient-to-r from-[#FB8C3C] to-[#F0701F] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:from-[#F0701F] hover:to-[#C2540F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/40 disabled:cursor-not-allowed disabled:opacity-50"
 const SECONDARY = "inline-flex h-9 items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/40 disabled:opacity-50"
 const DANGER = "inline-flex h-9 items-center justify-center rounded-md bg-red-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/40"
+const LINK = "inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold text-[#C2540F] transition-colors hover:bg-[#FFE4D0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/40 disabled:opacity-50"
 const PILL = "inline-flex items-center rounded-full bg-[#FFF3EA] px-2 py-0.5 text-[11px] font-medium text-[#C2540F]"
 
 function TickBox({ checked, onChange, label }: { checked: boolean | "some"; onChange: () => void; label: string }) {
@@ -47,32 +49,36 @@ function HoursField({ value, onChange, label }: { value: string; onChange: (text
     )
 }
 
-export default function AllocateSessionHours({ courseName, phase, modules, initial, embedded, saving, onSave, onClose }: {
+export default function AllocateSessionHours({ courseName, phase, modules, initial, resume, embedded, saving, onSave, onEditTopic, onClose }: {
     courseName: string
     phase: string
     modules: AllocationModule[]
     /** What is saved for this phase; {} the first time. */
     initial: SessionSettings
+    /** Back from editing a topic in Course Structure: the screen as it was left. */
+    resume?: PausedAllocation
     embedded: boolean
     saving: boolean
     onSave: (settings: SessionSettings) => Promise<void>
+    onEditTopic: (paused: PausedAllocation) => void
     onClose: () => void
 }) {
     const rows = useMemo(() => modules.flatMap((m) => m.rows), [modules])
     const topicCount = modules.reduce((sum, m) => sum + m.topicCount, 0)
 
-    /** Each row's hours per session, as typed. */
+    /** Each row's hours per day, as typed. */
     const [drafts, setDrafts] = useState<Record<string, string | undefined>>(() => {
         const start: Record<string, string> = {}
         for (const row of rows) {
-            const perSession = settingFor(initial, row)
-            if (perSession) start[row.key] = String(perSession)
+            // A topic split into sub topics meanwhile passes on what was typed for it.
+            const typed = [row.key, ...row.parentKeys].map((key) => resume?.drafts[key]).find((text) => text !== undefined)
+            start[row.key] = typed ?? String(settingFor(initial, row) ?? "")
         }
         return start
     })
-    const [picked, setPicked] = useState<Set<string>>(() => new Set(rows.map((row) => row.key)))
-    const [openModules, setOpenModules] = useState<Set<string>>(() => new Set(modules.length === 1 ? [modules[0].id] : []))
-    const [bulk, setBulk] = useState(() => String(commonSetting(rows, initial).usual ?? 4))
+    const [picked, setPicked] = useState<Set<string>>(() => new Set(rows.map((row) => row.key).filter((key) => !resume?.unticked.includes(key))))
+    const [openModules, setOpenModules] = useState<Set<string>>(() => new Set(resume?.openModules ?? (modules.length === 1 ? [modules[0].id] : [])))
+    const [bulk, setBulk] = useState(() => resume?.bulk ?? String(commonSetting(rows, initial).usual ?? 4))
     const [applied, setApplied] = useState("")
     const [error, setError] = useState("")
     const [leaving, setLeaving] = useState(false)
@@ -83,9 +89,9 @@ export default function AllocateSessionHours({ courseName, phase, modules, initi
         for (const row of rows) {
             const typed = drafts[row.key]
             if (!typed?.trim()) continue
-            const perSession = parseSessionHours(typed)
-            if (perSession === null) wrong += 1
-            else next[row.key] = perSession
+            const perDay = parseSessionHours(typed)
+            if (perDay === null) wrong += 1
+            else next[row.key] = perDay
         }
         return { settings: next, invalid: wrong }
     }, [drafts, rows])
@@ -139,21 +145,37 @@ export default function AllocateSessionHours({ courseName, phase, modules, initi
             setError(e?.response?.data?.message || "Not saved. Check your connection and try again.")
         }
     }
+    // Straight to the topic in Course Structure; nothing typed here is lost.
+    const editTopic = (row: AllocationRow) => {
+        root.current?.scrollIntoView({ block: "start" })
+        onEditTopic({
+            rowId: row.rowId, rowKey: row.key, drafts, bulk, unsaved: changed,
+            unticked: rows.map((r) => r.key).filter((key) => !picked.has(key)),
+            openModules: [...openModules],
+        })
+    }
+    // ... and back at that topic afterwards.
+    useEffect(() => {
+        const button = resume && root.current?.querySelector<HTMLElement>(`[data-edit="${resume.rowKey}"]`)
+        button?.focus({ preventScroll: true })
+        button?.scrollIntoView({ block: "center" })
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+    }, [])
     // Back, the course name and Cancel: straight back to the phase, or the question first.
     const leave = () => (changed ? setLeaving(true) : close())
 
     // Why Save is off, in the user's words; "" when it is on.
     const blocked = invalid > 0
-        ? `Hours per session must be more than 0 and at most ${MAX_SESSION_HOURS}`
+        ? `Hours per day must be more than 0 and at most ${MAX_SESSION_HOURS}`
         : summary.unset.rows > 0
-            ? Object.keys(settings).length ? `${plural(summary.unset.rows, "topic")} (${formatHours(summary.unset.hours)}) still without session hours` : "Apply the session hours to see the teaching days"
-            : Object.keys(settings).length ? "" : "Apply the session hours to see the teaching days"
+            ? Object.keys(settings).length ? `${plural(summary.unset.rows, "topic")} (${formatHours(summary.unset.hours)}) still without hours per day` : "Apply the hours per day to see the teaching days"
+            : Object.keys(settings).length ? "" : "Apply the hours per day to see the teaching days"
 
     const pickedAll = tickOf(rows.map((row) => row.key))
 
     const topicRow = (row: AllocationRow, usual?: number) => {
-        const perSession = settings[row.key]
-        const custom = Boolean(perSession && usual && perSession !== usual)
+        const perDay = settings[row.key]
+        const custom = Boolean(perDay && usual && perDay !== usual)
         return (
             <tr key={row.key} className={`border-b border-[#F3F4F6] ${custom ? "bg-[#FFF3EA]" : "bg-[#FFFBF7]"}`}>
                 <td className="py-2 pl-10 pr-3">
@@ -169,11 +191,27 @@ export default function AllocateSessionHours({ courseName, phase, modules, initi
                     </label>
                 </td>
                 <td />
-                <td className="px-3 py-2 text-slate-600">{formatHours(row.hours)}</td>
-                <td className="px-3 py-2"><HoursField value={drafts[row.key] ?? ""} onChange={(text) => editRow(row.key, text)} label={`Hours per session for ${row.name}`} /></td>
+                <td className="px-3 py-2 text-slate-600">
+                    <span className="flex items-center gap-1">
+                        <span className="min-w-12">{formatHours(row.hours)}</span>
+                        <button
+                            type="button"
+                            data-edit={row.key}
+                            onClick={() => editTopic(row)}
+                            disabled={saving}
+                            title="Edit this topic in Course Structure"
+                            aria-label={`Edit ${row.name} in Course Structure`}
+                            className={`${LINK} ${CLEAR_OF_BAR}`}
+                        >
+                            <Pencil className="h-3 w-3" aria-hidden />
+                            Edit
+                        </button>
+                    </span>
+                </td>
+                <td className="px-3 py-2"><HoursField value={drafts[row.key] ?? ""} onChange={(text) => editRow(row.key, text)} label={`Hours per day for ${row.name}`} /></td>
                 <td className="px-3 py-2 text-[#111827]">
                     {row.hours <= 0 ? <span className="text-slate-500">{row.countedIn.length ? "Counted above" : "Awaiting hours"}</span>
-                        : perSession ? formatDays(daysOf(row.hours, perSession))
+                        : perDay ? formatDays(daysOf(row.hours, perDay))
                             : <span className="text-slate-400">Not set</span>}
                 </td>
             </tr>
@@ -209,8 +247,8 @@ export default function AllocateSessionHours({ courseName, phase, modules, initi
                     {pickedAll === true ? "All topics selected" : picked.size ? `${picked.size} of ${rows.length} topics selected` : "No topics selected"}
                 </label>
                 <span className="flex items-center gap-2 text-xs text-slate-600">
-                    Hours per session
-                    <HoursField value={bulk} onChange={setBulk} label="Hours per session for the selected topics" />
+                    Hours per day
+                    <HoursField value={bulk} onChange={setBulk} label="Hours per day for the selected topics" />
                 </span>
                 <button type="submit" disabled={bulkHours === null || !picked.size} className={PRIMARY}>Apply to selected</button>
                 <span role="status" className="text-xs font-medium text-[#15803D]">{applied}</span>
@@ -226,7 +264,7 @@ export default function AllocateSessionHours({ courseName, phase, modules, initi
                             <th scope="col" className="py-2.5 pl-4 pr-3">Module</th>
                             <th scope="col" className="px-3 py-2.5">Topic rows</th>
                             <th scope="col" className="px-3 py-2.5">Course hours<span className="block text-[11px] font-normal text-slate-500">From the structure</span></th>
-                            <th scope="col" className="px-3 py-2.5 text-[#C2540F]">Hours per session<span className="block text-[11px] font-normal text-slate-500">You set this</span></th>
+                            <th scope="col" className="px-3 py-2.5 text-[#C2540F]">Hours per day<span className="block text-[11px] font-normal text-slate-500">Session hours in a day</span></th>
                             <th scope="col" className="px-3 py-2.5">Teaching days<span className="block text-[11px] font-normal text-slate-500">Calculated</span></th>
                         </tr>
                     </thead>
@@ -275,7 +313,7 @@ export default function AllocateSessionHours({ courseName, phase, modules, initi
                 </table>
             </div>
             <p className="mt-2 px-1 text-xs text-slate-500">
-                Topics with the same session hours share their sessions, so the total is worked out from their combined hours.
+                Topics with the same hours per day share their days, so the total is worked out from their combined hours.
             </p>
 
             {/* Always in view: the answer, and Save */}

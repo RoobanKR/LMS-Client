@@ -4,7 +4,7 @@
 // dropdown (or the saved teaching days), and the last row of View Summary.
 
 import React from "react"
-import { CalendarClock, Pencil } from "lucide-react"
+import { ArrowLeft, CalendarClock, Pencil } from "lucide-react"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { formatDays, formatHours } from "./sessionAllocation"
 import type { SessionAllocationState } from "./useSessionAllocation"
@@ -13,7 +13,7 @@ const outlineButton = "inline-flex h-8 items-center gap-1.5 rounded-md border bo
 
 export function SessionAllocationControl({ allocation }: { allocation?: SessionAllocationState }) {
     if (!allocation) return null
-    const { status, saved, summary, modules, setOpen, retry } = allocation
+    const { status, saved, summary, modules, setOpen, retry, paused } = allocation
 
     if (status === "loading") return <span className="h-8 w-44 animate-pulse rounded-md bg-slate-100" aria-hidden />
 
@@ -28,14 +28,24 @@ export function SessionAllocationControl({ allocation }: { allocation?: SessionA
         )
     }
 
+    // Here to edit a topic: the way back, with whatever was typed still there.
+    const back = paused && (
+        <button type="button" onClick={() => setOpen(true)} className={outlineButton}>
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to session hours
+        </button>
+    )
+    if (paused?.unsaved) return <><span className="text-xs text-[#9A4310]">Session hours not saved yet</span>{back}</>
+
     if (!saved) {
+        if (back) return back
         const empty = modules.length === 0
         return (
             <button
                 type="button"
                 onClick={() => setOpen(true)}
                 disabled={empty}
-                title={empty ? "Add modules and topics first" : "Set the hours per session and see the teaching days"}
+                title={empty ? "Add modules and topics first" : "Set the hours per day and see the teaching days"}
                 className={outlineButton}
             >
                 <CalendarClock className="h-3.5 w-3.5" />
@@ -54,10 +64,12 @@ export function SessionAllocationControl({ allocation }: { allocation?: SessionA
                     {formatHours(summary.unset.hours)} not allocated
                 </span>
             )}
-            <button type="button" onClick={() => setOpen(true)} className={outlineButton}>
-                <Pencil className="h-3.5 w-3.5" />
-                Edit allocation
-            </button>
+            {back || (
+                <button type="button" onClick={() => setOpen(true)} className={outlineButton}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit allocation
+                </button>
+            )}
         </>
     )
 }

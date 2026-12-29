@@ -78,6 +78,7 @@ import {
 import { renderMainEditDialog } from "./pedagogyEditDialog"
 import { renderMainContent } from "./pedagogyMainView"
 import AllocateSessionHours from "./AllocateSessionHours"
+import { PausedAllocationsContext, type PausedAllocations } from "./useSessionAllocation"
 
 
 import { usePedagogyManagement } from "./usePedagogyManagement"
@@ -141,6 +142,19 @@ function PedagogyScreen(
     } = usePedagogyManagement(courseId, phase, onPhaseChange)
     const allocation = pedagogyExtras.sessionAllocation
 
+    // A topic's Edit on the allocation screen leads here: to its row, with every
+    // hours column beside it.
+    const rowToEdit = allocation.status === "ready" && !allocation.open ? allocation.paused?.rowId : undefined
+    React.useEffect(() => {
+        if (!rowToEdit) return
+        setSelectedPedagogyTypes(["iDo", "weDo", "youDo"])
+        // Once those columns are in: they change how tall the rows are.
+        const timer = setTimeout(() => {
+            document.querySelector(`[data-row-id="${rowToEdit}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" })
+        }, 100)
+        return () => clearTimeout(timer)
+    }, [rowToEdit, setSelectedPedagogyTypes])
+
     return (
         <div className={embedded ? "w-full" : "min-h-screen w-full"}>
             {/* The shell used to supply the page gutters; with it gone the
@@ -152,9 +166,11 @@ function PedagogyScreen(
                     phase={allocation.phase}
                     modules={allocation.modules}
                     initial={allocation.settings}
+                    resume={allocation.paused}
                     embedded={embedded}
                     saving={allocation.saving}
                     onSave={allocation.save}
+                    onEditTopic={allocation.editTopic}
                     onClose={() => allocation.setOpen(false)}
                 />
             ) : renderMainContent({ phaseOptions, currentPhase, handlePhaseSelect, embedded, AddCellButton, CellActionsMenu, MergeButton, ValidationFeedback, actionsEnabled, activateHierarchicalDeleteMode, activityTypes, calculateTotalHours, cancelDeleteMode, confirmMerge, contentHeight, deleteMode, directActionsEnabled, duplicateChecked, filterPlaceholders2, fullscreenContainerRef, getImmediateChildrenForParent, getItemsForDeletion, handleDeleteClick, handleDeleteModeSelectAll, handleDeleteModeSelection, handleDragOver, handleEdit, handleModuleDragEnd, handleModuleDragStart, handleModuleDrop, handleMultipleDeleteClick, handleSubModuleDragEnd, handleSubModuleDragStart, handleSubModuleDrop, handleSubtopicDragEnd, handleSubtopicDragStart, handleSubtopicDrop, handleTopicDragEnd, handleTopicDragStart, handleTopicDrop, hierarchicalDeleteMode, hierarchyWidthPercentage, isCellMerged, isDefaultItem, isLastHierarchy2, isMergeConfirm, isOpen, isTableFullView, mergeHours, moduleSearchQuery, moduleSpans, modules, pendingMerge, renderActivityCell, renderAddFirstMessages, renderLevelCell, resetTableZoom, scaledContentRef, selected, selectedCourse, selectedModuleToHighlight, selectedPedagogyTypes, setActionsEnabled, setAddOnlyPedagogyLevel, setDialogType, setDirectActionsEnabled, setDisableAddonlyMode, setDuplicateChecked, setIsMoveModeActive, setIsOpen, setIsTableFullView, setMergeHours, setModuleSearchQuery, setMovableCell, setPendingMerge, setSelectedModuleForSubModule, setSelectedModuleToHighlight, setSelectedPedagogyTypes, setSelectedSubModuleForTopic, setSelectedTopicForSubTopic, setShowDeleteConfirmation, setShowDialog, setShowDuplicatePopup, setShowInstructions, setShowMainFullPreviewDialog, setShowMergeDialog, setShowPreviewDialog, setShowSummaryDialog, shouldDisableControls, shouldShowHierarchicalCheckbox, showAddModuleFirst, showAddTopicFirst, showInstructions, showMergeDialog, showSuccessMessage, sortedModules, subModuleSpans, subModules, subTopics, tableRows, tableZoomLevel, topicSpans, topics, zoomTableIn, zoomTableOut, calculateNegativeMargin, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId, isCellMovable, movableCell, ondragover, pedagogyExtras })}
@@ -1187,16 +1203,22 @@ export default function PedagogyManagementContent(
     // selection, merge selections, expanded rows. Remounting is what guarantees
     // none of them survives a phase change.
     const [phase, setPhase] = React.useState('')
+    // Above that key, so a look at another phase does not lose what was typed.
+    const pausedAllocations = React.useState<PausedAllocations>({})
     React.useEffect(() => { setPhaseCourseId(null); setPhase('') }, [baseCourseId])
     const active = phaseCourseId || baseCourseId
-    return <PedagogyScreen
-        key={`${active || ''}::${phase}`}
-        courseId={active}
-        phase={phase}
-        embedded={embedded}
-        onPhaseChange={(name, nextId) => {
-            setPhase(name)
-            if (nextId && nextId !== active) setPhaseCourseId(nextId)
-        }}
-    />
+    return (
+        <PausedAllocationsContext.Provider value={pausedAllocations}>
+            <PedagogyScreen
+                key={`${active || ''}::${phase}`}
+                courseId={active}
+                phase={phase}
+                embedded={embedded}
+                onPhaseChange={(name, nextId) => {
+                    setPhase(name)
+                    if (nextId && nextId !== active) setPhaseCourseId(nextId)
+                }}
+            />
+        </PausedAllocationsContext.Provider>
+    )
 }

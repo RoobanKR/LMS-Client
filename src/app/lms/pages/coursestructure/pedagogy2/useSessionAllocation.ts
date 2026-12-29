@@ -3,11 +3,31 @@
 // The saved session hours of the course + phase on screen, and what the page
 // shows from them. Used by usePedagogyManagement (pedagogyExtras.sessionAllocation).
 
-import { useCallback, useMemo, useState } from "react"
+import { createContext, useCallback, useContext, useMemo, useState, type Dispatch, type SetStateAction } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { fetchSessionAllocation, saveSessionAllocation } from "./api/sessionAllocation"
 import { summarise, type AllocationModule, type AllocationSummary, type SessionSettings } from "./sessionAllocation"
+
+/**
+ * An allocation left through a topic's Edit: the row to show in Course
+ * Structure, and the screen as it was, to come back to.
+ */
+export type PausedAllocation = {
+    rowId: string
+    rowKey: string
+    /** Each row's hours per day as typed, saved or not. */
+    drafts: Record<string, string | undefined>
+    unticked: string[]
+    openModules: string[]
+    bulk: string
+    /** Some of it has not been saved. */
+    unsaved: boolean
+}
+export type PausedAllocations = Record<string, PausedAllocation | undefined>
+
+/** By course + phase. Provided from above the page, which is built anew on every change of phase. */
+export const PausedAllocationsContext = createContext<[PausedAllocations, Dispatch<SetStateAction<PausedAllocations>>]>([{}, () => {}])
 
 export type SessionAllocationState = {
     modules: AllocationModule[]
@@ -20,6 +40,9 @@ export type SessionAllocationState = {
     retry: () => void
     open: boolean
     setOpen: (open: boolean) => void
+    /** Set from a topic's Edit until the allocation is saved or left. */
+    paused?: PausedAllocation
+    editTopic: (paused: PausedAllocation) => void
     save: (settings: SessionSettings) => Promise<void>
     saving: boolean
     courseName: string
@@ -58,7 +81,15 @@ export function useSessionAllocation(input: {
     // The screen belongs to the course + phase it was opened for.
     const scopeId = `${courseId}|${phase}`
     const [openFor, setOpenFor] = useState<string | null>(null)
-    const setOpen = useCallback((next: boolean) => setOpenFor(next ? scopeId : null), [scopeId])
+    const [paused, setPaused] = useContext(PausedAllocationsContext)
+    const setOpen = useCallback((next: boolean) => {
+        setOpenFor(next ? scopeId : null)
+        if (!next) setPaused((all) => ({ ...all, [scopeId]: undefined }))
+    }, [scopeId, setPaused])
+    const editTopic = useCallback((at: PausedAllocation) => {
+        setPaused((all) => ({ ...all, [scopeId]: at }))
+        setOpenFor(null)
+    }, [scopeId, setPaused])
 
     const mutation = useMutation({
         mutationFn: (next: SessionSettings) => saveSessionAllocation({
@@ -78,6 +109,8 @@ export function useSessionAllocation(input: {
         retry: () => { void query.refetch() },
         open: openFor === scopeId,
         setOpen,
+        paused: paused[scopeId],
+        editTopic,
         save: async (next) => { await mutation.mutateAsync(next) },
         saving: mutation.isPending,
     }

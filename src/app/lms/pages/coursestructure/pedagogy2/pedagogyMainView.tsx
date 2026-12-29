@@ -41,6 +41,9 @@ import DraggableZoomControls from "./DraggableZoomControls"
 import { popupVariants, popAnimation } from "./constants"
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 
+/** The topic someone came here to edit: a line above and below its cells. A cell's own ring still wins (:where). */
+const ROW_TO_EDIT = "[:where(&>td:not([data-module-id]))]:shadow-[inset_0_2px_0_#F0701F,inset_0_-2px_0_#F0701F]"
+
 
 export interface PedagogyMainViewDeps {
     /** Hosted inside another shell (the L&D console), which supplies its own
@@ -1210,7 +1213,8 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                 return (
                                                                     <motion.tr
                                                                         key={`${row.moduleId}-${row.topicId}-${row.subtopicId}`}
-                                                                        className="hover:bg-gray-50 h-6"
+                                                                        data-row-id={row.rowId}
+                                                                        className={`hover:bg-gray-50 h-6 ${row.rowId === pedagogyExtras?.sessionAllocation?.paused?.rowId ? ROW_TO_EDIT : ''}`}
                                                                         initial={{ opacity: 0, y: 10 }}
                                                                         animate={{ opacity: 1, y: 0 }}
                                                                         transition={{ duration: 0.2, delay: index * 0.01 }}

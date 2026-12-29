@@ -1,6 +1,6 @@
-// Hours per session of each topic row, one record per course + phase. The server
-// keeps only that choice; the teaching days are always worked out from the
-// current course hours — see ../sessionAllocation.
+// Hours per day of each topic row (stored as hoursPerSession), one record per
+// course + phase. The server keeps only that choice; the teaching days are always
+// worked out from the current course hours — see ../sessionAllocation.
 import { http as apiClient } from "@/lib/http"
 
 export type SessionAllocationItem = { rowKey: string; hoursPerSession: number }
