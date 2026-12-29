@@ -327,10 +327,9 @@ export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
                                                 }, 0)}
                                             </TableCell>
                                         </TableRow>
+                                        <SessionAllocationSummary allocation={sessionAllocation} />
                                     </TableBody>
                                 </Table>
-                                {/* Session hours: weekday and weekend teaching days */}
-                                <SessionAllocationSummary allocation={sessionAllocation} />
                             </div>
                         </motion.div>
                     </DialogContent>

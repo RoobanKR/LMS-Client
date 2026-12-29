@@ -1,11 +1,11 @@
 "use client"
 
 // What Course Structure shows of the session hours: the button beside the phase
-// dropdown (or the saved teaching days), and the breakdown in View Summary.
+// dropdown (or the saved teaching days), and the last row of View Summary.
 
 import React from "react"
 import { CalendarClock, Pencil } from "lucide-react"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { TableCell, TableRow } from "@/components/ui/table"
 import { formatDays, formatHours } from "./sessionAllocation"
 import type { SessionAllocationState } from "./useSessionAllocation"
 
@@ -62,42 +62,17 @@ export function SessionAllocationControl({ allocation }: { allocation?: SessionA
     )
 }
 
-/** Below the course-hour totals in View Summary, once an allocation is saved. */
+/** Under Total Hours in View Summary's table, once an allocation is saved. */
 export function SessionAllocationSummary({ allocation }: { allocation?: SessionAllocationState }) {
     if (!allocation || allocation.status !== "ready" || !allocation.saved) return null
-    const { weekday, weekend, total, unset } = allocation.summary
-    const head = "border font-medium text-gray-700"
-    const cell = "border text-gray-700"
+    const { hours, total, unset } = allocation.summary
     return (
-        <Table className="mt-4 border">
-            <TableHeader>
-                <TableRow className="bg-gray-100 hover:bg-gray-100">
-                    <TableHead className={`w-[200px] ${head}`}>Session type</TableHead>
-                    <TableHead className={head}>Teaching days</TableHead>
-                    <TableHead className={`w-[150px] ${head}`}>Hours</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {([["Weekdays", weekday], ["Weekends", weekend]] as const).map(([label, side]) => (
-                    <TableRow key={label}>
-                        <TableCell className={cell}>{label}</TableCell>
-                        <TableCell className={cell}>{formatDays(side.days)}</TableCell>
-                        <TableCell className={cell}>{side.hours}</TableCell>
-                    </TableRow>
-                ))}
-                {unset.hours > 0 && (
-                    <TableRow>
-                        <TableCell className={cell}>Not allocated</TableCell>
-                        <TableCell className={cell}>Set session hours</TableCell>
-                        <TableCell className={cell}>{unset.hours}</TableCell>
-                    </TableRow>
-                )}
-                <TableRow className="bg-gray-100 hover:bg-gray-100">
-                    <TableCell className="border font-semibold text-gray-800">Total teaching days</TableCell>
-                    <TableCell className="border font-semibold text-gray-800">{formatDays(total)}</TableCell>
-                    <TableCell className="border font-semibold text-gray-800">{allocation.summary.hours}</TableCell>
-                </TableRow>
-            </TableBody>
-        </Table>
+        <TableRow className="bg-gray-100 hover:bg-gray-100">
+            <TableCell className="font-semibold border text-gray-800" colSpan={3}>Total Teaching Days</TableCell>
+            <TableCell className="font-semibold border text-gray-800">
+                {hours > 0 ? formatDays(total) : "Awaiting hours"}
+                {unset.hours > 0 && <span className="block text-xs font-normal text-gray-600">{formatHours(unset.hours)} not allocated</span>}
+            </TableCell>
+        </TableRow>
     )
 }

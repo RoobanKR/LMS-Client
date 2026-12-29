@@ -51,7 +51,7 @@ export function useSessionAllocation(input: {
     })
 
     const settings = useMemo<SessionSettings>(() => Object.fromEntries(
-        (query.data?.items || []).map(({ rowKey, hoursPerSession, dayType }) => [rowKey, { hoursPerSession, dayType }]),
+        (query.data?.items || []).map(({ rowKey, hoursPerSession }) => [rowKey, hoursPerSession]),
     ), [query.data])
     const summary = useMemo(() => summarise(modules.flatMap((m) => m.rows), settings), [modules, settings])
 
@@ -63,7 +63,7 @@ export function useSessionAllocation(input: {
     const mutation = useMutation({
         mutationFn: (next: SessionSettings) => saveSessionAllocation({
             ...scope,
-            items: Object.entries(next).map(([rowKey, setting]) => ({ rowKey, ...setting })),
+            items: Object.entries(next).map(([rowKey, hoursPerSession]) => ({ rowKey, hoursPerSession })),
         }),
         onSuccess: (record) => {
             queryClient.setQueryData(queryKey, record)

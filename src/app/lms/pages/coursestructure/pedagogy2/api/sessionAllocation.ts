@@ -1,10 +1,9 @@
-// Session hours per topic row, one record per course + phase. The server keeps
-// only the choices (hours per session, weekday / weekend); the teaching days
-// are always worked out from the current course hours — see ../sessionAllocation.
+// Hours per session of each topic row, one record per course + phase. The server
+// keeps only that choice; the teaching days are always worked out from the
+// current course hours — see ../sessionAllocation.
 import { http as apiClient } from "@/lib/http"
-import type { SessionSetting } from "../sessionAllocation"
 
-export type SessionAllocationItem = SessionSetting & { rowKey: string }
+export type SessionAllocationItem = { rowKey: string; hoursPerSession: number }
 export type SessionAllocationRecord = { _id: string; courseId: string; phase: string; items: SessionAllocationItem[]; updatedAt?: string }
 
 /** `adoptLegacy`: the first phase also owns what was saved before phases existed. */
