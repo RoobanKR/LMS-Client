@@ -1,20 +1,19 @@
 "use client"
 
-// The report of one PPT / PDF / Word / video, student by student: attempted, correct
+// The report of one PPT / PDF / Word / video, student by student: attended, correct
 // and the score out of 100%. "Show more" opens a student to every question of the
-// file, each with a green tick or a red cross.
-//   • In the Live MCQ window (LiveMcq.tsx) it is the list of names on the right, made
-//     wider with the Report button or by dragging its edge.
-//   • The exercise window opens it from the right side (ReportDrawer.tsx).
+// file, each with a green tick or a red cross. The exercise window opens it from the
+// right side (ReportDrawer.tsx); the Live MCQ window has its slide's own (SlideReport.tsx).
 // It shows as many columns as its own width has room for. One bar everywhere: green is
-// right, red is wrong, grey is not attempted. The figures are counted in
+// right, red is wrong, grey is not attended. The figures are counted in
 // reportModel.ts; printing is PrintReport.tsx.
-import React, { Fragment, memo, useEffect, useMemo, useState } from "react"
-import { ArrowDown, ArrowUp, Check, ChevronDown, Code2, Minus, Printer, Search, Trophy, X } from "lucide-react"
+import React, { Fragment, memo, useMemo, useState } from "react"
+import { ArrowDown, ArrowUp, Check, ChevronDown, Code2, Minus, Search, Trophy, X } from "lucide-react"
 import { TrialBadge } from "@/components/TrialBadge"
 import type { PlaceWord } from "../slide-exercise/slideExercises"
 import { briefly, inFull, pctOf, placeOf, type FileReportView, type Mark, type QuestionLine, type StudentLine } from "./reportModel"
-import { PRINT_LAYOUTS, type PrintLayout } from "./reportPrint"
+import type { PrintLayout } from "./reportPrint"
+import { PrintMenu } from "./PrintReport"
 
 const CSS = `
   .srp { container-type: inline-size; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; color: #111827; }
@@ -28,16 +27,9 @@ const CSS = `
   .srp-find { flex: 0 1 200px; min-width: 130px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 11px; border: 1px solid #E5E7EB; border-radius: 10px; color: #6B7280; }
   .srp-find:focus-within { border-color: #EA580C; box-shadow: 0 0 0 3px rgba(234,88,12,.14); }
   .srp-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 14px; color: #111827; }
-  .srp-print { position: relative; }
   .srp-btn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px; border-radius: 10px; border: 1px solid #E5E7EB; background: #fff; color: #111827; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
   .srp-btn:hover:not(:disabled) { background: #F9FAFB; }
   .srp-btn:disabled { opacity: .5; cursor: not-allowed; }
-  .srp-menu { position: absolute; top: 42px; right: 0; z-index: 5; width: min(300px, 80vw); padding: 6px; border: 1px solid #E5E7EB; border-radius: 14px; background: #fff; box-shadow: 0 16px 40px rgba(17,24,39,.16); }
-  .srp-menu button { display: block; width: 100%; padding: 9px 11px; border: 0; border-radius: 9px; background: none; text-align: left; cursor: pointer; }
-  .srp-menu button:hover { background: #FFF7ED; }
-  .srp-menu b { display: block; font-size: 14px; font-weight: 600; color: #111827; }
-  .srp-menu span { font-size: 12.5px; color: #4B5563; }
-  .srp-veil { position: fixed; inset: 0; z-index: 4; }
   .srp-topics { display: flex; flex-wrap: wrap; gap: 6px; max-height: 74px; overflow-y: auto; margin: 0; padding: 0 18px 14px; list-style: none; }
   .srp-topic { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 30px; padding: 0 11px; border: 1px solid #E5E7EB; border-radius: 99px; font-size: 13px; white-space: nowrap; }
   .srp-topic span { overflow: hidden; text-overflow: ellipsis; max-width: 200px; color: #374151; }
@@ -64,8 +56,6 @@ const CSS = `
   .srp-who div { display: flex; align-items: center; gap: 7px; font-weight: 600; line-height: 1.3; color: #111827; overflow-wrap: anywhere; }
   .srp-who small { display: block; margin-top: 1px; font-size: 12.5px; color: #6B7280; }
   .srp-row.idle .srp-who div { font-weight: 500; color: #4B5563; }
-  .srp-now div { display: flex; align-items: center; gap: 7px; }
-  .srp-now span { max-width: 90px; overflow: hidden; text-overflow: ellipsis; font-weight: 700; color: #374151; }
   .srp-t .srp-score { width: 30%; }
   .srp-score div { display: flex; align-items: center; gap: 10px; }
   .srp-score b { width: 44px; }
@@ -96,7 +86,7 @@ const CSS = `
 
   /* The columns that a narrower report leaves out; all of it is in "Show more" too */
   @container (max-width: 859px) { .srp-code { display: none; } }
-  @container (max-width: 719px) { .srp-now, .srp-more span, .srp-print .wide { display: none; } .srp-more { width: 32px; padding: 0; justify-content: center; } .srp-find { flex: 1 1 150px; } }
+  @container (max-width: 719px) { .srp-more span, .srp .prm-more { display: none; } .srp-more { width: 32px; padding: 0; justify-content: center; } .srp-find { flex: 1 1 150px; } }
   @container (max-width: 539px) {
     .srp-sum { flex-basis: calc(100% - 90px); } .srp-topics { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; } .srp-topic { flex-shrink: 0; }
     .srp-score .srp-bar { display: none; } .srp-t .srp-score { width: 1%; } .srp-score b { width: auto; } .srp-t .srp-who { width: auto; }
@@ -107,7 +97,7 @@ const CSS = `
 `
 
 /** A green tick or a red cross in a circle; a blue tick for an answer nobody marks. */
-export function RightWrong({ right, size = 20 }: { right: boolean | null; size?: number }) {
+function RightWrong({ right, size = 20 }: { right: boolean | null; size?: number }) {
   const Icon = right === false ? X : Check
   const name = right === null ? "Answered" : right ? "Correct" : "Wrong"
   return (
@@ -118,9 +108,9 @@ export function RightWrong({ right, size = 20 }: { right: boolean | null; size?:
   )
 }
 
-/** A question the student has not attempted. */
+/** A question the student has not attended. */
 const NotYet = ({ size = 20 }: { size?: number }) => (
-  <span role="img" aria-label="Not attempted" title="Not attempted"
+  <span role="img" aria-label="Not attended" title="Not attended"
     style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, width: size, height: size, borderRadius: 99, border: "1.5px solid #D1D5DB", color: "#9CA3AF" }}>
     <Minus size={size * 0.6} strokeWidth={3} />
   </span>
@@ -161,24 +151,14 @@ const VALUE: Record<Exclude<SortBy, "name">, (l: StudentLine) => number> = {
   done: l => l.mcqDone, correct: l => l.mcqCorrect, score: l => l.scorePct ?? 0, code: l => l.codeDone,
 }
 
-function StudentReport({ view, word, now, onPrint }: {
+function StudentReport({ view, word, onPrint }: {
   view: FileReportView
   word: PlaceWord
-  /** The question on show in the Live MCQ window: what each student answered to it */
-  now?: { label: string; line: QuestionLine }
   onPrint: (layout: PrintLayout) => void
 }) {
   const [search, setSearch] = useState("")
   const [sort, setSort] = useState<{ by: SortBy; up: boolean } | null>(null)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-  const [menu, setMenu] = useState(false)
-  useEffect(() => {
-    if (!menu) return
-    // Before the window's own Escape, which would close all of it
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setMenu(false) } }
-    window.addEventListener("keydown", onKey, true)
-    return () => window.removeEventListener("keydown", onKey, true)
-  }, [menu])
 
   const { mcqs, marked, codes } = view
   const needle = search.trim().toLowerCase()
@@ -193,10 +173,9 @@ function StudentReport({ view, word, now, onPrint }: {
   }, [view, sort, needle])
   // Unless sorted: those who have begun, and under a line of their own the others
   const firstIdle = sort ? -1 : rows.findIndex(l => !started(l))
-  const nowAt = now ? view.questions.indexOf(now.line) : -1
   const manyBatches = new Set(view.students.map(l => l.batch)).size > 1
   const topics = view.topics.filter(t => t.topic)
-  const wide = 2 + (now ? 1 : 0) + (mcqs ? 1 : 0) + (marked ? 2 : 0) + (codes ? 1 : 0)
+  const wide = 2 + (mcqs ? 1 : 0) + (marked ? 2 : 0) + (codes ? 1 : 0)
 
   const toggle = (id: string) => setOpen(o => { const next = new Set(o); if (!next.delete(id)) next.add(id); return next })
   /** First the way one looks for it: names from A, figures from the highest; then the other way; then as it was */
@@ -213,23 +192,11 @@ function StudentReport({ view, word, now, onPrint }: {
       <div className="srp-head">
         {marked > 0 ? <Ring right={view.correct} wrong={view.answers - view.correct} of={view.answers} /> : <Ring right={view.attended} wrong={0} of={view.students.length} />}
         <div className="srp-sum" title={`Finished: every one of the ${plural(mcqs + codes, "question")} of this file`}>
-          <b>{!marked ? `${view.attended} of ${plural(view.students.length, "student")} attempted` : view.answers ? `${view.correct} of ${plural(view.answers, "answer")} correct` : "No answers yet"}</b>
-          <p>{marked > 0 && `${view.attended} of ${plural(view.students.length, "student")} attempted · `}{view.finished} finished</p>
+          <b>{!marked ? `${view.attended} of ${plural(view.students.length, "student")} attended` : view.answers ? `${view.correct} of ${plural(view.answers, "answer")} correct` : "No answers yet"}</b>
+          <p>{marked > 0 && `${view.attended} of ${plural(view.students.length, "student")} attended · `}{view.finished} finished</p>
         </div>
         <label className="srp-find"><Search size={16} style={{ flexShrink: 0 }} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Find a student" aria-label="Find a student" /></label>
-        <div className="srp-print">
-          <button type="button" className="srp-btn" onClick={() => setMenu(o => !o)} disabled={!view.students.length} aria-expanded={menu} title="Preview, print or download this report">
-            <Printer size={16} /><span><span className="wide">Preview &amp; </span>Print</span><ChevronDown size={15} />
-          </button>
-          {menu && <>
-            <div className="srp-veil" onClick={() => setMenu(false)} />
-            <div role="menu" className="srp-menu">
-              {PRINT_LAYOUTS.filter(p => !p.mcq || mcqs).map(p => (
-                <button key={p.key} type="button" role="menuitem" onClick={() => { setMenu(false); onPrint(p.key) }}><b>{p.label}</b><span>{p.hint}</span></button>
-              ))}
-            </div>
-          </>}
-        </div>
+        <PrintMenu view={view} className="srp-btn" onPrint={onPrint} />
       </div>
       {topics.length > 0 && view.answers > 0 && (
         <ul className="srp-topics" aria-label="Correct answers by topic">
@@ -246,8 +213,7 @@ function StudentReport({ view, word, now, onPrint }: {
           <thead>
             <tr>
               {head("name", "Student", "srp-who")}
-              {now && <th scope="col" className="srp-now">{now.label}</th>}
-              {mcqs > 0 && head("done", "Attempted")}
+              {mcqs > 0 && head("done", "Attended")}
               {marked > 0 && head("correct", "Correct")}
               {marked > 0 && head("score", "Score", "srp-score")}
               {codes > 0 && head("code", "Coding", mcqs ? "srp-code" : undefined)}
@@ -259,17 +225,15 @@ function StudentReport({ view, word, now, onPrint }: {
               const { id, name, regNo, isTrial } = l.student
               const isOpen = open.has(id), wrong = wrongOf(l)
               const at = [regNo, manyBatches && l.batch].filter(Boolean).join(" · ")
-              const mark = l.marks[nowAt]
               return (
                 <Fragment key={id}>
                   {i === firstIdle && <tr className="srp-group"><td colSpan={wide}>Not started yet · {rows.length - i}</td></tr>}
                   <tr className={`srp-row${isOpen ? " open" : ""}${started(l) ? "" : " idle"}`} onClick={() => toggle(id)}>
                     <td className="srp-who"><div>{name}{isTrial && <TrialBadge />}</div>{at && <small>{at}</small>}</td>
-                    {now && <td className="srp-now">{mark?.kind === "mcq" ? <div><RightWrong right={mark.answer.correct} /><span title={mark.answer.text}>{briefly(now.line.side!, mark.answer)}</span></div> : "Not yet"}</td>}
                     {mcqs > 0 && <td><b>{l.mcqDone}</b> / {mcqs}</td>}
                     {marked > 0 && <td><b>{l.mcqCorrect}</b> / {marked}</td>}
                     {marked > 0 && (
-                      <td className="srp-score" title={`${l.mcqCorrect} correct · ${wrong} wrong · ${marked - l.mcqCorrect - wrong} not attempted`}>
+                      <td className="srp-score" title={`${l.mcqCorrect} correct · ${wrong} wrong · ${marked - l.mcqCorrect - wrong} not attended`}>
                         <div><b>{l.scorePct}%</b><Bar right={l.mcqCorrect} wrong={wrong} of={marked} />{l.scorePct === 100 && <Trophy size={17} aria-label="Everything correct" />}</div>
                       </td>
                     )}
@@ -303,8 +267,8 @@ function EveryQuestion({ line, questions, word, wrong }: { line: StudentLine; qu
         {line.mcqCorrect > 0 && <span><RightWrong right size={18} />{line.mcqCorrect} correct</span>}
         {wrong > 0 && <span><RightWrong right={false} size={18} />{wrong} wrong</span>}
         {read > 0 && <span><RightWrong right={null} size={18} />{read} answered, not marked</span>}
-        {line.codeDone > 0 && <span><RightWrong right={null} size={18} />{line.codeDone} coding attempted</span>}
-        {left > 0 && <span><NotYet size={18} />{left} not attempted</span>}
+        {line.codeDone > 0 && <span><RightWrong right={null} size={18} />{line.codeDone} coding attended</span>}
+        {left > 0 && <span><NotYet size={18} />{left} not attended</span>}
       </p>
       <ol>
         {questions.map((l, i) => {
@@ -326,8 +290,8 @@ function EveryQuestion({ line, questions, word, wrong }: { line: StudentLine; qu
 }
 
 function Said({ mark, line: { side } }: { mark: Mark | null; line: QuestionLine }) {
-  if (!mark) return <p className="none">Not attempted</p>
-  if (mark.kind === "code") return <div><p style={{ fontWeight: 600 }}><Code2 size={15} style={{ display: "inline", verticalAlign: "-2px" }} /> Attempted</p><small>{[plural(mark.run.runs, "run"), mark.run.language].filter(Boolean).join(" · ")}</small></div>
+  if (!mark) return <p className="none">Not attended</p>
+  if (mark.kind === "code") return <div><p style={{ fontWeight: 600 }}><Code2 size={15} style={{ display: "inline", verticalAlign: "-2px" }} /> Attended</p><small>{[plural(mark.run.runs, "run"), mark.run.language].filter(Boolean).join(" · ")}</small></div>
   const { answer } = mark
   const partly = answer.correct === false && (side!.pairs || side!.items) && `${briefly(side!, answer)} right`
   const more = [partly, answer.tries > 1 && `${answer.tries} tries`].filter(Boolean).join(" · ")

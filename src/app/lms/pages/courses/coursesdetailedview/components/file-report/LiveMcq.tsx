@@ -2,7 +2,9 @@
 
 // Live MCQ: what the MCQ badge of a slide / page / moment opens for the trainer.
 // Laid out like the live poll (livePoll.tsx), but the students answer in their
-// own LMS pop-up, so on the right are their names, each with a tick or a cross.
+// own LMS pop-up, so on the right are their names with what they reached: the report
+// of this slide / page / moment, not of the whole file (SlideReport.tsx). Dragging its
+// edge makes it wider or narrower.
 //   • A slide's questions are on the students' screens while they are on the slide
 //     (quiz/useFileQuiz.ts); opening this window in a strict-mode class brings back
 //     one that was put aside. Those of a page or a video's moment come after it, or
@@ -14,44 +16,31 @@
 //   • The left side goes by the question's type (Answers): the options with how many
 //     chose each; what was written; of a matching or ordering question, how many had
 //     each row right. What is right stays hidden until "Show answer".
-//   • Report makes the list of names wider: the same students with all the questions
-//     of the file, attempted, correct and their score (StudentReport.tsx). So does
-//     dragging the edge of the list; where there is no room for both, the report
-//     takes the place of the question until "Hide report".
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+//   • Preview & Print has the same report for paper, or the one of the whole file
+//     (PrintReport.tsx).
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Check, ChevronLeft, ChevronRight, ClipboardList, GripVertical, Pencil, Quote, Users, X } from "lucide-react"
-import { TrialBadge } from "@/components/TrialBadge"
+import { Check, ChevronLeft, ChevronRight, GripVertical, Pencil, Quote, X } from "lucide-react"
 import type { SlideExerciseTarget } from "../slide-exercise/slideExercises"
 import { LPW_CSS, useLayerRoot } from "../livePoll"
 import { isChoice, isText, MCQ_TYPES, rightAnswer } from "../quiz/mcqTypes"
-import { briefly, buildView, pctOf, wordOf, type QuestionLine } from "./reportModel"
+import { buildView, pctOf, wordOf, type QuestionLine } from "./reportModel"
 import type { PrintLayout } from "./reportPrint"
-import PrintReport from "./PrintReport"
-import StudentReport, { RightWrong } from "./StudentReport"
+import PrintReport, { PrintMenu } from "./PrintReport"
+import SlideReport from "./SlideReport"
 import { useFileReport } from "./useFileReport"
 
-// Widths in pixels: the list of names, the narrowest report, the narrowest question
-const LIST = { least: 260, part: 0.29, most: 400 }
-const REPORT_LEAST = 480
+// Widths in pixels: the narrowest list of students, the narrowest question
+const LIST_LEAST = 300
 const QUESTION_LEAST = 360
 const GAP = 22
-const between = (n: number, least: number, most: number) => Math.min(Math.max(n, least), Math.max(least, most))
-/** How much of the window the report took last; for the next question's window too */
-let lastPart = 0.6
+/** The part of the window the trainer gave the list last; for the next question's window too */
+let lastPart: number | null = null
+/** The ways to print the report of one slide */
+const ONE_PLACE: PrintLayout[] = ["sheet", "students", "questions"]
 
 const CSS = `
-  .lmq-side { width: clamp(260px, 29%, 400px); flex-shrink: 0; transition: width .24s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; min-height: 0; background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; overflow: hidden; }
-  .lmq-head { padding: 16px 18px 12px; border-bottom: 1px solid #F3F4F6; }
-  .lmq-head b { font-size: 16px; }
-  .lmq-head p { margin: 3px 0 0; font-size: 13px; color: #4B5563; }
-  .lmq-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 6px 10px 10px; list-style: none; }
-  .lmq-list li { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 9px; font-size: 14px; }
-  .lmq-list li + li { border-top: 1px solid #F3F4F6; }
-  .lmq-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lmq-list li.wait .lmq-name { color: #6B7280; }
-  .lmq-pick { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; color: #4B5563; }
-  .lmq-wait { font-size: 12px; color: #6B7280; }
+  .lmq-side { width: clamp(340px, 34%, 480px); flex-shrink: 0; transition: width .24s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; min-height: 0; background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; overflow: hidden; }
   .lmq-hint { font-size: 14px; color: #4B5563; }
   .lmq-note { margin: -8px 0 16px; font-size: 15px; color: #4B5563; }
   .lmq-right { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 20px; padding: 12px 16px; border-radius: 12px; background: #DCFCE7; color: #14532D; font-size: clamp(16px, 1.5vw, 20px); line-height: 1.45; }
@@ -61,7 +50,6 @@ const CSS = `
   .lmq-essay { margin: 0 0 12px; padding: 14px 18px; border: 1px solid #E5E7EB; border-radius: 12px; }
   .lmq-essay p { margin: 0; font-size: clamp(15px, 1.35vw, 19px); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
   .lmq-essay b { display: block; margin-top: 8px; font-size: 13.5px; font-weight: 600; color: #4B5563; }
-  .lmq-side.alone { flex: 1; width: auto; }
   .lmq-drag { user-select: none; } .lmq-drag .lmq-side { transition: none; }
   .lmq-grip { flex-shrink: 0; width: ${GAP}px; margin: 0 -${GAP}px; z-index: 1; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; outline: none; }
   .lmq-grip span { display: flex; align-items: center; justify-content: center; width: 16px; height: 56px; border: 1px solid #D1D5DB; border-radius: 99px; background: #fff; color: #6B7280; transition: border-color .15s, background .15s, color .15s, height .15s; }
@@ -69,12 +57,15 @@ const CSS = `
   .lmq-card { container-type: inline-size; }
   @container (max-width: 620px) {
     .lmq-card .lpw-q { padding: 20px 20px 6px; } .lmq-card .lpw-q-title { margin-bottom: 18px; font-size: clamp(18px, 4.4cqw, 26px); } .lmq-card .lpw-opt-text { font-size: 16px; }
-    .lmq-card .lpw-foot { flex-wrap: wrap; padding: 12px 14px; } .lmq-card .lpw-foot .lmq-hint { flex-basis: 100%; }
-    .lmq-card .lpw-foot .lpw-gap { display: none; } .lmq-card .lpw-foot .lmq-hint + .lpw-gap + * { margin-left: auto; }
+    .lmq-card .lpw-foot { flex-wrap: wrap; justify-content: flex-end; padding: 12px 14px; } .lmq-card .lpw-foot .lmq-hint { flex-basis: 100%; }
+    .lmq-card .lpw-foot .lpw-gap { display: none; }
   }
-  @media (max-width: 760px) { .lmq-side { width: auto; min-height: 260px; } }
-  .lmq :is(.lpw-live, .lpw-where) { white-space: nowrap; }
-  @media (max-width: 560px) { .lmq-word { display: none; } }
+  @container (max-width: 370px) { .lmq-card .lpw-foot { gap: 8px; } .lmq-card .lpw-foot .lpw-btn:not(.lpw-x) { padding: 0 10px; } }
+  @media (max-width: 760px) { .lmq-card, .lmq-side { flex: none; width: auto; } }
+  .lmq :is(.lpw-live, .lpw-where) { white-space: nowrap; } .lmq .lpw-x { flex-shrink: 0; }
+  @media (max-width: 900px) { .lmq .prm-more { display: none; } }
+  @media (max-width: 560px) { .lmq-word, .lmq .prm-text { display: none; } .lmq .prm { position: static; } .lmq .prm-menu { top: 56px; left: 12px; right: 12px; width: auto; } }
+  @media (max-width: 380px) { .lmq .lpw-top { gap: 8px; } .lmq .lpw-top .lpw-btn:not(.lpw-x) { padding: 0 10px; } }
   @media (prefers-reduced-motion: reduce) { .lmq-side { transition: none; } }
 `
 
@@ -133,33 +124,27 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
   const [batchId, setBatchId] = useState("")
   const [revealed, setRevealed] = useState(false)
 
-  const view = useMemo(() => (data ? buildView(data, { word, batchId }) : null), [data, word, batchId])
-  const lines = useMemo(() => (view?.questions || []).filter(l => l.side && l.q.position === Math.round(place)), [view, place])
+  // This slide's own questions; the others of the file are not counted here
+  const view = useMemo(() => (data ? buildView({ ...data, questions: data.questions.filter(q => q.kind === "mcq" && q.position === Math.round(place)) }, { word, batchId }) : null), [data, place, word, batchId])
+  const lines = view?.questions || []
   const i = Math.min(at, Math.max(0, lines.length - 1))
   const line = lines[i]
-  const total = view?.students.length || 0
-  // Answered first, the newest on top; then who is still to answer
-  const { answered, waiting } = useMemo(() => {
-    if (!view || !line) return { answered: [], waiting: [] }
-    const n = view.questions.indexOf(line)
-    const all = [...view.students, ...view.trials]
-    return {
-      answered: all.flatMap(({ marks }) => { const m = marks[n]; return m?.kind === "mcq" ? [m] : [] })
-        .sort((a, b) => (b.answer.at || "").localeCompare(a.answer.at || "")),
-      waiting: all.filter(l => !l.marks[n]).map(l => l.student).sort((a, b) => a.name.localeCompare(b.name)),
-    }
-  }, [view, line])
-  const now = useMemo(() => line && { label: lines.length > 1 ? `Question ${i + 1}` : "This question", line }, [line, lines.length, i])
 
   const box = useRef<HTMLDivElement>(null)
   const root = useLayerRoot()
   useEffect(() => { if (root) box.current?.focus() }, [root])
 
-  // ── The report: the list of names made wider
-  const [report, setReport] = useState(false)
-  const [part, setPart] = useState(lastPart)
+  // ── Printing: this slide's report, or the one of the whole file
+  const [printer, setPrinter] = useState(false) // gets the saved print design
+  const [whole, setWhole] = useState(false)
   const [printing, setPrinting] = useState<PrintLayout | null>(null)
+  const all = useMemo(() => (data && whole ? buildView(data, { word, batchId }) : null), [data, whole, word, batchId])
+
+  // ── The list of students is as wide as the trainer drags it
+  const [part, setPart] = useState(lastPart)
+  const [dragging, setDragging] = useState(false)
   const body = useRef<HTMLDivElement>(null)
+  const side = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState(0)
   useEffect(() => {
     if (!body.current) return
@@ -167,38 +152,25 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
     watch.observe(body.current)
     return () => watch.disconnect()
   }, [root])
-  const most = room - GAP - QUESTION_LEAST
-  const beside = most >= REPORT_LEAST // room for the question and the report
-  const [drag, setDrag] = useState<number | null>(null) // the width under the pointer
-  const wide = drag === null ? report : drag >= REPORT_LEAST
-  const alone = report && !beside && room > 0
-  const width = drag ?? (report ? between(part * room, REPORT_LEAST, most) : between(LIST.part * room, LIST.least, LIST.most))
-  /** Leaves it at this width; too narrow for a report, it is the list again */
-  const settle = (to: number) => {
-    setReport(to >= REPORT_LEAST)
-    if (to >= REPORT_LEAST) setPart(lastPart = Math.min(to, most) / room)
-  }
+  const beside = room > 800 // on a narrower screen it stands below the question
+  const fit = (to: number) => Math.min(Math.max(to, LIST_LEAST), room - GAP - QUESTION_LEAST)
+  const width = beside && part !== null ? fit(part * room) : undefined
+  /** null: as it was at first */
+  const widen = (to: number | null) => setPart(lastPart = to === null ? null : fit(to) / room)
   // `scale`: the LMS shows its pages smaller (zoom), the pointer counts the screen's own pixels
-  const hold = useRef<{ x: number; from: number; to: number | null; scale: number } | null>(null)
-  const letGo = (click: boolean) => {
-    const h = hold.current
-    hold.current = null
-    setDrag(null)
-    if (h && h.to !== null) settle(h.to)
-    else if (h && click) setReport(r => !r)
-  }
+  const hold = useRef<{ x: number; from: number; scale: number } | null>(null)
+  const letGo = () => { hold.current = null; setDragging(false) }
 
-  const close = useCallback(() => (report ? setReport(false) : onClose()), [report, onClose])
   useEffect(() => {
     if (printing) return // the Print Preview has its own keys
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return
       e.stopPropagation()
-      close()
+      onClose()
     }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
-  }, [printing, close])
+  }, [printing, onClose])
   const show = (n: number) => { setAt(n); setRevealed(false) }
   if (!root) return null
 
@@ -219,15 +191,14 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
           </select>
         )}
         {line && (
-          <button type="button" className={`lpw-btn${wide ? " on" : ""}`} onClick={() => setReport(r => !r)} aria-expanded={wide} aria-label={wide ? "Hide report" : "Report"} title={wide ? "Back to the list of names" : "Every student's answers in this file"}>
-            <ClipboardList size={17} /> <span className="lmq-word">{wide ? "Hide report" : "Report"}</span>
-          </button>
+          <PrintMenu view={all || view!} className="lpw-btn" only={whole ? undefined : ONE_PLACE} onNear={() => setPrinter(true)} onPrint={setPrinting}
+            what={data!.questions.length > lines.length ? { names: [label, "Whole file"], at: Number(whole), onPick: n => setWhole(!!n) } : undefined} />
         )}
         <button type="button" className="lpw-btn" onClick={onEdit} aria-label="Edit" title="Change these questions"><Pencil size={16} /> <span className="lmq-word">Edit</span></button>
         <button type="button" className="lpw-btn lpw-x" onClick={onClose} aria-label="Close" title="Close"><X size={18} /></button>
       </div>
 
-      <div ref={body} className={`lpw-body${drag === null ? "" : " lmq-drag"}`}>
+      <div ref={body} className={`lpw-body${dragging ? " lmq-drag" : ""}`}>
         {!line ? (
           <div className="lpw-card" style={{ alignItems: "center", justifyContent: "center", gap: 12 }}>
             <p className="lmq-hint" role="status">{error || (data ? "This MCQ was removed" : "Loading the answers…")}</p>
@@ -235,9 +206,9 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
           </div>
         ) : (
           <>
-            {!alone && <div className="lpw-card lmq-card">
+            <div className="lpw-card lmq-card">
               <div className="lpw-q">
-                <p className="lpw-q-label">{[lines.length > 1 && `Question ${i + 1} of ${lines.length}`, MCQ_TYPES[line.side!.type].label, line.q.topic && `Topic: ${line.q.topic}`].filter(Boolean).join(" · ")}</p>
+                <p className="lpw-q-label">{[lines.length > 1 && `Question ${i + 1} of ${lines.length}`, MCQ_TYPES[line.side!.type].label, line.q.topic && `Topic: ${line.q.topic}`, lines.length > 1 && `${line.done.length} answered`].filter(Boolean).join(" · ")}</p>
                 <p className="lpw-q-title">{line.text}</p>
                 <Answers line={line} revealed={revealed} />
               </div>
@@ -250,62 +221,33 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
                   <button type="button" className="lpw-btn main" disabled={i === lines.length - 1} style={{ opacity: i === lines.length - 1 ? 0.4 : 1 }} onClick={() => show(i + 1)}>Next question <ChevronRight size={16} /></button>
                 </>}
               </div>
-            </div>}
+            </div>
             {beside && (
-              <div role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Width of the report" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((width / room) * 100)}
-                className="lmq-grip" title={wide ? "Drag to change the width, click to hide the report" : "Drag or click to open the report"}
+              <div role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Width of the list" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((part ?? 0.34) * 100)}
+                className="lmq-grip" title="Drag to make the list wider or narrower. Double-click: as it was"
                 onPointerDown={e => {
                   if (e.button) return
                   e.currentTarget.setPointerCapture(e.pointerId)
-                  hold.current = { x: e.clientX, from: width, to: null, scale: e.currentTarget.getBoundingClientRect().height / e.currentTarget.offsetHeight }
+                  hold.current = { x: e.clientX, from: side.current!.offsetWidth, scale: e.currentTarget.getBoundingClientRect().height / e.currentTarget.offsetHeight }
+                  setDragging(true)
                 }}
-                onPointerMove={e => {
-                  const h = hold.current
-                  if (!h || (h.to === null && Math.abs(h.x - e.clientX) < 4)) return
-                  setDrag(h.to = between(h.from + (h.x - e.clientX) / h.scale, LIST.least, most))
-                }}
-                onPointerUp={() => letGo(true)} onPointerCancel={() => letGo(false)}
+                onPointerMove={e => { const h = hold.current; if (h && h.x !== e.clientX) widen(h.from + (h.x - e.clientX) / h.scale) }}
+                onPointerUp={letGo} onPointerCancel={letGo} onDoubleClick={() => widen(null)}
                 onKeyDown={e => {
-                  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setReport(r => !r) }
-                  else if (e.key === "ArrowLeft") { e.preventDefault(); if (report) settle(width + 40); else setReport(true) }
-                  else if (e.key === "ArrowRight" && report) { e.preventDefault(); settle(width - 40) }
+                  const by = { ArrowLeft: 40, ArrowRight: -40 }[e.key]
+                  if (by) { e.preventDefault(); widen(side.current!.offsetWidth + by) }
                 }}>
                 <span><GripVertical size={14} /></span>
               </div>
             )}
-            <div className={`lmq-side${alone ? " alone" : ""}`} style={beside ? { width } : undefined}>
-              {wide ? <StudentReport view={view!} word={word} now={now} onPrint={setPrinting} /> : <>
-              <div className="lmq-head" aria-live="polite">
-                <b><Users size={16} style={{ display: "inline", verticalAlign: "-2px" }} /> {line.done.length} / {total} answered</b>
-                <p>{line.marked ? `${line.correct} correct · ${line.done.length - line.correct} wrong` : "For you to read: no expected answer is set"}</p>
-              </div>
-              <ul className="lmq-list">
-                {answered.map(m => (
-                  <li key={m.student.id}>
-                    <span className="lmq-name" title={m.student.regNo || undefined}>{m.student.name}</span>
-                    {m.student.isTrial && <TrialBadge />}
-                    <span className="lmq-pick" title={m.answer.text}>{briefly(line.side!, m.answer)}</span>
-                    <RightWrong right={m.answer.correct} />
-                  </li>
-                ))}
-                {waiting.map(s => (
-                  <li key={s.id} className="wait">
-                    <span className="lmq-name" title={s.regNo || undefined}>{s.name}</span>
-                    {s.isTrial && <TrialBadge />}
-                    <span className="lmq-wait">Not yet</span>
-                  </li>
-                ))}
-                {!answered.length && !waiting.length && <li className="wait">No students in this batch</li>}
-              </ul>
-              </>}
-            </div>
+            <div ref={side} className="lmq-side" style={width ? { width } : undefined}><SlideReport view={view!} /></div>
           </>
         )}
       </div>
     </div>,
     root,
   )}
-    {report && data && view && <PrintReport layout={printing} data={data} view={view} word={word} batchId={batchId} onClose={() => setPrinting(null)} />}
+    {printer && data && view && <PrintReport layout={printing} data={data} view={all || view} word={word} batchId={batchId} place={whole ? undefined : label} onClose={() => setPrinting(null)} />}
   </>
 }
 

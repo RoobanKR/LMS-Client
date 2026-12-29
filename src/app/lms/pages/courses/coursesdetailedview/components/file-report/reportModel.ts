@@ -151,11 +151,11 @@ export const toneOfPct = (p: number | null): Tone => (p == null ? "idle" : p >= 
 
 /** One question, or the MCQs of a topic. */
 function questionRemark(kind: ReportQuestion["kind"], done: number, total: number, correctPct: number | null): Remark {
-  if (!done) return { text: "Not attempted yet", tone: "idle" }
+  if (!done) return { text: "Not attended yet", tone: "idle" }
   const few = done * 2 < total // under half the class: too early to judge
   if (kind === "code") {
-    if (done === total) return { text: "All attempted", tone: "good" }
-    return few ? { text: "Few attempted", tone: "bad" } : { text: `${total - done} yet to attempt`, tone: "warn" }
+    if (done === total) return { text: "All attended", tone: "good" }
+    return few ? { text: "Few attended", tone: "bad" } : { text: `${total - done} yet to attend`, tone: "warn" }
   }
   if (few) return { text: "Few answered", tone: "idle" }
   if (correctPct == null) return { text: "For you to read", tone: "idle" }
