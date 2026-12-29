@@ -32,6 +32,8 @@ export interface BoardItem {
   p: number[]
   /** The text; a photo's or file's name */
   s?: string
+  /** Text: "b", "i", "u" or more of them, in this order: bold, italic, underlined */
+  f?: string
   /** A photo or file: where it is stored (boardFiles.ts) */
   u?: string
 }
@@ -200,7 +202,7 @@ export class BoardStore {
   /** The drawing as text, "" when there is none. */
   private drawing = () => this.textOf(this.filled())
   private textOf(pages: [string, BoardItem[]][]) {
-    return pages.length ? JSON.stringify(pages.map(([page, items]) => [page, items.map(i => [i.id, i.t, i.c, i.w, i.p, i.s || "", i.u || ""])])) : ""
+    return pages.length ? JSON.stringify(pages.map(([page, items]) => [page, items.map(i => [i.id, i.t, i.c, i.w, i.p, i.s || "", i.u || "", i.f || ""])])) : ""
   }
   private textOfNote = (pages: Pages["pages"]) => this.textOf([...inOrder(pages)].sort(([a], [b]) => (a < b ? -1 : 1)))
   get saved() { return this.kept !== "" }

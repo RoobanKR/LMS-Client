@@ -27,6 +27,7 @@ import { addPhoto, attachFile, shortName } from "./boardFiles"
 import { blankKey, MAX_BOARDS, pageKey, partOf, placeOf, sheetKey, type BoardItem, type BoardStore, type Part } from "./boardStore"
 import { clearsAt } from "./localBoards"
 import { boxOf, pathOf, SHAPES, shapeName, typeOf, type ShapeTool } from "./shapes"
+import { COLORS } from "./textBar"
 import { nextNoteName, placesOf, placesText, type TeacherNote } from "./teacherNotes"
 import { boardKey, chipSize, closingPress, inUse, pageInUse, removePicked, widthOf, type Tool, type Whiteboard } from "./Whiteboard"
 
@@ -145,10 +146,6 @@ const CSS = `
   }
 `
 
-const COLORS: [string, string][] = [
-  ["#111827", "Black"], ["#dc2626", "Red"], ["#2563eb", "Blue"], ["#16a34a", "Green"], ["#facc15", "Yellow"],
-  ["#ea580c", "Orange"], ["#9333ea", "Purple"], ["#ffffff", "White"],
-]
 const SIZE_NAMES = ["Thin", "Medium", "Thick", "Extra thick"]
 const TOOLS: { tool: Tool; Icon: LucideIcon; label: string }[] = [
   { tool: "select", Icon: MousePointer2, label: "Select and move — click what you drew, or drag a frame around it, then drag it to another place" },
@@ -364,7 +361,7 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
     if (done && anyPicked) restyle(it => ({ ...it, c }))
   }
   const setSize = (n: number) => {
-    setPens(p => ({ ...p, size: n }))
+    setPens(p => ({ ...p, size: n, letters: undefined }))
     if (anyPicked) restyle(it => ({ ...it, w: widthOf(it.t, n, picked.page) }))
   }
   const shape = shapeName(tool)
