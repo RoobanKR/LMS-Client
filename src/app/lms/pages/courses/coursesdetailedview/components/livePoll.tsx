@@ -24,7 +24,8 @@ import { API_ORIGIN } from "@/lib/apiBase"
 import { getToken } from "@/lib/session"
 import { mcqText } from "./mcqText"
 import { AnswerCards, AnswerList, CARDS_CSS, onScreen, ReadAnswer, Typing, useAnswers } from "./poll/AnswerCards"
-import { counted, isAsk, isRead, isShared, isTyped, plural, POLL_KINDS, pollKindOf, thingOf, type PollKind } from "./poll/pollKinds"
+import { counted, isAsk, isRead, isTyped, POLL_KINDS, pollKindOf, thingOf, type PollKind } from "./poll/pollKinds"
+import { POLL_BLUE_CSS } from "./poll/pollBlue"
 import PollResults, { PollWhy, RESULT_CSS } from "./poll/PollResults"
 import type { PollPublic, PollState } from "./poll/pollRoom"
 import { answerSide, isChoice } from "./quiz/mcqTypes"
@@ -129,7 +130,7 @@ export const LPW_CSS = RESULT_CSS + CARDS_CSS + `
   .lpw-body { flex: 1; min-height: 0; display: flex; gap: 22px; padding: 22px; }
   .lpw-join { width: clamp(260px, 30vw, 440px); flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
     background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; padding: 22px; text-align: center; }
-  .lpw-join img { width: 100%; max-width: min(360px, 46vh); aspect-ratio: 1; image-rendering: pixelated; }
+  .lpw-join img { width: 100%; max-width: min(400px, 46vh); aspect-ratio: 1; image-rendering: pixelated; }
   .lpw-join-head { font-size: clamp(20px, 2vw, 30px); font-weight: 800; order: -1; }
   .lpw-join-at { font-size: clamp(14px, 1.3vw, 18px); color: #4B5563; line-height: 1.4; overflow-wrap: anywhere; }
   .lpw-join-at b { color: #111827; }
@@ -270,7 +271,8 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
   useEffect(() => {
     if (!joinUrl) return
     let gone = false
-    QRCode.toDataURL(joinUrl, { errorCorrectionLevel: "M", margin: 1, width: 640, color: { dark: "#111827", light: "#FFFFFF" } })
+    // The white edge: phones need it on the blue
+    QRCode.toDataURL(joinUrl, { errorCorrectionLevel: "M", margin: 3, width: 640, color: { dark: "#111827", light: "#FFFFFF" } })
       .then(url => { if (!gone) setQr(url) })
       .catch(() => setQr(""))
     return () => { gone = true }
@@ -278,14 +280,13 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
 
   const q = questions[live]
   const kind = q?.kind || "multiple_choice"
-  const { icon: KindIcon, colour, label: kindName } = POLL_KINDS[kind]
+  const { icon: KindIcon, label: kindName } = POLL_KINDS[kind]
   const shown = state?.question && q && state.question.key === q.key ? state.question : null
   // The options are there at once, what only the server knows follows
   const view: PollPublic | null = shown || (q && isChoice(kind)
     ? { kind, key: q.key, label, number: live + 1, total: questions.length, title: q.title, options: q.options, open: true, revealed: false, voted: 0, votes: [], correct: [] }
     : null)
-  const several = kind === "cloud" || isShared(kind) // a phone sends as many as it likes
-  const sent = (several ? shown?.answers : shown?.voted) ?? 0
+  const sent = shown?.voted ?? 0
   const answers = useAnswers(q && (isRead(kind) || (isTyped(kind) && list === "answers")) ? q.key : null, shown?.rev)
   const cards = onScreen(answers.list, kind)
   const read = cards.some(a => a.key === reading) ? reading : null
@@ -318,19 +319,19 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
     setReading(null)
   }
   const openAnswers = (key: string | null) => { setWord(key); setList("answers") }
-  const qrImg = qr ? <img src={qr} alt={`QR code for ${joinUrl}`} /> : <div style={{ width: "100%", aspectRatio: "1", background: "#F3F4F6", borderRadius: 12 }} />
+  const qrImg = qr ? <img src={qr} alt={`QR code for ${joinUrl}`} /> : <div style={{ width: "100%", aspectRatio: "1", background: "rgba(255,255,255,.14)", borderRadius: 12 }} />
   const why = shown && <PollWhy q={shown} />
   const root = useLayerRoot()
   if (!root) return null
 
   return createPortal(
-    <div ref={box} tabIndex={-1} className="lpw" role="dialog" aria-label="Live poll" onKeyDown={e => e.stopPropagation()} style={{ outline: "none" }}>
-      <style>{LPW_CSS}</style>
+    <div ref={box} tabIndex={-1} className="lpw blue" role="dialog" aria-label="Live poll" onKeyDown={e => e.stopPropagation()} style={{ outline: "none" }}>
+      <style>{LPW_CSS + POLL_BLUE_CSS}</style>
       <div className="lpw-top">
         <span className="lpw-live"><i /> Live poll</span>
         <span className="lpw-where">{label}</span>
-        <span className="lpw-kind"><KindIcon size={16} color={colour} /> {kindName}</span>
-        {lost && <span className="lpw-where" style={{ color: "#B91C1C" }}>No connection, trying again</span>}
+        <span className="lpw-kind"><KindIcon size={16} /> {kindName}</span>
+        {lost && <span className="lpw-where" style={{ color: "#FECACA" }}>No connection, trying again</span>}
         <span className="lpw-gap" />
         <span className="lpw-here" title="People on the poll page"><Users size={17} /> {state?.here ?? 0}</span>
         {q && isTyped(kind) && (
@@ -354,13 +355,13 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
         <div className="lpw-list" role="menu">
           <div className="lpw-list-head">{label} · Questions</div>
           {questions.map((item, i) => {
-            const { icon: Icon, colour: c, label: name } = POLL_KINDS[item.kind]
+            const { icon: Icon, label: name } = POLL_KINDS[item.kind]
             const n = live === i ? sent : tallies[item.key] || 0
             return (
               <div key={item.key} className={`lpw-row${live === i ? " live" : ""}`}>
                 <span className="lpw-row-n">{i + 1}</span>
                 <span className="lpw-row-text" title={name}>
-                  <Icon size={15} color={c} style={{ display: "inline", marginRight: 6, verticalAlign: "-2px" }} aria-label={name} />
+                  <Icon size={15} style={{ display: "inline", marginRight: 6, verticalAlign: "-2px" }} aria-label={name} />
                   {item.title || "Untitled question"}
                 </span>
                 <span className="lpw-row-side">
@@ -393,7 +394,7 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
               <div className="lpw-foot">
                 <span className="lpw-foot-n">
                   {revealed && <Lock size={15} />}
-                  {counted(kind, sent)}{several && ` from ${plural(shown?.people ?? 0, "person", "people")}`}
+                  {counted(kind, sent)}
                   {revealed && shown?.right !== undefined && ` · ${shown.right} right`}
                   {revealed && ` · ${thingOf(kind)} closed`}
                 </span>

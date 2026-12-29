@@ -72,6 +72,7 @@ export const CARDS_CSS = `
   .ac-text { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; white-space: pre-line; overflow-wrap: anywhere; }
   .ac-foot { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: #4B5563; }
   .ac-foot span { display: inline-flex; align-items: center; gap: 5px; }
+  .ac-foot .ac-ok { color: #15803D; }
   .ac-card.right { border-color: #22C55E; background: #F0FDF4; }
   .ac-card.note { min-height: 128px; border-color: transparent; border-radius: 5px 14px 14px 14px; background: var(--paper); box-shadow: 0 3px 9px rgba(17,24,39,.1); }
   .ac-card.note:hover, .ac-card.note:focus-visible { border-color: #92400E; }
@@ -134,7 +135,7 @@ export function AnswerCards({ answers, kind, revealed, onRead }: { answers: Answ
               <span className="ac-foot">
                 {(kind === "qna" || !!a.likes) && <span aria-label={plural(a.likes || 0, "like", "likes")}><ThumbsUp size={16} strokeWidth={2.4} /> {a.likes || 0}</span>}
                 {!isShared(kind) && a.n > 1 && <span>{a.n} people</span>}
-                {right && <span style={{ color: "#15803D" }}><Check size={16} strokeWidth={3} /> Right</span>}
+                {right && <span className="ac-ok"><Check size={16} strokeWidth={3} /> Right</span>}
               </span>
             ) : null}
           </button>

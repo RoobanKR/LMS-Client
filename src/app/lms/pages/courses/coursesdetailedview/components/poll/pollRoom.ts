@@ -33,10 +33,8 @@ export interface PollPublic {
   /** Matching: per left item, how many put each option there */
   matched?: number[][]
 
-  // Typed answers: how many, from how many people, how many different ones; how many
-  // are typing. `rev` goes up with each change
-  answers?: number
-  people?: number
+  // Typed answers: how many different ones, and how many people are typing. `rev` goes
+  // up with each change
   kinds?: number
   typing?: number
   rev?: number
@@ -60,10 +58,15 @@ export interface PollPublic {
   right?: number
   why?: string
 
-  /** This phone's own answer: its option(s), text or words; of ideas and questions
-   *  the ones it sent and likes. null: none yet */
-  mine?: number | number[] | string | string[] | { sent: number[]; liked: number[] } | null
+  /** This phone's own answer: its option(s) or text; of ideas and questions the one it
+   *  sent and those it likes. null: none yet */
+  mine?: number | number[] | string | { sent: number[]; liked: number[] } | null
 }
+/** Each phone answers a question once */
+export const hasAnswered = ({ mine }: PollPublic) =>
+  typeof mine === "object" ? !!mine && (Array.isArray(mine) ? mine : mine.sent).length > 0 : mine !== undefined
+/** A question with other options is a new one (Server: `shape` in utils/livePoll.js) */
+const idOf = (q: PollPublic) => JSON.stringify([q.key, q.kind, q.options.map(o => o.text), q.lefts])
 
 export interface PollState {
   code: string
@@ -109,8 +112,8 @@ export function usePollRoom(code: string | null, device: string | null) {
     if (d.gone) { setMissing(true); return }
     setMissing(false)
     const q = d.question
-    if (q && q.mine !== undefined) own.current.set(q.key, q.mine)
-    else if (q) q.mine = own.current.get(q.key) ?? null
+    if (q && q.mine !== undefined) own.current.set(idOf(q), q.mine)
+    else if (q) q.mine = own.current.get(idOf(q)) ?? null
     setState(d)
   }
   useEffect(() => {
@@ -160,31 +163,22 @@ export function usePollRoom(code: string | null, device: string | null) {
       return "No connection. Try again"
     }
   }
-  // Shown at once; the server's answer follows. Without one, it is as before
-  const atOnce = async (key: string, mine: PollPublic["mine"], change: (q: PollPublic) => PollPublic, go: () => Promise<string | null>) => {
-    if (!code || !device) return go()
-    const before = own.current.get(key) ?? null
-    const set = (m: PollPublic["mine"], by = (q: PollPublic) => q) => {
-      own.current.set(key, m)
-      setState(s => (s?.question?.key === key ? { ...s, question: { ...by(s.question), mine: m } } : s))
-    }
-    set(mine, change)
-    const why = await go()
-    if (why && own.current.get(key) === mine) set(before)
-    return why
-  }
-  /** Options picked with one tap, or a list of them */
-  const vote = (key: string, answer: number | number[]) => {
-    const go = () => post("vote", { key, option: answer })
-    return typeof answer === "number" ? atOnce(key, answer, q => q, go) : go()
-  }
+  /** What was picked: an option, or a list of them */
+  const vote = (key: string, answer: number | number[]) => post("vote", { key, option: answer })
   const say = (key: string, text: string, name: string) => post("word", { key, text, name })
-  const like = (key: string, id: number, on: boolean) => {
-    const mine = own.current.get(key) as { sent: number[]; liked: number[] } | null | undefined
-    const liked = (mine?.liked || []).filter(l => l !== id)
-    return atOnce(key, { sent: mine?.sent || [], liked: on ? [...liked, id] : liked },
-      q => ({ ...q, posts: q.posts?.map(p => (p.id === id ? { ...p, n: p.n + (on ? 1 : -1) } : p)) }),
-      () => post("like", { key, id, on }))
+  // Shown at once; the server's answer follows. Without one, it is as before
+  const like = async (q: PollPublic, id: number, on: boolean) => {
+    const before = own.current.get(idOf(q)) as { sent: number[]; liked: number[] } | null | undefined
+    const liked = (before?.liked || []).filter(l => l !== id)
+    const mine = { sent: before?.sent || [], liked: on ? [...liked, id] : liked }
+    const set = (m: PollPublic["mine"], by: number) => {
+      own.current.set(idOf(q), m)
+      setState(s => (s?.question?.key === q.key ? { ...s, question: { ...s.question, mine: m, posts: s.question.posts?.map(p => (p.id === id ? { ...p, n: p.n + by } : p)) } } : s))
+    }
+    set(mine, on ? 1 : -1)
+    const why = await post("like", { key: q.key, id, on })
+    if (why && own.current.get(idOf(q)) === mine) set(before ?? null, on ? -1 : 1)
+    return why
   }
   // The trainer's window shows how many are typing
   const typedAt = useRef(0)

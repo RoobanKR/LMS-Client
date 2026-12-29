@@ -26,7 +26,7 @@ export const ABOUT_POLL: Record<PollKind, About> = {
     line: "One answer out of a few",
     use: "Check what the class knows, or ask for an opinion.",
     ask: "Which loop runs at least once?",
-    students: "Tap one option",
+    students: "Tap one option, then send",
     screen: "A bar for each option, growing with every vote",
   },
   multiple_select: {
@@ -40,7 +40,7 @@ export const ABOUT_POLL: Record<PollKind, About> = {
     line: "One statement: right or wrong?",
     use: "The quickest check: you make a statement, the class says if it is right.",
     ask: "An array can change its size.",
-    students: "Tap True or False",
+    students: "Tap True or False, then send",
     screen: "Both sides as bars",
   },
   dropdown: {
@@ -54,7 +54,7 @@ export const ABOUT_POLL: Record<PollKind, About> = {
     line: "Words that grow the more they are sent",
     use: "Collect first thoughts. The more students send a word, the bigger it gets.",
     ask: "One word for today's class?",
-    students: "Type a word, then another one",
+    students: "Type one word",
     screen: "All the words as one cloud",
   },
   short_answer: {
@@ -96,14 +96,14 @@ export const ABOUT_POLL: Record<PollKind, About> = {
     line: "Collect ideas, like the best ones",
     use: "Collect ideas from everyone. The class likes the best ones, and those move up.",
     ask: "What should our project be about?",
-    students: "Send ideas and like those of others",
+    students: "Send one idea and like those of others",
     screen: "The ideas as notes, the most liked first",
   },
   qna: {
     line: "Your students ask, you answer",
     use: "Here the students ask you, also those who would not raise a hand.",
     ask: "What do you want to ask about this topic?",
-    students: "Send questions and like those they have too",
+    students: "Send one question and like those they have too",
     screen: "The questions most students want answered on top",
   },
 }
