@@ -14,8 +14,9 @@
 //     smaller, give it another colour or delete it.
 //   • The eraser takes away only what it is rubbed over (erase.ts), as wide as the
 //     chosen thickness.
-//   • Save as keeps the drawing as a teacher note (teacherNotes.tsx): the
-//     students can open it on its slides from then on, in class or after.
+//   • Save and Save as keep the drawing as a teacher note (teacherNotes.tsx): the
+//     students can open it on its slides from then on, in class or after. The trainer
+//     picks what goes in: slides and whiteboard, or only one of them.
 //   • Students in the class can open the board live and can't draw
 //     (boardStore.ts). When the trainer writes on another slide than theirs, a
 //     button takes them there (BoardArea.tsx).

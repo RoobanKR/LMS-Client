@@ -65,6 +65,17 @@ export const keysFor = (pages: Iterable<[string, BoardItem[]]>, n: number | null
   [...pages].filter(([key, items]) => items.length && placeOf(key) === n).map(([key]) => key)
     .sort((a, b) => (a[0] === "p" ? 1 : b[0] === "p" ? -1 : numberOf(a) - numberOf(b)))
 
+/** What of a drawing is saved: what is on the slides themselves, the whiteboards, or both. */
+export type Part = "both" | "slide" | "board"
+interface Pages { boards: number; pages: Record<string, BoardItem[]> }
+/** Only this part of the drawing. The other one stays as it is in `old`, the note this is saved over. */
+export const partOf = (all: Pages, part: Part, old?: Pages): Pages => {
+  if (part === "both") return all
+  const has = (key: string) => (key[0] === "p") === (part === "slide")
+  const some = (from: Pages | undefined, mine: boolean) => Object.entries(from?.pages || {}).filter(([key]) => has(key) === mine)
+  return { boards: (part === "board" ? all.boards : old?.boards) || 0, pages: Object.fromEntries([...some(all, true), ...some(old, false)]) }
+}
+
 type Op =
   | { a: "put"; page: string; items: BoardItem[] }
   | { a: "more"; page: string; id: string; p: number[] }
@@ -96,6 +107,8 @@ export class BoardStore {
   link: "off" | "live" | "refused" = "off"
   /** The teacher note this drawing is: Save goes over it. Null = not saved as one. */
   note: { id: string; name: string } | null = null
+  /** The trainer had only this part of the drawing saved; the rest is not asked about again until it changes. */
+  part: Part | null = null
   /** What closing would not lose: it is in that note, or in the copy for today. */
   private kept = ""
   /** What that note holds. */
@@ -189,6 +202,7 @@ export class BoardStore {
   private textOf(pages: [string, BoardItem[]][]) {
     return pages.length ? JSON.stringify(pages.map(([page, items]) => [page, items.map(i => [i.id, i.t, i.c, i.w, i.p, i.s || "", i.u || ""])])) : ""
   }
+  private textOfNote = (pages: Pages["pages"]) => this.textOf([...inOrder(pages)].sort(([a], [b]) => (a < b ? -1 : 1)))
   get saved() { return this.kept !== "" }
   /** Something would be lost on closing: ask Save / Don't save. */
   needsSave = () => this.trainer && this.drawing() !== this.kept
@@ -198,10 +212,12 @@ export class BoardStore {
   get any() { return this.filled().length > 0 }
   /** All of it, to keep as a note. */
   all = () => ({ boards: this.view.boards, pages: Object.fromEntries(this.filled()) })
-  /** `sent` (from all()) is on the server as this note; what was drawn meanwhile is still new. */
-  savedAs(note: { id: string; name: string }, sent: { pages: Record<string, BoardItem[]> }) {
+  /** `part` of `all` (from all()) is on the server as this note, which holds `sent` now; what was drawn meanwhile is still new. */
+  savedAs(note: { id: string; name: string }, all: Pages, part: Part = "both", sent: Pages = all) {
     this.note = note
-    this.kept = this.inNote = this.textOf(Object.entries(sent.pages))
+    this.part = part
+    this.kept = this.textOf(Object.entries(all.pages))
+    this.inNote = this.textOfNote(sent.pages)
     writeBoard(this.file, { at: Date.now(), boards: 0, pages: {} }) // the copy for today is not needed any more
     this.tell()
   }
@@ -219,7 +235,7 @@ export class BoardStore {
       .sort((a, b) => b.fits - a.fits || Date.parse(b.at) - Date.parse(a.at))
     if (!note) return
     this.note = { id: note.id, name: note.name }
-    this.inNote = this.textOf([...inOrder(note.pages)].sort(([a], [b]) => (a < b ? -1 : 1)))
+    this.inNote = this.textOfNote(note.pages)
     if (!this.kept) this.kept = this.inNote
     this.tell()
   }
@@ -230,6 +246,7 @@ export class BoardStore {
     this.change({ a: "reset" })
     for (const [page, items] of Object.entries(note?.pages || {})) { this.apply({ a: "put", page, items }); this.sendItems(page, items) }
     this.note = note && { id: note.id, name: note.name }
+    this.part = null
     this.kept = this.inNote = this.drawing()
     this.loaded.clear()
     this.sheets.clear()
@@ -239,11 +256,11 @@ export class BoardStore {
     this.tell()
   }
   /** The note was deleted: the drawing is nobody's again. */
-  noteGone(id: string) { if (this.note?.id === id) { this.note = null; this.kept = this.inNote = ""; this.loaded.clear(); this.tell() } }
+  noteGone(id: string) { if (this.note?.id === id) { this.note = this.part = null; this.kept = this.inNote = ""; this.loaded.clear(); this.tell() } }
   /** Keep the drawing in this browser until tonight. False: there is no room for it. */
   save(): boolean {
     const ok = writeBoard(this.file, { at: Date.now(), boards: this.view.boards, pages: Object.fromEntries(this.filled()) })
-    if (ok) this.kept = this.drawing()
+    if (ok) { this.kept = this.drawing(); this.part = null }
     return ok
   }
   /** Asked now and then: at 8 in the evening everything goes, but not while the trainer is still writing. */
@@ -252,7 +269,7 @@ export class BoardStore {
     if (clearsAt(this.touched) > now || now - this.touched < STILL_WRITING_MS) return
     this.touched = now
     this.kept = this.inNote = ""
-    this.note = null
+    this.note = this.part = null
     this.loaded.clear()
     this.done = []
     this.undone = []

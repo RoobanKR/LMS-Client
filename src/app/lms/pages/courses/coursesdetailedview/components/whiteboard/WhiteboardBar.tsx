@@ -6,6 +6,7 @@
 //   thickness | Undo, Redo, Delete | whiteboard page ‹ 1 / 2 › + | Save for students |
 //   Collapse, Close
 //   • Whiteboard off: it is put away and all of this works on the slide itself.
+//   • Save asks what to save: the slides and the whiteboard, or only one of them (SaveBox).
 //   • Close asks to save first when something new is drawn (SaveQuestion).
 //   • More tools opens upward over the lower left of the slide, never over the
 //     whiteboard: photos, files, all colours, thickness, "Write on the slide too" and
@@ -23,7 +24,7 @@ import { Switch } from "@/components/ui/switch"
 import { ConfirmBox } from "../ViewerBar"
 import { Said } from "./BoardArea"
 import { addPhoto, attachFile, shortName } from "./boardFiles"
-import { blankKey, MAX_BOARDS, pageKey, sheetKey, type BoardItem, type BoardStore } from "./boardStore"
+import { blankKey, MAX_BOARDS, pageKey, partOf, placeOf, sheetKey, type BoardItem, type BoardStore, type Part } from "./boardStore"
 import { clearsAt } from "./localBoards"
 import { boxOf, pathOf, SHAPES, shapeName, typeOf, type ShapeTool } from "./shapes"
 import { nextNoteName, placesOf, placesText, type TeacherNote } from "./teacherNotes"
@@ -123,6 +124,16 @@ const CSS = `
   .wb-choice.main b { color: #fff; }
   .wb-choice.main:hover:not(:disabled) { background: #115e59; }
   .wb-choice:disabled { opacity: .55; cursor: not-allowed; }
+  .wb-parts { display: grid; gap: 6px; margin: 0; padding: 0; border: none; }
+  .wb-parts > legend, .wb-label { display: block; margin-bottom: 5px; padding: 0; font-size: 13px; font-weight: 600; color: #17181b; }
+  .wb-parts > label { display: flex; gap: 10px; padding: 9px 12px; border-radius: 9px; border: 1px solid #d5d9dc; color: #5a636d; font-size: 12px; line-height: 1.45; cursor: pointer; }
+  .wb-parts > label:hover { background: #f3f5f5; }
+  .wb-parts > label:has(:checked) { border-color: #0f766e; background: #eef6f4; }
+  .wb-parts > label:has(:disabled) { opacity: .55; cursor: not-allowed; }
+  .wb-parts > label:has(:focus-visible) { outline: 2px solid #0f766e; outline-offset: 1px; }
+  .wb-parts input { flex-shrink: 0; width: 16px; height: 16px; margin: 2px 0 0; accent-color: #0f766e; }
+  .wb-parts b { display: block; font-size: 13.5px; font-weight: 600; color: #17181b; }
+  .wb-form { display: grid; gap: 14px; width: 100%; font-size: 13px; }
   .wb-t:focus-visible, .wb-b:focus-visible, .wb-note:focus-visible, .wb-link:focus-visible, .wb-name:focus-visible, .wb-choice:focus-visible { outline: 2px solid #0f766e; outline-offset: 1px; }
   .wb-c:focus-visible, .wb-c:focus-within { outline: 2px solid #0f766e; outline-offset: 5px; }
   /* A touch board: room for a finger */
@@ -319,7 +330,7 @@ export function WhiteboardBar({ wb, onGo }: { wb: Whiteboard | null; onGo: (plac
 }
 
 type Ask = { title: string; text: string; yes: string; go: () => void } | null
-type Open = "more" | "ink" | "rest" | "notes" | "save" | "save-as" | null
+type Open = "more" | "ink" | "rest" | "notes" | null
 
 function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (place: number) => void }) {
   const { view, pens, setPens, place, word, side, setSide, picked, tell } = wb
@@ -458,15 +469,14 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
       <Button edged label={lastEmpty ? "Add whiteboard page — the last one is still empty" : "Add whiteboard page"} Icon={Plus} disabled={lastEmpty || (place === null ? view.boards : own) >= MAX_BOARDS} onClick={add} />
     </div>
   )
-  const { note, busy, state, status, mine, press, naming } = saving
+  const { note, busy, state, status, mine, press } = saving
   const save = (
-    <button type="button" className="wb-t main" data-opens="save" disabled={busy} title={note ? `Save over "${note.name}"` : "Save as a teacher note your students can open"}
-      onClick={() => { if (press()) turnOpen("save") }}>
+    <button type="button" className="wb-t main" aria-haspopup="dialog" disabled={busy} title={note ? `Save over "${note.name}"` : "Save as a teacher note your students can open"} onClick={() => press()}>
       {busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save
     </button>
   )
   const saveAs = (
-    <button type="button" className="wb-t" data-opens="save-as" disabled={busy} title="Save as another note" onClick={() => { if (press(true)) turnOpen("save-as") }}><SaveAll size={14} /> Save as</button>
+    <button type="button" className="wb-t" aria-haspopup="dialog" disabled={busy} title="Save as another note" onClick={() => press(true)}><SaveAll size={14} /> Save as</button>
   )
 
   return (
@@ -529,9 +539,6 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
         <button type="button" className="wb-t" title="Close the whiteboard and its tools" aria-label="Close the whiteboard" onClick={() => { shut(); wb.toggle() }}><X size={15} />{out < WORD && " Close"}</button>
       </div>
       {open === "notes" && <Pop name="notes" label="Your saved notes" width={330} onClose={shut}><NotesList saving={saving} word={word} /></Pop>}
-      {(open === "save" || open === "save-as") && (
-        <Pop name={out >= (open === "save" ? SAVE : SAVE_AS) ? "rest" : open} label="Save for students" width={320} onClose={shut}>{naming}</Pop>
-      )}
       {open === "rest" && (
         <Pop name="rest" label="More of the toolbar" width={344} onClose={shut}>
           {out >= SOME_TOOLS && <><h4>Tools</h4><div className="wb-rows">{tools(true)}</div></>}
@@ -541,6 +548,7 @@ function Bar({ wb, store, onGo }: { wb: Whiteboard; store: BoardStore; onGo: (pl
           <NotesList saving={saving} word={word} said />
         </Pop>
       )}
+      {saving.box && <SaveBox wb={wb} store={store} over={saving.box.over} onClose={saving.closeBox} />}
       {ask && (
         <ConfirmBox title={ask.title} text={ask.text} onEscape={() => setAsk(null)}>
           <button type="button" className="vb-cf-btn" onClick={() => setAsk(null)}>Cancel</button>
@@ -608,13 +616,14 @@ function MoreTools({ wb, store, ink, onInk, onSize, onShape, onPhoto, onFile, on
 
 /** Save, Save as, and the notes saved for the students. */
 function useSaving(wb: Whiteboard, store: BoardStore, onGo: (place: number) => void, setAsk: (ask: Ask) => void, shut: () => void) {
-  const { notes, word, tell } = wb
+  const { notes, tell } = wb
   const use = <T,>(read: () => T) => useSyncExternalStore(store.subscribe, read, read)
   const note = use(() => store.note)
   const any = use(() => store.any)
   const unsaved = use(store.needsSave)
   const behind = use(store.behind) // also when it is only kept for today
-  const [name, setName] = useState("")
+  const part = use(() => store.part)
+  const [box, setBox] = useState<{ /** The note it goes into; null = a new one */ over: { id: string; name: string } | null } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const work = async (go: () => Promise<string>) => {
@@ -622,23 +631,12 @@ function useSaving(wb: Whiteboard, store: BoardStore, onGo: (place: number) => v
     try { tell({ text: await go() }) } catch (e: any) { tell({ text: e.message, bad: true }) }
     setBusy(false)
   }
-  const save = (o: { id?: string; name?: string }) => work(async () => {
-    const all = store.all()
-    const saved = await notes.save(all, o)
-    store.savedAs(saved, all)
+  /** Save (`other`: as another note) was pressed: what to save is asked. */
+  const press = (other = false) => {
     shut()
-    return `Saved. Students can open "${saved.name}" on the ${word}.`
-  })
-  /** Save (`other`: as another note) was pressed; true = its name is asked for now. */
-  const press = (other = false): boolean => {
     if (!any) tell({ text: "Nothing is drawn yet" })
     else if (!other && note && !behind) tell({ text: `"${note.name}" is saved already` })
-    else if (!other && note) save({ id: note.id })
-    else {
-      setName(nextNoteName(notes.list))
-      return true
-    }
-    return false
+    else setBox({ over: other ? null : note })
   }
   // Another drawing on the board: what is new on this one is asked about first
   const change = (to: TeacherNote | null) => {
@@ -657,22 +655,116 @@ function useSaving(wb: Whiteboard, store: BoardStore, onGo: (place: number) => v
     title: `Delete "${n.name}"?`, text: "Students will not see it any more. This can't be undone.", yes: "Delete",
     go: () => { setAsk(null); work(async () => { await notes.remove(n.id); store.noteGone(n.id); return `"${n.name}" is deleted.` }) },
   })
-  const state = behind ? "· not saved yet" : "· saved"
+  const state = !behind ? "· saved" : unsaved || !part || part === "both" ? "· not saved yet" : `· only ${partNames(store)[part]} saved`
   return {
-    note, any, busy, press, change, remove,
+    note, any, busy, press, change, remove, box, closeBox: () => setBox(null),
     mine: notes.list.filter(n => n.mine),
     state, status: note ? `${note.name} ${state}` : any ? "Not saved yet" : "",
-    naming: (
-      <form onSubmit={e => { e.preventDefault(); if (name.trim() && !busy) save({ name: name.trim() }) }}>
-        <h4>Note name</h4>
-        <input className="wb-name" autoFocus onFocus={e => e.target.select()} aria-label="Note name" value={name} maxLength={80} onChange={e => setName(e.target.value)} />
-        <div className="wb-rows" style={{ marginTop: 10, justifyContent: "flex-end" }}>
-          <button type="button" className="wb-t" disabled={busy} onClick={shut}>Cancel</button>
-          <button type="submit" className="wb-t main" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Save"}</button>
+  }
+}
+
+// ─── What to save ────────────────────────────────────────────────────────────
+
+/** In the middle of a sentence. */
+const partNames = (store: BoardStore) => ({ slide: store.file.kind === "pdf" ? "PDF" : "slides", board: "whiteboard" })
+
+/** The slides / pages something is written on, itself or on their whiteboards. */
+const writtenOn = (store: BoardStore) => {
+  const keys = Object.keys(store.all().pages)
+  const on = (its: string[]) => [...new Set(its.map(placeOf))].filter((n): n is number => n !== null).sort((a, b) => a - b)
+  const slide = keys.filter(k => k[0] === "p"), board = keys.filter(k => k[0] !== "p")
+  return { slide: slide.length > 0, board: board.length > 0, slides: on(slide), boards: on(board) }
+}
+
+/** Saves `part` of the drawing: over note `over`, or as a new one called `name`. */
+async function savePart(wb: Whiteboard, store: BoardStore, part: Part, over: { id: string; name: string } | null, name: string) {
+  const all = store.all()
+  // What is not chosen stays in the note as it was saved before
+  const sent = partOf(all, part, over ? wb.notes.list.find(n => n.id === over.id) : undefined)
+  const saved = await wb.notes.save(sent, over ? { id: over.id } : { name })
+  store.savedAs(saved, all, part, sent)
+  return saved
+}
+
+/** What note `id` holds. */
+const heldBy = (wb: Whiteboard, id?: string) => {
+  const keys = Object.keys(wb.notes.list.find(n => n.id === id)?.pages || {})
+  return { slide: keys.some(k => k[0] === "p"), board: keys.some(k => k[0] !== "p") }
+}
+
+/** The part chosen at first: the one chosen last time, if there is something on it. Erased since it was saved counts too: saving takes it out of the note. */
+function usePart(wb: Whiteboard, store: BoardStore, over: { id: string } | null) {
+  const [on] = useState(() => writtenOn(store))
+  const [part, setPart] = useState<Part>(() => {
+    const old = heldBy(wb, over?.id), slide = on.slide || old.slide, board = on.board || old.board
+    return slide && board ? store.part || "both" : slide ? "slide" : "board"
+  })
+  return { on, part, setPart }
+}
+
+/** Slides and whiteboard, or only one of them. */
+function Parts({ wb, store, on, part, setPart, over, busy }: { wb: Whiteboard; store: BoardStore; over: { id: string } | null; busy: boolean } & ReturnType<typeof usePart>) {
+  const pdf = store.file.kind === "pdf", W = pdf ? "PDF" : "Slides"
+  const old = heldBy(wb, over?.id), slide = on.slide || old.slide, board = on.board || old.board
+  const places = (n: number[]) => `${wb.word}${n.length > 1 ? "s" : ""} ${n.slice(0, 5).join(", ")}${n.length > 5 ? ` +${n.length - 5}` : ""}`
+  const slideSays = on.slide ? `What you wrote on ${places(on.slides)}` : old.slide ? "You erased it: it goes from the note" : `Nothing is written on the ${wb.word}s`
+  const boardSays = on.board ? (on.boards.length ? `The whiteboard of ${places(on.boards)}` : "What is on the whiteboard") : old.board ? "You erased it: it goes from the note" : "Nothing is on the whiteboard"
+  const rows: [Part, string, string, boolean][] = [
+    ["both", `${W} and whiteboard`, "Everything you wrote", slide && board],
+    ["slide", `${W} only`, slideSays, slide],
+    ["board", "Whiteboard only", boardSays, board],
+  ]
+  // What happens to the part that is drawn and not chosen
+  const left = part === "slide" ? "board" : part === "board" ? "slide" : null
+  const rest = left === "board" ? "The whiteboard" : pdf ? "What is on the PDF" : "What is on the slides"
+  return (
+    <fieldset className="wb-parts">
+      <legend>What do you want to save?</legend>
+      {rows.map(([p, title, says, can]) => (
+        <label key={p}>
+          <input type="radio" name="wb-part" value={p} checked={part === p} disabled={busy || !can} onChange={() => setPart(p)} />
+          <span><b>{title}</b>{says}</span>
+        </label>
+      ))}
+      {left && (on[left] || old[left]) && <p className="wb-say" role="status">{rest} {old[left] ? "stays in the note as you saved it before." : "is not saved. It is gone when you close."}</p>}
+    </fieldset>
+  )
+}
+
+/** Asked on Save and Save as: what to save, and a new note's name. */
+function SaveBox({ wb, store, over, onClose }: { wb: Whiteboard; store: BoardStore; over: { id: string; name: string } | null; onClose: () => void }) {
+  const chosen = usePart(wb, store, over)
+  const [name, setName] = useState(() => nextNoteName(wb.notes.list))
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState("")
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => field.current?.select(), []) // after ConfirmBox gave its first button the focus
+  const save = async () => {
+    if (busy || (!over && !name.trim())) return
+    setBusy(true)
+    setFailed("")
+    try {
+      const saved = await savePart(wb, store, chosen.part, over, name.trim())
+      wb.tell({ text: `Saved. Students can open "${saved.name}" on the ${wb.word}.` })
+      onClose()
+    } catch (e: any) {
+      setFailed(e.message)
+      setBusy(false)
+    }
+  }
+  return (
+    <ConfirmBox title="Save for students" text={over ? <>Goes into your note <b>{over.name}</b>.</> : "Your students can open it, also after class."} onEscape={() => { if (!busy) onClose() }}>
+      <form className="wb-form" onSubmit={e => { e.preventDefault(); save() }}>
+        <Parts wb={wb} store={store} over={over} busy={busy} {...chosen} />
+        {!over && <label><span className="wb-label">Note name</span><input ref={field} className="wb-name" value={name} maxLength={80} disabled={busy} onChange={e => setName(e.target.value)} /></label>}
+        {failed && <b role="alert" style={{ color: "#b42318" }}>{failed}</b>}
+        <div className="wb-rows" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="vb-cf-btn" disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="submit" className="vb-cf-btn vb-cf-save" disabled={busy || (!over && !name.trim())}>{busy ? "Saving…" : "Save"}</button>
         </div>
       </form>
-    ),
-  }
+    </ConfirmBox>
+  )
 }
 
 /** `said`: with a line on how this drawing stands. */
@@ -706,6 +798,9 @@ function SaveQuestion({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
   const [failed, setFailed] = useState("")
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState(() => note?.name || nextNoteName(wb.notes.list))
+  const chosen = usePart(wb, store, note)
+  const held = heldBy(wb, note?.id)
+  const over = note?.name === name.trim() ? note : null // another name: a new note, as with Save as
   const then = wb.asking?.then
   const today = new Date(clearsAt(Date.now())).getDate() === new Date().getDate()
   const close = () => {
@@ -724,11 +819,7 @@ function SaveQuestion({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
       setBusy(false)
     }
   }
-  const forClass = () => work(async () => {
-    const all = store.all()
-    // Another name than the note it is: a new note, as with Save as
-    store.savedAs(await wb.notes.save(all, { id: note?.name === name.trim() ? note.id : undefined, name: name.trim() }), all)
-  }, then ? close : () => {
+  const forClass = () => work(async () => { await savePart(wb, store, chosen.part, over, name.trim()) }, then ? close : () => {
     // Opened again, the whiteboard goes on with this note
     wb.setAsking(null)
     store.setView({ shown: false })
@@ -755,6 +846,7 @@ function SaveQuestion({ wb, store }: { wb: Whiteboard; store: BoardStore }) {
       <div className="wb-ask">
         <button type="button" className="vb-cf-btn" disabled={busy} onClick={() => wb.setAsking(null)}>Cancel</button>
         {any ? <>
+          {(chosen.on.slide || held.slide) && (chosen.on.board || held.board) && <Parts wb={wb} store={store} over={over} busy={busy} {...chosen} />}
           {choice(busy ? "Saving…" : "Save", `Your students can open it on the ${wb.word}s, also after class`, forClass, true)}
           {choice("Keep for today", `Only on this computer, until 8 PM ${today ? "today" : "tomorrow"}`, forToday)}
           {choice("Close without saving", store.saved ? "Only what you saved before stays" : "The drawing is removed", close)}
