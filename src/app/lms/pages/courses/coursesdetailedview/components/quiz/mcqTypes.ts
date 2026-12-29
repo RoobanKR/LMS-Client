@@ -27,9 +27,9 @@ export const MCQ_GROUPS: { group: string; types: McqType[] }[] = [
 ]
 
 /** One of several options is the answer (or several of them) */
-export const isChoice = (t: McqType) => MCQ_GROUPS[0].types.includes(t)
+export const isChoice = (t: string) => (MCQ_GROUPS[0].types as string[]).includes(t)
 /** The student writes the answer */
-export const isText = (t: McqType) => t === "short_answer" || t === "essay"
+export const isText = (t: string) => t === "short_answer" || t === "essay"
 
 /** What is right about a question. Of `expected`, `number`, `pairs` and `items` it has the one of its type. */
 export interface AnswerSide {

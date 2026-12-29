@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { fetchFileMcqs } from "./fileMcqList";
 import FileMCQAnnotationForm from "../../../component/FileMCQAnnotationForm";
-import { TEACHER_TOOLS_CSS, CornerBadges } from "../coursesdetailedview/components/TeacherSlideTools";
+import { TEACHER_TOOLS_CSS, SlideMenu, CornerBadges } from "../coursesdetailedview/components/TeacherSlideTools";
 import { StrictSwitch, useStrictClass } from "../coursesdetailedview/components/strictMode"
 import { RaisedHands, type HelpKind } from "../coursesdetailedview/components/privateHelp"
 import { LivePollWindow, pollQuestionsOf } from "../coursesdetailedview/components/livePoll";
@@ -345,6 +345,7 @@ export default function VideoViewer({
   },[]);
 
   // ── Context menu ────────────────────────────────────────────────────────────
+  const closeMenu = useCallback(() => setContextMenu({ x: 0, y: 0, show: false }), []);
   const handleContextMenu = (e) => {
     e.preventDefault();
     setMenuTimestamp(videoRef.current?.currentTime||0);
@@ -377,6 +378,8 @@ export default function VideoViewer({
   const openPollEditor = (t: number) => {
     setContextMenu({ x: 0, y: 0, show: false });
     if (isPlaying) safePause();
+    // As above: full view gives way to the page-size form
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     setPollEditAt(pollNear(t) ?? Math.max(0, Math.floor(t)));
   };
   const openPoll = (t: number) => {
@@ -414,7 +417,7 @@ export default function VideoViewer({
 
   return (
     <div className="fixed inset-0 z-40 bg-black">
-      {canExercise && <style>{TEACHER_TOOLS_CSS}</style>}
+      <style>{TEACHER_TOOLS_CSS}</style>
       <div ref={playerRef} className="w-full h-full relative" onMouseMove={showControlsTemporarily} onContextMenu={handleContextMenu}>
 
         {/* Video element */}
@@ -446,38 +449,22 @@ export default function VideoViewer({
           </div>
         )}
 
-        {/* Right-click context menu */}
+        {/* Right-click menu, for the moment the video is at */}
         {contextMenu.show && (
-          <div className="fixed z-50 bg-gray-900/95 backdrop-blur-sm border border-gray-700 rounded-lg shadow-xl py-1 w-56"
-            style={{left:contextMenu.x,top:contextMenu.y}}>
-            <div className="px-3 py-2 text-xs text-gray-400 border-b border-gray-700">
-              At <span className="font-mono text-yellow-400">{formatTime(menuTimestamp)}</span>
-            </div>
-            {mcqEnabled && (
-              <button onClick={() => openPollEditor(menuTimestamp)}
-                className="w-full px-3 py-2.5 text-left text-sm text-white hover:bg-gray-800 flex items-center gap-2 transition-colors">
-                <BarChart3 className="w-4 h-4 text-orange-400"/>
-                <span>{pollNear(menuTimestamp) !== undefined ? `Edit Poll (${pollsOn(pollNear(menuTimestamp)!).length})` : "Create Poll"}</span>
-              </button>
-            )}
-            {mcqEnabled && (
-              <button onClick={() => openMcqForm(menuTimestamp)}
-                className="w-full px-3 py-2.5 text-left text-sm text-white hover:bg-gray-800 flex items-center gap-2 transition-colors">
-                <HelpCircle className="w-4 h-4 text-violet-400"/>
-                <span>{mcqNear(menuTimestamp) !== undefined ? `Edit MCQ (${mcqsAt(mcqNear(menuTimestamp)!).length})` : "Create MCQ"}</span>
-              </button>
-            )}
-            {canExercise && (
-              <button onClick={() => openExerciseEditor(menuTimestamp)}
-                className="w-full px-3 py-2.5 text-left text-sm text-white hover:bg-gray-800 flex items-center gap-2 transition-colors">
-                <Code2 className="w-4 h-4 text-blue-400"/>
-                <span>{exerciseNear(menuTimestamp) ? `Manage Exercise (${exerciseNear(menuTimestamp)!.questions.length})` : "Create Exercise"}</span>
-              </button>
-            )}
-            {!mcqEnabled && !canExercise && (
-              <div className="px-3 py-2.5 text-xs text-gray-400">MCQ and Exercise are off for videos in Course Setup.</div>
-            )}
-          </div>
+          <SlideMenu
+            menu={{ x: contextMenu.x, y: contextMenu.y, position: menuTimestamp }}
+            head={`At ${formatTime(menuTimestamp)}`}
+            pollCount={pollsOn(pollNear(menuTimestamp) ?? -1).length}
+            mcqCount={mcqNear(menuTimestamp) !== undefined ? mcqsAt(mcqNear(menuTimestamp)!).length : 0}
+            exerciseCount={exerciseNear(menuTimestamp)?.questions.length || 0}
+            hasExercise={!!exerciseNear(menuTimestamp)}
+            mcqEnabled={mcqEnabled}
+            exerciseEnabled={canExercise}
+            onPoll={openPollEditor}
+            onMcq={openMcqForm}
+            onExercise={openExerciseEditor}
+            onClose={closeMenu}
+          />
         )}
 
         {/* Blinking badge while playback is at an exercise — opens it */}

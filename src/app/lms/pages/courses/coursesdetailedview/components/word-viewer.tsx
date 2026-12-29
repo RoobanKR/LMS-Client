@@ -1047,7 +1047,7 @@ export default function WordViewer({
         {teacherMode && slideMenu && (
           <SlideMenu
             menu={slideMenu}
-            word="Page"
+            head={`Page ${slideMenu.position}`}
             pollCount={pollsOn(slideMenu.position).length}
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
