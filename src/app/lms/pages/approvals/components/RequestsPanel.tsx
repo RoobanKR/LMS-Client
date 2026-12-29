@@ -26,7 +26,9 @@ const statusNote = (row: ApprovalRequestRow): string => {
         return row.kind === "structure" ? "Click Finish in Course Structure to send it"
             : row.kind === "feedback" ? "Sent once it has questions" : "Sent once its questions are complete";
     }
+    if (row.status === "approved" && !row.past && row.resubmissionCount > 0) return "After sending again";
     if (row.status !== "in_progress") return "";
+    if (row.past) return "Changed and sent again after this";
     const step = row.steps[row.currentStep - 1];
     return step ? `Waiting for ${step.userName || step.roleName}` : "";
 };
@@ -45,7 +47,8 @@ const deciders = (row: ApprovalRequestRow) => row.steps.filter((s) => s.status =
 
 // My Requests (view "sent") and Approvals Status (view "reviewed"): everything
 // the signed-in user sent for approval, or decided on — which client and
-// course, and whether it was approved, rejected or waits.
+// course, and whether it was approved, rejected or waits. It is a log: an item
+// that was rejected, sent again and approved has a row for both.
 export default function RequestsPanel({ view }: { view: View }) {
     const [userId] = useState<string | null>(() => readStoredUserData()?._id ?? null);
     const [search, setSearch] = useState("");
@@ -219,7 +222,7 @@ export default function RequestsPanel({ view }: { view: View }) {
                     <DataTable<ApprovalRequestRow>
                         rows={filtered.slice(from, from + pageSize)}
                         columns={columns}
-                        rowKey={(r) => `${r.source}-${r.id}`}
+                        rowKey={(r) => `${r.source}-${r.id}-${r.round}`}
                         sortKey={null}
                         sortDir="asc"
                         onSort={() => {}}

@@ -36,6 +36,8 @@ type Content = {
     isPage?: boolean; name?: string; html?: string; fileType?: string; url?: string;
 };
 type RequestDetail = ApprovalRequestRow & {
+    // Decisions from the earlier times it was sent.
+    earlier?: ApprovalStepView[];
     nodeTitle: string; revision: number; content: Content | null; sourceUrl: string; canDecide: boolean; canResubmit: boolean;
 };
 
@@ -375,6 +377,17 @@ function Review() {
                             <Stop last look={request.status === "approved" ? "done" : "later"} title="Students" text={request.status === "approved" ? "Can see it" : "Can see it after approval"} />
                         </ol>
                     </section>
+                    {!!request.earlier?.length && (
+                        <section className={CARD}>
+                            <h2 className={`${HEADING} mb-4`}>Earlier decisions</h2>
+                            <ol>
+                                {request.earlier.map((s, i) => (
+                                    <Stop key={i} last={i === request.earlier!.length - 1} look={stepLook[s.status]} comment={s.comment}
+                                        title={s.decidedByName || s.userName || s.roleName} text={stepText(s, false)} />
+                                ))}
+                            </ol>
+                        </section>
+                    )}
                 </aside>
             </div>
         </div>
