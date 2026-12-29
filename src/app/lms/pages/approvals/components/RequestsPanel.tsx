@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import TableFooter from "@/app/lms/shared/listing/TableFooter";
-import DataTable from "@/app/lms/shared/listing/DataTable";
+import DataTable, { type Column } from "@/app/lms/shared/listing/DataTable";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -15,7 +15,6 @@ import { readStoredUserData } from "@/app/lms/shared/ui/navItems";
 import { fmtDateTime, itemType, type ApprovalRequestRow, type ApprovalState, type ApprovalStepView } from "./approvalShared";
 import StatusPill from "./StatusPill";
 import { CourseCell, DateCell, TwoLines } from "./cells";
-import { useColumnPick, type PickableColumn } from "./ColumnsMenu";
 
 type View = "sent" | "reviewed";
 type Decision = "approved" | "rejected";
@@ -86,19 +85,19 @@ export default function RequestsPanel({ view }: { view: View }) {
 
     const DATE = "px-3 text-left align-middle whitespace-nowrap";
     const sent = view === "sent";
-    // The percentages add up to 100 with every column on, and stretch
-    // when some are off, so the table never needs to scroll sideways.
-    const { shown, menu } = useColumnPick<ApprovalRequestRow>(view, [
+    // The percentages add up to 100 at most, so the table never needs to
+    // scroll sideways.
+    const columns: Column<ApprovalRequestRow>[] = [
         {
-            key: "item", label: "Item", show: "always", className: "w-[17%] py-1.5 pl-5 pr-3 text-left align-middle",
+            key: "item", label: "Item", className: "w-[17%] py-1.5 pl-5 pr-3 text-left align-middle",
             render: (r) => <TwoLines top={r.title} under={itemType(r)} />,
         },
         {
-            key: "course", label: "Course", show: "default", className: "w-[17%] px-3 text-left align-middle",
+            key: "course", label: "Course", className: "w-[17%] px-3 text-left align-middle",
             render: (r) => <CourseCell course={r.courseName} client={r.clientName} logo={r.clientLogo} />,
         },
         {
-            key: "status", label: sent ? "Status" : "Your decision", show: "always", className: "w-[14%] px-3 py-1.5 text-left align-middle",
+            key: "status", label: sent ? "Status" : "Your decision", className: "w-[14%] px-3 py-1.5 text-left align-middle",
             render: (r) => {
                 const note = sent ? statusNote(r) : decisionNote(r);
                 return (
@@ -110,18 +109,18 @@ export default function RequestsPanel({ view }: { view: View }) {
             },
         },
         ...(sent ? [] : [{
-            key: "by", label: "Sent by", show: "default", className: "w-[9%] px-3 text-left align-middle",
+            key: "by", label: "Sent by", className: "w-[9%] px-3 text-left align-middle",
             render: (r) => {
                 const name = r.submittedBy.name || r.submittedBy.email || "—";
                 return <span className="block truncate" title={name}>{name}</span>;
             },
-        } satisfies PickableColumn<ApprovalRequestRow>]),
+        } satisfies Column<ApprovalRequestRow>]),
         {
-            key: "sentOn", label: "Sent on", show: "default", className: `w-[9%] ${DATE}`,
+            key: "sentOn", label: "Sent on", className: `w-[9%] ${DATE}`,
             render: (r) => <DateCell at={r.status === "not_sent" ? null : r.submittedAt} />,
         },
         {
-            key: "decidedBy", label: "Decided by", show: sent ? "default" : "extra", className: "w-[10%] px-3 text-left align-middle",
+            key: "decidedBy", label: "Decided by", className: "w-[10%] px-3 text-left align-middle",
             render: (r) => {
                 const name = (s: ApprovalStepView) => s.decidedByName || s.userName || s.roleName;
                 const all = deciders(r).map((s) => `${name(s)}: ${s.status} on ${fmtDateTime(s.decidedAt ?? undefined)}`);
@@ -129,15 +128,15 @@ export default function RequestsPanel({ view }: { view: View }) {
             },
         },
         {
-            key: "decidedOn", label: "Decided on", show: "default", className: `w-[10%] ${DATE}`,
+            key: "decidedOn", label: "Decided on", className: `w-[10%] ${DATE}`,
             render: (r) => <DateCell at={sent ? deciders(r).at(-1)?.decidedAt : r.myDecidedAt} />,
         },
         {
-            key: "level", label: "Level", show: "extra", className: "w-[6%] px-3 text-left align-middle",
+            key: "level", label: "Level", className: "w-[6%] px-3 text-left align-middle",
             render: (r) => <span className="whitespace-nowrap">{r.currentStep} of {r.totalSteps}</span>,
         },
         {
-            key: "actions", label: "", show: "always", className: "w-[8%] pl-1 pr-3 text-right align-middle whitespace-nowrap",
+            key: "actions", label: "", className: "w-[8%] pl-1 pr-3 text-right align-middle whitespace-nowrap",
             render: (r) => (
                 <Link
                     href={r.href}
@@ -148,7 +147,7 @@ export default function RequestsPanel({ view }: { view: View }) {
                 </Link>
             ),
         },
-    ]);
+    ];
 
     // The filter by outcome: every choice in sight, with how many it has.
     const outcomes: { value: string; label: string; n: number }[] = sent
@@ -209,7 +208,6 @@ export default function RequestsPanel({ view }: { view: View }) {
                         {courses.map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
                     </SelectContent>
                 </Select>
-                <div className="sm:ml-auto">{menu}</div>
             </div>
 
             <div className="flex flex-1 min-h-0 flex-col">
@@ -220,7 +218,7 @@ export default function RequestsPanel({ view }: { view: View }) {
                 ) : (
                     <DataTable<ApprovalRequestRow>
                         rows={filtered.slice(from, from + pageSize)}
-                        columns={shown}
+                        columns={columns}
                         rowKey={(r) => `${r.source}-${r.id}`}
                         sortKey={null}
                         sortDir="asc"

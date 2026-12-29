@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import TableFooter from "@/app/lms/shared/listing/TableFooter";
-import DataTable from "@/app/lms/shared/listing/DataTable";
+import DataTable, { type Column } from "@/app/lms/shared/listing/DataTable";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -10,12 +10,11 @@ import { Search, X } from "lucide-react";
 import { itemType, type PendingApproval } from "./approvalShared";
 import { usePendingApprovals } from "./usePendingApprovals";
 import { CourseCell, DateCell, TwoLines } from "./cells";
-import { useColumnPick } from "./ColumnsMenu";
 
 // ─── Pending Approvals tab — flat DataTable listing (2026-09-04) ──────────────
 // Replaces the older "Waiting on you" card. Uses the shared
 // list primitives:
-// DataTable, the Columns menu, auto-fit page size,
+// DataTable, auto-fit page size,
 // TableFooter for the pager. Data comes straight from the (server-enriched)
 // /approvals/pending endpoint — every row is an actual pending exercise
 // assigned to the logged-in user's current approval level, so there is no
@@ -154,13 +153,12 @@ export default function PendingPanel() {
     const buildReviewHref = (it: PendingApproval) => it.requestId ? `/lms/pages/approvals/review?id=${it.requestId}` :
         `/lms/pages/coursestructure/view-resources?courseId=${encodeURIComponent(it.courseId || "")}&tabType=${encodeURIComponent(it.tabType || "You_Do")}&from=${encodeURIComponent("/lms/pages/approvals")}`;
 
-    // The percentages add up to 100 with every column on, and stretch
-    // when some are off, so the table never needs to scroll sideways.
-    const { shown, menu } = useColumnPick<PendingApproval>("pending", [
+    // The percentages add up to 100 at most, so the table never needs to
+    // scroll sideways.
+    const columns: Column<PendingApproval>[] = [
         {
             key: "item",
             label: "Item",
-            show: "always",
             className: "w-[26%] py-1.5 pl-5 pr-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => (
@@ -179,7 +177,6 @@ export default function PendingPanel() {
         {
             key: "course",
             label: "Course",
-            show: "default",
             className: "w-[23%] px-3 text-left align-middle",
             skeletonWidth: "70%",
             render: (row) => <CourseCell course={row.courseName} client={row.clientName} logo={row.clientLogo} />,
@@ -187,7 +184,6 @@ export default function PendingPanel() {
         {
             key: "submittedBy",
             label: "Sent by",
-            show: "default",
             className: "w-[14%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
@@ -198,7 +194,6 @@ export default function PendingPanel() {
         {
             key: "submittedOn",
             label: "Sent on",
-            show: "default",
             className: "w-[10%] px-3 text-left align-middle whitespace-nowrap",
             skeletonWidth: "60px",
             render: (row) => <DateCell at={row.initiatedAt} />,
@@ -206,7 +201,6 @@ export default function PendingPanel() {
         {
             key: "level",
             label: "Level",
-            show: "extra",
             className: "w-[17%] px-3 text-left align-middle",
             skeletonWidth: "80%",
             render: (row) => {
@@ -217,7 +211,6 @@ export default function PendingPanel() {
         {
             key: "actions",
             label: "",
-            show: "always",
             className: "w-[10%] no-print pl-1 pr-5 text-right whitespace-nowrap align-middle",
             skeletonWidth: "56px",
             render: (row) => (
@@ -231,7 +224,7 @@ export default function PendingPanel() {
                 </a>
             ),
         },
-    ]);
+    ];
 
     return (
         <>
@@ -316,7 +309,6 @@ export default function PendingPanel() {
                         <X size={12} /> Clear filters
                     </button>
                 )}
-                <div className="sm:ml-auto">{menu}</div>
             </div>
 
             <div ref={tableCardRef} className="flex flex-1 min-h-0 flex-col">
@@ -327,7 +319,7 @@ export default function PendingPanel() {
                 ) : (
                     <DataTable<PendingApproval>
                         rows={pageRows}
-                        columns={shown}
+                        columns={columns}
                         rowKey={(row) => row.exerciseId}
                         sortKey={null}
                         sortDir="asc"
