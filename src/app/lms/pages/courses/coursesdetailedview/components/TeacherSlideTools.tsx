@@ -7,13 +7,14 @@
 //   • A right-click menu on a slide / page / the video: Create Poll (all its kinds:
 //     poll/PollPicker.tsx; shown in class with a QR code, never to students), Create
 //     MCQ (the students' quiz) and Create Exercise. Pointing at one tells what it is
-//     for. Once there is one it says Edit / Manage, with how many. Poll and MCQ come
-//     with Course Setup's MCQ, Exercise with its own switch.
+//     for. Once there is one it says Edit / Manage, with how many. Each has its own
+//     tick in Course Setup, Poll one for each of its kinds.
 //   • Corner badges when the slide has any: Live poll opens the poll window, the
 //     blinking MCQ and Exercise ones open the same editor as the menu.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { HelpCircle, Code2, BarChart3, type LucideIcon } from "lucide-react"
 import { POLL_ART_CSS, PollArt } from "./poll/PollArt"
+import { ALL_POLLS, POLL_KINDS, type PollKind } from "./poll/pollKinds"
 
 export const TEACHER_TOOLS_CSS = `${POLL_ART_CSS}
   @keyframes tst-blink {
@@ -68,8 +69,8 @@ export const TEACHER_TOOLS_CSS = `${POLL_ART_CSS}
   @media (prefers-reduced-motion: reduce) { .tst-tip, .tst-menu { animation: none } }
 `
 
-export function TeacherModeBadge({ word, mcqEnabled, exerciseEnabled }: { word: "slide" | "page"; mcqEnabled: boolean; exerciseEnabled: boolean }) {
-  const what = [mcqEnabled && "Poll", mcqEnabled && "MCQ", exerciseEnabled && "Exercise"].filter(Boolean).join(", ")
+export function TeacherModeBadge({ word, pollEnabled, mcqEnabled, exerciseEnabled }: { word: "slide" | "page"; pollEnabled: boolean; mcqEnabled: boolean; exerciseEnabled: boolean }) {
+  const what = [pollEnabled && "Poll", mcqEnabled && "MCQ", exerciseEnabled && "Exercise"].filter(Boolean).join(", ")
   return (
     <span className="tst-teacher" title={what ? `Right-click a ${word} to create: ${what}` : "Trainer view"}>
       Teacher Mode
@@ -98,7 +99,13 @@ const TOOLS: Record<Tool, { name: string; icon: LucideIcon; colour: string; use:
   },
 }
 
-export function SlideMenu({ menu, head, pollCount, mcqCount, exerciseCount, hasExercise, mcqEnabled, exerciseEnabled, onPoll, onMcq, onExercise, onClose }: {
+/** Some of the kinds of poll, by name */
+const someOf = (kinds: PollKind[]) => {
+  const names = kinds.map(k => POLL_KINDS[k].label)
+  return names.length > 5 ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more` : names.join(", ")
+}
+
+export function SlideMenu({ menu, head, pollCount, mcqCount, exerciseCount, hasExercise, pollKinds, mcqEnabled, exerciseEnabled, onPoll, onMcq, onExercise, onClose }: {
   menu: SlideMenuState
   /** "Slide 3", "At 3:20" */
   head: string
@@ -106,6 +113,8 @@ export function SlideMenu({ menu, head, pollCount, mcqCount, exerciseCount, hasE
   mcqCount: number
   exerciseCount: number
   hasExercise: boolean
+  /** The kinds that can be created here; none: no polls */
+  pollKinds: PollKind[]
   mcqEnabled: boolean
   exerciseEnabled: boolean
   onPoll: (position: number) => void
@@ -157,18 +166,18 @@ export function SlideMenu({ menu, head, pollCount, mcqCount, exerciseCount, hasE
   return (
     <div ref={ref} className="tst-menu" style={{ left: px(pos.x), top: px(pos.y) }} onContextMenu={e => { e.preventDefault(); e.stopPropagation() }} onMouseLeave={() => setTip(null)} role="menu" aria-label={head}>
       <div className="tst-menu-head">{head}</div>
-      {mcqEnabled && item("poll", pollCount > 0 ? "Edit Poll" : "Create Poll", pollCount, onPoll)}
+      {pollKinds.length > 0 && item("poll", pollCount > 0 ? "Edit Poll" : "Create Poll", pollCount, onPoll)}
       {mcqEnabled && item("mcq", mcqCount > 0 ? "Edit MCQ" : "Create MCQ", mcqCount, onMcq)}
       {exerciseEnabled && item("exercise", hasExercise ? "Manage Exercise" : "Create Exercise", hasExercise ? exerciseCount : 0, onExercise)}
-      {!mcqEnabled && !exerciseEnabled && (
-        <div className="tst-menu-empty">MCQ and Exercise are off for this file type in Course Setup.</div>
+      {!pollKinds.length && !mcqEnabled && !exerciseEnabled && (
+        <div className="tst-menu-empty">Poll, MCQ and Exercise are off for this file type in Course Setup.</div>
       )}
       {tip && about && (
         <div key={tip} id="tst-tip" role="tooltip" className="tst-tip pa-play" style={{ "--c": about.colour, [pos.left ? "right" : "left"]: "calc(100% + 8px)", [pos.up ? "bottom" : "top"]: -1 } as React.CSSProperties}>
           <div className="tst-tip-art"><PollArt kind={tip} /></div>
           <b>{about.name}</b>
           <p>{about.use}</p>
-          <p>{about.get}</p>
+          <p>{tip === "poll" && pollKinds.length < ALL_POLLS.length ? someOf(pollKinds) : about.get}</p>
         </div>
       )}
     </div>

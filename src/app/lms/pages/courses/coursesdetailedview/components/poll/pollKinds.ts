@@ -21,6 +21,17 @@ export const POLL_GROUPS: { group: string; types: PollKind[] }[] = [
   { group: "Arrange", types: ["ordering", "matching"] },
   { group: "Discuss", types: ["ideas", "qna"] },
 ]
+export const ALL_POLLS: PollKind[] = POLL_GROUPS.flatMap(g => g.types)
+
+/** The kinds a course offers in a type of file (Course Setup › Resource Type › Poll).
+ *  Never set there: all of them, or none where MCQ is off, as before there was this choice. */
+export const pollKindsOn = (type?: { mcq?: boolean; pollKinds?: string[] } | null): PollKind[] => {
+  const set = type?.pollKinds
+  return set ? ALL_POLLS.filter(k => set.includes(k)) : type?.mcq === false ? [] : ALL_POLLS
+}
+/** The groups with only these kinds in them */
+export const pollGroupsOf = (kinds: PollKind[]) =>
+  POLL_GROUPS.map(g => ({ ...g, types: g.types.filter(k => kinds.includes(k)) })).filter(g => g.types.length > 0)
 
 export const isAsk = (k: PollKind): k is AskKind => k === "cloud" || k === "ideas" || k === "qna"
 /** The phone types its answer; else it picks, or puts in order */

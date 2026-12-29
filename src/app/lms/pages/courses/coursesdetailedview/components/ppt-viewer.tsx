@@ -25,6 +25,7 @@ import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { BackToClass, StrictChip, StrictSwitch, classPlace, classUpTo, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, strictUpToTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
+import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
 import FileReport from "./file-report/FileReport"
 import LiveMcq from "./file-report/LiveMcq"
 import { boardOpen, DrawLayer, stageStyle, useWhiteboard, WhiteboardButton } from "./whiteboard/Whiteboard"
@@ -197,6 +198,8 @@ interface PPTViewerProps {
   // Course Setup › Resource Type › PPT › MCQ / Exercise
   mcqEnabled?: boolean
   exerciseEnabled?: boolean
+  // … › Poll: the kinds the trainer can create. None: no polls
+  pollKinds?: PollKind[]
   // Trainer: the node's languages (Course Structure skills) — which question
   // forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
@@ -273,6 +276,7 @@ export default function PPTViewer({
   teacherMode = false,
   mcqEnabled = true,
   exerciseEnabled = false,
+  pollKinds = ALL_POLLS,
   configuredLanguages = null,
   strictMode = false,
   helpKind,
@@ -475,7 +479,7 @@ export default function PPTViewer({
   // ── The slide's poll (Create Poll): the trainer's poll window (livePoll.tsx)
   // opens on going on from the slide, or from its Live poll badge. Students get
   // nothing of it here; the MCQs are theirs, on the slide itself.
-  const pollOn = teacherMode && mcqEnabled
+  const pollOn = teacherMode && pollKinds.length > 0
   const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
@@ -738,7 +742,7 @@ export default function PPTViewer({
 
   // ── Teacher mode: right-click a slide. Office Online pages itself and reports
   // no slide number, so there the menu stays off (as before).
-  const canAnnotate = teacherMode && (mcqEnabled || exerciseEnabled) &&
+  const canAnnotate = teacherMode && (pollOn || mcqEnabled || exerciseEnabled) &&
     (isLibreShow ? !!showState?.total : !showMode && useImageMode)
   const openSlideMenu = (e: React.MouseEvent) => {
     if (!canAnnotate) return
@@ -837,7 +841,7 @@ export default function PPTViewer({
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
-              {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
+              {teacherMode && <TeacherModeBadge word="slide" pollEnabled={pollOn} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               <StrictSwitch strict={strictClass} kind="ppt" total={totalSlides} />
               <WhiteboardButton wb={wb} />
               <TeacherNotesButton notes={wb?.notes} teacher={teacherMode} word="slide" onGo={goToSlide} />
@@ -1191,6 +1195,7 @@ export default function PPTViewer({
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
             hasExercise={!!exerciseOn(slideMenu.position)}
+            pollKinds={pollKinds}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={exerciseEnabled}
             onPoll={slide => setPollEditAt(slide)}
@@ -1214,6 +1219,7 @@ export default function PPTViewer({
             initialQuestions={pollsOn(pollEditAt)}
             onQuestionsChanged={() => {}}
             savePoll={questions => savePoll(pollEditAt, questions)}
+            pollKinds={pollKinds}
             onClose={() => setPollEditAt(null)}
           />
         )}

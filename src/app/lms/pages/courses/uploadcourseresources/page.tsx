@@ -59,6 +59,7 @@ import ZipViewer from "../components/zipViewer";
 // right-click a slide for MCQ / Exercise) — the same Prev / Next and stage.
 import PPTViewer from "../coursesdetailedview/components/ppt-viewer";
 import { strictOn } from "../coursesdetailedview/components/strictMode";
+import { pollKindsOn } from "../coursesdetailedview/components/poll/pollKinds";
 import { PrivateHelp, RaisedHands, helpAnywhere, helpKindOf, type HelpKind } from "../coursesdetailedview/components/privateHelp";
 import { whiteboardOn } from "../coursesdetailedview/components/whiteboard/Whiteboard";
 import { updateURL } from "@/apiServices/urlParams";
@@ -5023,9 +5024,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     apiBaseUrl={API_BASE_URL}
     courseId={courseId || ""}
     hierarchy={breadcrumbs.map(b => b.label)}
-    // Course Setup › Resource Type › PDF › MCQ (on unless turned off) / Exercise
+    // Course Setup › Resource Type › PDF › MCQ (on unless turned off) / Exercise / Poll
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.exercise === true}
+    pollKinds={pollKindsOn((courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf)}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "pdf")}
     helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "pdf")}
     whiteboard={whiteboardOn(courseStructureResponse?.data?.resourcesType, "pdf")}
@@ -5065,9 +5067,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     apiBaseUrl={API_BASE_URL}
     courseId={courseId || ""}
     viewerMode={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.viewer}
-    // Course Setup › Resource Type › PPT › MCQ (on unless turned off) / Exercise
+    // Course Setup › Resource Type › PPT › MCQ (on unless turned off) / Exercise / Poll
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.exercise === true}
+    pollKinds={pollKindsOn((courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt)}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "ppt")}
     helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "ppt")}
     whiteboard={whiteboardOn(courseStructureResponse?.data?.resourcesType, "ppt")}
@@ -5093,9 +5096,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     folderPath={getCurrentNavState().currentFolderPath}
     apiBaseUrl={API_BASE_URL}
     courseId={courseId || ""}
-    // Course Setup › Resource Type › Word › MCQ (on unless turned off) / Exercise
+    // Course Setup › Resource Type › Word › MCQ (on unless turned off) / Exercise / Poll
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.exercise === true}
+    pollKinds={pollKindsOn((courseStructureResponse?.data?.resourcesType as any)?.iDo?.word)}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "word")}
     helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "word")}
     configuredLanguages={configuredLanguages}
@@ -5206,9 +5210,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           isTeacher={true}
           courseId={courseId || ""}
           hierarchy={breadcrumbs.map(b => b.label)}
-          // Course Setup › Resource Type › Video › MCQ (on unless turned off) / Exercise
+          // Course Setup › Resource Type › Video › MCQ (on unless turned off) / Exercise / Poll
           mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.mcq !== false}
           exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.exercise === true}
+          pollKinds={pollKindsOn((courseStructureResponse?.data?.resourcesType as any)?.iDo?.video)}
           strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "video")}
           helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "video")}
           configuredLanguages={configuredLanguages}

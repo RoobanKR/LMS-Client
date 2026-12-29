@@ -124,6 +124,9 @@ export interface FileResource {
     // PPT only — 'default' (slide images), 'libreoffice' (slideshow with
     // animations) or 'office' (Microsoft Office Online viewer)
     viewer?: 'default' | 'libreoffice' | 'office';
+    // PPT / PDF / Word / Video — the kinds of poll the trainer can create in it
+    // (poll/pollKinds.ts); none stored: never set, all of them
+    pollKinds?: string[];
     // PPT / PDF only — the trainer can write on the slide / page in class
     whiteboard?: boolean;
     // Every type — students can raise a hand in it, seen by the trainers only

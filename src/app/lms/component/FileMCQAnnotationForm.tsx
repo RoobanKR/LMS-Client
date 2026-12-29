@@ -10,7 +10,7 @@ import {
 import { API_ORIGIN } from '@/lib/apiBase'
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 import { answerSide, MCQ_GROUPS, MCQ_TYPES, rightAnswer, type McqType } from "@/app/lms/pages/courses/coursesdetailedview/components/quiz/mcqTypes"
-import { isAsk, POLL_GROUPS, POLL_KINDS, pollKindOf, type PollKind } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
+import { ALL_POLLS, isAsk, POLL_KINDS, pollGroupsOf, pollKindOf, type PollKind } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
 import PollPicker, { ABOUT_POLL } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PollPicker"
 import { answersMissing, answersToSend, McqAnswerFields, newAnswers, readAnswers, TypeMenu, withType, type AnswerForm } from "./McqAnswerFields"
 import McqTopicField, { sameTopic, topicOfMcq, TOPIC_NEEDED, useFileTopics } from "./McqTopicField"
@@ -33,6 +33,8 @@ export interface FileMCQAnnotationFormProps {
    *  poll (slidePolls.ts), not as MCQs, and each new one begins with choosing its
    *  kind (PollPicker.tsx). Gets the whole list, answers with it as saved. */
   savePoll?: (questions: any[]) => Promise<any[]>
+  /** The kinds Course Setup has ticked for this type of file */
+  pollKinds?: PollKind[]
   onClose: () => void
 }
 
@@ -255,7 +257,7 @@ const ImageUploadModal: React.FC<{ onUpload: (url: string) => void; onClose: () 
 export default function FileMCQAnnotationForm({
   positionValue, positionLabel, positionField,
   entityType, entityId, tabType, subcategory, folderPath, fileId, apiBaseUrl,
-  initialQuestions, onQuestionsChanged, savePoll, onClose,
+  initialQuestions, onQuestionsChanged, savePoll, pollKinds = ALL_POLLS, onClose,
 }: FileMCQAnnotationFormProps) {
   injectLmsStyles()
 
@@ -447,7 +449,7 @@ export default function FileMCQAnnotationForm({
 
   const currentQIndex = editingId ? localQs.findIndex(q => (q._id?.toString() || q.id) === editingId) : -1
 
-  const picker = picking && <PollPicker place={positionLabel} onPick={pick} onClose={() => (begun ? setPicking(false) : onClose())} />
+  const picker = picking && <PollPicker place={positionLabel} kinds={pollKinds} onPick={pick} onClose={() => (begun ? setPicking(false) : onClose())} />
   if (!begun) return picker
 
   return (
@@ -556,9 +558,9 @@ export default function FileMCQAnnotationForm({
 
                     <div className="flex-1" />
 
-                    {/* The question's type, and a menu to switch it */}
+                    {/* The question's type, and a menu to switch it (a poll made before its kind was unticked keeps it) */}
                     {savePoll
-                      ? <TypeMenu name="Poll type" type={answers.type} kinds={POLL_KINDS} groups={POLL_GROUPS} about={ABOUT_POLL} onChange={switchType} />
+                      ? <TypeMenu name="Poll type" type={answers.type} kinds={POLL_KINDS} groups={pollGroupsOf([...pollKinds, answers.type])} about={ABOUT_POLL} onChange={switchType} />
                       : <TypeMenu name="Question type" type={answers.type as McqType} kinds={MCQ_TYPES} groups={MCQ_GROUPS} onChange={switchType} />}
                   </div>
                 </div>
@@ -751,7 +753,7 @@ export default function FileMCQAnnotationForm({
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontFamily: "var(--lms-font)", fontSize: 12.5, fontWeight: 700, color: "inherit" }}>Add New Question</div>
-                  <div style={{ fontFamily: "var(--lms-font)", fontSize: 10.5, color: "var(--lms-text-muted)", marginTop: 1 }}>{savePoll ? `Choose from ${Object.keys(POLL_KINDS).length} kinds` : `${MCQ_TYPES[answers.type as McqType].label} · ${positionLabel}`}</div>
+                  <div style={{ fontFamily: "var(--lms-font)", fontSize: 10.5, color: "var(--lms-text-muted)", marginTop: 1 }}>{savePoll ? (pollKinds.length === 1 ? POLL_KINDS[pollKinds[0]].label : `Choose from ${pollKinds.length} kinds`) : `${MCQ_TYPES[answers.type as McqType].label} · ${positionLabel}`}</div>
                 </div>
                 <ChevronRight size={13} style={{ color: "var(--lms-text-hint)", flexShrink: 0 }} />
               </button>

@@ -19,6 +19,7 @@ import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, stri
 import { PrivateHelp, type HelpKind } from "./privateHelp"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
+import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
 import FileReport from "./file-report/FileReport"
 import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
@@ -219,6 +220,8 @@ interface WordViewerProps {
   // Course Setup › Resource Type › Word › MCQ (on unless turned off) / Exercise
   mcqEnabled?: boolean
   exerciseEnabled?: boolean
+  // … › Poll: the kinds the trainer can create. None: no polls
+  pollKinds?: PollKind[]
   // Trainer: the node's languages (Course Structure skills) — which question
   // forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
@@ -281,7 +284,7 @@ export default function WordViewer({
   onBreadcrumbNavigate,
   fileId, entityType, entityId, tabType, subcategory, folderPath,
   apiBaseUrl = API_ORIGIN, courseId,
-  initialMcqs, teacherMode = false, mcqEnabled = true, exerciseEnabled = false,
+  initialMcqs, teacherMode = false, mcqEnabled = true, exerciseEnabled = false, pollKinds = ALL_POLLS,
   configuredLanguages = null, strictMode = false, helpKind,
 }: WordViewerProps) {
 
@@ -532,11 +535,11 @@ export default function WordViewer({
   const [exerciseEditPage, setExerciseEditPage] = useState<number | null>(null)
   const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
   const shownExercises = useRef<Set<number>>(new Set())
-  const canAnnotate = teacherMode && !!fileId && !!entityId && (mcqEnabled || exerciseEnabled)
+  const canAnnotate = teacherMode && !!fileId && !!entityId && (pollKinds.length > 0 || mcqEnabled || exerciseEnabled)
   // ── The page's poll (Create Poll): the trainer's poll window (livePoll.tsx)
   // opens on going on from the page, or from its Live poll badge. Students get
   // nothing of it here; the MCQs are theirs.
-  const pollOn = teacherMode && mcqEnabled
+  const pollOn = teacherMode && pollKinds.length > 0
   const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
@@ -801,7 +804,7 @@ export default function WordViewer({
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
-              {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
+              {teacherMode && <TeacherModeBadge word="page" pollEnabled={pollOn} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               <StrictSwitch strict={strictClass} kind="word" />
               <PrivateHelp teacher={teacherMode} kind={helpKind} courseId={courseId} fileId={fileId} nodeId={entityId} tabType={tabType} {...(pager ? { word: "page", place: currentPage } : {})} />
               {/* Download — only for a file whose Allow Download is on */}
@@ -1052,6 +1055,7 @@ export default function WordViewer({
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
             hasExercise={!!exerciseOn(slideMenu.position)}
+            pollKinds={pollKinds}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={exerciseEnabled}
             onPoll={page => setPollEditAt(page)}
@@ -1075,6 +1079,7 @@ export default function WordViewer({
             initialQuestions={pollsOn(pollEditAt)}
             onQuestionsChanged={() => {}}
             savePoll={questions => savePoll(pollEditAt, questions)}
+            pollKinds={pollKinds}
             onClose={() => setPollEditAt(null)}
           />
         )}

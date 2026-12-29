@@ -27,6 +27,7 @@ import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type Slid
 import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
+import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
 import FileReport from "./file-report/FileReport"
 import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
 import MCQDisplayOverlay from "./MCQDisplayOverlay"
@@ -290,6 +291,8 @@ interface PDFViewerProps {
   // Course Setup › Resource Type › PDF › MCQ / Exercise
   mcqEnabled?: boolean
   exerciseEnabled?: boolean
+  // … › Poll: the kinds the trainer can create. None: no polls
+  pollKinds?: PollKind[]
   // Trainer: the node's languages (Course Structure skills) — which question
   // forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
@@ -343,7 +346,7 @@ export default function PDFViewer({
   onBreadcrumbNavigate,
   fileId, entityType, entityId, tabType, subcategory, folderPath = [],
   apiBaseUrl = `${API_ORIGIN}`, courseId,
-  teacherMode = false, mcqEnabled = true, exerciseEnabled = false,
+  teacherMode = false, mcqEnabled = true, exerciseEnabled = false, pollKinds = ALL_POLLS,
   configuredLanguages = null,
   strictMode = false,
   helpKind,
@@ -455,7 +458,7 @@ export default function PDFViewer({
   // ── The page's poll (Create Poll): the trainer's poll window (livePoll.tsx) opens
   // on going on from the page, or from its Live poll badge. Students get nothing of
   // it here; the MCQs are theirs.
-  const pollOn = teacherMode && mcqEnabled
+  const pollOn = teacherMode && pollKinds.length > 0
   const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
@@ -469,7 +472,7 @@ export default function PDFViewer({
     setPollAt(p)
   }
   const teacherBusy = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
-  const canAnnotate = teacherMode && (mcqEnabled || exerciseEnabled)
+  const canAnnotate = teacherMode && (pollOn || mcqEnabled || exerciseEnabled)
   const openPageMenu = (e: React.MouseEvent, page: number) => {
     if (!canAnnotate) return
     e.preventDefault()
@@ -1014,7 +1017,7 @@ export default function PDFViewer({
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
-              {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
+              {teacherMode && <TeacherModeBadge word="page" pollEnabled={pollOn} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               <StrictSwitch strict={strictClass} kind="pdf" />
               <WhiteboardButton wb={wb} />
               <TeacherNotesButton notes={wb?.notes} teacher={teacherMode} word="page" onGo={scrollToPage} />
@@ -1351,6 +1354,7 @@ export default function PDFViewer({
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
             hasExercise={!!exerciseOn(slideMenu.position)}
+            pollKinds={pollKinds}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={exerciseEnabled}
             onPoll={page => setPollEditAt(page)}
@@ -1374,6 +1378,7 @@ export default function PDFViewer({
             initialQuestions={pollsOn(pollEditAt)}
             onQuestionsChanged={() => {}}
             savePoll={questions => savePoll(pollEditAt, questions)}
+            pollKinds={pollKinds}
             onClose={() => setPollEditAt(null)}
           />
         )}

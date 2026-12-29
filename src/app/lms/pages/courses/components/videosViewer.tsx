@@ -6,6 +6,7 @@ import { StrictSwitch, useStrictClass } from "../coursesdetailedview/components/
 import { RaisedHands, type HelpKind } from "../coursesdetailedview/components/privateHelp"
 import { LivePollWindow, pollQuestionsOf } from "../coursesdetailedview/components/livePoll";
 import { useSlidePolls } from "../coursesdetailedview/components/slidePolls";
+import { ALL_POLLS, type PollKind } from "../coursesdetailedview/components/poll/pollKinds";
 import FileReport from "../coursesdetailedview/components/file-report/FileReport"
 import LiveMcq from "../coursesdetailedview/components/file-report/LiveMcq"
 import { useSlideExercises, clock, type ConfiguredLanguages } from "../coursesdetailedview/components/slide-exercise/slideExercises";
@@ -57,6 +58,8 @@ export default function VideoViewer({
   // Exercise (coding questions at a moment of the video; off unless turned on)
   mcqEnabled = true,
   exerciseEnabled = false,
+  // … → Poll: the kinds the trainer can create. None: no polls
+  pollKinds = ALL_POLLS as PollKind[],
   // The node's languages — which question forms an exercise may use
   configuredLanguages = null as ConfiguredLanguages | null,
   // Course Setup → Resource Type → Video → Strict mode: in class students can't
@@ -249,11 +252,9 @@ export default function VideoViewer({
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     setExerciseEditAt(near ? near.position : Math.max(0, Math.floor(t)));
   };
-  const toolsHint = mcqEnabled && canExercise
-    ? "Right-click anywhere on the video to create a poll, an MCQ or a coding exercise"
-    : mcqEnabled
-      ? "Right-click anywhere on the video to create a poll or an MCQ"
-      : "Right-click anywhere on the video to create a coding exercise";
+  const pollOn = pollKinds.length > 0;
+  const tools = [pollOn && "a poll", mcqEnabled && "an MCQ", canExercise && "a coding exercise"].filter(Boolean).join(", ");
+  const toolsHint = `Right-click anywhere on the video to create ${tools.replace(/, ([^,]*)$/, " or $1")}`;
   const atExercise = canExercise ? exerciseNear(currentTime) : undefined;
 
   // ── Playback ────────────────────────────────────────────────────────────────
@@ -372,7 +373,7 @@ export default function VideoViewer({
   // seconds. Playing on past the moment pauses the video and opens the poll
   // window; the video plays on when it closes. The bar's Live poll button opens
   // the poll of the last moment passed. Students get nothing of it.
-  const { pollsOn, byPosition: pollsBy, save: savePoll } = useSlidePolls(exTarget, mcqEnabled);
+  const { pollsOn, byPosition: pollsBy, save: savePoll } = useSlidePolls(exTarget, pollOn);
   const pollTimes = [...pollsBy.keys()].sort((a, b) => a - b);
   const pollNear = (t: number) => pollTimes.find(p => Math.abs(p - t) <= 1);
   const openPollEditor = (t: number) => {
@@ -398,7 +399,7 @@ export default function VideoViewer({
     const from = pollTimeRef.current;
     pollTimeRef.current = time;
     // Only playing forward counts, not a jump
-    if (!mcqEnabled || pollAt !== null || pollEditAt !== null || paused || time < from || time - from > 3) return;
+    if (!pollOn || pollAt !== null || pollEditAt !== null || paused || time < from || time - from > 3) return;
     const due = pollTimes.find(t => t > from - 0.05 && t <= time + 0.1 && !polledAt.current.has(t));
     if (due !== undefined) openPoll(due);
   };
@@ -458,6 +459,7 @@ export default function VideoViewer({
             mcqCount={mcqNear(menuTimestamp) !== undefined ? mcqsAt(mcqNear(menuTimestamp)!).length : 0}
             exerciseCount={exerciseNear(menuTimestamp)?.questions.length || 0}
             hasExercise={!!exerciseNear(menuTimestamp)}
+            pollKinds={pollKinds}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={canExercise}
             onPoll={openPollEditor}
@@ -492,7 +494,7 @@ export default function VideoViewer({
               </div> */}
               {/* Over the middle's play area: it covers the whole picture while the video is paused */}
               <div className="relative z-40 flex items-center gap-1.5">
-                {mcqEnabled && pollTimes.length>0 && (
+                {pollOn && pollTimes.length>0 && (
                   <button onClick={pollNow}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm bg-white text-gray-900 hover:bg-gray-100 transition-colors"
                     title="Show the poll of the last moment passed with its QR code">
@@ -738,7 +740,7 @@ export default function VideoViewer({
         )}
 
         {/* Hint */}
-        {!isPlaying && savedMcqs.length===0 && exerciseList.length===0 && showControls && (mcqEnabled || canExercise) && (
+        {!isPlaying && savedMcqs.length===0 && exerciseList.length===0 && showControls && tools && (
           <div className="absolute bottom-32 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
             <div className="bg-black/60 text-white text-xs px-4 py-2 rounded-full border border-white/20 backdrop-blur-sm flex items-center gap-2">
               <HelpCircle className="w-3.5 h-3.5 text-violet-400"/>
@@ -796,6 +798,7 @@ export default function VideoViewer({
           initialQuestions={pollsOn(pollEditAt)}
           onQuestionsChanged={() => {}}
           savePoll={questions => savePoll(pollEditAt, questions)}
+          pollKinds={pollKinds}
           onClose={() => setPollEditAt(null)}
         />
       )}
