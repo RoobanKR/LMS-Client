@@ -26,7 +26,6 @@ import { BackToClass, StrictChip, StrictSwitch, classPlace, classUpTo, closedPla
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
-import FileReport from "./file-report/FileReport"
 import LiveMcq from "./file-report/LiveMcq"
 import { boardOpen, DrawLayer, stageStyle, useWhiteboard, WhiteboardButton } from "./whiteboard/Whiteboard"
 import { WhiteboardBar, WhiteboardQuestion } from "./whiteboard/WhiteboardBar"
@@ -482,7 +481,6 @@ export default function PPTViewer({
   const pollOn = teacherMode && pollKinds.length > 0
   const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
-  const [reportOpen, setReportOpen] = useState(false)
   const [pollAt, setPollAt] = useState<number | null>(null)
   const polledSlides = useRef<Set<number>>(new Set())
   const pollThenNext = useRef<number | null>(null)
@@ -492,7 +490,7 @@ export default function PPTViewer({
     pollThenNext.current = thenNext ? s : null
     setPollAt(s)
   }
-  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
+  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || liveMcqAt !== null
 
   // ── Compute layout
   const computeLayout = useCallback(() => {
@@ -1223,14 +1221,10 @@ export default function PPTViewer({
             onClose={() => setPollEditAt(null)}
           />
         )}
-        {teacherMode && reportOpen && (
-          <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
-            onGo={pagerShown && totalSlides ? n => { setLiveMcqAt(null); setExerciseEditSlide(null); goToSlide(n) } : undefined} onClose={() => setReportOpen(false)} />
-        )}
-        {/* The trainer's Live MCQ window of the slide; out of the way of its report and its editor */}
-        {teacherMode && liveMcqAt !== null && !reportOpen && mcqEditSlide === null && (
+        {/* The trainer's Live MCQ window of the slide; out of the way of its editor */}
+        {teacherMode && liveMcqAt !== null && mcqEditSlide === null && (
           <LiveMcq target={exTarget} place={liveMcqAt} label={`Slide ${liveMcqAt}`} onPlace inClass={!!strictClass?.on && strictClass.way !== "upto" && liveMcqAt === currentSlide}
-            onEdit={() => setMcqEditSlide(liveMcqAt)} onReport={() => setReportOpen(true)} onClose={() => setLiveMcqAt(null)} />
+            onEdit={() => setMcqEditSlide(liveMcqAt)} onClose={() => setLiveMcqAt(null)} />
         )}
         {teacherMode && mcqEditSlide !== null && (
           <FileMCQAnnotationForm
@@ -1252,7 +1246,7 @@ export default function PPTViewer({
             onClose={() => { setMcqEditSlide(null); reloadTeacherMcqs() }}
           />
         )}
-        {teacherMode && exerciseEditSlide !== null && !reportOpen && (
+        {teacherMode && exerciseEditSlide !== null && (
           <ManageSlideExercise
             target={exTarget}
             position={exerciseEditSlide}
@@ -1261,7 +1255,6 @@ export default function PPTViewer({
             configuredLanguages={configuredLanguages}
             hierarchy={hierarchy}
             onChanged={reloadExercises}
-            onReport={() => setReportOpen(true)}
             onClose={() => { setExerciseEditSlide(null); reloadExercises() }}
           />
         )}

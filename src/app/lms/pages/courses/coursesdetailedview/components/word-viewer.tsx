@@ -20,7 +20,6 @@ import { PrivateHelp, type HelpKind } from "./privateHelp"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
-import FileReport from "./file-report/FileReport"
 import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
@@ -542,7 +541,6 @@ export default function WordViewer({
   const pollOn = teacherMode && pollKinds.length > 0
   const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
-  const [reportOpen, setReportOpen] = useState(false)
   const [pollAt, setPollAt] = useState<number | null>(null)
   const polledPages = useRef<Set<number>>(new Set())
   const pollThenNext = useRef<number | null>(null)
@@ -553,7 +551,7 @@ export default function WordViewer({
     setPollAt(p)
   }
   // Something is open over the pages: the keys don't turn pages under it
-  const overlayOpen = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || !!activeMcqGroup || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
+  const overlayOpen = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || !!activeMcqGroup || pollAt !== null || pollEditAt !== null || liveMcqAt !== null
   const openPageMenu = (e: React.MouseEvent) => {
     e.preventDefault()
     if (!canAnnotate || !pdfReady) return
@@ -1083,14 +1081,10 @@ export default function WordViewer({
             onClose={() => setPollEditAt(null)}
           />
         )}
-        {teacherMode && reportOpen && (
-          <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
-            onGo={n => { setLiveMcqAt(null); setExerciseEditPage(null); goToPage(n) }} onClose={() => setReportOpen(false)} />
-        )}
-        {/* The trainer's Live MCQ window of the page; out of the way of its report and its editor */}
-        {teacherMode && liveMcqAt !== null && !reportOpen && mcqEditPage === null && (
+        {/* The trainer's Live MCQ window of the page; out of the way of its editor */}
+        {teacherMode && liveMcqAt !== null && mcqEditPage === null && (
           <LiveMcq target={exTarget} place={liveMcqAt} label={`Page ${liveMcqAt}`} inClass={!!strictClass?.on && liveMcqAt === currentPage}
-            onEdit={() => setMcqEditPage(liveMcqAt)} onReport={() => setReportOpen(true)} onClose={() => setLiveMcqAt(null)} />
+            onEdit={() => setMcqEditPage(liveMcqAt)} onClose={() => setLiveMcqAt(null)} />
         )}
         {teacherMode && mcqEditPage !== null && (
           <FileMCQAnnotationForm
@@ -1112,7 +1106,7 @@ export default function WordViewer({
             onClose={() => { setMcqEditPage(null); reloadTeacherMcqs() }}
           />
         )}
-        {teacherMode && exerciseEditPage !== null && !reportOpen && (
+        {teacherMode && exerciseEditPage !== null && (
           <ManageSlideExercise
             target={exTarget}
             position={exerciseEditPage}
@@ -1121,7 +1115,6 @@ export default function WordViewer({
             configuredLanguages={configuredLanguages}
             hierarchy={hierarchy}
             onChanged={reloadExercises}
-            onReport={() => setReportOpen(true)}
             onClose={() => { setExerciseEditPage(null); reloadExercises() }}
           />
         )}

@@ -7,7 +7,6 @@ import { RaisedHands, type HelpKind } from "../coursesdetailedview/components/pr
 import { LivePollWindow, pollQuestionsOf } from "../coursesdetailedview/components/livePoll";
 import { useSlidePolls } from "../coursesdetailedview/components/slidePolls";
 import { ALL_POLLS, type PollKind } from "../coursesdetailedview/components/poll/pollKinds";
-import FileReport from "../coursesdetailedview/components/file-report/FileReport"
 import LiveMcq from "../coursesdetailedview/components/file-report/LiveMcq"
 import { useSlideExercises, clock, type ConfiguredLanguages } from "../coursesdetailedview/components/slide-exercise/slideExercises";
 import ManageSlideExercise from "../coursesdetailedview/components/slide-exercise/ManageSlideExercise";
@@ -221,7 +220,6 @@ export default function VideoViewer({
   // The moment whose live poll is open (see pollOnTime), and the one being edited
   const [pollAt,       setPollAt]       = useState<number | null>(null);
   const [pollEditAt,   setPollEditAt]   = useState<number | null>(null);
-  const [reportOpen,   setReportOpen]   = useState(false);
   // The moment whose Live MCQ window is open
   const [liveMcqAt,    setLiveMcqAt]    = useState<number | null>(null);
   const polledAt        = useRef<Set<number>>(new Set());
@@ -310,7 +308,7 @@ export default function VideoViewer({
 
   useEffect(()=>{
     // Not while a question / exercise editor or the live poll is open, nor while typing
-    if (showAnnotationModal || exerciseEditAt !== null || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null) return;
+    if (showAnnotationModal || exerciseEditAt !== null || pollAt !== null || pollEditAt !== null || liveMcqAt !== null) return;
     const h=(e)=>{
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.isContentEditable || t.tagName === "TEXTAREA" ||
@@ -326,7 +324,7 @@ export default function VideoViewer({
     };
     document.addEventListener("keydown",h);
     return ()=>document.removeEventListener("keydown",h);
-  },[isPlaying,currentTime,duration,showAnnotationModal,exerciseEditAt,pollAt,pollEditAt,reportOpen,liveMcqAt]);
+  },[isPlaying,currentTime,duration,showAnnotationModal,exerciseEditAt,pollAt,pollEditAt,liveMcqAt]);
 
   useEffect(()=>{
     const h=()=>setIsFullscreen(!!document.fullscreenElement);
@@ -769,7 +767,7 @@ export default function VideoViewer({
       )}
 
       {/* Add / Manage the exercise at a moment of the video */}
-      {exerciseEditAt !== null && !reportOpen && (
+      {exerciseEditAt !== null && (
         <ManageSlideExercise
           target={exTarget}
           position={exerciseEditAt}
@@ -778,7 +776,6 @@ export default function VideoViewer({
           configuredLanguages={configuredLanguages}
           hierarchy={hierarchy}
           onChanged={reloadExercises}
-          onReport={() => setReportOpen(true)}
           onClose={() => { setExerciseEditAt(null); reloadExercises(); }}
         />
       )}
@@ -802,16 +799,10 @@ export default function VideoViewer({
           onClose={() => setPollEditAt(null)}
         />
       )}
-      {reportOpen && (
-        <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={canExercise}
-          onGo={t => { setLiveMcqAt(null); setExerciseEditAt(null); if (videoRef.current) (videoRef.current as HTMLVideoElement).currentTime = t; }}
-          onClose={() => setReportOpen(false)} />
-      )}
-
-      {liveMcqAt !== null && !reportOpen && !showAnnotationModal && (
+      {liveMcqAt !== null && !showAnnotationModal && (
         <LiveMcq target={exTarget} place={liveMcqAt} label={`At ${clock(liveMcqAt)}`} inClass={false}
           onEdit={() => { setAnnotationTimestamp(liveMcqAt); setShowAnnotationModal(true); }}
-          onReport={() => setReportOpen(true)} onClose={() => setLiveMcqAt(null)} />
+          onClose={() => setLiveMcqAt(null)} />
       )}
 
       {/* The live poll at a moment */}

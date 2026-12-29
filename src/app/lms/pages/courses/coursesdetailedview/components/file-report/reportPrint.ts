@@ -4,7 +4,7 @@
 //   - Topic-wise:    one row per topic of the MCQs
 //   - Student-wise:  one row per student
 //   - Answer sheet:  students down, questions across: 1 correct, 0 wrong,
-//                    – not attended (a coding exercise, or an MCQ without a right
+//                    – not attempted (a coding exercise, or an MCQ without a right
 //                    answer: Done); under it, which question is about which topic
 //   - Topic marks:   students down, topics across: how many correct
 // designedExport.ts sizes some columns by their exact header words.
@@ -17,11 +17,11 @@ import { placeOf, placesText, toneOfPct, topicName, whenText, type FileReportVie
 export type PrintLayout = "questions" | "topics" | "students" | "sheet" | "topicMarks"
 /** `mcq`: only for a report with MCQs in it */
 export const PRINT_LAYOUTS: { key: PrintLayout; label: string; hint: string; mcq?: true }[] = [
-  { key: "sheet", label: "Answer sheet (1 / 0)", hint: "Every student and MCQ: 1 correct, 0 wrong, – not attended" },
+  { key: "sheet", label: "Answer sheet (1 / 0)", hint: "Every student and MCQ: 1 correct, 0 wrong, – not attempted" },
   { key: "topicMarks", label: "Topic marks", hint: "Every student and topic: how many correct", mcq: true },
-  { key: "topics", label: "Topic-wise", hint: "One row per topic: attended, correct % and who needs help", mcq: true },
-  { key: "students", label: "Student-wise", hint: "One row per student: attended, correct, score and remarks" },
-  { key: "questions", label: "Question-wise", hint: "One row per question: attended, correct % and remarks" },
+  { key: "topics", label: "Topic-wise", hint: "One row per topic: attempted, correct % and who needs help", mcq: true },
+  { key: "students", label: "Student-wise", hint: "One row per student: attempted, correct, score and remarks" },
+  { key: "questions", label: "Question-wise", hint: "One row per question: attempted, correct % and remarks" },
 ]
 
 type Row = Record<string, string>
@@ -45,7 +45,7 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
       field("topic", "Topic", "Topic", true),
       field("places", `${place}s`, place),
       field("mcqs", "Number of MCQs", "MCQs"),
-      field("answered", "Attended"),
+      field("answered", "Attempted"),
       field("correct", "Correct answers", "Correct"),
       field("correctPct", "Correct %"),
       field("help", "Students who need help", "Needs help"),
@@ -68,8 +68,8 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
       field("question", "Question", "Question", true),
       ...(view.mcqs ? [field("topic", "Topic")] : []),
       field("type", "Type"),
-      field("answered", "Answered", "Attended"),
-      field("missing", "Not answered", "Not attended"),
+      field("answered", "Answered", "Attempted"),
+      field("missing", "Not answered", "Not attempted"),
       ...(view.mcqs ? [
         field("correct", "Correct"),
         field("correctPct", "Correct %"),
@@ -98,8 +98,8 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
     off.add("email")
     if (layout === "students") {
       fields.push(
-        ...(view.mcqs ? [field("mcq", "MCQs attended", "Attended"), field("correct", "Correct"), field("score", "Score %")] : []),
-        ...(view.codes ? [field("coding", "Coding attended", "Coding")] : []),
+        ...(view.mcqs ? [field("mcq", "MCQs attempted", "Attempted"), field("correct", "Correct"), field("score", "Score %")] : []),
+        ...(view.codes ? [field("coding", "Coding attempted", "Coding")] : []),
         field("last", "Last activity"),
         field("remarks", "Remarks"),
       )
@@ -109,7 +109,7 @@ export function printTable(view: FileReportView, layout: PrintLayout, word: Plac
         ...(layout === "sheet"
           ? view.questions.map((l, i) => ({ ...field(`q${i}`, `${l.code} · ${placeOf(word, l.q.position)}`, l.code), number: true }))
           : view.topics.map((t, i) => ({ ...field(`t${i}`, topicName(t.topic), t.marked ? `${topicName(t.topic)} (out of ${t.marked})` : topicName(t.topic)), number: true }))),
-        ...(view.mcqs ? [field("mcq", "MCQs attended", "Attended"), field("correct", "Correct"), field("score", "Score %")] : []),
+        ...(view.mcqs ? [field("mcq", "MCQs attempted", "Attempted"), field("correct", "Correct"), field("score", "Score %")] : []),
       )
     }
     if (layout === "sheet" && view.mcqs) {

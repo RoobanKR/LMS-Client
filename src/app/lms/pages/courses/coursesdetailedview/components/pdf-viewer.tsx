@@ -28,7 +28,6 @@ import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, stri
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
 import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
-import FileReport from "./file-report/FileReport"
 import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
 import MCQDisplayOverlay from "./MCQDisplayOverlay"
 import type { FileMcqAnswer } from "./quiz/quizModel"
@@ -461,7 +460,6 @@ export default function PDFViewer({
   const pollOn = teacherMode && pollKinds.length > 0
   const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
-  const [reportOpen, setReportOpen] = useState(false)
   const [pollAt, setPollAt] = useState<number | null>(null)
   const polledPages = useRef<Set<number>>(new Set())
   const pollThenNext = useRef<number | null>(null)
@@ -471,7 +469,7 @@ export default function PDFViewer({
     pollThenNext.current = thenNext ? p : null
     setPollAt(p)
   }
-  const teacherBusy = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
+  const teacherBusy = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || pollAt !== null || pollEditAt !== null || liveMcqAt !== null
   const canAnnotate = teacherMode && (pollOn || mcqEnabled || exerciseEnabled)
   const openPageMenu = (e: React.MouseEvent, page: number) => {
     if (!canAnnotate) return
@@ -1382,14 +1380,10 @@ export default function PDFViewer({
             onClose={() => setPollEditAt(null)}
           />
         )}
-        {teacherMode && reportOpen && (
-          <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
-            onGo={n => { setLiveMcqAt(null); setExerciseEditPage(null); scrollToPage(n) }} onClose={() => setReportOpen(false)} />
-        )}
-        {/* The trainer's Live MCQ window of the page; out of the way of its report and its editor */}
-        {teacherMode && liveMcqAt !== null && !reportOpen && mcqEditPage === null && (
+        {/* The trainer's Live MCQ window of the page; out of the way of its editor */}
+        {teacherMode && liveMcqAt !== null && mcqEditPage === null && (
           <LiveMcq target={exTarget} place={liveMcqAt} label={`Page ${liveMcqAt}`} inClass={!!strictClass?.on && liveMcqAt === currentPage}
-            onEdit={() => setMcqEditPage(liveMcqAt)} onReport={() => setReportOpen(true)} onClose={() => setLiveMcqAt(null)} />
+            onEdit={() => setMcqEditPage(liveMcqAt)} onClose={() => setLiveMcqAt(null)} />
         )}
         {teacherMode && mcqEditPage !== null && (
           <FileMCQAnnotationForm
@@ -1411,7 +1405,7 @@ export default function PDFViewer({
             onClose={() => { setMcqEditPage(null); reloadTeacherMcqs() }}
           />
         )}
-        {teacherMode && exerciseEditPage !== null && !reportOpen && (
+        {teacherMode && exerciseEditPage !== null && (
           <ManageSlideExercise
             target={exTarget}
             position={exerciseEditPage}
@@ -1420,7 +1414,6 @@ export default function PDFViewer({
             configuredLanguages={configuredLanguages}
             hierarchy={hierarchy}
             onChanged={reloadExercises}
-            onReport={() => setReportOpen(true)}
             onClose={() => { setExerciseEditPage(null); reloadExercises() }}
           />
         )}

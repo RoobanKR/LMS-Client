@@ -18,6 +18,7 @@ import {
   modulesFor, asEditorExercise, saveSlideExercise, newQuestionId, plainTitle, questionTypeOf, placeName, placeWhere,
 } from "./slideExercises"
 import SlideExercisePopup from "./SlideExercisePopup"
+import ReportDrawer from "../file-report/ReportDrawer"
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 const ProgrammingQuestionForm = dynamic(() => import("../../../components/questionforms/ProgrammingQuestionForm"), { ssr: false })
@@ -31,7 +32,7 @@ const MODULE_LABEL: Record<SlideModule, string> = {
 }
 
 export default function ManageSlideExercise({
-  target, position, word, existing, configuredLanguages, hierarchy = [], onClose, onChanged, onReport,
+  target, position, word, existing, configuredLanguages, hierarchy = [], onClose, onChanged,
 }: {
   target: SlideExerciseTarget
   position: number
@@ -41,8 +42,6 @@ export default function ManageSlideExercise({
   hierarchy?: string[]
   onClose: () => void
   onChanged: () => void
-  /** The file's report (file-report/FileReport.tsx) */
-  onReport?: () => void
 }) {
   const options = useMemo(() => modulesFor(configuredLanguages), [configuredLanguages])
   const [exerciseId, setExerciseId] = useState<string | undefined>(existing?._id)
@@ -64,6 +63,7 @@ export default function ManageSlideExercise({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
+  const [report, setReport] = useState(false)
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
 
   // The viewer read its exercises when the file opened; students may have
@@ -156,6 +156,7 @@ export default function ManageSlideExercise({
 
   return (
     <>
+      {report && <ReportDrawer target={target} onClose={() => setReport(false)} />}
       {/* Out of the way while the question form or the student preview is up */}
       {!form && !preview && (
       <div
@@ -173,8 +174,8 @@ export default function ManageSlideExercise({
               <div style={{ fontSize: 15, fontWeight: 700, color: "#17181b" }}>{questions.length ? "Manage Exercise" : "Add Exercise"} · {place}</div>
               <div style={{ fontSize: 12, color: "#6b6f76" }}>Students get it in a small window {placeWhere(word, position)}: they write code and press Run. No submit, no marks — only who attended is counted.</div>
             </div>
-            {onReport && questions.length > 0 && (
-              <button type="button" onClick={onReport} disabled={saving} title="Which students attended"
+            {questions.length > 0 && (
+              <button type="button" onClick={() => setReport(true)} disabled={saving} title="Which students attended"
                 style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 30, padding: "0 11px", borderRadius: 8, border: "1px solid #e2e0db", background: "#fff", fontSize: 12.5, fontWeight: 600, color: "#17181b", cursor: "pointer" }}>
                 <ClipboardList size={14} /> Report
               </button>
