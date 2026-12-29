@@ -62,10 +62,28 @@ export interface ApprovalRequestRow {
     submittedAt: string | null;
     resubmissionCount: number;
     href: string;
+    // The history lists have a row for each time an item was sent: which time
+    // this is, and whether it was sent again since.
+    round?: number;
+    past?: boolean;
     // Only in the list of what the signed-in user decided.
     myDecision?: "approved" | "rejected";
     myDecidedAt?: string | null;
 }
+
+export type ApprovalTab = "queue" | "requests" | "status";
+
+/** The Approvals page, open on one of its tabs. */
+export const approvalsUrl = (tab: ApprovalTab): string =>
+    tab === "queue" ? "/lms/pages/approvals" : `/lms/pages/approvals?tab=${tab}`;
+
+/** An item's link, telling the page it opens which tab to come back to. */
+export const openFrom = (href: string, tab: ApprovalTab): string => {
+    const [path, query] = href.split("?");
+    const params = new URLSearchParams(query);
+    params.set("from", approvalsUrl(tab));
+    return `${path}?${params}`;
+};
 
 export const fmtDate = (iso?: string): string => {
     if (!iso) return "—";
@@ -74,6 +92,14 @@ export const fmtDate = (iso?: string): string => {
         ? "—"
         : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
 };
+
+export const fmtTime = (iso?: string): string => {
+    const d = iso ? new Date(iso) : null;
+    return d && !isNaN(d.getTime()) ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
+};
+
+/** "29 Dec, 10:37 AM" */
+export const fmtDateTime = (iso?: string): string => [fmtDate(iso), fmtTime(iso)].filter(Boolean).join(", ");
 
 export const tabLabel = (t?: string): string =>
     t === "You_Do" ? "Assessment" : t === "We_Do" ? "Assignment" : t || "—";

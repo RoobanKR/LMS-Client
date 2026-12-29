@@ -3,7 +3,7 @@
 // there and the rest of it stays, of a typed text the letters under it go. What
 // stays are things of their own from then on (Whiteboard.tsx puts them in place).
 import type { BoardItem } from "./boardStore"
-import { boxOf, LINE_HEIGHT, linesIn, linesOf, strokePath, textWidth, toSegment } from "./shapes"
+import { boxOf, LINE_HEIGHT, linesIn, linesOf, strokePath, textWidth, toSegment, weightOf } from "./shapes"
 
 /** What is left of an item: another kind of item at times (a part of a circle is a pen's line). */
 export type Rest = Partial<BoardItem> & { p: number[] }
@@ -68,12 +68,12 @@ function asPen(line: number[]): number[][] {
 
 /** A typed text without the letters under the eraser: what is left of each line stays where it was. */
 function letters(it: BoardItem, near: (x: number, top: number, bottom: number) => boolean): Rest[] | null {
-  const rest: Rest[] = [], [x, y] = it.p, high = it.w * LINE_HEIGHT
+  const rest: Rest[] = [], thick = weightOf(it.f), [x, y] = it.p, high = it.w * LINE_HEIGHT
   let whole: string[] = [], from = 0, touched = false
   const flush = () => { if (whole.some(l => l.trim())) rest.push({ p: [x, n1(y + from * high)], s: whole.join("\n") }); whole = [] }
   ;(it.s || "").split("\n").forEach((line, row) => {
-    const signs = Array.from(line), start = signs.map((_, i) => textWidth(signs.slice(0, i).join(""), it.w)), top = y + row * high
-    const gone = signs.map((c, i) => c.trim() !== "" && near(x + start[i] + textWidth(c, it.w) / 2, top + it.w * 0.35, top + it.w))
+    const signs = Array.from(line), start = signs.map((_, i) => textWidth(signs.slice(0, i).join(""), it.w, thick)), top = y + row * high
+    const gone = signs.map((c, i) => c.trim() !== "" && near(x + start[i] + textWidth(c, it.w, thick) / 2, top + it.w * 0.35, top + it.w))
     if (!gone.includes(true)) {
       if (!whole.length) from = row
       return void whole.push(line)

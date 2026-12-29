@@ -19,7 +19,7 @@ import {
     type BatchResourcesConfig, type ProgramCalendarConfig,
 } from './DegreeGroupSettings'
 
-import { ApprovalItems, ApproverRows, type ApproverDirectory, type CourseApprovals } from './ApprovalSettingsFields'
+import { ApprovalItems, ApproverTree, type ApproverDirectory, type CourseApprovals } from './ApprovalSettingsFields'
 
 // Moodle-style settings form for the course setup panel: collapsible full-width
 // sections, label-left field rows, and error reveal on failed saves. Layout
@@ -1047,11 +1047,11 @@ export default function CourseSetupForm({
                                     <FieldRow
                                         label="Approvers"
                                         required
-                                        tooltip="Pick the role, then the person. With more than one level, each approves after the one before"
+                                        tooltip="Read it from the top: Level 1 approves first, then the next level. The up and down arrows change the order"
                                         hint="Approvers work from the Approvals page, so their role needs the Approvals permission."
                                         error={validationErrors.approvals}
                                     >
-                                        <ApproverRows
+                                        <ApproverTree
                                             steps={approvals.steps}
                                             directory={approverDirectory}
                                             onChange={(steps) => onApprovals({ ...approvals, steps })}

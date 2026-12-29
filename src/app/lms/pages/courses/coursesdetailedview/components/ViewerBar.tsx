@@ -411,7 +411,7 @@ const CONFIRM_CSS = `
     padding: 16px; background: rgba(15,17,20,.45);
   }
   .vb-cf {
-    width: 100%; max-width: 360px; border-radius: 14px; background: #fff; padding: 20px;
+    width: 100%; max-width: 360px; max-height: 100%; overflow-y: auto; border-radius: 14px; background: #fff; padding: 20px;
     box-shadow: 0 20px 50px rgba(0,0,0,.25); font-family: 'Poppins','Google Sans','Segoe UI',system-ui,sans-serif;
   }
   .vb-cf-title { margin: 0; font-size: 15px; font-weight: 600; color: #17181b; }

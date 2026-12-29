@@ -12,10 +12,13 @@
 //   • Pen, highlighter, text, 24 shapes (shapes.ts), photos and attached files
 //     (boardFiles.ts). Select picks what is there, to move it, make it bigger or
 //     smaller, give it another colour or delete it.
+//   • Over a text that is typed or picked is a small bar for it: size, bold, italic,
+//     underline, colour (textBar.tsx).
 //   • The eraser takes away only what it is rubbed over (erase.ts), as wide as the
 //     chosen thickness.
-//   • Save as keeps the drawing as a teacher note (teacherNotes.tsx): the
-//     students can open it on its slides from then on, in class or after.
+//   • Save and Save as keep the drawing as a teacher note (teacherNotes.tsx): the
+//     students can open it on its slides from then on, in class or after. The trainer
+//     picks what goes in: slides and whiteboard, or only one of them.
 //   • Students in the class can open the board live and can't draw
 //     (boardStore.ts). When the trainer writes on another slide than theirs, a
 //     button takes them there (BoardArea.tsx).
@@ -30,9 +33,10 @@ import { fileUrl, shortName } from "./boardFiles"
 import { BoardStore, blankKey, keysFor, MAX_POINTS, pageKey, placeOf, sheetKey, type BoardItem, type BoardView, type ItemType } from "./boardStore"
 import { rubbed } from "./erase"
 import {
-  boxAround, boxOf, FONT, handlesOf, isLine, itemAt, itemPath, LINE_HEIGHT, moved, resized, strokePath, textWidth, touches, typeOf, within,
+  boxAround, boxOf, FONT, handlesOf, isLine, itemAt, itemPath, LINE_HEIGHT, moved, resized, strokePath, textWidth, touches, typeOf, weightOf, within,
   type ShapeTool,
 } from "./shapes"
+import { TextBar, turned, type TextLook } from "./textBar"
 import { useTeacherNotes, type TeacherNote, type TeacherNotes } from "./teacherNotes"
 
 /** Whiteboard is on for this type in the course's settings. */
@@ -51,11 +55,21 @@ const TEXT_SIZES = [18, 26, 38, 56]
 const THICKER = 1.5
 /** The chosen thickness for a line (for text: how big its letters are) on this board or slide. */
 export const widthOf = (t: ItemType, size: number, page: string) =>
-  (t === "hl" ? HL_WIDTHS : t === "text" ? TEXT_SIZES : WIDTHS)[size] * (page[0] === "p" ? 1 : THICKER)
+  (t === "hl" ? HL_WIDTHS : t === "text" ? TEXT_SIZES : WIDTHS)[size] * unitOf(page)
+const unitOf = (page: string) => (page[0] === "p" ? 1 : THICKER)
 // A line that runs over the board's edge is kept this far beyond it: out of sight, and no further
 const OVER = 26
 
-interface Pens { tool: Tool; color: string; hlColor: string; size: number }
+interface Pens {
+  tool: Tool
+  color: string
+  hlColor: string
+  size: number
+  /** The next text: bold, italic, underlined as the last one (BoardItem.f) */
+  style: string
+  /** And as big, when that was chosen over the text; else as `size` says */
+  letters?: number
+}
 
 /** What is picked with Select, on one board or slide. */
 export interface Picked { page: string; ids: string[] }
@@ -129,7 +143,7 @@ export function useWhiteboard({ enabled, teacher, courseId, fileId, kind, place 
   const notes = useTeacherNotes({ enabled: on, courseId, fileId, kind })
   const [store, setStore] = useState<BoardStore | null>(null)
   const [wanted, setWanted] = useState(false) // the trainer pressed the button
-  const [pens, setPens] = useState<Pens>({ tool: "pen", color: "#dc2626", hlColor: "#facc15", size: 1 })
+  const [pens, setPens] = useState<Pens>({ tool: "pen", color: "#dc2626", hlColor: "#facc15", size: 1, style: "" })
   const [onSlideToo, setOnSlide] = useState(false)
   const [sideOn, setSide] = useState(true)
   const side = sideOn || place === null // which slide it is must be known to write on it
@@ -328,7 +342,7 @@ const Shape = memo(function Shape({ it }: { it: BoardItem }) {
   const [l, t, r, b] = boxOf(it)
   if (it.t === "text") {
     return (
-      <text fontSize={it.w} fill={it.c} fontFamily={FONT} fontWeight={500} style={{ whiteSpace: "pre" }}>
+      <text fontSize={it.w} fill={it.c} fontFamily={FONT} fontWeight={weightOf(it.f)} fontStyle={it.f?.includes("i") ? "italic" : undefined} textDecoration={it.f?.includes("u") ? "underline" : undefined} style={{ whiteSpace: "pre" }}>
         {(it.s || "").split("\n").map((line, i) => (
           <tspan key={i} x={it.p[0]} y={it.p[1] + (i * LINE_HEIGHT + 0.975) * it.w}>{line}</tspan>
         ))}
@@ -442,23 +456,24 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
   const [frame, setFrame] = useState<[number, number, number, number] | null>(null)
 
   // ── Text being typed
-  type Typing = { x: number; y: number; s: string; c: string; w: number; page: string; was?: BoardItem }
+  type Typing = TextLook & { x: number; y: number; s: string; page: string; was?: BoardItem }
   const [typing, setTyping] = useState<Typing | null>(null)
   const typingRef = useRef<Typing | null>(null)
   const type = useCallback((t: Typing | null) => { typingRef.current = t; setTyping(t) }, [])
-  const typeOver = (was: BoardItem) => type({ x: was.p[0], y: was.p[1], s: was.s || "", c: was.c, w: was.w, page, was })
+  const typeOver = (was: BoardItem) => type({ x: was.p[0], y: was.p[1], s: was.s || "", c: was.c, w: was.w, f: was.f || "", page, was })
   const finishText = useCallback(() => {
     const t = typingRef.current
     if (!t) return
     type(null)
     const s = t.s.replace(/\s+$/, "")
-    if (s === (t.was?.s || "")) return
+    const look = { c: t.c, w: t.w, f: t.f }
+    if (t.was ? s === t.was.s && t.c === t.was.c && t.w === t.was.w && t.f === (t.was.f || "") : !s) return
     const before = t.was ? [t.was] : []
     if (!s) {
       store.del(t.page, before.map(i => i.id))
       return store.remember(t.page, before, [])
     }
-    const it = t.was ? { ...t.was, s } : store.newItem("text", t.c, t.w, [t.x, t.y], s)
+    const it = { ...(t.was || store.newItem("text", t.c, t.w, [t.x, t.y])), s, ...look }
     store.put(t.page, [it])
     store.remember(t.page, before, [it])
   }, [store, type])
@@ -485,7 +500,7 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
       gone.push(it.id)
       if (!g.rest.delete(it.id)) g.erased.push(it)
       for (const part of left) {
-        const made = { ...store.newItem(it.t, it.c, it.w, part.p, it.s), ...part, z: it.z }
+        const made = { ...store.newItem(it.t, it.c, it.w, part.p, it.s), ...(it.f ? { f: it.f } : {}), ...part, z: it.z }
         g.rest.add(made.id)
         rest.push(made)
       }
@@ -633,8 +648,9 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
     writeHere()
     const was = [...items].reverse().find(it => it.t === "text" && touches(it, x, y, 2))
     if (was) return typeOver(was)
-    const w = widthOf("text", size, page)
-    type({ x, y: round(y - w * 0.6), s: "", c: color, w, page })
+    const { letters, style } = wb.pens
+    const w = letters ? letters * unitOf(page) : widthOf("text", size, page)
+    type({ x, y: round(y - w * 0.6), s: "", c: color, w, f: style, page })
   }
   // With Select: into a text, or an attached file
   const onDouble = (e: React.MouseEvent) => {
@@ -642,6 +658,22 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
     const hit = itemAt(items, ...at(e), px(8))
     if (hit?.t === "text") typeOver(hit)
     else if (hit?.t === "file") window.open(fileUrl(hit.u), "_blank", "noopener")
+  }
+
+  // Chosen in the bar over the text: for the one being typed (and the next new one), or the one picked
+  const restyle = (change: Partial<TextLook>) => {
+    const t = typingRef.current
+    if (!t) {
+      if (!one) return
+      const it = { ...one, ...change }
+      store.put(page, [it])
+      return store.remember(page, [one], [it])
+    }
+    type({ ...t, ...change })
+    if (!t.was) wb.setPens(p => ({
+      ...p,
+      ...(change.c ? { color: change.c } : {}), ...(change.f !== undefined ? { style: change.f } : {}), ...(change.w ? { letters: change.w / unitOf(page) } : {}),
+    }))
   }
 
   // Another slide, another tool, or the viewer closes: what was begun is kept
@@ -705,6 +737,8 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
           onKeyDown={e => {
             e.stopPropagation()
             if (e.key === "Escape") type(null)
+            const sign = e.key.toLowerCase()
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && "biu".includes(sign)) { e.preventDefault(); restyle({ f: turned(typing.f, sign) }) }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finishText() }
           }}
           onPointerDown={e => e.stopPropagation()}
@@ -713,13 +747,18 @@ export function Layer({ wb, store, page, on, zoom = 1 }: { wb: Whiteboard; store
           style={{
             position: "absolute", left: `${typing.x / 10}cqw`, top: `${typing.y / 10}cqw`,
             width: `${Math.max(4, ...lines.map(l => l.length * 0.72 + 1))}em`, maxWidth: `${100 / zoom - typing.x / 10}cqw`,
-            fontSize: `${typing.w / 10}cqw`, lineHeight: LINE_HEIGHT, fontFamily: FONT, fontWeight: 500, color: typing.c,
+            fontSize: `${typing.w / 10}cqw`, lineHeight: LINE_HEIGHT, fontFamily: FONT, fontWeight: weightOf(typing.f), fontStyle: typing.f.includes("i") ? "italic" : "normal", textDecoration: typing.f.includes("u") ? "underline" : "none", color: typing.c,
             padding: 0, margin: 0, border: "none", outline: "1.5px dashed #0f766e", outlineOffset: 3, borderRadius: 2,
             background: "transparent", resize: "none", overflow: "hidden", whiteSpace: "pre",
           }}
         />
       )}
       </div>
+      {typing ? (
+        <TextBar look={typing} around={[typing.x, typing.y, typing.x, typing.y + lines.length * typing.w * LINE_HEIGHT]} unit={unitOf(page)} paper={paper} onChange={restyle} />
+      ) : tool === "select" && one?.t === "text" && around && !shift && !held && (
+        <TextBar look={{ c: one.c, w: one.w, f: one.f || "" }} around={around} unit={unitOf(page)} paper={paper} onChange={restyle} />
+      )}
     </div>
   )
 }

@@ -127,6 +127,8 @@ export const LINE_HEIGHT = 1.25
 
 export const FONT = "'Poppins','Segoe UI',system-ui,sans-serif"
 let measure: CanvasRenderingContext2D | null | undefined
+/** A text's letters: how thick they are. */
+export const weightOf = (f?: string) => (f?.includes("b") ? 700 : 500)
 /** How wide these letters are at size w. */
 export function textWidth(s: string, w: number, weight = 500): number {
   if (measure === undefined) measure = document.createElement("canvas").getContext("2d")
@@ -138,8 +140,8 @@ export function textWidth(s: string, w: number, weight = 500): number {
 /** Its box, without the thickness of its line. */
 export const boxOf = once((it): Box => {
   if (it.t === "text") {
-    const lines = (it.s || "").split("\n")
-    return [it.p[0], it.p[1], it.p[0] + Math.max(...lines.map(l => l.length)) * it.w * 0.56, it.p[1] + lines.length * it.w * LINE_HEIGHT]
+    const lines = (it.s || "").split("\n"), wide = it.f?.includes("b") ? 0.61 : 0.56
+    return [it.p[0], it.p[1], it.p[0] + Math.max(...lines.map(l => l.length)) * it.w * wide, it.p[1] + lines.length * it.w * LINE_HEIGHT]
   }
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity]
   for (const p of isLine(it.t) ? linesOf(it) : [it.p]) {
