@@ -1,7 +1,7 @@
 "use client"
 
 import React from 'react'
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, GraduationCap, Plus, Send, Trash2 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 // Course Setup › Approvals: who approves (role, then the person, level by
@@ -48,7 +48,33 @@ export const approversProblem = (steps: ApproverStep[], directory: ApproverDirec
 const TRIGGER = 'h-9 w-full px-3 text-[13px] font-medium rounded-lg border-hairline-strong'
 const ICON_BUTTON = 'inline-flex size-8 items-center justify-center rounded-lg text-subtle hover:bg-row-hover hover:text-heading transition-colors disabled:opacity-30 disabled:pointer-events-none'
 
-export function ApproverRows({
+/** What level `i` of `count` does, in words. */
+const levelNote = (i: number, count: number) => {
+    if (count === 1) return 'Only approver'
+    if (i === 0) return 'Approves first'
+    return i === count - 1 ? 'Final approval' : 'Approves next'
+}
+
+function FlowArrow() {
+    return (
+        <div aria-hidden="true" className="flex flex-col items-center text-brand-500">
+            <span className="h-3 w-0.5 bg-brand-500" />
+            <ArrowDown size={16} strokeWidth={2.5} className="-mt-1.5" />
+        </div>
+    )
+}
+
+// Where the chain starts (the staff) and where it ends (the students).
+function FlowEnd({ icon, text }: { icon: React.ReactNode; text: string }) {
+    return (
+        <div className="mx-auto flex w-fit items-center gap-2 rounded-full border border-dashed border-hairline-strong bg-ink-50 px-4 py-1.5 text-[12.5px] font-medium text-body">
+            {icon} {text}
+        </div>
+    )
+}
+
+/** The approvers as a tree read from the top: staff, each level, students. */
+export function ApproverTree({
     steps,
     directory,
     onChange,
@@ -68,57 +94,83 @@ export function ApproverRows({
     }
 
     return (
-        <div className="space-y-2 max-w-[640px]">
-            {rows.map((step, i) => {
-                const people = directory.availableUsersByRole[step.roleId] || []
-                return (
-                    <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                        <span className="w-14 shrink-0 text-xs font-medium text-subtle">Level {i + 1}</span>
-                        <div className="flex-1 min-w-[140px]">
-                            <Select value={step.roleId} onValueChange={(roleId) => set(i, { roleId, userId: '' })}>
-                                <SelectTrigger aria-label={`Level ${i + 1} role`} className={TRIGGER}>
-                                    <SelectValue placeholder="Select role" />
-                                </SelectTrigger>
-                                <SelectContent className="max-h-60">
-                                    {directory.availableRoles.map((r) => (
-                                        <SelectItem key={r.roleId} value={r.roleId}>{r.roleName}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div className="flex-1 min-w-[140px]">
-                            <Select value={step.userId} onValueChange={(userId) => set(i, { userId })} disabled={!step.roleId}>
-                                <SelectTrigger aria-label={`Level ${i + 1} person`} className={TRIGGER}>
-                                    <SelectValue placeholder={step.roleId ? 'Select person' : 'Role first'} />
-                                </SelectTrigger>
-                                <SelectContent className="max-h-60">
-                                    {people.length === 0 ? (
-                                        <div className="px-2 py-1.5 text-xs text-subtle">Nobody has this role</div>
-                                    ) : people.map((u) => (
-                                        <SelectItem key={u.userId} value={u.userId}>{u.name}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        {!readOnly && rows.length > 1 && (
-                            <div className="flex shrink-0">
-                                <button type="button" aria-label={`Move level ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)} className={ICON_BUTTON}><ArrowUp size={14} /></button>
-                                <button type="button" aria-label={`Move level ${i + 1} down`} disabled={i === rows.length - 1} onClick={() => move(i, 1)} className={ICON_BUTTON}><ArrowDown size={14} /></button>
-                                <button type="button" aria-label={`Remove level ${i + 1}`} onClick={() => onChange(rows.filter((_, n) => n !== i))} className={`${ICON_BUTTON} hover:text-danger-700`}><Trash2 size={14} /></button>
+        <div className="max-w-[560px] pb-1">
+            <FlowEnd icon={<Send size={13} />} text="Staff sends it for approval" />
+            <ol>
+                {rows.map((step, i) => {
+                    const people = directory.availableUsersByRole[step.roleId] || []
+                    const person = people.find((u) => u.userId === step.userId)
+                    const role = directory.availableRoles.find((r) => r.roleId === step.roleId)
+                    return (
+                        <li key={i}>
+                            <FlowArrow />
+                            <div className="rounded-xl border border-hairline-strong bg-white p-3">
+                                <div className="flex min-h-8 items-center gap-2 sm:gap-3">
+                                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-500 text-[13px] font-semibold text-white">{i + 1}</span>
+                                    <div className="min-w-0 flex-1">
+                                        {readOnly ? (
+                                            <>
+                                                <p className="break-words text-[14px] font-semibold text-heading">{person?.name || 'Nobody picked'}</p>
+                                                <p className="text-xs text-subtle">{role?.roleName || 'No role picked'}</p>
+                                            </>
+                                        ) : (
+                                            <p className="whitespace-nowrap text-[13px] font-semibold text-heading">Level {i + 1}</p>
+                                        )}
+                                    </div>
+                                    <span className="shrink-0 rounded-full bg-brand-50 px-2 py-1 sm:px-2.5 text-[11.5px] font-semibold text-brand-600">{levelNote(i, rows.length)}</span>
+                                    {!readOnly && rows.length > 1 && (
+                                        <div className="flex shrink-0">
+                                            <button type="button" title="Move up: approves earlier" aria-label={`Move level ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)} className={ICON_BUTTON}><ArrowUp size={16} /></button>
+                                            <button type="button" title="Move down: approves later" aria-label={`Move level ${i + 1} down`} disabled={i === rows.length - 1} onClick={() => move(i, 1)} className={ICON_BUTTON}><ArrowDown size={16} /></button>
+                                            <button type="button" title="Remove this level" aria-label={`Remove level ${i + 1}`} onClick={() => onChange(rows.filter((_, n) => n !== i))} className={`${ICON_BUTTON} hover:text-danger-700`}><Trash2 size={15} /></button>
+                                        </div>
+                                    )}
+                                </div>
+                                {!readOnly && (
+                                    <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                                        <Select value={step.roleId} onValueChange={(roleId) => set(i, { roleId, userId: '' })}>
+                                            <SelectTrigger aria-label={`Level ${i + 1} role`} className={TRIGGER}>
+                                                <SelectValue placeholder="Select role" />
+                                            </SelectTrigger>
+                                            <SelectContent className="max-h-60">
+                                                {directory.availableRoles.map((r) => (
+                                                    <SelectItem key={r.roleId} value={r.roleId}>{r.roleName}</SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                        <Select value={step.userId} onValueChange={(userId) => set(i, { userId })} disabled={!step.roleId}>
+                                            <SelectTrigger aria-label={`Level ${i + 1} person`} className={TRIGGER}>
+                                                <SelectValue placeholder={step.roleId ? 'Select person' : 'Role first'} />
+                                            </SelectTrigger>
+                                            <SelectContent className="max-h-60">
+                                                {people.length === 0 ? (
+                                                    <div className="px-2 py-1.5 text-xs text-subtle">Nobody has this role</div>
+                                                ) : people.map((u) => (
+                                                    <SelectItem key={u.userId} value={u.userId}>{u.name}</SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                )}
                             </div>
-                        )}
-                    </div>
-                )
-            })}
+                        </li>
+                    )
+                })}
+            </ol>
             {!readOnly && (
-                <button
-                    type="button"
-                    onClick={() => onChange([...rows, { roleId: '', userId: '' }])}
-                    className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-brand-500 hover:text-brand-600 transition-colors"
-                >
-                    <Plus size={13} /> Add level
-                </button>
+                <>
+                    <FlowArrow />
+                    <button
+                        type="button"
+                        onClick={() => onChange([...rows, { roleId: '', userId: '' }])}
+                        className="mx-auto flex items-center gap-1 rounded-lg border border-dashed border-brand-500 px-3 py-1.5 text-[12.5px] font-semibold text-brand-500 transition-colors hover:bg-brand-50"
+                    >
+                        <Plus size={13} /> Add level
+                    </button>
+                </>
             )}
+            <FlowArrow />
+            <FlowEnd icon={<GraduationCap size={15} />} text="Students can see it" />
         </div>
     )
 }
