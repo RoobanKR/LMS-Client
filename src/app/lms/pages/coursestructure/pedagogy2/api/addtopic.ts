@@ -31,6 +31,8 @@ interface TopicCreateData {
   duration?: number;
   level?: string;
   createdBy?: string;
+  /** "Assessment" box: opens as its assessments in the course sidebar. */
+  isAssessment?: boolean;
 }
 
 interface TopicUpdateData {
@@ -43,6 +45,8 @@ interface TopicUpdateData {
   subModuleId?: any;
   courses?: any;
   index?: number;
+  /** "Assessment" box: opens as its assessments in the course sidebar. */
+  isAssessment?: boolean;
 }
 
 // Basic fetch functions

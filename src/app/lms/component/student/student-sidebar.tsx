@@ -332,9 +332,7 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
   const [coursesExpanded, setCoursesExpanded] = useState(true)
   const [isMobile, setIsMobile] = useState(false)
   const [showUserMenu, setShowUserMenu] = useState(false)
-  // Staff previewing as a student: the identity menu offers the way back
-  // ("Back to Trainer"). The rail had none, so a trainer who switched from
-  // My Courses was stuck in the student view.
+  // Student View: the identity menu offers the way back too ("Back to Trainer").
   const previewing = useIsPreviewingAsStudent()
   const { originalRoleInfo, switchBackToOriginal } = useAccountMenu()
   // Desktop rail collapse — same interaction as the admin shell's brand-card
@@ -458,18 +456,15 @@ export function StudentSidebar({ isOpen = true, onClose, activeRoute, embedded =
   }
 
   const buildSidebarItems = (user: UserData, userAnalytics: any): SidebarItem[] => {
-    // Staff previewing as a student ("Switch to Student"): the permissions on
-    // the account are the trainer's own (Attendance Management, Log Activity…),
-    // and listing them here put trainer items in the student view. Show the
-    // student menu instead — only pages that open in the student view.
+    // Student View (staff): the permissions on the account are the staff
+    // user's own (Attendance Management, Log Activity…), so show the student
+    // menu instead: the four pages a check needs.
     if (isPreviewingAsStudent()) {
       return [
         { icon: LayoutDashboard, label: "Dashboard", href: `${BASE_PATH}studentdashboard`, count: 0, progress: userAnalytics.overallProgress },
-        { icon: BookOpen, label: "My Courses", href: `${BASE_PATH}courses`, count: userAnalytics.enrolledCourses, progress: userAnalytics.overallProgress },
+        { icon: BookOpen, label: "Courses", href: `${BASE_PATH}courses`, count: 0, progress: userAnalytics.overallProgress },
         { icon: MessageCircle, label: "Feedback", href: `${BASE_PATH}feedback`, permissionKey: "feedback", count: 0, progress: 0 },
-        { icon: Bell, label: "Notification", href: `${BASE_PATH}notifications`, permissionKey: "notifications", count: 0, progress: 0 },
-        { icon: Calendar, label: "Calendar", href: `${BASE_PATH}studentcalendar`, permissionKey: "studentcalendar", count: 0, progress: 0 },
-        { icon: User, label: "My Profile", href: `${BASE_PATH}profile`, permissionKey: "profile", count: 0, progress: 0 },
+        { icon: User, label: "Profile", href: `${BASE_PATH}profile`, permissionKey: "profile", count: 0, progress: 0 },
       ].map((item) => ({ ...item, isActive: getIsActive(item.href) }))
     }
     if (!user?.permissions?.length) return getDefaultSidebarItems(userAnalytics)

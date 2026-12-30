@@ -112,7 +112,8 @@ export default function AuditLogsPage() {
     const ExcelJS = (await import('exceljs')).default;
     const { saveAs } = await import('file-saver');
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Login Logs');
+    // With no view, Excel opens set row heights too short on a scaled screen.
+    const ws = wb.addWorksheet('Login Logs', { views: [{}] });
     ws.columns = [
       { header: '#', key: 'num', width: 5 },
       { header: 'Name', key: 'name', width: 26 },

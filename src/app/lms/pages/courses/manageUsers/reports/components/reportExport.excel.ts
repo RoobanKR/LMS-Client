@@ -121,7 +121,8 @@ export const runExcelExport = async (ctx: ExportContext) => {
     // section-based, otherwise one Question-by-Question table. A single blank
     // row separates students. Everything stays on ONE sheet (no per-section
     // tabs).
-    const sheet = workbook.addWorksheet("Detailed Report");
+    // With no view, Excel opens set row heights too short on a scaled screen.
+    const sheet = workbook.addWorksheet("Detailed Report", { views: [{}] });
     const all = buildAllBreakdowns();
     const span = Math.max(activeSummaryCols.length, activeDetailCols.length);
 

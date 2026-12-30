@@ -5,18 +5,17 @@ import React, { useState, useRef, useEffect } from "react"
 import {
   X, Check, Trash2, Plus, Loader, AlertCircle, Image as ImageIcon,
   CloudUpload, HelpCircle, Bold, Italic, Underline as UnderlineIcon,
-  GraduationCap, Hash, BookOpen, CheckCircle2, ChevronRight,
+  Hash, CheckCircle2, ChevronRight, BarChart3,
 } from "lucide-react"
 import { API_ORIGIN } from '@/lib/apiBase'
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
+import { answerSide, MCQ_GROUPS, MCQ_TYPES, rightAnswer, type McqType } from "@/app/lms/pages/courses/coursesdetailedview/components/quiz/mcqTypes"
+import { ALL_POLLS, isAsk, POLL_KINDS, pollGroupsOf, pollKindOf, type PollKind } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
+import PollPicker, { ABOUT_POLL } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PollPicker"
+import { answersMissing, answersToSend, McqAnswerFields, newAnswers, readAnswers, TypeMenu, withType, type AnswerForm, type AnswerType } from "./McqAnswerFields"
+import McqTopicField, { sameTopic, topicOfMcq, TOPIC_NEEDED, useFileTopics } from "./McqTopicField"
 
 // ─── TYPES ──────────────────────────────────────────────────────────────────────
-interface MCQOpt {
-  text: string
-  isCorrect: boolean
-  imageUrl?: string
-}
-
 export interface FileMCQAnnotationFormProps {
   positionValue: number
   positionLabel: string
@@ -31,8 +30,11 @@ export interface FileMCQAnnotationFormProps {
   initialQuestions: any[]
   onQuestionsChanged: (questions: any[]) => void
   /** "Create Poll": the same form, but its questions are kept as the place's
-   *  poll (slidePolls.ts), not as MCQs. Gets the whole list, answers with it as saved. */
+   *  poll (slidePolls.ts), not as MCQs, and each new one begins with choosing its
+   *  kind (PollPicker.tsx). Gets the whole list, answers with it as saved. */
   savePoll?: (questions: any[]) => Promise<any[]>
+  /** The kinds Course Setup has ticked for this type of file */
+  pollKinds?: PollKind[]
   onClose: () => void
 }
 
@@ -143,22 +145,13 @@ const injectLmsStyles = (() => {
 })()
 
 // ─── HELPERS ────────────────────────────────────────────────────────────────────
-const emptyOpts = (): MCQOpt[] => [
-  { text: "", isCorrect: false },
-  { text: "", isCorrect: false },
-  { text: "", isCorrect: false },
-  { text: "", isCorrect: false },
-]
-
-function readQ(q: any): { title: string; expl: string; opts: MCQOpt[] } {
+function readQ(q: any): { title: string; expl: string } {
   const inner = q.mcqQuestion || q
   const title = (inner.questionTitle || inner.mcqQuestionTitle || inner.title || "").replace(/<[^>]*>/g, "").trim()
   const expl = (inner.explanation || inner.mcqQuestionDescription || "").replace(/<[^>]*>/g, "")
-  const raw: any[] = inner.options || inner.mcqQuestionOptions || []
-  const opts: MCQOpt[] = raw.map((o: any) => ({ text: o.text || "", isCorrect: !!o.isCorrect, imageUrl: o.imageUrl || "" }))
-  while (opts.length < 4) opts.push({ text: "", isCorrect: false })
-  return { title, expl, opts: opts.slice(0, 4) }
+  return { title, expl }
 }
+const idOf = (q: any): string => q._id?.toString() || q.id
 
 // ─── IMAGE UPLOAD MODAL (exact match to MCQQuestionForm's ImageUploadModal) ─────
 const ImageUploadModal: React.FC<{ onUpload: (url: string) => void; onClose: () => void }> = ({ onUpload, onClose }) => {
@@ -264,18 +257,22 @@ const ImageUploadModal: React.FC<{ onUpload: (url: string) => void; onClose: () 
 export default function FileMCQAnnotationForm({
   positionValue, positionLabel, positionField,
   entityType, entityId, tabType, subcategory, folderPath, fileId, apiBaseUrl,
-  initialQuestions, onQuestionsChanged, savePoll, onClose,
+  initialQuestions, onQuestionsChanged, savePoll, pollKinds = ALL_POLLS, onClose,
 }: FileMCQAnnotationFormProps) {
   injectLmsStyles()
 
   // ── State ──
   const [localQs, setLocalQs] = useState<any[]>(initialQuestions || [])
   const [editingId, setEditingId] = useState<string | null>(null)   // null = new question
-  const [formOpts, setFormOpts] = useState<MCQOpt[]>(emptyOpts())
+  // A poll: its kinds to choose from are open; `begun`: with the form behind them
+  const [picking, setPicking] = useState(!!savePoll && localQs.length === 0)
+  const [begun, setBegun] = useState(!picking)
+  const [formTopic, setFormTopic] = useState("") // MCQs only: a poll has none
+  const [answers, setAnswers] = useState<AnswerForm>(() => newAnswers())
+  const [formNo, setFormNo] = useState(0) // goes up with each question opened or begun
   const [formExpl, setFormExpl] = useState("")
   const [hasExpl, setHasExpl] = useState(false)
   const [formQImageUrl, setFormQImageUrl] = useState("")
-  const [showAnswerKey, setShowAnswerKey] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [error, setError] = useState("")
@@ -284,10 +281,14 @@ export default function FileMCQAnnotationForm({
   const [isQuestionEmpty, setIsQuestionEmpty] = useState(true)
   const [validationAttempted, setValidationAttempted] = useState(false)
   const editorRef = useRef<HTMLDivElement>(null)
+  const topicRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const token = () => (typeof window !== "undefined" ? getToken() : null)
   const authHeaders = () => ({ "Content-Type": "application/json", ...(token() ? { Authorization: `Bearer ${token()}` } : {}) })
+
+  const fileTopics = useFileTopics({ apiBaseUrl, entityType, entityId, tabType, subcategory, folderPath, fileId }, !savePoll)
+  const topics = [...localQs.map(topicOfMcq).filter(Boolean).reverse(), ...fileTopics]
 
   // ── Active format tracking (Bold/Italic/Underline) ──
   const updateActiveFormats = () => {
@@ -309,29 +310,39 @@ export default function FileMCQAnnotationForm({
   const getEditorHtml = () => editorRef.current?.innerHTML || ""
   const getEditorText = () => (editorRef.current?.textContent || "").trim()
 
-  // ── Reset form ──
+  // ── Reset form ── (the topic and the type stay: the next question here is mostly alike)
   const resetForm = () => {
     if (editorRef.current) editorRef.current.innerHTML = ""
-    setFormOpts(emptyOpts()); setFormExpl(""); setHasExpl(false); setFormQImageUrl("")
-    setEditingId(null); setError(""); setShowAnswerKey(false)
+    setAnswers(a => newAnswers(a.type)); setFormNo(n => n + 1); setFormExpl(""); setHasExpl(false); setFormQImageUrl("")
+    setEditingId(null); setError("")
     setValidationAttempted(false); setIsQuestionEmpty(true)
   }
+  const switchType = (type: AnswerType) => { setAnswers(a => withType(a, type)); setFormNo(n => n + 1); setError(""); setValidationAttempted(false) }
 
   // ── Load question into form ──
   const loadQuestion = (q: any) => {
-    const { title, expl, opts } = readQ(q)
+    const { title, expl } = readQ(q)
     if (editorRef.current) editorRef.current.innerHTML = title ? title : ""
     setIsQuestionEmpty(!title)
-    setFormOpts(opts); setFormExpl(expl); setHasExpl(!!expl)
+    setFormTopic(topicOfMcq(q)); setAnswers(readAnswers(q, !!savePoll)); setFormNo(n => n + 1); setFormExpl(expl); setHasExpl(!!expl)
     const inner = q.mcqQuestion || q
-    setFormQImageUrl(inner.questionImageUrl || "")
-    setEditingId(q._id?.toString() || q.id || null)
-    setError(""); setShowAnswerKey(false); setValidationAttempted(false)
+    setFormQImageUrl(inner.questionImage?.imageUrl || inner.questionImageUrl || "")
+    setEditingId(idOf(q) || null)
+    setError(""); setValidationAttempted(false)
     scrollRef.current?.scrollTo({ top: 0 })
   }
 
-  // Focus on mount (new question)
-  useEffect(() => { setTimeout(() => editorRef.current?.focus(), 80) }, [])
+  const toQuestion = () => setTimeout(() => (topicRef.current || editorRef.current)?.focus(), 80)
+  const pick = (kind: PollKind) => { setBegun(true); setPicking(false); resetForm(); setAnswers(newAnswers(kind)); toQuestion() }
+  /** Another question: a poll asks for its kind first */
+  const addNew = () => (savePoll ? setPicking(true) : resetForm())
+
+  // On mount: a poll that is there opens on its first question; an MCQ on a new one
+  useEffect(() => {
+    if (savePoll && localQs[0]) loadQuestion(localQs[0])
+    else toQuestion()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // ── Auth ──
   const authFetch = (url: string, opts: RequestInit) =>
@@ -365,25 +376,30 @@ export default function FileMCQAnnotationForm({
   // ── Save ──
   const handleSave = async (andAnother = false) => {
     setValidationAttempted(true)
+    const topic = sameTopic(formTopic, topics)
+    if (!savePoll && !topic) { setError(TOPIC_NEEDED); topicRef.current?.focus(); return }
     const titleText = getEditorText()
     if (!titleText) { setError("Question text is required."); editorRef.current?.focus(); return }
-    const filledOpts = formOpts.filter(o => o.text.trim())
-    if (filledOpts.length < 2) { setError("At least 2 options are required."); return }
-    // A poll may ask for an opinion: no right answer
-    if (!savePoll && !formOpts.some(o => o.isCorrect)) { setError("Please mark one correct answer via Set Answer Key."); return }
+    const missing = answersMissing(answers, !!savePoll)
+    if (missing) { setError(missing); return }
 
     setSaving(true); setError("")
-    const opts = formOpts.map(o => ({ text: o.text, isCorrect: o.isCorrect, ...(o.imageUrl ? { imageUrl: o.imageUrl } : {}) }))
-    const correctAnswers = formOpts.filter(o => o.isCorrect).map(o => o.text)
     const titleHtml = getEditorHtml()
+    // The server says what is wrong with a question it doesn't take
+    const refused = async (res: Response, otherwise: string) =>
+      new Error(await res.json().then(j => j?.message?.[0]?.value).catch(() => "") || otherwise)
+    let savedId: string | null = null
 
     try {
       if (savePoll) {
-        const mcqQuestion = { questionTitle: titleHtml, options: opts.filter(o => o.text.trim()), explanation: formExpl.trim() }
+        const asked = { questionTitle: titleHtml, questionImageUrl: formQImageUrl }
+        const question = isAsk(answers.type) ? { kind: answers.type, mcqQuestion: asked }
+          : { mcqQuestion: { ...asked, explanation: hasExpl ? formExpl.trim() : "", ...answersToSend(answers) } }
         const saved = await savePoll(editingId
-          ? localQs.map(q => (q._id?.toString() || q.id) === editingId ? { ...q, mcqQuestion } : q)
-          : [...localQs, { mcqQuestion }])
+          ? localQs.map(q => idOf(q) === editingId ? { _id: editingId, ...question } : q)
+          : [...localQs, question])
         setLocalQs(saved); onQuestionsChanged(saved)
+        savedId = idOf(saved[saved.length - 1] || {}) || null
       } else if (editingId) {
         const res = await authFetch(`${apiBaseUrl}/file-mcq-update/${entityType}/${entityId}`, {
           method: "PUT",
@@ -391,14 +407,14 @@ export default function FileMCQAnnotationForm({
             tabType, subcategory, folderPath, fileId, questionId: editingId,
             questionData: {
               mcqQuestionTitle: titleHtml,
-              mcqQuestionOptions: opts,
-              mcqQuestionCorrectAnswers: correctAnswers,
+              mcqQuestionTopic: topic,
+              ...answersToSend(answers),
               mcqQuestionDescription: formExpl.trim(),
-              ...(formQImageUrl ? { questionImageUrl: formQImageUrl } : {}),
+              questionImageUrl: formQImageUrl, // empty takes the picture away
             },
           }),
         })
-        if (!res.ok) throw new Error("Update failed")
+        if (!res.ok) throw await refused(res, "Update failed")
         const { data } = await res.json()
         const updated = localQs.map(q => (q._id?.toString() || q.id) === editingId ? (data || q) : q)
         setLocalQs(updated); onQuestionsChanged(updated)
@@ -409,35 +425,36 @@ export default function FileMCQAnnotationForm({
             tabType, subcategory, folderPath, fileId,
             questionsData: {
               mcqQuestionTitle: titleHtml,
-              mcqQuestionOptions: opts,
-              mcqQuestionCorrectAnswers: correctAnswers,
+              mcqQuestionTopic: topic,
+              ...answersToSend(answers),
               mcqQuestionDescription: formExpl.trim(),
               [positionField]: positionValue,
               ...(formQImageUrl ? { questionImageUrl: formQImageUrl } : {}),
             },
           }),
         })
-        if (!res.ok) throw new Error("Save failed")
-        const { data } = await res.json()
-        const newQ = data?.questions?.[0] || {
-          mcqQuestion: { questionTitle: titleHtml, options: opts, explanation: formExpl.trim() },
-          [positionField]: positionValue, _id: Date.now().toString(),
-        }
+        if (!res.ok) throw await refused(res, "Save failed")
+        const newQ = (await res.json()).data.questions[0]
         const updated = [...localQs, newQ]
         setLocalQs(updated); onQuestionsChanged(updated)
+        savedId = idOf(newQ)
       }
-      if (andAnother) resetForm()
-      else { setEditingId(null); setError("") }
+      if (andAnother) { resetForm(); toQuestion() }
+      // It stays open as the saved one it now is: Save again changes it, it doesn't add it twice
+      else { setEditingId(editingId || savedId); setError(""); setValidationAttempted(false) }
     } catch (e: any) {
       setError(e.message || (editingId ? "Failed to update." : "Failed to save."))
     } finally { setSaving(false) }
   }
 
-  const isSaved = !saving && !error && (editingId !== null || localQs.length > 0)
   const currentQIndex = editingId ? localQs.findIndex(q => (q._id?.toString() || q.id) === editingId) : -1
+
+  const picker = picking && <PollPicker place={positionLabel} kinds={pollKinds} onPick={pick} onClose={() => (begun ? setPicking(false) : onClose())} />
+  if (!begun) return picker
 
   return (
     <>
+      {picker}
       {/* ── FULL SCREEN PANEL ── */}
       <div className="fixed inset-0 flex flex-col" style={{ zIndex: 50000, background: "rgba(26,26,46,0.55)", backdropFilter: "blur(2px)", overflow: "hidden", fontFamily: "var(--lms-font)" }}>
 
@@ -449,7 +466,7 @@ export default function FileMCQAnnotationForm({
                 setFormQImageUrl(url)
               } else {
                 const idx = imgModal.target as number
-                setFormOpts(prev => prev.map((o, i) => i === idx ? { ...o, imageUrl: url } : o))
+                setAnswers(a => ({ ...a, opts: a.opts.map((o, i) => i === idx ? { ...o, imageUrl: url } : o) }))
               }
               setImgModal(null)
             }}
@@ -462,7 +479,7 @@ export default function FileMCQAnnotationForm({
           style={{ background: "var(--lms-bg-white)", borderBottom: "1.5px solid var(--lms-border)" }}>
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="lms-header-logo-mark">
-              <HelpCircle className="h-4 w-4 text-white" />
+              {savePoll ? <BarChart3 className="h-4 w-4 text-white" /> : <HelpCircle className="h-4 w-4 text-white" />}
             </div>
             <div className="h-5 w-px flex-shrink-0" style={{ background: "var(--lms-border)" }} />
             <div className="min-w-0 flex-1">
@@ -541,13 +558,20 @@ export default function FileMCQAnnotationForm({
 
                     <div className="flex-1" />
 
-                    {/* Position label + type badge */}
-                    <span className="lms-diff-underline-btn has-value" style={{ color: "var(--lms-info)", borderBottomColor: "var(--lms-info-bdr)", paddingRight: 0, cursor: "default" }}>
-                      <BookOpen style={{ width: 13, height: 13 }} />
-                      Multiple Choice
-                    </span>
+                    {/* The question's type, and a menu to switch it (a poll made before its kind was unticked keeps it) */}
+                    {savePoll
+                      ? <TypeMenu name="Poll type" type={answers.type as PollKind} kinds={POLL_KINDS} groups={pollGroupsOf([...pollKinds, answers.type as PollKind])} about={ABOUT_POLL} onChange={switchType} />
+                      : <TypeMenu name="Question type" type={answers.type as McqType} kinds={MCQ_TYPES} groups={MCQ_GROUPS} onChange={switchType} />}
                   </div>
                 </div>
+
+                {/* ── TOPIC ── */}
+                {!savePoll && (
+                  <div className="px-5 pt-4 pb-2">
+                    <McqTopicField value={formTopic} known={topics} missing={validationAttempted} inputRef={topicRef}
+                      onChange={t => { setFormTopic(t); if (error === TOPIC_NEEDED) setError("") }} />
+                  </div>
+                )}
 
                 {/* ── QUESTION CONTENT ── */}
                 <div className="px-5 pt-3 pb-4">
@@ -599,7 +623,7 @@ export default function FileMCQAnnotationForm({
                 </div>
 
                 {/* ── EXPLANATION TOGGLE ── */}
-                <div className="px-5 pt-2 pb-2 flex-shrink-0">
+                {!isAsk(answers.type) && <div className="px-5 pt-2 pb-2 flex-shrink-0">
                   <label className="flex items-center gap-2 cursor-pointer group w-fit">
                     <input type="checkbox" checked={hasExpl} onChange={() => setHasExpl(v => !v)}
                       style={{ width: 15, height: 15, accentColor: "var(--lms-orange)", cursor: "pointer" }} />
@@ -632,120 +656,11 @@ export default function FileMCQAnnotationForm({
                       />
                     </div>
                   )}
-                </div>
+                </div>}
 
-                {/* ── OPTIONS ── */}
-                <div className="px-5 py-3">
-                  {showAnswerKey ? (
-                    /* Answer Key Mode — exact lms-ak-option-btn */
-                    <div>
-                      <p style={{ fontSize: 13.5, color: "var(--lms-text-sec)", fontFamily: "var(--lms-font)", marginBottom: 10, paddingLeft: 2 }}>
-                        Select the correct answer below, then click <strong style={{ color: "var(--lms-success)" }}>Done</strong>.
-                      </p>
-                      <div className="space-y-1.5">
-                        {formOpts.map((opt, oi) => (
-                          <button key={oi} type="button"
-                            onClick={() => setFormOpts(prev => prev.map((o, i) => ({ ...o, isCorrect: i === oi })))}
-                            className={`lms-ak-option-btn ${opt.isCorrect ? "correct" : "neutral"}`}>
-                            <div className="w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0"
-                              style={{ borderColor: opt.isCorrect ? "var(--lms-success)" : "var(--lms-border-hover)", background: opt.isCorrect ? "var(--lms-success)" : "transparent" }}>
-                              {opt.isCorrect && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                            </div>
-                            {opt.imageUrl && <img src={opt.imageUrl} alt="" className="h-8 w-8 object-cover rounded flex-shrink-0" style={{ border: "1.5px solid var(--lms-border)" }} />}
-                            <span className={`flex-1 ${opt.isCorrect ? "font-semibold" : ""} ${!opt.text.trim() ? "italic" : ""}`}
-                              style={{ color: !opt.text.trim() ? "var(--lms-text-hint)" : undefined }}>
-                              {!opt.text.trim() ? `Option ${oi + 1}` : opt.text}
-                            </span>
-                            {opt.isCorrect && <Check className="h-4 w-4 flex-shrink-0" style={{ color: "var(--lms-success)" }} strokeWidth={2.5} />}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="mt-4 flex justify-center">
-                        <button type="button" onClick={() => setShowAnswerKey(false)} className="lms-ak-done-btn">Done</button>
-                      </div>
-                    </div>
-                  ) : (
-                    /* Normal Mode — exact lms-option-row */
-                    <div>
-                      {validationAttempted && !savePoll && !formOpts.some(o => o.isCorrect) && (
-                        <div className="mb-2 flex items-center gap-1 text-xs" style={{ color: "var(--lms-danger)" }}>
-                          <AlertCircle className="h-3 w-3" />No correct answer marked
-                        </div>
-                      )}
-                      <div className="space-y-0">
-                        {formOpts.map((opt, oi) => (
-                          <div key={oi} className="group/opt">
-                            {/* Option image preview (above row) */}
-                            {opt.imageUrl && (
-                              <div className="mb-1 ml-8">
-                                <div className="relative inline-block cursor-pointer">
-                                  <img src={opt.imageUrl} alt={`Option ${String.fromCharCode(65 + oi)}`}
-                                    className="max-h-48 object-contain rounded-lg"
-                                    style={{ border: "1.5px solid var(--lms-border)", maxWidth: "60%" }} />
-                                  <button type="button" onClick={() => setFormOpts(prev => prev.map((o, i) => i === oi ? { ...o, imageUrl: "" } : o))}
-                                    className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full flex items-center justify-center"
-                                    style={{ background: "rgba(0,0,0,0.55)", border: "none", cursor: "pointer", color: "white" }}>
-                                    <X className="h-2.5 w-2.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-                            {/* Option row — exact lms-option-row */}
-                            <div className="lms-option-row group/opt-inner relative"
-                              onClick={e => { if ((e.target as HTMLElement).tagName !== "INPUT") { const inp = (e.currentTarget as HTMLElement).querySelector("input") as HTMLInputElement; inp?.focus() } }}>
-                              {/* Radio bullet (not clickable — use Answer Key mode) */}
-                              <div className="flex-shrink-0 w-4 h-4 rounded-full border-2 flex-none"
-                                style={{ borderColor: opt.isCorrect ? "var(--lms-success)" : "var(--lms-border-hover)", background: opt.isCorrect ? "var(--lms-success)" : "transparent" }}>
-                                {opt.isCorrect && <div className="w-1.5 h-1.5 rounded-full bg-white m-auto mt-[3px]" />}
-                              </div>
-
-                              {/* Option text input */}
-                              <div className="flex-1 min-w-0 flex items-center">
-                                <input type="text" value={opt.text}
-                                  onChange={e => setFormOpts(prev => prev.map((o, i) => i === oi ? { ...o, text: e.target.value } : o))}
-                                  placeholder={`Option ${String.fromCharCode(65 + oi)}`}
-                                  className="lms-option-input min-w-0 outline-none bg-transparent"
-                                  style={{ width: opt.text ? `${opt.text.length + 1}ch` : "100%", maxWidth: "100%" }}
-                                />
-                                {/* Correct badge */}
-                                {opt.isCorrect && (
-                                  <span className="flex items-center gap-1 ml-2 flex-shrink-0 px-2 py-0.5 rounded-full"
-                                    style={{ background: "var(--lms-success-bg)", border: "1.5px solid var(--lms-success-bdr)" }}>
-                                    <Check className="h-4 w-4" style={{ color: "var(--lms-success)" }} strokeWidth={3} />
-                                    <span style={{ fontSize: 11, fontWeight: 700, color: "var(--lms-success)", fontFamily: "var(--lms-font)", whiteSpace: "nowrap" }}>
-                                      Marked as correct answer
-                                    </span>
-                                  </span>
-                                )}
-                                <div className="flex-1" />
-                              </div>
-
-                              {/* Image button (shown on hover like MCQQuestionForm) */}
-                              <div className="flex items-center gap-1 flex-shrink-0 opacity-100 lg:opacity-0 lg:group-hover/opt:opacity-100 transition-opacity">
-                                <button type="button"
-                                  className="cursor-pointer p-1 rounded-md transition-colors hover:bg-slate-100"
-                                  title={opt.imageUrl ? "Change image" : "Add image"}
-                                  onClick={() => setImgModal({ target: oi })}>
-                                  <ImageIcon className="h-3.5 w-3.5" style={{ color: opt.imageUrl ? "var(--lms-info)" : "var(--lms-text-muted)" }} />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Answer Key button — exact lms-answer-key-btn */}
-                      <div className="mt-4 flex items-center">
-                        <button type="button" className="lms-answer-key-btn" onClick={() => setShowAnswerKey(true)}>
-                          <div className="lms-answer-key-checkbox">
-                            {formOpts.some(o => o.isCorrect) && <Check className="h-2.5 w-2.5" style={{ color: "var(--lms-info)" }} />}
-                          </div>
-                          {formOpts.some(o => o.isCorrect) ? "Change Answer Key" : savePoll ? "Set Answer Key (optional)" : "Set Answer Key"}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                {/* ── ANSWERS (options, pairs, a number…: what the type asks for) ── */}
+                <McqAnswerFields key={formNo} value={answers} poll={!!savePoll} tried={validationAttempted} onImage={i => setImgModal({ target: i })}
+                  onChange={change => { setAnswers(a => ({ ...a, ...change })); setError("") }} />
 
                 <div className="h-4 flex-shrink-0" />
               </div>
@@ -782,7 +697,7 @@ export default function FileMCQAnnotationForm({
                     }
                   </button>
                   {editingId && (
-                    <button onClick={resetForm} className="lms-icon-btn lms-icon-btn-slate" title="New question">
+                    <button onClick={addNew} className="lms-icon-btn lms-icon-btn-slate" title="New question">
                       <Plus className="h-4 w-4" />
                     </button>
                   )}
@@ -829,7 +744,7 @@ export default function FileMCQAnnotationForm({
               </div>
 
               {/* Add new question button */}
-              <button onClick={resetForm}
+              <button onClick={addNew}
                 style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 14px", borderRadius: "var(--lms-radius-md)", fontFamily: "var(--lms-font)", fontSize: 12.5, fontWeight: 600, border: "1.5px solid var(--lms-border)", background: "var(--lms-bg-white)", color: "var(--lms-text-sec)", cursor: "pointer", transition: "all 0.15s", textAlign: "left", marginTop: 10 }}
                 onMouseEnter={e => { const b = e.currentTarget; b.style.borderColor = "var(--lms-orange)"; b.style.background = "var(--lms-orange-50)"; b.style.color = "#c85a30" }}
                 onMouseLeave={e => { const b = e.currentTarget; b.style.borderColor = "var(--lms-border)"; b.style.background = "var(--lms-bg-white)"; b.style.color = "var(--lms-text-sec)" }}>
@@ -838,7 +753,7 @@ export default function FileMCQAnnotationForm({
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontFamily: "var(--lms-font)", fontSize: 12.5, fontWeight: 700, color: "inherit" }}>Add New Question</div>
-                  <div style={{ fontFamily: "var(--lms-font)", fontSize: 10.5, color: "var(--lms-text-muted)", marginTop: 1 }}>Multiple choice · {positionLabel}</div>
+                  <div style={{ fontFamily: "var(--lms-font)", fontSize: 10.5, color: "var(--lms-text-muted)", marginTop: 1 }}>{savePoll ? (pollKinds.length === 1 ? POLL_KINDS[pollKinds[0]].label : `Choose from ${pollKinds.length} kinds`) : `${MCQ_TYPES[answers.type as McqType].label} · ${positionLabel}`}</div>
                 </div>
                 <ChevronRight size={13} style={{ color: "var(--lms-text-hint)", flexShrink: 0 }} />
               </button>
@@ -855,12 +770,15 @@ export default function FileMCQAnnotationForm({
               ) : (
                 <div className="space-y-1.5">
                   {localQs.map((q, qi) => {
-                    const { title: rawTitle, opts } = readQ(q)
+                    const { title: rawTitle } = readQ(q)
                     // Plain text for the card: saved titles carry &nbsp; etc. from the editor.
                     const title = rawTitle.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim()
                     const qId = q._id?.toString() || q.id || String(qi)
                     const isActive = editingId === qId
-                    const correctOpt = opts.find(o => o.isCorrect)
+                    const inner = q.mcqQuestion || q
+                    const side = answerSide(inner)
+                    const right = rightAnswer(side)
+                    const kind = savePoll ? POLL_KINDS[pollKindOf(q)] : MCQ_TYPES[side.type]
                     return (
                       <div key={qId} className={`lms-preview-card ${isActive ? "active" : ""}`}
                         onClick={() => loadQuestion(q)} style={{ cursor: "pointer" }}>
@@ -874,10 +792,18 @@ export default function FileMCQAnnotationForm({
                             <div className="text-[13px] font-semibold leading-snug" style={{ color: "var(--lms-text-main)", fontFamily: "var(--lms-font)" }}>
                               {title || <span style={{ color: "var(--lms-text-hint)", fontWeight: 400, fontStyle: "italic" }}>Untitled question</span>}
                             </div>
-                            {correctOpt && (
-                              <div className="flex items-center gap-1 mt-1">
-                                <Check className="h-2.5 w-2.5 flex-shrink-0" style={{ color: "var(--lms-success)" }} strokeWidth={3} />
-                                <span className="text-[10px]" style={{ color: "var(--lms-success)", fontFamily: "var(--lms-font)", fontWeight: 600 }}>{correctOpt.text}</span>
+                            <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                              <kind.icon className="h-3 w-3 flex-shrink-0" style={{ color: kind.colour }} />{kind.label}
+                            </div>
+                            {!savePoll && (
+                              <div className={`mt-1 truncate text-[11px] font-medium ${topicOfMcq(q) ? "text-slate-600" : "text-amber-700"}`}>
+                                {topicOfMcq(q) ? `Topic: ${topicOfMcq(q)}` : "No topic yet: open it to add one"}
+                              </div>
+                            )}
+                            {right && (
+                              <div className="flex items-start gap-1 mt-1">
+                                <Check className="h-2.5 w-2.5 mt-[3px] flex-shrink-0" style={{ color: "var(--lms-success)" }} strokeWidth={3} />
+                                <span className="line-clamp-2 min-w-0 break-words text-[10px]" style={{ color: "var(--lms-success)", fontFamily: "var(--lms-font)", fontWeight: 600 }}>{right}</span>
                               </div>
                             )}
                           </div>

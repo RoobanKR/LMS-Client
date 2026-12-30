@@ -72,9 +72,7 @@ function StudentFeedbackList() {
             out = out.filter(
                 (r) =>
                     r.title.toLowerCase().includes(needle) ||
-                    r.course.toLowerCase().includes(needle) ||
-                    r.trainer.toLowerCase().includes(needle) ||
-                    r.batch.toLowerCase().includes(needle),
+                    r.course.toLowerCase().includes(needle),
             );
         }
         if (selectedStatus === "pending") out = out.filter((r) => !r.submitted);
@@ -89,14 +87,8 @@ function StudentFeedbackList() {
             switch (sortKey) {
                 case "title": return r.title.toLowerCase();
                 case "course": return r.course.toLowerCase();
-                case "trainer": return r.trainer.toLowerCase();
                 case "start": return Date.parse(r.startISO) || 0;
                 case "end": return Date.parse(r.endISO) || 0;
-                // The Status COLUMN shows Open / Closed, so its sort orders on
-                // the same value. (It used to sort on `submitted`, which is
-                // what the Action column shows — the arrow pointed at one
-                // column and reordered by another.)
-                case "status": return r.active ? 1 : 0;
                 default: return 0;
             }
         };
@@ -170,7 +162,7 @@ function StudentFeedbackList() {
                     type="button"
                     onClick={() => openInNewTab(r.courseId, r.id)}
                     title={r.maxAttempts > 1 ? `You can submit this feedback ${r.maxAttempts} times` : "Open the feedback form in a new tab"}
-                    className="inline-flex items-center gap-1.5 h-7 px-2.5 whitespace-nowrap rounded-control bg-brand-strong text-xs font-semibold text-white shadow-sm hover:bg-brand-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 whitespace-nowrap rounded-control bg-brand-500 text-xs font-semibold text-white shadow-sm hover:bg-brand-600 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
                 >
                     Give feedback
                     {count}

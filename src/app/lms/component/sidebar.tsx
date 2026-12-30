@@ -1,5 +1,6 @@
 "use client";
 import { getToken } from "@/lib/session";
+import StudentViewMenuItem from "@/app/lms/component/StudentViewMenuItem";
 
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ import { useSidebar } from "./layout";
 import { logoutUser } from "@/apiServices/tokenVerify";
 import { postLogout } from "@/apiServices/activityLog";
 import NotificationDot from "./NotificationDot";
+import { usePendingApprovals } from "@/app/lms/pages/approvals/components/usePendingApprovals";
 // The permission → route derivation (types, icon lookup, admin whitelist and
 // the Client Management merge) lives in ONE shared pure module so the
 // command palette can never disagree with the sidebar.
@@ -188,6 +190,11 @@ export function Sidebar({ className }: SidebarProps) {
             (other) => other !== href && other.length > href.length && matches(other),
         );
     };
+
+    // How many approvals wait for this user, on the Approvals entry.
+    const pendingApprovals = usePendingApprovals({
+        enabled: sidebarItems.some((item) => item.href === "/lms/pages/approvals"),
+    }).items.length;
 
     const navGroups = groupSidebarItems(sidebarItems);
 
@@ -356,6 +363,19 @@ export function Sidebar({ className }: SidebarProps) {
                                                             </span>
                                                         )}
                                                     </div>
+                                                    {item.href === "/lms/pages/approvals" && pendingApprovals > 0 && (
+                                                        <span
+                                                            title={`${pendingApprovals} pending approval${pendingApprovals === 1 ? "" : "s"}`}
+                                                            className={cn(
+                                                                "flex items-center justify-center rounded-full bg-brand-600 font-semibold text-white flex-shrink-0",
+                                                                isCollapsed
+                                                                    ? "absolute -right-1 -top-1 h-4 min-w-4 px-1 text-[10px]"
+                                                                    : "h-5 min-w-5 px-1.5 text-2xs"
+                                                            )}
+                                                        >
+                                                            {pendingApprovals > 99 ? "99+" : pendingApprovals}
+                                                        </span>
+                                                    )}
                                                     {/* Selection is carried by bg-brand-wash ALONE. There used to
                                                         be three markers competing here — a left bar, the wash,
                                                         and a trailing dot — so a parent and its active child were
@@ -503,6 +523,7 @@ export function Sidebar({ className }: SidebarProps) {
                             sideOffset={8}
                             className="w-52 bg-surface border border-hairline-strong rounded-tile shadow-lg p-1.5 z-popover"
                         >
+                            <StudentViewMenuItem />
                             <DropdownMenuItem
                                 onClick={() => { setShowUserMenu(false); router.push('/lms/pages/profile'); }}
                                 className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"

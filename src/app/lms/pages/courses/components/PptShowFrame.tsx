@@ -270,7 +270,7 @@ const PptShowFrame = forwardRef<PptShowHandle, {
   // it, so no black bars are left beside or under the slide.
   return (
     <div ref={stageRef} style={{
-      flex: 1, alignSelf: "stretch", width: "100%", minWidth: 0, minHeight: 320,
+      flex: 1, alignSelf: "stretch", width: "100%", minWidth: 0, minHeight: "var(--slide-min, 320px)",
       display: "flex", alignItems: "center", justifyContent: "center",
     }}>
       {box && (

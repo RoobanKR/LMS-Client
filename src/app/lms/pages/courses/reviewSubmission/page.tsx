@@ -85,7 +85,7 @@ import { exerciseLanguageVersion, withExerciseVersion } from '@/lib/pistonVersio
 import { buildAiTestResultState } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/aiTestResult';
 import { resolveEvaluationMethod } from '@/app/lms/pages/courses/coursesdetailedview/components/lib/resolveEvaluationMethod';
 import { NotionPagesViewer, PageData as NotionPageData } from '@/app/lms/pages/courses/reviewSubmission/components/OthersNotionEditor';
-import UploadedPdfPreview from '@/app/lms/pages/courses/coursesdetailedview/components/UploadedPdfPreview';
+import StudentFiles from '@/app/lms/pages/courses/reviewSubmission/components/studentFiles/StudentFiles';
 // ── Grading Console shell ────────────────────────────────────────────────────
 // Presentational only: they take derived view data + callbacks and render the
 // three-column console. All fetching, scoring and persistence stays in this
@@ -933,9 +933,6 @@ const OthersReviewPanel = ({
   submission: SubmissionQuestion | null;
   inter: any;
 }) => {
-  const [textContent, setTextContent] = useState<string | null>(null);
-  const [textLoading, setTextLoading] = useState(false);
-
   const othersType = question.othersQuestionType ||
     (submission?.nodeType === 'others_notion' ? 'notion' : submission?.nodeType === 'others_file' ? 'file-upload' : null);
 
@@ -953,107 +950,6 @@ const OthersReviewPanel = ({
     } catch { /* not JSON */ }
     return null;
   })();
-
-  // For text/csv files, fetch content
-  const fetchTextContent = async (url: string) => {
-    setTextLoading(true);
-    try {
-      const res = await fetch(url);
-      const text = await res.text();
-      setTextContent(text);
-    } catch {
-      setTextContent('Unable to load file content.');
-    } finally {
-      setTextLoading(false);
-    }
-  };
-
-  const renderFileViewer = (file: { name: string; url: string; mimeType: string }, idx: number) => {
-    const mime = file.mimeType?.toLowerCase() || '';
-    const name = file.name?.toLowerCase() || '';
-
-    const isPdf = mime.includes('pdf') || name.endsWith('.pdf');
-    const isImage = mime.startsWith('image/');
-    const isDocx = mime.includes('wordprocessingml') || name.endsWith('.docx') || name.endsWith('.doc');
-    const isXlsx = mime.includes('spreadsheetml') || name.endsWith('.xlsx') || name.endsWith('.xls');
-    const isPptx = mime.includes('presentationml') || name.endsWith('.pptx') || name.endsWith('.ppt');
-    const isOffice = isDocx || isXlsx || isPptx;
-    const isText = mime.includes('text/plain') || name.endsWith('.txt') || name.endsWith('.csv') || mime.includes('text/csv');
-
-    return (
-      <div key={idx} className="mb-6">
-        <div className="flex items-center justify-between mb-2">
-          <span className={`text-xs font-semibold text-slate-700 ${inter.className}`}>{file.name}</span>
-          <a
-            href={file.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 uppercase tracking-wide flex items-center gap-1"
-          >
-            ↗ Open
-          </a>
-        </div>
-        {/* A storage PDF in an <iframe> is blocked by these pages' COEP: drawn with pdf.js */}
-        {isPdf && <UploadedPdfPreview url={file.url} name={file.name} height={520} />}
-        {isImage && (
-          <img
-            src={file.url}
-            alt={file.name}
-            className="max-w-full rounded-lg border border-slate-200 object-contain"
-            style={{ maxHeight: 480 }}
-          />
-        )}
-        {isOffice && (
-          <iframe
-            src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(file.url)}`}
-            className="w-full rounded-lg border border-slate-200"
-            style={{ height: 520 }}
-            title={file.name}
-            // These pages send COEP: Microsoft's viewer loads only as a credentialless frame.
-            {...{ credentialless: "" }}
-          />
-        )}
-        {isText && (
-          <div>
-            {textContent === null && !textLoading && (
-              <button
-                onClick={() => fetchTextContent(file.url)}
-                className="text-xs text-indigo-600 hover:underline"
-              >
-                Load file content
-              </button>
-            )}
-            {textLoading && <div className="text-xs text-slate-500">Loading...</div>}
-            {textContent !== null && (
-              <pre className="bg-slate-900 text-slate-200 text-xs p-4 rounded-lg overflow-auto max-h-80 font-mono">
-                {textContent}
-              </pre>
-            )}
-          </div>
-        )}
-        {!isPdf && !isImage && !isOffice && !isText && (
-          <div className="flex items-center gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
-            <div className="w-10 h-10 bg-slate-200 rounded-lg flex items-center justify-center">
-              <FileCode className="h-5 w-5 text-slate-500" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-slate-700">{file.name}</p>
-              <p className="text-xs text-slate-500">{file.mimeType || 'Unknown type'}</p>
-            </div>
-            <a
-              href={file.url}
-              download={file.name}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ml-auto text-xs font-bold text-white bg-slate-900 hover:bg-indigo-600 px-3 py-1.5 rounded-md transition-colors"
-            >
-              Download
-            </a>
-          </div>
-        )}
-      </div>
-    );
-  };
 
   const [showDetailModal, setShowDetailModal] = useState(false);
 
@@ -1282,10 +1178,7 @@ const OthersReviewPanel = ({
             </div>
           )
         ) : hasFiles ? (
-          /* File upload — render each file inline */
-          <div>
-            {submission.othersFiles!.map((file, idx) => renderFileViewer(file, idx))}
-          </div>
+          <StudentFiles files={submission.othersFiles!} />
         ) : (
           <div className="flex items-center gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
             <AlertCircle className="h-4 w-4 text-slate-400" />
@@ -1370,6 +1263,12 @@ export default function EnhancedSubmissionReview() {
   const [selectedAnswer, setSelectedAnswer] = useState<ExerciseAnswer | null>(null);
   const [selectedQuestion, setSelectedQuestion] = useState<ExerciseQuestion | null>(null);
   const [submissionQuestion, setSubmissionQuestion] = useState<SubmissionQuestion | null>(null);
+  // Which student + question the console shows right now. A save compares it
+  // with the pair it was started for: the trainer may have moved on before
+  // the server's reply came.
+  const gradingKey = `${selectedParticipant?._id}:${selectedQuestion?._id}`;
+  const onScreenRef = useRef(gradingKey);
+  onScreenRef.current = gradingKey;
   const [score, setScore] = useState(0);
   const [maxScore, setMaxScore] = useState(10);
   // ── Score input draft ─────────────────────────────────────────────────────
@@ -2480,6 +2379,47 @@ const isNonGraded = !!(
     return { ...p, user: newUser };
   };
 
+  /**
+   * Lands a mark the server has just accepted. The student and question are the
+   * ones this save was started for (this render's values), which need not be on
+   * screen any more: their marks are always updated, but the console never
+   * jumps back to them, and the answer now shown is left alone.
+   */
+  const landSavedGrade = (
+    scoreValue: number,
+    feedbackValue: string,
+    category: string,
+    subcategory: string,
+    language: string,
+  ) => {
+    if (!selectedParticipant || !selectedQuestion || !selectedExercise) return;
+    const patch = <T extends Participant | null>(p: T): T =>
+      p && p._id === selectedParticipant._id
+        ? (patchParticipantWithGrade(
+            p, selectedExercise._id, selectedQuestion._id, scoreValue, feedbackValue,
+            maxScore, category, subcategory, language,
+          ) as T)
+        : p;
+    setParticipants((prev) => prev.map(patch));
+    setSelectedParticipant(patch);
+    // Force the Overall Marks ring and the sidebar per-question scores to pick
+    // up the change on THIS render: both memos have this tick in their deps.
+    setGradeSaveTick((t) => t + 1);
+    if (onScreenRef.current === gradingKey) {
+      applySavedGradeLocally(scoreValue, feedbackValue);
+      setSaveSuccess(true);
+    }
+    // Names the question just graded (Q1, Q2 … as in the sidebar).
+    toast.success(`Question ${currentQuestionIndex + 1} saved${savedForWhom()}`);
+  };
+
+  /** " for <student>" once another student is on screen, so a late message is clear. */
+  const savedForWhom = (): string => {
+    const user = selectedParticipant?.user;
+    if (!user || onScreenRef.current.startsWith(`${selectedParticipant._id}:`)) return '';
+    return ` for ${`${user.firstName || ''} ${user.lastName || ''}`.trim() || 'the previous student'}`;
+  };
+
   const saveFrontendGrade = async (scoreValue: number, feedbackValue: string): Promise<boolean> => {
     if (!selectedQuestion || !selectedParticipant || !selectedExercise || !frontendSubmissionData) {
       toast.error('Missing required data');
@@ -2525,47 +2465,11 @@ const isNonGraded = !!(
         throw new Error(result.message || 'Failed to save grade');
       }
 
-      // Always land the grade locally via the immutable helper so the memos
-      // behind the Overall Marks ring and the sidebar chips see the change
-      // on THIS render — even for the trainer-scores-a-never-attempted-
-      // question edge case where the old inline mutation used to bail out.
-      {
-        const pIdx = participants.findIndex(p => p._id === selectedParticipant._id);
-        if (pIdx !== -1) {
-          const patched = patchParticipantWithGrade(
-            participants[pIdx] as Participant,
-            selectedExercise._id,
-            selectedQuestion._id,
-            scoreValue,
-            feedbackValue,
-            maxScore,
-            categoryToSend,
-            subcategoryToSend,
-            'html/css/javascript',
-          );
-          const updatedParticipants = participants.map((p, i) => (i === pIdx ? patched : p));
-          setParticipants(updatedParticipants);
-          setSelectedParticipant(patched);
-        }
-      }
-
-      applySavedGradeLocally(scoreValue, feedbackValue);
-      // Refetch is deliberately dropped from the happy path — the patch above
-      // has the authoritative shape and any refetch would just race with it.
-
-      // Same story as saveGrade — bump the tick so the Overall ring + sidebar
-      // per-question scores repaint without waiting for another selection.
-      setGradeSaveTick((t) => t + 1);
-      setSaveSuccess(true);
-      // Question-scoped toast — the trainer just graded one question, so the
-      // notification names that question. `currentQuestionIndex` is 0-based;
-      // the ordinal shown here (Q1, Q2 …) matches the sidebar strip and the
-      // question number pill inside the console.
-      toast.success(`Question ${currentQuestionIndex + 1} saved`);
+      landSavedGrade(scoreValue, feedbackValue, categoryToSend, subcategoryToSend, 'html/css/javascript');
       return true;
     } catch (err) {
       console.error('Save frontend grade error:', err);
-      toast.error('Failed to save grade');
+      toast.error(`Failed to save grade${savedForWhom()}`);
       return false;
     } finally {
       setIsSaving(false);
@@ -2798,35 +2702,11 @@ const isNonGraded = !!(
           throw new Error(result.message || 'Failed to save feedback');
         }
 
-        {
-          const pIdx = participants.findIndex(p => p._id === selectedParticipant._id);
-          if (pIdx !== -1) {
-            const patched = patchParticipantWithGrade(
-              participants[pIdx] as Participant,
-              selectedExercise._id,
-              selectedQuestion._id,
-              score,
-              feedbackText,
-              maxScore,
-              categoryToSend,
-              subcategoryToSend,
-              'text',
-            );
-            const updatedParticipants = participants.map((p, i) => (i === pIdx ? patched : p));
-            setParticipants(updatedParticipants);
-            setSelectedParticipant(patched);
-          }
-        }
-
-        applySavedGradeLocally(score, feedbackText);
-        // Same reason as the non-MCQ branch below — nudge the memos.
-        setGradeSaveTick((t) => t + 1);
-        setSaveSuccess(true);
-        toast.success(`Question ${currentQuestionIndex + 1} saved`);
+        landSavedGrade(score, feedbackText, categoryToSend, subcategoryToSend, 'text');
         return true;
       } catch (err) {
         console.error('Save feedback error:', err);
-        toast.error('Failed to save feedback');
+        toast.error(`Failed to save feedback${savedForWhom()}`);
         return false;
       } finally {
         setIsSaving(false);
@@ -2893,42 +2773,11 @@ const isNonGraded = !!(
         throw new Error(result.message || 'Failed to save');
       }
 
-      {
-        const pIdx = participants.findIndex(p => p._id === selectedParticipant._id);
-        if (pIdx !== -1) {
-          const patched = patchParticipantWithGrade(
-            participants[pIdx] as Participant,
-            selectedExercise._id,
-            selectedQuestion._id,
-            score,
-            feedbackText,
-            maxScore,
-            categoryToSend,
-            subcategoryToSend,
-            submissionLanguage,
-          );
-          const updatedParticipants = participants.map((p, i) => (i === pIdx ? patched : p));
-          setParticipants(updatedParticipants);
-          setSelectedParticipant(patched);
-        }
-      }
-
-      applySavedGradeLocally(score, feedbackText);
-
-      // Force the Overall Marks ring and the sidebar per-question scores to
-      // pick up the mutation on THIS render. Both memos have this tick in
-      // their deps, and bumping it here means the trainer sees the new mark
-      // instantly instead of "still 0 / total" until the next click.
-      setGradeSaveTick((t) => t + 1);
-      setSaveSuccess(true);
-      // Same question-scoped toast as the MCQ / frontend paths — every save
-      // now emits the same "Question N saved" line so trainers get one
-      // consistent confirmation regardless of question type.
-      toast.success(`Question ${currentQuestionIndex + 1} saved`);
+      landSavedGrade(score, feedbackText, categoryToSend, subcategoryToSend, submissionLanguage);
       return true;
     } catch (err) {
       console.error('Save grade error:', err);
-      toast.error('Failed to save');
+      toast.error(`Failed to save${savedForWhom()}`);
       return false;
     } finally {
       setIsSaving(false);
@@ -4073,8 +3922,10 @@ builtins.input = _async_input
       ? await saveFrontendGrade(score, feedbackText)
       : await saveGrade();
     if (!ok || !moveToNextAfterSave) return;
-    // Let the "Saved" state land before the console swaps question.
+    // Let the "Saved" state land before the console swaps question. If the
+    // trainer has already moved by themself, they stay where they are.
     setTimeout(() => {
+      if (onScreenRef.current !== gradingKey) return;
       if (selectedExercise && currentQuestionIndex < selectedExercise.questions.length - 1) {
         goToQuestionIndex(currentQuestionIndex + 1);
       } else if (getCurrentStudentIndex() < getTotalStudents() - 1) {
@@ -4323,6 +4174,8 @@ builtins.input = _async_input
                 style={{ height: consoleEditorHeight + 97 }}
               >
                 <OthersReviewPanel
+                  // Another student or question starts with every file closed
+                  key={`${selectedParticipant?.user?._id}:${selectedQuestion._id}`}
                   question={selectedQuestion}
                   submission={submissionQuestion}
                   inter={inter}

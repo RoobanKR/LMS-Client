@@ -42,8 +42,10 @@ interface ZipViewerProps {
   isOpen?: boolean; // Add this optional prop
   // Student view: false when the zip's Allow Download is off — hides every download button.
   allowDownload?: boolean;
+  /** Raise hand, or the trainer's list of raised hands, while Private help is on (privateHelp.tsx) */
+  privateHelp?: React.ReactNode;
 }
-export default function ZipViewer({ fileUrl, fileName, onClose, isOpen, allowDownload = true }: ZipViewerProps) {
+export default function ZipViewer({ fileUrl, fileName, onClose, isOpen, allowDownload = true, privateHelp }: ZipViewerProps) {
     if (!isOpen) return null;
 
   const [files, setFiles] = useState<ZipFile[]>([]);
@@ -808,6 +810,7 @@ export default function ZipViewer({ fileUrl, fileName, onClose, isOpen, allowDow
           </div>
          
           <div className="flex items-center gap-2 flex-shrink-0">
+            {privateHelp}
             {allowDownload && (<button
               onClick={downloadAll}
               className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"

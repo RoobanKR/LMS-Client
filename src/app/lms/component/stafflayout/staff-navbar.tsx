@@ -17,7 +17,7 @@
 
 import {
   Bell, User, Settings, Menu, LogOut, HelpCircle,
-  UserCheck2, Search, X, ArrowLeft, ChevronRight, Loader2,
+  Search, X, ArrowLeft, ChevronRight, Loader2,
 } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
@@ -37,6 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { notificationsService, notificationKeys } from "@/app/lms/pages/notifications/api/notifications"
+import StudentViewMenuItem from "@/app/lms/component/StudentViewMenuItem"
 import { useAccountMenu } from "../../pages/courses/coursesdetailedview/components/useAccountMenu"
 
 // Known route keys → display names for the breadcrumb; anything unknown is
@@ -121,11 +122,6 @@ export function StaffTopBar({ isCollapsed, setIsCollapsed, onMenuToggle, breadcr
     getFullName,
     isLoggingOut,
     handleLogout,
-    isDummyStudent,
-    originalRoleInfo,
-    isActualStudent,
-    switchToStudent,
-    switchBackToOriginal,
   } = useAccountMenu()
 
   // ── Notifications ─────────────────────────────────────────────────────────
@@ -172,9 +168,7 @@ export function StaffTopBar({ isCollapsed, setIsCollapsed, onMenuToggle, breadcr
     })
   }, [pathname])
 
-  const displayRole = isDummyStudent
-    ? "Student (preview)"
-    : user?.role?.renameRole || originalRoleInfo?.renameRole || "User"
+  const displayRole = user?.role?.renameRole || "User"
 
   return (
     <header className="bg-surface border-b border-hairline h-14 flex items-center gap-3 px-4 relative flex-shrink-0">
@@ -443,28 +437,7 @@ export function StaffTopBar({ isCollapsed, setIsCollapsed, onMenuToggle, breadcr
               </div>
             </DropdownMenuLabel>
 
-            {/* Role switch — preview as student / back to original role */}
-            {!isActualStudent && !isDummyStudent && (
-              <DropdownMenuItem
-                onClick={switchToStudent}
-                className="flex items-center gap-3 p-2 rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
-              >
-                <UserCheck2 className="w-4 h-4 text-subtle" />
-                <span className="text-sm text-body">Switch to Student</span>
-              </DropdownMenuItem>
-            )}
-            {isDummyStudent && (
-              <DropdownMenuItem
-                onClick={switchBackToOriginal}
-                className="flex items-center gap-3 p-2 rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
-              >
-                <UserCheck2 className="w-4 h-4 text-subtle" />
-                <span className="text-sm text-body">
-                  Back to {originalRoleInfo?.renameRole || "original role"}
-                </span>
-              </DropdownMenuItem>
-            )}
-
+            <StudentViewMenuItem className="gap-3 p-2" />
             <DropdownMenuItem
               className="flex items-center gap-3 p-2 rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
               onClick={() => router.push("/lms/pages/profile")}

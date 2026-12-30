@@ -2,14 +2,14 @@
 
 import React, { useState, useEffect, useRef, useCallback, useLayoutEffect } from "react"
 import {
-  ClipboardList, X, Download,
-  FileText, HelpCircle, Check,
+  X, Download,
+  FileText,
   Sparkles, MessageCircle, BookOpen, Book,
 } from "lucide-react"
 import NotesPanel from "./notes-panel"
 import SummaryChat from "./summary-chat"
 import AIChat from "./ai-chat"
-import ViewerBar, { BarButton, NoteChip, type ViewerPager } from "./ViewerBar"
+import ViewerBar, { BarButton, NoteChip, useFullViewBar, type ViewerPager } from "./ViewerBar"
 import AnchorNoteIndicator, { hasAnchoredNotes } from "./AnchorNoteIndicator"
 import { fetchNotesByResource, type Note } from "../api/notesPanelService"
 import {
@@ -27,13 +27,20 @@ import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type Slid
 import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
-import FileReport from "./file-report/FileReport"
-import { BlankBoard, blankShown, DrawLayer, useWhiteboard, WhiteboardButton, WhiteboardTools } from "./whiteboard/Whiteboard"
+import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
+import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
+import MCQDisplayOverlay from "./MCQDisplayOverlay"
+import type { FileMcqAnswer } from "./quiz/quizModel"
+import { boardOpen, DrawLayer, stageStyle, useWhiteboard, WhiteboardButton } from "./whiteboard/Whiteboard"
+import { WhiteboardBar, WhiteboardQuestion } from "./whiteboard/WhiteboardBar"
+import { BoardArea, InkBar, useSplit, WhiteboardChip, WhiteboardElsewhere, WhiteboardPill } from "./whiteboard/BoardArea"
 import { pageKey } from "./whiteboard/boardStore"
+import { TeacherNotesButton } from "./whiteboard/teacherNotes"
+import { PrivateHelp, type HelpKind } from "./privateHelp"
+import { closeWithBoard } from "./whiteboard/Whiteboard"
 import { useSlideExercises, type SlideExercise, type ConfiguredLanguages } from "./slide-exercise/slideExercises"
 import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
-import { mcqText } from "./mcqText"
 
 // Trainer only (teacher mode › Live MCQ): loaded when first shown, so the
 // student's viewer never pulls in the live-class socket code.
@@ -41,10 +48,6 @@ import { mcqText } from "./mcqText"
 // ─── KEYFRAME STYLES ──────────────────────────────────────────────────────────
 const GLOBAL_STYLES = `
   @keyframes spin { to { transform: rotate(360deg); } }
-  @keyframes slideUp {
-    from { opacity:0; transform:translateY(14px) scale(0.97); }
-    to   { opacity:1; transform:translateY(0)    scale(1);    }
-  }
   @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.65} }
   @keyframes fadeIn { from{opacity:0} to{opacity:1} }
   @keyframes shimmer {
@@ -178,202 +181,6 @@ const GLOBAL_STYLES = `
   }
 `
 
-// ─── MCQ OVERLAY ──────────────────────────────────────────────────────────────
-// Also the Word viewer's page quiz (word-viewer.tsx).
-export type FileMcqAnswer = {
-  questionId: string
-  questionTitle: string
-  selectedChoice: string
-  correctChoice: string
-  isCorrect: boolean
-}
-
-export function MCQDisplayOverlay({
-  questions,
-  pageNumber,
-  onResume,
-  onDismiss,
-  onComplete,
-}: {
-  questions: any[]
-  pageNumber: number
-  onResume: () => void
-  onDismiss: () => void
-  onComplete?: (answers: FileMcqAnswer[]) => void
-}) {
-  const [currentIdx, setCurrentIdx] = useState(0)
-  const [selectedOption, setSelectedOption] = useState<number | null>(null)
-  const [submitted, setSubmitted] = useState(false)
-  const [score, setScore] = useState(0)
-  const [allDone, setAllDone] = useState(false)
-  const collectedAnswers = useRef<FileMcqAnswer[]>([])
-
-  const { questionTitle, options, explanation } = React.useMemo(() => {
-    const q = questions[currentIdx]
-    if (!q) return { questionTitle: "", options: [], explanation: "" }
-    const inner = q.mcqQuestion || q
-    const title = mcqText(inner.questionTitle || inner.mcqQuestionTitle || inner.title || "")
-    const expl = mcqText(inner.explanation || inner.mcqQuestionDescription || "")
-    const raw: any[] = inner.options || inner.mcqQuestionOptions || []
-    const opts = raw.map((opt: any) => {
-      if (typeof opt.text === "string") return opt
-      const chars = Object.entries(opt)
-        .filter(([k]) => !isNaN(Number(k)))
-        .sort(([a], [b]) => Number(a) - Number(b))
-        .map(([, v]) => v as string)
-        .join("")
-      return { ...opt, text: chars }
-    })
-    return { questionTitle: title, options: opts, explanation: expl }
-  }, [questions, currentIdx])
-
-  const isCorrect = submitted && selectedOption !== null && options[selectedOption]?.isCorrect
-
-  const handleSubmit = () => {
-    if (selectedOption === null) return
-    const chosen = options[selectedOption]
-    const correct = options.find((o: any) => o.isCorrect)
-    collectedAnswers.current.push({
-      questionId: questions[currentIdx]?._id || questions[currentIdx]?.id || '',
-      questionTitle: questions[currentIdx]?.mcqQuestionTitle || questions[currentIdx]?.mcqQuestion?.mcqQuestionTitle || '',
-      selectedChoice: chosen?.text || '',
-      correctChoice: correct?.text || '',
-      isCorrect: !!chosen?.isCorrect,
-    })
-    if (chosen?.isCorrect) setScore(s => s + 1)
-    setSubmitted(true)
-  }
-
-  const handleNext = () => {
-    if (currentIdx < questions.length - 1) {
-      setCurrentIdx(i => i + 1)
-      setSelectedOption(null)
-      setSubmitted(false)
-    } else {
-      setAllDone(true)
-      onComplete?.(collectedAnswers.current)
-    }
-  }
-
-  if (!questions[currentIdx] && !allDone) return null
-
-  if (allDone) {
-    const pct = Math.round((score / questions.length) * 100)
-    const passed = pct >= 60
-    return (
-      <div style={{ position:"absolute",inset:0,zIndex:100,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,0.35)",backdropFilter:"blur(6px)",borderRadius:"14px" }}>
-        <div style={{ background:"white",borderRadius:"20px",width:"min(420px,92%)",padding:"40px",textAlign:"center",boxShadow:"0 24px 64px rgba(0,0,0,0.18)",border:"1px solid rgba(0,0,0,0.06)",animation:"slideUp 0.25s ease-out" }}>
-          <div style={{ width:76,height:76,borderRadius:22,margin:"0 auto 20px",display:"flex",alignItems:"center",justifyContent:"center",fontSize:34,background:passed?"#ECFDF5":"#FFFBEB",border:`2px solid ${passed?"#A7F3D0":"#FDE68A"}` }}>
-            {passed ? "🎉" : "📚"}
-          </div>
-          <h2 style={{ fontSize:22,fontWeight:700,color:"#111827",marginBottom:6 }}>{passed ? "Great job!" : "Keep studying!"}</h2>
-          <p style={{ color:"#6b7280",fontSize:13,marginBottom:24 }}>Page {pageNumber} · {score} of {questions.length} correct</p>
-          <div style={{ width:"100%",height:8,background:"#f3f4f6",borderRadius:99,marginBottom:24,overflow:"hidden" }}>
-            <div style={{ height:"100%",borderRadius:99,width:`${pct}%`,background:passed?"linear-gradient(90deg,#10B981,#34D399)":"linear-gradient(90deg,#F59E0B,#FBBF24)",transition:"width 0.8s cubic-bezier(0.4,0,0.2,1)" }} />
-          </div>
-          <p style={{ fontSize:42,fontWeight:800,marginBottom:28,color:passed?"#059669":"#D97706" }}>{pct}%</p>
-          <button onClick={onResume} style={{ width:"100%",padding:"14px",borderRadius:12,background:"linear-gradient(135deg,#F97316,#EA580C)",color:"white",border:"none",fontWeight:700,fontSize:14,cursor:"pointer",letterSpacing:"0.3px",boxShadow:"0 4px 14px rgba(249,115,22,0.35)" }}>
-            Continue Reading →
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div style={{ position:"absolute",inset:0,zIndex:100,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,0.35)",backdropFilter:"blur(6px)",borderRadius:"14px" }}>
-      <div style={{ background:"white",borderRadius:"20px",width:"min(540px,94%)",maxHeight:"88%",display:"flex",flexDirection:"column",boxShadow:"0 24px 64px rgba(0,0,0,0.18)",overflow:"hidden",border:"1px solid rgba(0,0,0,0.06)",animation:"slideUp 0.25s ease-out" }}>
-        {/* Header */}
-        <div style={{ padding:"16px 20px",background:"linear-gradient(135deg,#F97316 0%,#EA580C 100%)",color:"white",display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0 }}>
-          <div style={{ display:"flex",alignItems:"center",gap:10 }}>
-            <div style={{ width:38,height:38,borderRadius:11,background:"rgba(255,255,255,0.18)",display:"flex",alignItems:"center",justifyContent:"center",backdropFilter:"blur(4px)" }}>
-              <HelpCircle size={17} />
-            </div>
-            <div>
-              <p style={{ fontWeight:700,fontSize:13,margin:0 }}>Quiz · Page {pageNumber}</p>
-              <p style={{ fontSize:11,opacity:0.75,margin:0 }}>Question {currentIdx + 1} of {questions.length}</p>
-            </div>
-          </div>
-          <div style={{ display:"flex",gap:5,flex:1,justifyContent:"center" }}>
-            {questions.map((_, i) => (
-              <div key={i} style={{ borderRadius:99,transition:"all 0.3s cubic-bezier(0.4,0,0.2,1)",
-                width:i===currentIdx?20:7,height:7,
-                background:i===currentIdx?"white":i<currentIdx?"rgba(255,255,255,0.85)":"rgba(255,255,255,0.3)"
-              }} />
-            ))}
-          </div>
-          <button onClick={onDismiss} style={{ background:"rgba(255,255,255,0.15)",border:"1px solid rgba(255,255,255,0.2)",color:"white",borderRadius:8,fontSize:11,fontWeight:600,padding:"6px 10px",cursor:"pointer",display:"flex",alignItems:"center",gap:4,backdropFilter:"blur(4px)" }}>
-            Skip <X size={11} />
-          </button>
-        </div>
-        {/* Progress bar */}
-        <div style={{ height:3,background:"#f3f4f6",flexShrink:0 }}>
-          <div style={{ height:"100%",background:"linear-gradient(90deg,#F97316,#EA580C)",transition:"width 0.4s cubic-bezier(0.4,0,0.2,1)",width:`${(currentIdx/questions.length)*100}%` }} />
-        </div>
-        {/* Body */}
-        <div style={{ overflowY:"auto",padding:"24px 24px 0",flex:1 }}>
-          <p style={{ fontSize:15,fontWeight:700,color:"#111827",lineHeight:1.6,marginBottom:20,whiteSpace:"pre-line" }}>{questionTitle || "Untitled question"}</p>
-          <div style={{ display:"flex",flexDirection:"column",gap:10 }}>
-            {options.map((opt: any, oi: number) => {
-              let bg="white",border="1.5px solid #E5E7EB",textColor="#374151",labelBg="#F3F4F6",labelColor="#6b7280"
-              if (submitted) {
-                if (opt.isCorrect) { bg="#F0FDF4";border="1.5px solid #86EFAC";textColor="#166534";labelBg="#22C55E";labelColor="white" }
-                else if (oi===selectedOption) { bg="#FEF2F2";border="1.5px solid #FCA5A5";textColor="#991B1B";labelBg="#EF4444";labelColor="white" }
-              } else if (oi===selectedOption) { bg="#FFF7ED";border="1.5px solid #FED7AA";textColor="#9A3412";labelBg="#F97316";labelColor="white" }
-              return (
-                <button key={oi} disabled={submitted} onClick={() => setSelectedOption(oi)}
-                  style={{ width:"100%",textAlign:"left",padding:"12px 14px",borderRadius:12,border,background:bg,color:textColor,cursor:submitted?"default":"pointer",display:"flex",alignItems:"center",gap:12,transition:"all 0.15s" }}>
-                  <span style={{ width:30,height:30,borderRadius:"50%",background:labelBg,color:labelColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,flexShrink:0,transition:"all 0.15s" }}>
-                    {String.fromCharCode(65+oi)}
-                  </span>
-                  <span style={{ fontSize:13,flex:1,fontWeight:oi===selectedOption?600:400,lineHeight:1.5 }}>{opt.text||"(empty)"}</span>
-                  {submitted && opt.isCorrect && <Check size={15} style={{ color:"#22C55E",flexShrink:0 }} />}
-                  {submitted && oi===selectedOption && !opt.isCorrect && <X size={15} style={{ color:"#EF4444",flexShrink:0 }} />}
-                </button>
-              )
-            })}
-          </div>
-          {submitted && explanation && (
-            <div style={{ marginTop:16,padding:"13px 15px",background:"#FFFBEB",borderRadius:12,border:"1px solid #FDE68A",display:"flex",gap:10,alignItems:"flex-start" }}>
-              <span style={{ fontSize:16,flexShrink:0,marginTop:1 }}>💡</span>
-              <p style={{ fontSize:12,color:"#92400E",lineHeight:1.6,margin:0,whiteSpace:"pre-line" }}>{explanation}</p>
-            </div>
-          )}
-          {submitted && (
-            <div style={{ marginTop:12,padding:"11px 15px",borderRadius:12,display:"flex",alignItems:"center",gap:8,background:isCorrect?"#F0FDF4":"#FEF2F2",border:`1px solid ${isCorrect?"#86EFAC":"#FCA5A5"}` }}>
-              <span style={{ fontSize:18 }}>{isCorrect?"✅":"❌"}</span>
-              <span style={{ fontSize:13,fontWeight:700,color:isCorrect?"#166534":"#991B1B" }}>
-                {isCorrect?"Correct! Well done.":"Incorrect — check the highlighted answer above."}
-              </span>
-            </div>
-          )}
-          <div style={{ height:22 }} />
-        </div>
-        {/* Footer */}
-        <div style={{ padding:"14px 24px",borderTop:"1px solid #F3F4F6",display:"flex",justifyContent:"space-between",alignItems:"center",background:"#FAFAFA",flexShrink:0 }}>
-          <span style={{ fontSize:12,color:"#9ca3af",fontWeight:500 }}>Score: {score}/{currentIdx+(submitted?1:0)}</span>
-          {!submitted ? (
-            <button onClick={handleSubmit} disabled={selectedOption===null}
-              style={{ padding:"10px 28px",borderRadius:10,fontSize:13,fontWeight:700,border:"none",cursor:selectedOption!==null?"pointer":"not-allowed",
-                background:selectedOption!==null?"linear-gradient(135deg,#F97316,#EA580C)":"#E5E7EB",
-                color:selectedOption!==null?"white":"#9ca3af",
-                boxShadow:selectedOption!==null?"0 4px 14px rgba(249,115,22,0.3)":"none",
-                transition:"all 0.18s",
-              }}>
-              Submit Answer
-            </button>
-          ) : (
-            <button onClick={handleNext}
-              style={{ padding:"10px 28px",borderRadius:10,fontSize:13,fontWeight:700,border:"none",cursor:"pointer",background:"linear-gradient(135deg,#F97316,#EA580C)",color:"white",boxShadow:"0 4px 14px rgba(249,115,22,0.3)",transition:"all 0.15s" }}>
-              {currentIdx<questions.length-1?"Next Question →":"See Results →"}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // ─── SINGLE PAGE CANVAS ───────────────────────────────────────────────────────
 function PdfPageCanvas({ pdfDoc, pageNum, scale, scrollRootRef, placeholderSize }: {
   pdfDoc: any
@@ -483,14 +290,19 @@ interface PDFViewerProps {
   // Course Setup › Resource Type › PDF › MCQ / Exercise
   mcqEnabled?: boolean
   exerciseEnabled?: boolean
+  // … › Poll: the kinds the trainer can create. None: no polls
+  pollKinds?: PollKind[]
   // Trainer: the node's languages (Course Structure skills) — which question
   // forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
   // Course Setup › Resource Type › PDF › Strict mode: in class students can't
   // go past the trainer's page; the trainer gets the switch (strictMode.tsx)
   strictMode?: boolean
-  // Course Setup › Resource Type › PDF › Whiteboard: the trainer writes on the
-  // pages, the class sees it live (whiteboard/Whiteboard.tsx)
+  // Course Setup › Resource Type › PDF › Private help: Raise hand for the
+  // students, the list of hands for the trainer (privateHelp.tsx)
+  helpKind?: HelpKind | null
+  // Course Setup › Resource Type › PDF › Whiteboard: the trainer writes on a
+  // board beside the page, the class can see it live (whiteboard/Whiteboard.tsx)
   whiteboard?: boolean
 }
 // ─── PANEL HEADER ─────────────────────────────────────────────────────────────
@@ -533,9 +345,10 @@ export default function PDFViewer({
   onBreadcrumbNavigate,
   fileId, entityType, entityId, tabType, subcategory, folderPath = [],
   apiBaseUrl = `${API_ORIGIN}`, courseId,
-  teacherMode = false, mcqEnabled = true, exerciseEnabled = false,
+  teacherMode = false, mcqEnabled = true, exerciseEnabled = false, pollKinds = ALL_POLLS,
   configuredLanguages = null,
   strictMode = false,
+  helpKind,
   whiteboard = false,
 }: PDFViewerProps) {
   // ── Viewer state
@@ -549,7 +362,9 @@ export default function PDFViewer({
 
   // ── Strict mode: a student is on the class's page (null = free)
   const strictFile = { courseId, fileId, kind: "pdf" as const }
-  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalPages ? currentPage : null)
+  // The page whose Live MCQ window is open (trainer)
+  const [liveMcqAt, setLiveMcqAt] = useState<number | null>(null)
+  const strictClass = useStrictClass({ ...strictFile, enabled: strictMode && teacherMode }, totalPages ? currentPage : null, false, liveMcqAt === currentPage)
   const hold = useStrictLimit({ ...strictFile, enabled: strictMode && !teacherMode })
   const classAt = classPlace(hold)
   const limit = classAt !== null && totalPages ? Math.min(classAt, totalPages) : null
@@ -639,13 +454,12 @@ export default function PDFViewer({
   const [openExercise, setOpenExercise] = useState<SlideExercise | null>(null)
   const shownExercises = useRef<Set<number>>(new Set())
   const exerciseOn = (page: number) => exercisesBy.get(page)
-  // ── The page's poll (Create Poll): the trainer's poll window (livePoll.tsx)
-  // opens on going on from the page, or from its Live poll badge. Students get
-  // nothing of it here; the MCQs are theirs.
-  const pollOn = teacherMode && mcqEnabled
+  // ── The page's poll (Create Poll): the trainer's poll window (livePoll.tsx) opens
+  // on going on from the page, or from its Live poll badge. Students get nothing of
+  // it here; the MCQs are theirs.
+  const pollOn = teacherMode && pollKinds.length > 0
   const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
-  const [reportOpen, setReportOpen] = useState(false)
   const [pollAt, setPollAt] = useState<number | null>(null)
   const polledPages = useRef<Set<number>>(new Set())
   const pollThenNext = useRef<number | null>(null)
@@ -655,8 +469,8 @@ export default function PDFViewer({
     pollThenNext.current = thenNext ? p : null
     setPollAt(p)
   }
-  const teacherBusy = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen
-  const canAnnotate = teacherMode && (mcqEnabled || exerciseEnabled)
+  const teacherBusy = !!slideMenu || mcqEditPage !== null || exerciseEditPage !== null || !!openExercise || pollAt !== null || pollEditAt !== null || liveMcqAt !== null
+  const canAnnotate = teacherMode && (pollOn || mcqEnabled || exerciseEnabled)
   const openPageMenu = (e: React.MouseEvent, page: number) => {
     if (!canAnnotate) return
     e.preventDefault()
@@ -764,23 +578,81 @@ export default function PDFViewer({
   }, [normalizedUrl])
 
   // ── Default page dimensions (from page 1) so unrendered placeholders keep scroll geometry
-  const [defaultPageSize, setDefaultPageSize] = useState<{ width:number; height:number }|null>(null)
+  const [defaultPageSize, setDefaultPageSize] = useState<{ width:number; height:number; scale:number }|null>(null)
   useEffect(() => {
     if (!pdfDoc) { setDefaultPageSize(null); return }
     let cancelled = false
     pdfDoc.getPage(1).then((page:any) => {
       if (cancelled) return
       const vp = page.getViewport({ scale })
-      setDefaultPageSize({ width: vp.width, height: vp.height })
+      setDefaultPageSize({ width: vp.width, height: vp.height, scale })
     }).catch(() => {})
     return () => { cancelled = true }
   }, [pdfDoc, scale])
+
+  // ── The whiteboard comes beside the pages. A page as wide as a slide is made to
+  // fit what is left, whole, also when the line between them is dragged; an upright
+  // one in its width. Without the whiteboard the zoom is as it was
+  const board = boardOpen(wb)
+  const split = useSplit(board)
+  const upright = !!defaultPageSize && defaultPageSize.width <= defaultPageSize.height
+  const fitted = useRef<{ before: number; scale: number } | null>(null)
+  // Meanwhile the pages move by themselves: this one stays the page on show
+  const stay = useRef<{ page: number; until: number } | null>(null)
+  const staysOn = () => (stay.current && stay.current.until > Date.now() ? stay.current.page : null)
+  const holdPage = () => { stay.current = { page: staysOn() ?? currentPage, until: Date.now() + 1200 } }
+  const bringBack = (block: "center" | "start" = upright ? "start" : "center") => {
+    const page = staysOn()
+    if (page === null) return
+    pageRefs.current[page - 1]?.scrollIntoView({ block })
+    stay.current!.until = Date.now() + 150
+  }
+  const fitPage = () => {
+    const el = scrollRef.current, was = fitted.current, size = defaultPageSize
+    let to = was?.before ?? scale
+    if (board) {
+      if (!el?.clientHeight || !size) return
+      if (was && was.scale !== scale) return void (stay.current = null) // the reader took another zoom since
+      const fits = Math.min(upright ? Infinity : (el.clientHeight - 16) / size.height, (el.clientWidth - 24) / size.width) * size.scale
+      to = Math.min(to, Math.max(0.1, Math.floor(fits * 1000) / 1000))
+      if (upright && to === scale) {
+        // Fits as it is: only a page that is barely in view any more is brought back
+        fitted.current = { before: was?.before ?? scale, scale: to }
+        const top = pageRefs.current[(staysOn() ?? currentPage) - 1]?.getBoundingClientRect().top ?? 0, on = el.getBoundingClientRect()
+        return top > on.top + on.height / 2 ? bringBack() : void (stay.current = null)
+      }
+    }
+    fitted.current = board ? { before: was?.before ?? scale, scale: to } : null
+    if (to === scale) return bringBack()
+    holdPage()
+    setScale(to) // and when the pages have that size: bringBack
+  }
+  const latest = useRef({ holdPage, fitPage })
+  latest.current = { holdPage, fitPage }
+  const pageKnown = !!defaultPageSize
+  useLayoutEffect(() => { if (board || fitted.current) latest.current.holdPage() }, [board])
+  useEffect(() => {
+    latest.current.fitPage()
+    const el = scrollRef.current
+    if (!board || !el) return
+    let wait: ReturnType<typeof setTimeout>
+    const watch = new ResizeObserver(() => {
+      latest.current.holdPage()
+      clearTimeout(wait)
+      wait = setTimeout(() => latest.current.fitPage(), 120)
+    })
+    watch.observe(el)
+    return () => { clearTimeout(wait); watch.disconnect() }
+  }, [board, pageKnown])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => bringBack(), [defaultPageSize])
 
   // ── IntersectionObserver for current page
   useEffect(() => {
     if (!pdfDoc || totalPages===0) return
     const observer = new IntersectionObserver(
       entries => {
+        if (staysOn() !== null) return
         let best = entries[0]
         entries.forEach(e => { if (e.intersectionRatio>(best?.intersectionRatio??0)) best=e })
         if (best?.isIntersecting) {
@@ -858,14 +730,23 @@ export default function PDFViewer({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacherMode, duePages, activeMcqGroup, openExercise, exerciseEnabled, exercisesBy])
 
+  // In a strict-mode class: the trainer opened this page's Live MCQ window
+  useClassQuiz({
+    place: teacherMode || !mcqEnabled || hold?.quiz !== currentPage ? null : hold.quiz,
+    busy: !!activeMcqGroup || !!openExercise,
+    done: triggeredPages,
+    load: async s => (await fetchFileMcqs({ apiBaseUrl, entityType: entityType || "", entityId: entityId || "", tabType: tabType || "", subcategory: subcategory || "", folderPath: JSON.parse(folderKey), fileId: fileId || "" }) || mcqQuestions).filter((q: any) => q.isActive !== false && getMcqPage(q) === s),
+    ask: (s, questions) => setActiveMcqGroup({ page: s, questions }),
+  })
+
   // ── Progress helpers
   const getAuthHeader = (): Record<string, string> => {
     const token = typeof window !== "undefined" ? localStorage.getItem("smartcliff_token") : null
     return token ? { Authorization: `Bearer ${token}` } : {}
   }
 
-  const saveProgress = async (extra?: { attendedPageNumber?: number; answers?: FileMcqAnswer[] }) => {
-    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return
+  const saveProgress = async (extra?: { attendedPageNumber?: number; answers?: FileMcqAnswer[]; partial?: true }): Promise<boolean> => {
+    if (teacherMode || !fileId || !entityType || !entityId || !tabType || !subcategory) return true
     try {
       const { answers: mcqAnswers, ...restExtra } = extra || {}
       const res = await fetch(`${apiBaseUrl}/student-file-progress/${entityType}/${entityId}`, {
@@ -885,8 +766,10 @@ export default function PDFViewer({
         const { data } = await res.json()
         if (data?.completionPercentage !== undefined) setCompletionPct(data.completionPercentage)
       }
-    } catch {}
+      return res.ok
+    } catch { return false }
   }
+  const quiz = useQuizAnswers<FileMcqAnswer>(saveProgress)
 
   // Load progress on mount
   useEffect(() => {
@@ -1058,6 +941,9 @@ export default function PDFViewer({
 
   const { pdfFlex, aiFlexActual, notesFlexActual } = computeLayout()
 
+  // Full view: the bar comes only when the mouse goes to the top of the screen
+  const bar = useFullViewBar(isFullscreen)
+
   // ── The bar over the pages (ViewerBar, as Kalvi): ‹ Prev [n] of N Next ›
   const pageNotes = notesEnabled && fileId ? resourceNotes.filter(n => n.anchor?.page === currentPage) : []
   const closeAsk = strictCloseAsk(strictClass, "pdf", totalPages)
@@ -1079,12 +965,13 @@ export default function PDFViewer({
     zoom: {
       value: scale, min: 0.5, max: 3,
       onIn: () => setScale(z => Math.min(3, +(z + 0.25).toFixed(2))),
-      onOut: () => setScale(z => Math.max(0.5, +(z - 0.25).toFixed(2))),
+      onOut: () => setScale(z => Math.min(z, Math.max(0.5, +(z - 0.25).toFixed(2)))),
     },
     chips: (
       <>
         <NoteChip count={pageNotes.length} word="Page" page={currentPage}
           onClick={() => { setPendingFilterNoteId(pageNotes[0]?._id || null); setNotesOpen(true); onNotesStateChange?.(true) }} />
+        <WhiteboardChip wb={wb} />
         {completionPct > 0 && (
           <span title={`${Math.round(completionPct)}% read`} style={{ display:"inline-flex", alignItems:"center", gap:5 }}>
             <span style={{ width:44, height:4, background:"#e2e0db", borderRadius:99, overflow:"hidden" }}>
@@ -1114,24 +1001,25 @@ export default function PDFViewer({
         }}
       >
         {/* ── TOP BAR (as Kalvi): where the file is, its name, ‹ Prev n of N Next ›,
-            what to do with it. It stays in full view too. */}
+            what to do with it. In full view it comes with the mouse at the top. */}
         {strictNotice}
         <ViewerBar
           trail={hierarchy}
           title={fileName}
           pager={pager}
-          onClose={() => { if (closeAsk) strictClass?.closing(); handleClose() }}
+          {...bar.props}
+          edge={notesOpen || aiOpen || !!activeMcqGroup || teacherBusy || wb?.view.shown ? 10 : undefined}
+          onClose={() => closeWithBoard(wb, () => { if (closeAsk) strictClass?.closing(); handleClose() })}
           confirmClose={!teacherMode}
           closeAsk={closeAsk}
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
-              {teacherMode && <TeacherModeBadge word="page" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
-              {teacherMode && (mcqEnabled || exerciseEnabled) && (
-                <BarButton icon={<ClipboardList size={14} />} label="Report" onClick={() => setReportOpen(true)} title="How students did on the MCQs and coding exercises of this file" />
-              )}
+              {teacherMode && <TeacherModeBadge word="page" pollEnabled={pollOn} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               <StrictSwitch strict={strictClass} kind="pdf" />
               <WhiteboardButton wb={wb} />
+              <TeacherNotesButton notes={wb?.notes} teacher={teacherMode} word="page" onGo={scrollToPage} />
+              <PrivateHelp teacher={teacherMode} kind={helpKind} courseId={courseId} fileId={fileId} nodeId={entityId} tabType={tabType} {...(pager ? { word: "page", place: currentPage } : {})} />
               {/* Download — only for a file whose Allow Download is on */}
               {onDownload && <BarButton icon={<Download size={14} />} label="Download" onClick={onDownload} iconOnly {...strictDownload(limit, end)} />}
               {showAIButton && <BarButton icon={<Sparkles size={14} />} label="AI Assistant" on={aiOpen} onClick={handleAIToggle} extra />}
@@ -1153,7 +1041,6 @@ export default function PDFViewer({
             flex:1, display:"flex",
             padding: isFullscreen ? 0 : GAP, gap:0,
             minHeight:0, overflow:"hidden",
-            background: isFullscreen ? "#101114" : undefined,
           }}
         >
           {/* ─── LEFT: AI Panel ─────────────────────────────────────────── */}
@@ -1230,23 +1117,8 @@ export default function PDFViewer({
           )}
 
           {/* ─── CENTER: the pages, straight on the grey stage (as Kalvi) ─── */}
-          <div style={{ flex: pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:"column", overflow:"hidden" }}>
-            {/* Contextual notes indicator — pinned to the panel (not scrolled with content) */}
-            {notesEnabled && fileId && resourceNotes.length > 0 && (
-              <AnchorNoteIndicator
-                notes={resourceNotes}
-                mode="page"
-                currentValue={currentPage}
-                onOpenPanel={(noteId) => {
-                  // Fallback to first note on the current page when the pill
-                  // represents multiple notes.
-                  const fallback = resourceNotes.find(n => n.anchor?.page === currentPage)
-                  setPendingFilterNoteId(noteId || fallback?._id || null)
-                  setNotesOpen(true)
-                  onNotesStateChange?.(true)
-                }}
-              />
-            )}
+          <div style={{ flex: pdfFlex, minWidth:0, transition:"flex 0.05s", position:"relative", display:"flex", flexDirection:split, overflow:"hidden" }}>
+            <div style={stageStyle(board)}>
             <div
               ref={scrollRef}
               style={{
@@ -1257,8 +1129,6 @@ export default function PDFViewer({
                 position:"relative",
                 scrollbarWidth:"thin",
                 scrollbarColor:"rgba(0,0,0,0.15) transparent",
-                // Under the whiteboard's blank board, with the pages' badges
-                zIndex: blankShown(wb) ? 0 : undefined,
               }}
             >
               {/* Loading */}
@@ -1343,7 +1213,7 @@ export default function PDFViewer({
                       top={10}
                       mcqCount={mcqEnabled ? teacherMcqsOn(pg).length : 0}
                       exerciseCount={exerciseEnabled && exerciseOn(pg) ? exerciseOn(pg)!.questions.length : null}
-                      onMcq={() => setMcqEditPage(pg)}
+                      onMcq={() => setLiveMcqAt(pg)}
                       onExercise={() => setExerciseEditPage(pg)}
                       onPoll={() => openPoll(pg)}
                       pollCount={pollsOn(pg).length}
@@ -1377,17 +1247,41 @@ export default function PDFViewer({
               )}
             </div>
 
-            {/* Whiteboard: a blank board in place of the pages */}
-            <BlankBoard wb={wb} />
+            {/* What there is with this page, pinned to the corner (not scrolled with it) */}
+            <div style={{ position:"absolute", right:18, bottom:18, zIndex:40, display:"flex", flexDirection:"column", alignItems:"flex-end", gap:10, maxWidth:"calc(100% - 36px)" }}>
+              <WhiteboardElsewhere wb={wb} onGo={scrollToPage} />
+              <InkBar wb={wb} />
+              <WhiteboardPill wb={wb} />
+              {/* The reader's own notes */}
+              {notesEnabled && fileId && resourceNotes.length > 0 && (
+                <AnchorNoteIndicator
+                  flow
+                  notes={resourceNotes}
+                  mode="page"
+                  currentValue={currentPage}
+                  onOpenPanel={(noteId) => {
+                    // Fallback to first note on the current page when the pill
+                    // represents multiple notes.
+                    const fallback = resourceNotes.find(n => n.anchor?.page === currentPage)
+                    setPendingFilterNoteId(noteId || fallback?._id || null)
+                    setNotesOpen(true)
+                    onNotesStateChange?.(true)
+                  }}
+                />
+              )}
+            </div>
+            </div>
+            <BoardArea wb={wb} />
 
             {/* MCQ overlay inside PDF panel */}
             {activeMcqGroup && (
               <MCQDisplayOverlay
                 questions={activeMcqGroup.questions}
-                pageNumber={activeMcqGroup.page}
-                onResume={() => setActiveMcqGroup(null)}
-                onDismiss={() => setActiveMcqGroup(null)}
-                onComplete={(answers) => saveProgress({ attendedPageNumber: activeMcqGroup.page, answers })}
+                label={`Page ${activeMcqGroup.page}`}
+                back="Continue reading"
+                onClose={() => setActiveMcqGroup(null)}
+                onAnswer={a => quiz.onAnswer(activeMcqGroup.page, a)}
+                onComplete={() => quiz.onDone(activeMcqGroup.page)}
               />
             )}
 
@@ -1446,17 +1340,19 @@ export default function PDFViewer({
           )}
         </div>
 
-        <WhiteboardTools wb={wb} onGo={scrollToPage} />
+        <WhiteboardBar wb={wb} onGo={scrollToPage} />
+        <WhiteboardQuestion wb={wb} />
 
         {/* Teacher mode: right-click menu, the page's poll and MCQ editor, the report */}
         {teacherMode && slideMenu && (
           <SlideMenu
             menu={slideMenu}
-            word="Page"
+            head={`Page ${slideMenu.position}`}
             pollCount={pollsOn(slideMenu.position).length}
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
             hasExercise={!!exerciseOn(slideMenu.position)}
+            pollKinds={pollKinds}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={exerciseEnabled}
             onPoll={page => setPollEditAt(page)}
@@ -1480,12 +1376,14 @@ export default function PDFViewer({
             initialQuestions={pollsOn(pollEditAt)}
             onQuestionsChanged={() => {}}
             savePoll={questions => savePoll(pollEditAt, questions)}
+            pollKinds={pollKinds}
             onClose={() => setPollEditAt(null)}
           />
         )}
-        {teacherMode && reportOpen && (
-          <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
-            onGo={scrollToPage} onClose={() => setReportOpen(false)} />
+        {/* The trainer's Live MCQ window of the page; out of the way of its editor */}
+        {teacherMode && liveMcqAt !== null && mcqEditPage === null && (
+          <LiveMcq target={exTarget} place={liveMcqAt} label={`Page ${liveMcqAt}`} inClass={!!strictClass?.on && liveMcqAt === currentPage}
+            onEdit={() => setMcqEditPage(liveMcqAt)} onClose={() => setLiveMcqAt(null)} />
         )}
         {teacherMode && mcqEditPage !== null && (
           <FileMCQAnnotationForm

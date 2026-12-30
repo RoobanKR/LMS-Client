@@ -17,11 +17,15 @@ import {
   HelpCircle,
   Code2,
   PenLine,
+  Hand,
+  BarChart3,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { getToken } from '@/lib/session';
 import { getInstitutionResourceSettings } from '@/app/lms/pages/usermanagement/api/userService';
+import { ALL_POLLS, POLL_KINDS, pollKindsOn, type PollKind } from '@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds';
+import { ABOUT_POLL } from '@/app/lms/pages/courses/coursesdetailedview/components/poll/PollPicker';
 import { DEFAULT_MAX_SIZE_MB } from '../utils/constants';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -40,13 +44,18 @@ interface FileResource {
   // in the course's languages, tried in a small pop-up with Run; off by default)
   mcq?: boolean;
   exercise?: boolean;
+  // … and the kinds of poll the trainer may create there (see PollOptions)
+  pollKinds?: string[];
   // PPT / PDF / Word / Video — in class students are on the trainer's slide or
   // page, and no further in a video than the trainer has been. The trainer's viewer then
   // has the same switch, to let them on (off by default)
   strictMode?: boolean;
-  // PPT / PDF — a Whiteboard button in the trainer's viewer: pen, highlighter,
-  // eraser… on the slide / page, seen live by the class (off by default)
+  // PPT / PDF — a Whiteboard button in the trainer's viewer: a board under the
+  // slide / page to write on, seen live by the class (off by default)
   whiteboard?: boolean;
+  // Every type — a Raise hand button for the students, and the list of raised
+  // hands for the trainers only (off by default)
+  privateHelp?: boolean;
 }
 
 type PptViewer = 'default' | 'libreoffice' | 'office';
@@ -70,7 +79,7 @@ interface ResourceConfigType {
   word?: FileResource;
   image?: FileResource;
   zip?: FileResource;
-  url?: SimpleResource;
+  url?: SimpleResource & { privateHelp?: boolean };
   aiChat?: SimpleResource;
   aiSummary?: SimpleResource;
   notes?: SimpleResource;
@@ -166,11 +175,15 @@ const CheckBox: React.FC<{
 const InlineOption: React.FC<{
   label: string;
   checked: boolean;
+  // Of an option that stands for several: some of them are ticked, not all
+  partly?: boolean;
   onChange: () => void;
   icon?: React.ReactNode;
   color?: string;
-}> = ({ label, checked, onChange, icon, color = '#c2540f' }) => (
+  title?: string;
+}> = ({ label, checked, partly = false, onChange, icon, color = '#c2540f', title }) => (
   <label
+    title={title}
     style={{
       display: 'inline-flex', alignItems: 'center', gap: 5,
       minWidth: 0, cursor: 'pointer', whiteSpace: 'nowrap',
@@ -178,6 +191,7 @@ const InlineOption: React.FC<{
   >
     <input
       type="checkbox"
+      ref={(box) => { if (box) box.indeterminate = partly; }}
       checked={checked}
       onChange={onChange}
       style={{ width: 14, height: 14, accentColor: color, flexShrink: 0, cursor: 'pointer' }}
@@ -188,6 +202,51 @@ const InlineOption: React.FC<{
     </span>
   </label>
 );
+
+// Private help — the same option on every resource type
+const PrivateHelpOption: React.FC<{ on?: boolean; onChange: () => void }> = ({ on, onChange }) => (
+  <InlineOption label="Private help" checked={on === true} onChange={onChange} icon={<Hand size={11} color="#C2410C" />} />
+);
+
+// Poll — a tick for each kind of poll. The trainer's "Create a poll" window shows
+// the ticked ones only; with none ticked there is no Create Poll. "Poll" itself
+// ticks or unticks them all.
+const PollOptions: React.FC<{ type: string; on: PollKind[]; onChange: (kinds: PollKind[]) => void }> = ({ type, on, onChange }) => {
+  const all = on.length === ALL_POLLS.length;
+  return (
+    <div
+      role="group"
+      aria-label={`${type} polls`}
+      style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexBasis: '100%', paddingLeft: 64 }}
+      // Between the options: nothing, not the row's tick
+      onClick={(e) => { if (!e.currentTarget.contains((e.target as HTMLElement).closest('label'))) e.preventDefault(); }}
+    >
+      <InlineOption
+        label="Poll"
+        checked={all}
+        partly={on.length > 0 && !all}
+        onChange={() => onChange(all ? [] : ALL_POLLS)}
+        icon={<BarChart3 size={11} color="#EA580C" />}
+        title={all ? 'Untick all kinds' : 'Tick all kinds'}
+      />
+      <div style={{ display: 'grid', flex: 1, minWidth: 0, gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))', justifyItems: 'start', gap: '7px 14px', paddingLeft: 16, borderLeft: '1px solid var(--color-border-tertiary, #E5E7EB)' }}>
+        {ALL_POLLS.map((kind) => {
+          const { label, icon: Icon, colour } = POLL_KINDS[kind];
+          return (
+            <InlineOption
+              key={kind}
+              label={label}
+              checked={on.includes(kind)}
+              onChange={() => onChange(ALL_POLLS.filter((k) => (k === kind) !== on.includes(k)))}
+              icon={<Icon size={12} color={colour} style={{ flexShrink: 0 }} />}
+              title={ABOUT_POLL[kind].use}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 
 // ─── File Resource Row (Video / PPT / PDF) ────────────────────────────────────
 
@@ -224,7 +283,10 @@ const FileResourceRow: React.FC<{
   // PPT / PDF only: the slide MCQ and slide Exercise switches
   onMcqToggle?: () => void;
   onExerciseToggle?: () => void;
+  // … and Word / Video: the kinds of poll, on the line under them
+  onPollsChange?: (kinds: PollKind[]) => void;
   onWhiteboardToggle?: () => void;
+  onPrivateHelpToggle: () => void;
   // PPT / PDF / Word / Video: the Strict mode switch, on the row's last line
   onStrictToggle?: () => void;
 }> = ({
@@ -232,7 +294,7 @@ const FileResourceRow: React.FC<{
   resource,
   onToggle, onMaxSizeChange, onAiChatToggle, onAiSummaryToggle, onNotesToggle,
   defaultMaxSize, baseSize, allowAiChat = true, allowAiSummary = true, allowNotes = true,
-  onViewerChange, onMcqToggle, onExerciseToggle, onWhiteboardToggle, onStrictToggle,
+  onViewerChange, onMcqToggle, onExerciseToggle, onPollsChange, onWhiteboardToggle, onPrivateHelpToggle, onStrictToggle,
 }) => {
   const enabled = resource?.enabled ?? false;
   // A base above the server limit (Video's 500) stays allowed, as before.
@@ -351,6 +413,7 @@ const FileResourceRow: React.FC<{
               icon={<Code2 size={11} color="#1D4ED8" />}
             />
           )}
+          <PrivateHelpOption on={resource?.privateHelp} onChange={onPrivateHelpToggle} />
           {onWhiteboardToggle && (
             <InlineOption
               label="Whiteboard"
@@ -361,6 +424,8 @@ const FileResourceRow: React.FC<{
           )}
         </div>
       )}
+
+      {enabled && onPollsChange && <PollOptions type={label} on={pollKindsOn(resource)} onChange={onPollsChange} />}
 
       {enabled && onViewerChange && (
         <div
@@ -428,7 +493,9 @@ const SimpleResourceRow: React.FC<{
   description: string;
   enabled: boolean;
   onToggle: () => void;
-}> = ({ icon, iconBg, label, description, enabled, onToggle }) => (
+  // URL / Link: its option, on the line under the name while ticked
+  option?: React.ReactNode;
+}> = ({ icon, iconBg, label, description, enabled, onToggle, option }) => (
   // Same row shape as the file resources — tick to include — so the list reads
   // as one list. These types carry no size or AI options of their own, so the
   // row simply ends after its name.
@@ -437,6 +504,7 @@ const SimpleResourceRow: React.FC<{
       display: 'flex',
       alignItems: 'center',
       gap: 10,
+      flexWrap: option ? 'wrap' : undefined,
       padding: '9px 14px',
       borderBottom: '0.5px solid var(--color-border-tertiary, #E5E7EB)',
       background: enabled ? 'var(--color-background-secondary, #F9FAFB)' : 'transparent',
@@ -458,6 +526,9 @@ const SimpleResourceRow: React.FC<{
       <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text-primary)' }}>{label}</div>
       <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 1 }}>{description}</div>
     </div>
+    {enabled && option && (
+      <div style={{ display: 'flex', flexBasis: '100%', paddingLeft: 64 }} onClick={(e) => e.stopPropagation()}>{option}</div>
+    )}
   </label>
 );
 
@@ -660,9 +731,9 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
   const WE_DO_ROWS = phaseRows('weDo');
   const YOU_DO_ROWS = phaseRows('youDo');
 
-  // Generic updater for iDo file resources
+  // Generic updater for iDo file resources (and the link's one option)
   const updateIDoFile = (
-    key: 'video' | 'ppt' | 'pdf' | 'word' | 'image' | 'zip',
+    key: 'video' | 'ppt' | 'pdf' | 'word' | 'image' | 'zip' | 'url',
     patch: Partial<FileResource>
   ) => {
     setFormData((prev: any) => ({
@@ -690,7 +761,7 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
         ...prev.resourcesType,
         [section]: {
           ...prev.resourcesType[section],
-          [key]: { enabled },
+          [key]: { ...prev.resourcesType[section]?.[key], enabled },
         },
       },
     }));
@@ -863,7 +934,11 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                           // MCQ and Exercise on a slide / page / moment of a video —
                           // what the trainer's right-click offers
                           onMcqToggle={HAS_MCQ_EXERCISE.includes(fileKey)
-                            ? () => updateIDoFile(fileKey, { mcq: rt.iDo[fileKey]?.mcq === false })
+                            // Polls never set go by MCQ: from here on they stay as they are
+                            ? () => updateIDoFile(fileKey, { mcq: rt.iDo[fileKey]?.mcq === false, pollKinds: pollKindsOn(rt.iDo[fileKey]) })
+                            : undefined}
+                          onPollsChange={HAS_MCQ_EXERCISE.includes(fileKey)
+                            ? pollKinds => updateIDoFile(fileKey, { pollKinds })
                             : undefined}
                           onExerciseToggle={HAS_MCQ_EXERCISE.includes(fileKey)
                             ? () => updateIDoFile(fileKey, { exercise: rt.iDo[fileKey]?.exercise !== true })
@@ -871,6 +946,7 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                           onWhiteboardToggle={fileKey === 'ppt' || fileKey === 'pdf'
                             ? () => updateIDoFile(fileKey, { whiteboard: rt.iDo[fileKey]?.whiteboard !== true })
                             : undefined}
+                          onPrivateHelpToggle={() => updateIDoFile(fileKey, { privateHelp: rt.iDo[fileKey]?.privateHelp !== true })}
                           onStrictToggle={HAS_MCQ_EXERCISE.includes(fileKey)
                             ? () => updateIDoFile(fileKey, { strictMode: rt.iDo[fileKey]?.strictMode !== true })
                             : undefined}
@@ -884,6 +960,12 @@ const ResourceTypeSection: React.FC<ResourceTypeSectionProps> = ({
                           description={row.description}
                           enabled={rt.iDo[simpleKey]?.enabled ?? false}
                           onToggle={() => updateSimple('iDo', simpleKey, !rt.iDo[simpleKey]?.enabled)}
+                          option={
+                            <PrivateHelpOption
+                              on={rt.iDo[simpleKey]?.privateHelp}
+                              onChange={() => updateIDoFile(simpleKey, { privateHelp: rt.iDo[simpleKey]?.privateHelp !== true })}
+                            />
+                          }
                         />
                       );
                     })}

@@ -13,6 +13,7 @@
 import { format } from 'date-fns';
 import type { Feedback } from '../types/feedback';
 import { isStudentUser, type CourseRoster } from '@/queries/courseRoster';
+import { withoutTrial } from '@/lib/trialParticipants';
 import type { StatusPillTone } from '@/app/lms/shared/ui';
 import type { FieldRow } from '@/app/lms/pages/businessreports/components/PrintPreviewModal';
 import { sheetFileBase, type FeedbackPrintSpec } from '../report/FeedbackPrintPreview';
@@ -95,11 +96,11 @@ const labelOf = (phase: unknown, batchName: unknown) =>
 export function buildBatchRows(feedbacks: Feedback[] | undefined, roster: CourseRoster | undefined): BatchRow[] {
   // ── 1. Roster: batch order, students per batch, batches per user ──
   // A trainer can appear in several batch entries, so labels are
-  // de-duplicated case-insensitively.
+  // de-duplicated case-insensitively. Trial participants aren't counted.
   const order: string[] = [];
   const studentsByLabel = new Map<string, Set<string>>();
   const batchesByUser = new Map<string, string[]>();
-  (roster?.batchAndParticipants || []).forEach((b) => {
+  (withoutTrial(roster)?.batchAndParticipants || []).forEach((b) => {
     if (!(b?.batchName || '').trim()) return;
     const label = labelOf(b.phase, b.batchName);
     let canonical = order.find((n) => n.toLowerCase() === label.toLowerCase());

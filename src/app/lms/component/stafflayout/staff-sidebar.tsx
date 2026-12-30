@@ -26,9 +26,9 @@ import {
   Clock, Users, Bookmark, Target, Zap, Layers, Award,
   LayoutDashboard, FolderOpen, ClipboardCheck, Video,
   Activity, TrendingUp, Brain, Sparkles, Flame, X,
-  HelpCircle, ChevronDown, LogOut, Loader2, UserCheck2,
+  HelpCircle, ChevronDown, LogOut, Loader2,
 } from "lucide-react"
-import { useAccountMenu } from "../../pages/courses/coursesdetailedview/components/useAccountMenu"
+import StudentViewMenuItem from "@/app/lms/component/StudentViewMenuItem"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,6 +39,7 @@ import {
 import { useQuery } from "@tanstack/react-query"
 import { notificationsService, notificationKeys } from "@/apiServices/notifications"
 import { getToken } from "@/lib/session"
+import { usePendingApprovals } from "@/app/lms/pages/approvals/components/usePendingApprovals"
 import { chatKeys, fetchChatSummary } from "@/app/lms/pages/messages/api/peopleChat"
 import { useChatLive } from "@/app/lms/pages/messages/useChatLive"
 import { TRAINER_COURSE_ROUTE, trainerCourseRoute } from "@/app/lms/shared/trainerCourseRoute"
@@ -180,7 +181,6 @@ export function StaffSidebar({ isCollapsed: desktopCollapsed, setIsCollapsed, on
 
   // Role preview (Switch to Student / Back to role) — used to live in the
   // removed top bar's avatar menu; the footer account menu absorbs it.
-  const { isDummyStudent, originalRoleInfo, isActualStudent, switchToStudent, switchBackToOriginal } = useAccountMenu()
 
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth < 1024)
@@ -336,6 +336,11 @@ export function StaffSidebar({ isCollapsed: desktopCollapsed, setIsCollapsed, on
     enabled: typeof window !== "undefined" && !!getToken(),
   })
   useChatLive()
+  // How many approvals wait for this user, on the Approvals item.
+  const approvalsHref = `${BASE_PATH}approvals`
+  const pendingApprovals = usePendingApprovals({
+    enabled: sidebarItems.some((i) => i.href === approvalsHref),
+  }).items.length
   const railItems = useMemo(() => {
     const href = `${BASE_PATH}messages`
     const badge = chatSummary?.unread ? chatSummary.unread : undefined
@@ -416,7 +421,8 @@ export function StaffSidebar({ isCollapsed: desktopCollapsed, setIsCollapsed, on
   // Same sections, same order, same buckets as the admin sidebar — one shared
   // implementation, keeping permission order inside each group and dropping
   // empty ones.
-  const navGroups = groupSidebarItems(railItems)
+  const navGroups = groupSidebarItems(railItems.map((i) =>
+    i.href === approvalsHref ? { ...i, badge: pendingApprovals || undefined } : i))
 
   return (
     <TooltipPrimitive.Provider delayDuration={200} skipDelayDuration={100}>
@@ -702,25 +708,7 @@ export function StaffSidebar({ isCollapsed: desktopCollapsed, setIsCollapsed, on
               sideOffset={8}
               className="w-52 bg-surface border border-hairline-strong rounded-tile shadow-lg p-1.5 z-popover"
             >
-              {/* Role preview — relocated from the removed top bar. */}
-              {!isActualStudent && !isDummyStudent && (
-                <DropdownMenuItem
-                  onClick={() => { setShowUserMenu(false); switchToStudent() }}
-                  className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
-                >
-                  <UserCheck2 className="w-4 h-4 text-brand-strong" />
-                  Switch to Student
-                </DropdownMenuItem>
-              )}
-              {isDummyStudent && originalRoleInfo && (
-                <DropdownMenuItem
-                  onClick={() => { setShowUserMenu(false); switchBackToOriginal() }}
-                  className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
-                >
-                  <Zap className="w-4 h-4 text-brand-strong" />
-                  Back to {originalRoleInfo.renameRole || "your role"}
-                </DropdownMenuItem>
-              )}
+              <StudentViewMenuItem />
               <DropdownMenuItem
                 onClick={() => { setShowUserMenu(false); router.push("/lms/pages/profile") }}
                 className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"

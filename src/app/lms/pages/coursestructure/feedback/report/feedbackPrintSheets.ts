@@ -66,7 +66,8 @@ function buildSheet(kind: SheetKind, ctx: FormSheetContext): FeedbackSheet {
     return {
       name: 'Consolidated Report',
       fields,
-      defaultEnabled: new Set(fields.map((f) => f.key)),
+      // S. No. already numbers the questions.
+      defaultEnabled: new Set(fields.filter((f) => f.key !== 'code').map((f) => f.key)),
       rows: wb.consolidated.map((row, qi) => ({
         code: `Q${row.sno}`,
         parameter: row.parameter,
@@ -78,8 +79,12 @@ function buildSheet(kind: SheetKind, ctx: FormSheetContext): FeedbackSheet {
   }
 
   if (kind === 'responses') {
-    // Q-codes match the Consolidated sheet's Q. No. column.
+    // Q1 is the Consolidated sheet's S. No. 1.
     const questionFields = wb.ratingQuestions.map((q, i) => field(`q${i}`, `Q${i + 1} · ${q.questionText}`, `Q${i + 1}`));
+    const written = (feedback.questions || [])
+      .filter((q) => q.questionType === 'text')
+      .sort((a, b) => (a.order || 0) - (b.order || 0))
+      .map((q) => q.questionText);
     const fields: FieldRow[] = [
       field('completion', 'Completion Time', 'Completed On'),
       field('name', 'Trainee Name', 'Trainee Name', true),
@@ -93,6 +98,9 @@ function buildSheet(kind: SheetKind, ctx: FormSheetContext): FeedbackSheet {
       name: 'Feedback Responses',
       fields,
       defaultEnabled: new Set(['name', ...questionFields.map((f) => f.key), 'avg', 'comments']),
+      // The written questions the comments answer, else the line the student's
+      // form opens with.
+      headings: { comments: written.join(' | ') || `Your feedback helps us improve ${ctx.courseName || 'the course'}.` },
       rows: wb.masterRows.map((m) => {
         const rated = m.ratings.filter((v): v is number => v !== null);
         return {
@@ -108,7 +116,7 @@ function buildSheet(kind: SheetKind, ctx: FormSheetContext): FeedbackSheet {
     };
   }
 
-  // Submission status — who in the audience has / hasn't responded.
+  // Submission status — who in the audience has / hasn't responded ("AB").
   const pending = new Set(ctx.notSubmitted.map((s) => s.id));
   const submittedAt = new Map<string, string>();
   (feedback.studentResponses || []).forEach((r: { studentId?: unknown; submittedAt?: string }) => {
@@ -123,24 +131,28 @@ function buildSheet(kind: SheetKind, ctx: FormSheetContext): FeedbackSheet {
   return {
     name: 'Submission Status',
     fields,
-    defaultEnabled: new Set(fields.map((f) => f.key)),
+    // The batch is the same on every row and heads the report.
+    defaultEnabled: new Set(fields.filter((f) => f.key !== 'batch').map((f) => f.key)),
     rows: [...ctx.audience]
       .sort((a, b) => Number(!pending.has(a.id)) - Number(!pending.has(b.id)) || a.name.localeCompare(b.name))
       .map((s) => ({
         name: s.name,
         batch: ctx.batchLabel || '—',
-        status: pending.has(s.id) ? 'Not submitted' : 'Submitted',
+        status: pending.has(s.id) ? 'AB' : 'Submitted',
         submitted: pending.has(s.id) ? '—' : dateTimeOf(submittedAt.get(s.id)),
       })),
   };
 }
+
+/** The columns a sheet has until the reader picks others. */
+const usualFields = (sheet: FeedbackSheet) => sheet.fields.filter((f) => sheet.defaultEnabled.has(f.key));
 
 // Relative column widths of a table printed under the first one.
 const WIDE: Record<string, number> = { parameter: 34, name: 22, comments: 28, submitted: 22, batch: 20, status: 16, percentage: 13 };
 
 /** A table printed after the first one, under its own title. */
 function appendixOf(sheet: FeedbackSheet): ReportAppendix {
-  const fields = sheet.fields.filter((f) => sheet.defaultEnabled.has(f.key));
+  const fields = usualFields(sheet);
   const weights = [6, ...fields.map((f) => WIDE[f.key] ?? 8)];
   const total = weights.reduce((sum, w) => sum + w, 0);
   return {
@@ -167,7 +179,8 @@ export function buildFormSheetSpec(kind: FormSheetKind, ctx: FormSheetContext): 
   const details = feedbackDetails({
     course: ctx.courseName,
     feedback: ctx.feedbackName,
-    trainer: ctx.trainerLabel,
+    // An account's name can be in small letters.
+    trainer: ctx.trainerLabel.replace(/(^|\s)[a-z]/g, (start) => start.toUpperCase()),
     batch: ctx.batchLabel,
     responses: `${ctx.wb.responses.length} of ${ctx.audience.length} responded`,
     start: ctx.feedback.startDate,
@@ -191,10 +204,10 @@ export function buildFormSheetSpec(kind: FormSheetKind, ctx: FormSheetContext): 
     defaultEnabled: lead.defaultEnabled,
     rows: lead.rows,
     ...(others.length ? { appendix: others.map(appendixOf) } : {}),
-    // The lead sheet follows the ticked columns; the others carry every column.
+    // The lead sheet follows the ticked columns; the others carry their usual ones.
     buildExcel: (fieldKeys) =>
       buildFeedbackWorkbook(
-        sheets.map((sheet) => ({ sheet, keys: sheet === lead ? fieldKeys : sheet.fields.map((f) => f.key) })),
+        sheets.map((sheet) => ({ sheet, keys: sheet === lead ? fieldKeys : usualFields(sheet).map((f) => f.key) })),
         { details, filters: ctx.filtersText },
       ),
   };

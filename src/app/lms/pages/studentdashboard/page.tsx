@@ -13,6 +13,8 @@ import React, { useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { GraduationCap } from 'lucide-react';
 
+import { showInfoToast } from '@/components/ui/toastUtils';
+import { isStudentView } from '@/lib/studentView';
 import { StudentLayout } from '../../component/student/student-layout';
 import { useCurrentUserQuery } from '@/queries/auth';
 import {
@@ -99,7 +101,10 @@ export default function StudentDashboardPage() {
 
     const goCourse = useCallback((id: string) => router.push(`/lms/pages/courses/coursesdetailedview/${id}`), [router]);
     const goCourses = useCallback(() => router.push('/lms/pages/courses'), [router]);
-    const goGrades = useCallback(() => router.push('/lms/pages/grades'), [router]);
+    // Student View stores nothing, so it has no grades page of its own.
+    const goGrades = useCallback(() => (isStudentView()
+        ? showInfoToast('Student View: nothing is saved, so there are no grades to show')
+        : router.push('/lms/pages/grades')), [router]);
 
     if (loading) {
         return <StudentLayout><DashboardSkeleton /></StudentLayout>;

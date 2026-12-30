@@ -535,7 +535,7 @@ export default function UserManagementPage() {
       if (newUser.id) {
         await updateUserMutation.mutateAsync({ userId: newUser.id, userData });
       } else {
-        await addUserMutation.mutateAsync(userData);
+        await addUserMutation.mutateAsync({ ...userData, sendEmail: newUser.sendEmail !== false });
       }
     } catch (error) {
       console.error('Error submitting user:', error);

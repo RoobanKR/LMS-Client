@@ -17,6 +17,7 @@ import PPTViewer from "../components/ppt-viewer"
 import type { PptViewerMode } from "../../components/PptShowFrame"
 import { clearAllStorage, getUserId } from "@/lib/session"
 import { enrollmentStatusOf, isBlockedEnrollment, isStudentRole } from "@/lib/api/courses"
+import { courseClosedMessage, courseClosedReason, type CourseAccess, type CourseClosedReason } from "@/lib/courseAccess"
 import { useParams, useRouter } from "next/navigation"
 import React from "react"
 import NotesPanel from "../components/notes-panel"
@@ -27,12 +28,13 @@ import ZipViewer from "../components/zipViewer"
 import ImageViewer from "../components/ImageViewer"
 import WordViewer from "../components/word-viewer"
 import { strictOn } from "../components/strictMode"
+import { LinkHelp, PrivateHelp, helpKindOf, type HelpKind } from "../components/privateHelp"
 import { whiteboardOn } from "../components/whiteboard/Whiteboard"
 import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
 import ModuleAssessmentsStudent, { readAssessmentReturn } from "../components/ModuleAssessmentsStudent"
 import { rememberStudentView, studentViewOf } from "../components/lib/studentView"
-import { useAssessmentGroups, useServerClockOffset, withAssessmentModuleGroups, isAssessmentModule, assessmentModuleKey } from "@/apiServices/moduleAssessments"
+import { useAssessmentGroups, useServerClockOffset, withAssessmentModuleGroups, isAssessmentModule, assessmentModuleKey, assessmentNodeKey, ownAssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTheme as useNextTheme } from "next-themes"
 import DBQueryEditor from "@/app/lms/pages/courses/coursesdetailedview/components/db-queryEditor"
 import OneSystemGuard from "../components/OneSystemGuard"
@@ -240,6 +242,23 @@ export default function LMSPage() {
     router.replace('/lms/pages/courses')
   }, [courseDetailQuery.data, router])
 
+  // The whole course closed to students (Participants page › Course access),
+  // or this student suspended / dropped in it.
+  // The server refuses the read with COURSE_CLOSED; a copy cached from before
+  // it closed carries the dates, so both are asked.
+  useEffect(() => {
+    if (!isStudentRole()) return
+    const refused = courseDetailQuery.error?.raw as { code?: string; reason?: CourseClosedReason | 'enrolment'; startAt?: string | null } | undefined
+    const access = courseDetailQuery.data?.data?.accessControl as CourseAccess | undefined
+    const reason = refused?.code === 'COURSE_CLOSED' ? refused.reason : courseClosedReason(access)
+    if (!reason) return
+    setAccessBlocked(true)
+    toast.error(reason === 'enrolment'
+      ? "You're not allowed in this course. Please contact administration."
+      : courseClosedMessage(reason, refused?.code ? { startAt: refused.startAt } : access))
+    router.replace('/lms/pages/courses')
+  }, [courseDetailQuery.data, courseDetailQuery.error, router])
+
   const save = (k: string, v: string) => { if (typeof window !== 'undefined') localStorage.setItem(k, v) }
   const load = (k: string) => { if (typeof window !== 'undefined') return localStorage.getItem(k); return null }
 
@@ -319,6 +338,8 @@ export default function LMSPage() {
     type: "video" | "pdf" | "ppt" | "zip" | "image" | "word" | "txt" | null;
     resource: Resource | null
   }>({ type: null, resource: null })
+  // A link just opened in its own tab: its Raise hand is on this page (privateHelp.tsx)
+  const [openLink, setOpenLink] = useState<{ fileId: string; title: string; nodeId?: string; tabType: string } | null>(null)
   const [imagePlaylist, setImagePlaylist] = useState<Array<{ id: string; title: string; fileUrl: string; fileSettings?: Resource["fileSettings"] }>>([])
   const [currentImageIndex, setCurrentImageIndex] = useState(0)
   const [currentFolder, setCurrentFolder] = useState<Resource | null>(null)
@@ -507,8 +528,15 @@ useEffect(() => {
   // there; off unless turned on).
   const slideToolsFor = (type: "ppt" | "pdf" | "video" | "word") => {
     const cfg = courseData?.resourcesType?.iDo?.[type] as { mcq?: boolean; exercise?: boolean } | undefined;
-    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true, strictMode: strictOn(courseData?.resourcesType, type) };
+    return { mcqEnabled: cfg?.mcq !== false, exerciseEnabled: cfg?.exercise === true, strictMode: strictOn(courseData?.resourcesType, type), helpKind: helpFor(type) };
   };
+
+  // Raise hand in the open file (Course Setup › Private help, for its type). A
+  // link that opens in one of the viewers goes by the switch of URL / Link.
+  const helpFor = (type: HelpKind) => helpKindOf(courseData?.resourcesType, activeViewer.resource?.fromLink ? "url" : type);
+  const raiseHand = (type: HelpKind, className: string) => (
+    <PrivateHelp kind={helpFor(type)} courseId={courseId} fileId={activeViewer.resource?.id} nodeId={selectedItem?.id} tabType={getFileMcqLocator().tabType} className={className} />
+  );
 
   // The open file's Download button (inside every viewer): only when its Allow
   // Download is on (Edit Resource › Visibility) — the same rule as the list.
@@ -909,6 +937,7 @@ const subcategories = useMemo(() => {
   const closeAllViewers = () => {
     flushResourceClose()   // stamp close time on the resource being closed
     setActiveViewer({ type: null, resource: null })
+    setOpenLink(null)
     setShowNotesPanel(false)   // ← ADD THIS
   }
   const openViewer = (type: "video" | "pdf" | "ppt" | "zip" | "image" | "word", resource: Resource) => setActiveViewer({ type, resource })
@@ -1064,6 +1093,10 @@ const subcategories = useMemo(() => {
 
   // UPDATED: handleItemSelect with progress tracking
   const handleItemSelect = useCallback(async (itemId: string, itemTitle: string, itemType: SelectedItemType, hierarchyIds: string[], pedagogy?: any) => {
+    // A node ticked "Assessment" in Course Structure opens as its Assessment
+    // item, wherever it is picked from (overview rows, hierarchy tables, ...).
+    const own = itemType !== 'assessment' ? ownAssessmentGroup(assessmentGroups, itemId) : undefined
+    if (own) { itemId = own.key; itemType = 'assessment'; pedagogy = undefined }
     if (selectedItem?.id === itemId) return
     save('lms_student_selected_node_id', itemId)
     const findLabel = (id: string): string => {
@@ -1089,7 +1122,12 @@ const subcategories = useMemo(() => {
     setUserSelectedResourceType(false)
     setSortOption("newest")
     // Node-visit tracking removed — selecting a module/submodule/topic/subtopic is no longer stored as "visited".
-  }, [courseData, selectedItem, courseId])
+  }, [courseData, selectedItem, courseId, assessmentGroups])
+
+  const openInNewTab = (url: string, resource: Resource) => {
+    window.open(url, '_blank', 'noopener,noreferrer')
+    setOpenLink({ fileId: resource.id, title: resource.title, nodeId: selectedItem?.id, tabType: getFileMcqLocator().tabType })
+  }
 
   // UPDATED: handleResourceClick with progress tracking
   const handleResourceClick = async (resource: Resource) => {
@@ -1123,7 +1161,7 @@ const subcategories = useMemo(() => {
           if (typeof resource.fileUrl === 'object' && resource.fileUrl.base) u = resource.fileUrl.base
           else if (typeof resource.fileUrl === 'string') u = resource.fileUrl
         }
-        if (u) window.open(u, '_blank', 'noopener,noreferrer')
+        if (u) openInNewTab(u, resource)
       }
     } else {
       if (resource.type === "video") { openViewer("video", resource); }
@@ -1148,10 +1186,10 @@ const subcategories = useMemo(() => {
         }
         if (u) {
           const ut = detectUrlType(u)
-          if (ut === "video") openViewer("video", { ...resource, fileUrl: u, type: "video" })
-          else if (ut === "ppt") openViewer("ppt", { ...resource, fileUrl: u, type: "ppt" })
-          else if (ut === "pdf") openViewer("pdf", { ...resource, fileUrl: u, type: "pdf" })
-          else window.open(u, '_blank', 'noopener,noreferrer')
+          if (ut === "video") openViewer("video", { ...resource, fileUrl: u, type: "video", fromLink: true })
+          else if (ut === "ppt") openViewer("ppt", { ...resource, fileUrl: u, type: "ppt", fromLink: true })
+          else if (ut === "pdf") openViewer("pdf", { ...resource, fileUrl: u, type: "pdf", fromLink: true })
+          else openInNewTab(u, resource)
         }
       }
     }
@@ -1233,23 +1271,36 @@ const subcategories = useMemo(() => {
       setIsLoading(false)
       return
     }
-    if (asmtId && asmtId.startsWith('asmt-')) {
-      const topicId = asmtId.slice('asmt-'.length)
-      let parents: string[] | null = null
-      for (const m of courseData.modules as any[]) {
-        if (m.topics?.some((t: any) => t._id === topicId)) { parents = [m._id]; break }
-        const sub = (m.subModules || []).find((sm2: any) => sm2.topics?.some((t: any) => t._id === topicId))
-        if (sub) { parents = [m._id, sub._id]; break }
-      }
-      if (parents) {
-        const [moduleId, subModuleId] = parents
-        handleItemSelect(asmtId, 'Assessment', 'assessment', parents)
-        setExpandedModules(p => new Set(p).add(moduleId))
-        if (subModuleId) setExpandedSubModules(p => new Set(p).add(subModuleId))
-        if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
-        setIsLoading(false)
-        return
-      }
+    // A sub-module, topic or sub-topic ticked "Assessment": the same.
+    const asmtNode = asmtId
+      ? assessmentGroups?.find((g) => g.nodeType && (asmtId === g.moduleId || asmtId === assessmentNodeKey(g.moduleId)))
+      : null
+    const asmtMeta = asmtNode ? findNodeMeta(asmtNode.moduleId) : null
+    if (asmtNode && asmtMeta) {
+      const [moduleId, ...below] = asmtMeta.hierarchy
+      handleItemSelect(asmtNode.key, asmtMeta.title, 'assessment', asmtMeta.hierarchy)
+      setExpandedModules(p => new Set(p).add(moduleId))
+      setExpandedSubModules(p => new Set([...p, ...below]))
+      setExpandedTopics(p => new Set([...p, ...below]))
+      if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
+      setIsLoading(false)
+      return
+    }
+    // An "Assessment" item of merged hours: it sits beside the node it follows.
+    if (asmtId?.startsWith('asmt-') && assessmentGroupsQuery.isLoading) return // its place comes with the list
+    const asmtSlot = asmtId ? assessmentGroups?.find((g) => g.key === asmtId && g.anchorId) : null
+    const anchorMeta = asmtSlot ? findNodeMeta(asmtSlot.anchorId) : null
+    if (asmtSlot && anchorMeta) {
+      // Beside a whole module's last node; else inside the anchor's own parent.
+      const parents = asmtSlot.wholeModule ? [asmtSlot.moduleId] : anchorMeta.hierarchy.slice(0, -1)
+      const [moduleId, ...below] = parents
+      handleItemSelect(asmtSlot.key, 'Assessment', 'assessment', parents)
+      setExpandedModules(p => new Set(p).add(moduleId))
+      setExpandedSubModules(p => new Set([...p, ...below]))
+      setExpandedTopics(p => new Set([...p, ...below]))
+      if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
+      setIsLoading(false)
+      return
     }
     if (nid) {
       const restore = (id: string, title: string, type: SelectedItemType, hier: string[], ped?: any) => {
@@ -3516,8 +3567,12 @@ const getExercisesForActivity = (): any[] => {
         fileType={activeViewer.type === 'video' ? 'video' : activeViewer.type === 'ppt' ? 'ppt' : 'pdf'}
         courseContext={!activeViewer.resource && selectedItem ? { topicTitle: selectedItem.title, isDocumentView: false } : undefined}
       />
+      {openLink && (
+        <LinkHelp {...openLink} kind={helpKindOf(courseData?.resourcesType, "url")} courseId={courseId} onClose={() => setOpenLink(null)} />
+      )}
       {activeViewer.type === "zip" && activeViewer.resource && (
         <ZipViewer
+          privateHelp={raiseHand("zip", "ph-plain")}
           allowDownload={!!viewerDownload}
           fileUrl={getFileUrl(activeViewer.resource.fileUrl || "")}
           fileName={activeViewer.resource.title}
@@ -3559,6 +3614,8 @@ const getExercisesForActivity = (): any[] => {
 
       {activeViewer.type === "txt" && activeViewer.resource && (
         <TxtViewer
+          // No row of its own in Course Setup: a document, as Word
+          privateHelp={raiseHand("word", "pdf-toolbar-btn")}
           onDownload={viewerDownload}
           isOpen={true}
           fileUrl={getFileUrlString(activeViewer.resource.fileUrl || '')}
@@ -3577,6 +3634,7 @@ const getExercisesForActivity = (): any[] => {
 
       {activeViewer.type === "image" && activeViewer.resource && (
         <ImageViewer
+          privateHelp={raiseHand("image", "iv-toolbar-btn")}
           onDownload={viewerDownload}
           isOpen={true}
           imageUrl={getFileUrl(activeViewer.resource.fileUrl || '')}

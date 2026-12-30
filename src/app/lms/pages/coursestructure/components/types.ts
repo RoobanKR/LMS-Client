@@ -124,8 +124,13 @@ export interface FileResource {
     // PPT only — 'default' (slide images), 'libreoffice' (slideshow with
     // animations) or 'office' (Microsoft Office Online viewer)
     viewer?: 'default' | 'libreoffice' | 'office';
+    // PPT / PDF / Word / Video — the kinds of poll the trainer can create in it
+    // (poll/pollKinds.ts); none stored: never set, all of them
+    pollKinds?: string[];
     // PPT / PDF only — the trainer can write on the slide / page in class
     whiteboard?: boolean;
+    // Every type — students can raise a hand in it, seen by the trainers only
+    privateHelp?: boolean;
 }
 
 export interface SimpleResource {
@@ -142,7 +147,7 @@ export interface ResourceConfigType {
     word?: FileResource;
     image?: FileResource;
     zip?: FileResource;
-    url?: SimpleResource;
+    url?: SimpleResource & { privateHelp?: boolean };
     aiChat?: SimpleResource;
     aiSummary?: SimpleResource;
     notes?: SimpleResource;
@@ -253,6 +258,8 @@ export interface ValidationErrors {
     programmingConfiguration?: string;
     // Resources-by-batch: answered No but no element ticked.
     batchResources?: string;
+    // Approvals switched on without a complete approver list.
+    approvals?: string;
 }
 
 export interface PreviewData {

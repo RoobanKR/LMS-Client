@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { isPreviewingAsStudent } from "@/lib/session";
+import { courseInStudentView } from "@/lib/studentView";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://lmsserver-yeve.onrender.com';
 
@@ -78,7 +80,7 @@ export const getUserCoursesFromAnalytics = (
   
   return analytics.courses.filter(course => {
     // Check if the user is in the participants array
-    return course.participants?.some((participant: any) => {
+    const enrolled = !!course.participants?.some((participant: any) => {
       // Handle both string user ID and populated user object
       const participantUserId = 
         typeof participant.user === 'string' 
@@ -87,6 +89,7 @@ export const getUserCoursesFromAnalytics = (
       
       return participantUserId === userId && participant.status === 'active';
     });
+    return isPreviewingAsStudent() ? courseInStudentView(enrolled) : enrolled;
   });
 };
 

@@ -249,8 +249,9 @@ export function reportColumnRole(header: string, columnIndex: number): ReportCol
         case 'exercise': case 'module › topic': return 'exercise'
         case 'student': return 'person'
         // The file report (coursesdetailedview/components/file-report): its counts and question IDs
-        case 'slide': case 'page': case 'time': case 'id': case 'mcq':
+        case 'slide': case 'page': case 'time': case 'id': case 'mcq': case 'mcqs':
             return 'num'
+        case 'needs help': return 'longText'
         case 'attended': case 'not attended': case 'coding': case 'correct': case 'correct %': case 'score %':
             return 'marks'
         case 'remarks': return 'person'
@@ -1725,7 +1726,8 @@ export async function buildDesignedWorkbook(
     wb.created = new Date()
     // Excel caps sheet names at 31 chars and forbids a handful of chars.
     const safeName = (meta.title || 'Report').replace(/[\\/*?:[\]]/g, '').slice(0, 31) || 'Report'
-    const ws = wb.addWorksheet(safeName)
+    // With no view, Excel opens set row heights too short on a scaled screen.
+    const ws = wb.addWorksheet(safeName, { views: [{}] })
 
     const columnCount = table.headers.length
     const lastColLetter = ws.getColumn(columnCount).letter
@@ -1770,7 +1772,8 @@ export async function buildDesignedWorkbook(
     // ── Body rows — unmerged so filter/sort work naturally in Excel. ──────
     for (const dataRow of table.rows) {
         const excelRow = ws.getRow(row)
-        dataRow.forEach((value, i) => { excelRow.getCell(i + 1).value = value })
+        // The first column is the S. No.; `columns` starts after it
+        dataRow.forEach((value, i) => { excelRow.getCell(i + 1).value = table.columns?.[i - 1]?.number && /^\d+$/.test(value) ? Number(value) : value })
         excelRow.eachCell({ includeEmpty: false }, (cell) => {
             cell.alignment = { horizontal: 'left', vertical: 'top', wrapText: true }
             cell.border = {

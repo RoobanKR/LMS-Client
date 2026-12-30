@@ -8,6 +8,7 @@ import { CourseRailHeader } from "@/app/lms/shared/ui/CourseRailHeader"
 import React, { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Search, ChevronDown, LogOut, BookOpen, Layers, UserRound, Undo2, ArrowLeft } from "lucide-react"
+import { enterStudentView, exitStudentView, isStudentView, staffRoleLabel } from "@/lib/studentView"
 import { staffHomeRoute, staffRouteForCurrentCourse, studentRouteForCurrentCourse } from "@/app/lms/pages/courses/coursesdetailedview/components/useAccountMenu"
 
 const ACCENT = "#F97316"
@@ -34,14 +35,8 @@ export const CourseSidebar: React.FC<CourseSidebarProps> = ({
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("smartcliff_roleSwitch")
-      if (raw) {
-        const d = JSON.parse(raw)
-        setDummy(!!d.isDummyStudent)
-        setOrigRole(d.originalRenameRole || d.originalRole || "")
-      }
-    } catch { /* ignore */ }
+    setDummy(isStudentView())
+    setOrigRole(staffRoleLabel())
   }, [])
 
   useEffect(() => {
@@ -54,31 +49,8 @@ export const CourseSidebar: React.FC<CourseSidebarProps> = ({
   }, [menuOpen])
 
   const isStaff = !/student/i.test(info.role)
-  const switchToStudent = () => {
-    try {
-      const u = JSON.parse(localStorage.getItem("smartcliff_userData") || "{}")
-      localStorage.setItem("smartcliff_roleSwitch", JSON.stringify({
-        isDummyStudent: true,
-        originalRole: u.role?.roleName || "",
-        originalRenameRole: u.role?.renameRole || "",
-        switchTimestamp: Date.now(),
-      }))
-      localStorage.setItem("smartcliff_isDummyStudent", "true")
-      setMenuOpen(false)
-      router.push(studentRouteForCurrentCourse())
-      setTimeout(() => window.dispatchEvent(new Event("storage")), 100)
-    } catch { /* ignore */ }
-  }
-  const switchBack = () => {
-    try {
-      localStorage.removeItem("smartcliff_roleSwitch")
-      localStorage.removeItem("smartcliff_isDummyStudent")
-      setMenuOpen(false)
-      const back = staffRouteForCurrentCourse()
-      router.push(back || staffHomeRoute(origRole))
-      setTimeout(() => window.dispatchEvent(new Event("storage")), 100)
-    } catch { /* ignore */ }
-  }
+  const switchToStudent = () => enterStudentView(studentRouteForCurrentCourse())
+  const switchBack = () => exitStudentView(staffRouteForCurrentCourse() || staffHomeRoute(origRole))
 
   useEffect(() => {
     try {
@@ -155,7 +127,7 @@ export const CourseSidebar: React.FC<CourseSidebarProps> = ({
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-orange-50 transition-colors"
               >
                 <UserRound size={14} className="text-orange-500 flex-shrink-0" />
-                <span className="text-[13.5px] font-semibold text-orange-600">Switch to Student</span>
+                <span className="text-[13.5px] font-semibold text-orange-600">Student View</span>
               </button>
             )}
             {dummy && (

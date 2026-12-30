@@ -26,6 +26,7 @@ import { fetchCourseStructuresSummary, fetchEnrolledCourseStructuresSummary } fr
 import { useTrainerEnrolledScope } from '@/lib/useTrainerEnrolledScope'
 import MappingList from './components/MappingList'
 import HierarchyPicker, { discardReopenIntent } from './components/HierarchyPicker'
+import type { StructureApproval } from './components/CourseActionsMenu'
 import CourseSetupPanel from './components/CourseSetupPanel'
 import CoursePreview from './components/CoursePreview'
 import CourseReportPage from './components/CourseReportPage'
@@ -230,7 +231,7 @@ export default function CourseStructurePage() {
     // separates "set up" from "structured": a course with a setup but no modules
     // has nothing for the Program Calendar to schedule.
     const courseStatusFor = useMemo(() => {
-        const byKey = new Map<string, { id: string; moduleCount: number; participantCount: number; exerciseCount: number; courseCode: string; hasModuleHours: boolean; hasProgramCalendar: boolean; hasSubmissions: boolean }>()
+        const byKey = new Map<string, { id: string; moduleCount: number; participantCount: number; exerciseCount: number; courseCode: string; hasModuleHours: boolean; hasProgramCalendar: boolean; hasSubmissions: boolean; structureApproval: StructureApproval | null }>()
         courseRecords.forEach((c) => {
             const name = String(c.courseName || '').trim().toLowerCase()
             const client = String(c.clientId || '').trim()
@@ -255,6 +256,7 @@ export default function CourseStructurePage() {
                 // Report's gate: some enrolled learner has submitted an
                 // assignment or assessment.
                 hasSubmissions: Boolean(c.hasSubmissions),
+                structureApproval: (c.structureApproval as StructureApproval | undefined) ?? null,
             }
             if (recordMappingId && recordPath) {
                 byKey.set(`${client}::${recordMappingId}::${recordPath}::${name}`, entry)

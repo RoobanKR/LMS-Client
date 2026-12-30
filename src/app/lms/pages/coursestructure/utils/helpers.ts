@@ -64,7 +64,10 @@ export const initializeResourcesType = (existingResources: any): PedagogyResourc
             word: iDoFile('word'),
             image: iDoFile('image'),
             zip: iDoFile('zip'),
-            url: { enabled: safeGet(existingResources, 'iDo.url.enabled', false) },
+            url: {
+                enabled: safeGet(existingResources, 'iDo.url.enabled', false),
+                privateHelp: safeGet(existingResources, 'iDo.url.privateHelp', false),
+            },
             aiChat: { enabled: safeGet(existingResources, 'iDo.aiChat.enabled', false) },
             aiSummary: { enabled: safeGet(existingResources, 'iDo.aiSummary.enabled', false) },
             notes: { enabled: safeGet(existingResources, 'iDo.notes.enabled', false) },

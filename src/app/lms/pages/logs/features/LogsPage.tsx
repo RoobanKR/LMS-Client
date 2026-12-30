@@ -566,7 +566,8 @@ export default function LogsPage() {
     }
     setExportingLogins(false);
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('User Logs');
+    // With no view, Excel opens set row heights too short on a scaled screen.
+    const ws = wb.addWorksheet('User Logs', { views: [{}] });
     ws.columns = [
       { header: '#',                key: 'num',      width: 5  },
       { header: 'Name',             key: 'name',     width: 26 },
@@ -638,7 +639,8 @@ export default function LogsPage() {
     }
     setExportingCourse(false);
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Course Activity Logs');
+    // With no view, Excel opens set row heights too short on a scaled screen.
+    const ws = wb.addWorksheet('Course Activity Logs', { views: [{}] });
     ws.columns = [
       { header: '#',             key: 'num',    width: 5  },
       { header: 'Student Name',  key: 'name',   width: 24 },

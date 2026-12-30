@@ -12,12 +12,13 @@
 // question.
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
-import { X, Plus, Pencil, Trash2, Eye, Code2, Loader2 } from "lucide-react"
+import { X, Plus, Pencil, Trash2, Eye, Code2, ClipboardList, Loader2 } from "lucide-react"
 import {
   type SlideExercise, type SlideExerciseTarget, type SlideModule, type ConfiguredLanguages, type PlaceWord,
   modulesFor, asEditorExercise, saveSlideExercise, newQuestionId, plainTitle, questionTypeOf, placeName, placeWhere,
 } from "./slideExercises"
 import SlideExercisePopup from "./SlideExercisePopup"
+import ReportDrawer from "../file-report/ReportDrawer"
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
 const ProgrammingQuestionForm = dynamic(() => import("../../../components/questionforms/ProgrammingQuestionForm"), { ssr: false })
@@ -62,6 +63,7 @@ export default function ManageSlideExercise({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
+  const [report, setReport] = useState(false)
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
 
   // The viewer read its exercises when the file opened; students may have
@@ -154,6 +156,7 @@ export default function ManageSlideExercise({
 
   return (
     <>
+      {report && <ReportDrawer target={target} onClose={() => setReport(false)} />}
       {/* Out of the way while the question form or the student preview is up */}
       {!form && !preview && (
       <div
@@ -171,6 +174,12 @@ export default function ManageSlideExercise({
               <div style={{ fontSize: 15, fontWeight: 700, color: "#17181b" }}>{questions.length ? "Manage Exercise" : "Add Exercise"} · {place}</div>
               <div style={{ fontSize: 12, color: "#6b6f76" }}>Students get it in a small window {placeWhere(word, position)}: they write code and press Run. No submit, no marks — only who attended is counted.</div>
             </div>
+            {questions.length > 0 && (
+              <button type="button" onClick={() => setReport(true)} disabled={saving} title="Which students attended"
+                style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 30, padding: "0 11px", borderRadius: 8, border: "1px solid #e2e0db", background: "#fff", fontSize: 12.5, fontWeight: 600, color: "#17181b", cursor: "pointer" }}>
+                <ClipboardList size={14} /> Report
+              </button>
+            )}
             <button data-modal-close type="button" onClick={onClose} disabled={saving} aria-label="Close"
               style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "#f5f5f4", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <X size={16} />

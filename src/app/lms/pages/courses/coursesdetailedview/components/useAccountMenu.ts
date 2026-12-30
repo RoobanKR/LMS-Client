@@ -13,32 +13,21 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { clearAllStorage, getToken, isPocSession, pocHomeRoute } from "@/lib/session";
 import { routeForPermissionKey } from "@/app/lms/shared/navRoutes";
 import { logoutUser } from "@/apiServices/tokenVerify";
+import { enterStudentView, exitStudentView, isStudentView, staffRoleLabel } from "@/lib/studentView";
 import { postLogout } from "@/app/lms/pages/logs/api/activityLog";
 import { useCurrentUserQuery } from "@/queries/auth";
-
-/** Shape persisted under `smartcliff_roleSwitch` while previewing as a student. */
-export interface RoleSwitchState {
-  isDummyStudent: boolean;
-  originalRole?: string;
-  originalRenameRole?: string;
-  switchTimestamp?: number;
-}
 
 export interface OriginalRoleInfo {
   roleName: string;
   renameRole: string;
 }
 
-const ROLE_SWITCH_KEY = "smartcliff_roleSwitch";
-const DUMMY_STUDENT_KEY = "smartcliff_isDummyStudent";
-
-/** Where "Switch to Student" lands when there is no course in context. */
+/** Where a course page's "Student View" lands when there is no course in context. */
 const STUDENT_VIEW_ROUTE = "/lms/pages/courses";
 
 /**
@@ -94,24 +83,13 @@ export function staffHomeRoute(originalRenameRole?: string): string {
 
 /**
  * Just the "am I previewing as a student right now" flag, for the places that
- * need to route by it without pulling in the whole account menu. Stays in sync
- * with the menu because every switch dispatches a `storage` event.
+ * need to route by it without pulling in the whole account menu. Entering and
+ * leaving Student View reload the page, so it is read once, after mount.
  */
 export function useIsPreviewingAsStudent(): boolean {
   const [previewing, setPreviewing] = useState(false);
 
-  useEffect(() => {
-    const read = () => {
-      try {
-        setPreviewing(localStorage.getItem(DUMMY_STUDENT_KEY) === "true");
-      } catch {
-        setPreviewing(false);
-      }
-    };
-    read();
-    window.addEventListener("storage", read);
-    return () => window.removeEventListener("storage", read);
-  }, []);
+  useEffect(() => setPreviewing(isStudentView()), []);
 
   return previewing;
 }
@@ -123,19 +101,10 @@ export interface UseAccountMenuOptions {
    * original role name decides, exactly as the staff and student navbars do.
    */
   returnTo?: string;
-  /**
-   * Keep the user where they are when the role changes instead of navigating.
-   * The L&D console uses this: its own views already re-route by role (a
-   * Learning Content card opens the authoring screen for L&D and the learner
-   * view for a previewing student), so leaving the console would hide the very
-   * change the switch just made.
-   */
-  stayOnSwitch?: boolean;
 }
 
 export function useAccountMenu(options: UseAccountMenuOptions = {}) {
-  const { returnTo, stayOnSwitch = false } = options;
-  const router = useRouter();
+  const { returnTo } = options;
   const queryClient = useQueryClient();
 
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -153,35 +122,11 @@ export function useAccountMenu(options: UseAccountMenuOptions = {}) {
 
   const user = userData?.user || null;
 
-  // Read the persisted role-switch state, and keep it in sync with the other
-  // shells — each one fires a `storage` event after writing.
-  const readRoleSwitch = useCallback(() => {
-    try {
-      const raw = localStorage.getItem(ROLE_SWITCH_KEY);
-      if (!raw) {
-        setIsDummyStudent(false);
-        setOriginalRoleInfo(null);
-        return;
-      }
-      const state: RoleSwitchState = JSON.parse(raw);
-      setIsDummyStudent(state.isDummyStudent || false);
-      if (state.originalRole || state.originalRenameRole) {
-        setOriginalRoleInfo({
-          roleName: state.originalRole || "",
-          renameRole: state.originalRenameRole || "",
-        });
-      }
-    } catch {
-      /* malformed entry — treat as "not previewing" */
-    }
-  }, []);
-
   useEffect(() => {
-    readRoleSwitch();
-    const handler = () => readRoleSwitch();
-    window.addEventListener("storage", handler);
-    return () => window.removeEventListener("storage", handler);
-  }, [readRoleSwitch]);
+    if (!isStudentView()) return;
+    setIsDummyStudent(true);
+    setOriginalRoleInfo({ roleName: staffRoleLabel(), renameRole: staffRoleLabel() });
+  }, []);
 
   // Re-read the user when the token disappears in another tab.
   useEffect(() => {
@@ -277,53 +222,13 @@ export function useAccountMenu(options: UseAccountMenuOptions = {}) {
     }
   }, [clearLocalStorage, clearReactQueryCache]);
 
-  const switchToStudent = useCallback(() => {
-    try {
-      const state: RoleSwitchState = {
-        isDummyStudent: true,
-        originalRole: user?.role?.roleName || "",
-        originalRenameRole: user?.role?.renameRole || "",
-        switchTimestamp: Date.now(),
-      };
-      localStorage.setItem(ROLE_SWITCH_KEY, JSON.stringify(state));
-      localStorage.setItem(DUMMY_STUDENT_KEY, "true");
-      setIsDummyStudent(true);
-      setOriginalRoleInfo({
-        roleName: state.originalRole || "",
-        renameRole: state.originalRenameRole || "",
-      });
-      toast.success("Switched to Student View");
-      if (!stayOnSwitch) router.push(studentRouteForCurrentCourse());
-      // Let the other mounted shells pick the change up.
-      setTimeout(() => window.dispatchEvent(new Event("storage")), 100);
-    } catch {
-      toast.error("Failed to switch role");
-    }
-  }, [router, stayOnSwitch, user]);
+  /** Student View, from its Dashboard (lib/studentView.ts). */
+  const switchToStudent = useCallback(() => enterStudentView(), []);
 
-  const switchBackToOriginal = useCallback(() => {
-    try {
-      localStorage.removeItem(ROLE_SWITCH_KEY);
-      localStorage.removeItem(DUMMY_STUDENT_KEY);
-      setIsDummyStudent(false);
-      setOriginalRoleInfo(null);
-      toast.success(`Switched back to ${originalRoleInfo?.renameRole || "your original role"}`);
-
-      const backToCourse = staffRouteForCurrentCourse();
-      if (stayOnSwitch) {
-        /* nothing to do — the current view re-renders in the original role */
-      } else if (backToCourse) {
-        router.push(backToCourse);
-      } else if (returnTo) {
-        router.push(returnTo);
-      } else {
-        router.push(staffHomeRoute(originalRoleInfo?.renameRole));
-      }
-      setTimeout(() => window.dispatchEvent(new Event("storage")), 100);
-    } catch {
-      toast.error("Failed to switch role");
-    }
-  }, [originalRoleInfo, returnTo, router, stayOnSwitch]);
+  const switchBackToOriginal = useCallback(
+    () => exitStudentView(staffRouteForCurrentCourse() || returnTo || staffHomeRoute(staffRoleLabel())),
+    [returnTo],
+  );
 
   const getUserInitials = useCallback(() => {
     if (!user) return "US";

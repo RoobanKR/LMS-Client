@@ -252,7 +252,8 @@ export function writeGradeScale(ws: any, scale: GradeScale, top: number, labelCo
 /** A sheet of its own for a workbook's Grade Scale over several exercises. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function writeGradeScaleSheet(wb: any, scale: GradeScale, base: CourseExcelBase, used: Set<string>, date?: string) {
-  const ws = wb.addWorksheet(sheetNameFor("Grade Scale", used));
+  // With no view, Excel opens set row heights too short on a scaled screen.
+  const ws = wb.addWorksheet(sheetNameFor("Grade Scale", used), { views: [{}] });
   const width = scale.exercises.length + 1;
   ws.getColumn(1).width = 30;
   const band = (row: number, text: string, size: number, fill?: string) => {

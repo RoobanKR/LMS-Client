@@ -24,6 +24,7 @@
 'use client';
 
 import { useCourseRosterQuery } from '@/queries/courseRoster';
+import { withoutTrial } from '@/lib/trialParticipants';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Feedback } from '../types/feedback';
 import { dateEdge } from './feedbackReportDetails';
@@ -93,7 +94,8 @@ export function useReportFilters(
   // to be its own raw fetch of the FULL course payload.
   const { data: roster } = useCourseRosterQuery(courseId || '');
   const courseMeta: CourseMeta | null = useMemo(() => {
-    const course: any = roster;
+    // Trial participants stay out of the report (lib/trialParticipants).
+    const course: any = withoutTrial(roster);
     if (!course) return null;
     return {
       studentType: String(course?.studentType || ''),

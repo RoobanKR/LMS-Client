@@ -23,39 +23,67 @@ export interface PendingApproval {
     // > 0 means the trainer re-requested approval after a reject.
     resubmissionCount?: number;
     approvalScope?: string;
+    // Set for everything that is not an exercise: its request and what it is.
+    requestId?: string;
+    kind?: ApprovalKind;
 }
 
-export interface CourseRow {
-    _id: string;
-    courseName?: string;
-    courseCode?: string;
-    clientId?: string;
-    clientName?: string;
-    // Both timestamps ride the summary projection. The sort uses the
-    // later of the two — so a brand-new course AND a course whose
-    // approval hierarchy was just saved both float to the top. The
-    // server bumps `course.updatedAt` on every hierarchy PUT.
-    createdAt?: string;
-    updatedAt?: string;
-    approvalHierarchy?: {
-        steps?: { order?: number; roleId?: string; roleName?: string; userId?: string | null; userName?: string }[];
-    };
-    // Name of the institution's L&D default approver role, or null when the
-    // institution has none (then there is NO fallback chain to display).
-    defaultApproverRole?: string | null;
+export type ApprovalKind = "exercise" | "structure" | "calendar" | "resource" | "feedback";
+export type ApprovalState = "in_progress" | "approved" | "rejected" | "not_sent";
+
+export interface ApprovalStepView {
+    order: number;
+    roleName: string;
+    userName: string;
+    status: "waiting" | "pending" | "approved" | "rejected";
+    decidedByName: string;
+    decidedAt: string | null;
+    comment: string;
 }
 
-// Approval Flow status codes. The same three the Status column pills render
-// and the Status filter dropdown selects between.
-//   default    — no custom hierarchy on the course; falls back to the
-//                institution's L&D approver role (must exist).
-//   custom     — course-specific hierarchy with every step assigned to a
-//                real person.
-//   incomplete — either a course-specific hierarchy with one or more steps
-//                missing a person, OR no custom hierarchy AND no L&D
-//                default configured on the institution (nothing to fall
-//                back on, so an approval request has nowhere to go).
-export type ApprovalStatus = "default" | "custom" | "incomplete";
+// One row of GET /approval-requests/pending and /approval-requests/history.
+export interface ApprovalRequestRow {
+    id: string;
+    source: "request" | "exercise";
+    kind: ApprovalKind;
+    title: string;
+    tabType: string;
+    subcategory: string;
+    courseId: string;
+    courseName: string;
+    clientId: string;
+    clientName: string;
+    clientLogo: string;
+    status: ApprovalState;
+    currentStep: number;
+    totalSteps: number;
+    steps: ApprovalStepView[];
+    submittedBy: { userId: string | null; name: string; email: string };
+    submittedAt: string | null;
+    resubmissionCount: number;
+    href: string;
+    // The history lists have a row for each time an item was sent: which time
+    // this is, and whether it was sent again since.
+    round?: number;
+    past?: boolean;
+    // Only in the list of what the signed-in user decided.
+    myDecision?: "approved" | "rejected";
+    myDecidedAt?: string | null;
+}
+
+export type ApprovalTab = "queue" | "requests" | "status";
+
+/** The Approvals page, open on one of its tabs. */
+export const approvalsUrl = (tab: ApprovalTab): string =>
+    tab === "queue" ? "/lms/pages/approvals" : `/lms/pages/approvals?tab=${tab}`;
+
+/** An item's link, telling the page it opens which tab to come back to. */
+export const openFrom = (href: string, tab: ApprovalTab): string => {
+    const [path, query] = href.split("?");
+    const params = new URLSearchParams(query);
+    params.set("from", approvalsUrl(tab));
+    return `${path}?${params}`;
+};
 
 export const fmtDate = (iso?: string): string => {
     if (!iso) return "—";
@@ -65,16 +93,24 @@ export const fmtDate = (iso?: string): string => {
         : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
 };
 
+export const fmtTime = (iso?: string): string => {
+    const d = iso ? new Date(iso) : null;
+    return d && !isNaN(d.getTime()) ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
+};
+
+/** "29 Dec, 10:37 AM" */
+export const fmtDateTime = (iso?: string): string => [fmtDate(iso), fmtTime(iso)].filter(Boolean).join(", ");
+
 export const tabLabel = (t?: string): string =>
     t === "You_Do" ? "Assessment" : t === "We_Do" ? "Assignment" : t || "—";
 
-// Derive the status pill from the course's saved hierarchy. Kept as a
-// standalone function (not a hook) so it can be called both inside the
-// filter predicate and inside every column render without React-rules
-// contortions.
-export const getApprovalStatus = (c: CourseRow): ApprovalStatus => {
-    const steps = c.approvalHierarchy?.steps ?? [];
-    if (steps.length === 0) return c.defaultApproverRole ? "default" : "incomplete";
-    const allSet = steps.every((s) => Boolean(s.userId));
-    return allSet ? "custom" : "incomplete";
+const KIND_LABEL: Partial<Record<ApprovalKind, string>> = {
+    structure: "Course Structure",
+    calendar: "Program Calendar",
+    resource: "Resource",
+    feedback: "Feedback",
 };
+
+/** What an item is, for the Type column and filter. */
+export const itemType = (row: { kind?: ApprovalKind; tabType?: string }): string =>
+    (row.kind && KIND_LABEL[row.kind]) || tabLabel(row.tabType);

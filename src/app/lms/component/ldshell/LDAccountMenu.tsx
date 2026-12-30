@@ -16,8 +16,6 @@ import {
   LogOut,
   Settings,
   User,
-  UserCheck2,
-  Zap,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -28,6 +26,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import StudentViewMenuItem from "@/app/lms/component/StudentViewMenuItem";
 import { useAccountMenu } from "../../pages/courses/coursesdetailedview/components/useAccountMenu";
 
 /** `rail` swaps the avatar trigger for a compact overflow button, for use in the
@@ -41,12 +40,7 @@ export default function LDAccountMenu({ variant = "topbar" }: { variant?: "topba
     getFullName,
     isLoggingOut,
     handleLogout,
-    isDummyStudent,
-    originalRoleInfo,
-    isActualStudent,
-    switchToStudent,
-    switchBackToOriginal,
-  } = useAccountMenu({ returnTo: "/lms/pages/lddashboard", stayOnSwitch: true });
+  } = useAccountMenu({ returnTo: "/lms/pages/lddashboard" });
 
   const goToProfile = () => {
     // Hash-routed console: the shell's own Profile & Access view.
@@ -109,47 +103,14 @@ export default function LDAccountMenu({ variant = "topbar" }: { variant?: "topba
               <div className="flex items-center gap-1 mt-1">
                 <span className="w-2 h-2 bg-success-500 rounded-full" />
                 <span className="text-[12px] text-subtle truncate">
-                  {isDummyStudent
-                    ? "Student view"
-                    : user?.role?.renameRole || "Account"}
+                  {user?.role?.renameRole || "Account"}
                 </span>
               </div>
             </div>
           </div>
         </DropdownMenuLabel>
 
-        {/* Role switch. A real student has nothing to preview. */}
-        {!isActualStudent && !isDummyStudent ? (
-          <DropdownMenuItem
-            className="flex items-center gap-3 p-2 rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
-            onClick={switchToStudent}
-          >
-            <UserCheck2 className="w-4 h-4 text-brand-strong" />
-            <span className="flex flex-col">
-              <span className="text-[13px] text-body">Switch to Student</span>
-              <span className="text-[11px] text-subtle">Preview student experience</span>
-            </span>
-          </DropdownMenuItem>
-        ) : null}
-
-        {isDummyStudent && originalRoleInfo ? (
-          <DropdownMenuItem
-            className="flex items-center gap-3 p-2 rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
-            onClick={switchBackToOriginal}
-          >
-            <Zap className="w-4 h-4 text-brand-strong" />
-            <span className="flex flex-col">
-              <span className="text-[13px] text-body">
-                Back to {originalRoleInfo.renameRole || "your role"}
-              </span>
-              <span className="text-[11px] text-subtle">Return to original role</span>
-            </span>
-          </DropdownMenuItem>
-        ) : null}
-
-        {!isActualStudent || isDummyStudent ? (
-          <DropdownMenuSeparator className="my-1 bg-hairline-strong" />
-        ) : null}
+        <StudentViewMenuItem className="gap-3 p-2 text-[13px]" />
 
         <DropdownMenuItem
           className="flex items-center gap-3 p-2 rounded-chip hover:bg-row-hover transition-colors cursor-pointer"

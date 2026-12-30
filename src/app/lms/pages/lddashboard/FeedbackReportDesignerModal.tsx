@@ -1121,7 +1121,8 @@ export default function FeedbackReportDesignerModal({
             }
 
             if (shouldShow("comments")) {
-                const cs = wb.addWorksheet("Comments");
+                // With no view, Excel opens set row heights too short on a scaled screen.
+                const cs = wb.addWorksheet("Comments", { views: [{}] });
                 cs.columns = [
                     { header: "Date", key: "date", width: 18 },
                     { header: "Student", key: "student", width: 22 },

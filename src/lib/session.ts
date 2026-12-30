@@ -39,17 +39,24 @@ export const SESSION_KEYS = {
   isDummyStudent: "smartcliff_isDummyStudent",
 } as const;
 
+/** sessionStorage: the id of the staff user this tab is in Student View for. */
+export const STUDENT_VIEW_FLAG = "lms_student_view";
+
+/** The signed-in account is a real student (who never has a Student View). */
+export const isStudentSession = (): boolean =>
+  [SESSION_KEYS.roleValue, SESSION_KEYS.originalRole, SESSION_KEYS.renameRole]
+    .some((k) => (getSessionItem(k) || "").toLowerCase().includes("student"));
+
 /**
- * True while a staff account is previewing as a student ("Switch to Student").
+ * True while a staff account is in Student View in this tab (lib/studentView.ts).
  * Every shell choice must follow this, not the real role, or the student view
  * comes up inside the trainer's / admin's frame with their menu items.
  */
 export const isPreviewingAsStudent = (): boolean => {
   if (!isBrowser()) return false;
   try {
-    if (localStorage.getItem(SESSION_KEYS.isDummyStudent) === "true") return true;
-    const raw = localStorage.getItem(SESSION_KEYS.roleSwitch);
-    return raw ? JSON.parse(raw)?.isDummyStudent === true : false;
+    const flag = sessionStorage.getItem(STUDENT_VIEW_FLAG);
+    return !!flag && flag === getUserId() && !isStudentSession();
   } catch {
     return false;
   }
@@ -94,8 +101,13 @@ export const clearSession = (): void => {
   AUTH_STORAGE_KEYS.forEach((k) => localStorage.removeItem(k));
 };
 
+/** localStorage: the drawings trainers saved, by user (whiteboard/localBoards.ts). */
+export const WHITEBOARD_PREFIX = "lms_whiteboard:";
+
 /**
- * Sign-out wipe: empties localStorage AND sessionStorage completely.
+ * Sign-out wipe: empties localStorage AND sessionStorage completely — but for
+ * the whiteboards trainers saved, which stay until 8 that night whoever signs
+ * in and out; each opens only for the user who saved it.
  *
  * Deliberately broader than `clearSession`. Signing out has to leave nothing of
  * the previous user behind, and the app writes plenty outside the
@@ -111,7 +123,14 @@ export const clearSession = (): void => {
 export const clearAllStorage = (): void => {
   if (!isBrowser()) return;
   try {
+    const boards: [string, string][] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      const value = key?.startsWith(WHITEBOARD_PREFIX) ? localStorage.getItem(key) : null;
+      if (key && value) boards.push([key, value]);
+    }
     localStorage.clear();
+    boards.forEach(([key, value]) => localStorage.setItem(key, value));
   } catch {
     /* storage disabled or full — nothing further we can do */
   }

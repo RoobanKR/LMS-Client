@@ -13,6 +13,7 @@ import { type ServiceMapping, type MasterDataEntry } from "@/app/lms/pages/servi
 import { type Degree } from "@/app/lms/pages/dynamicfieldsettings/api/degreeService";
 import { useClientsQuery, useDegreesQuery, useServiceMappingsQuery } from "@/queries/referenceData";
 import { Role, User } from "./types";
+import { SendLoginMailCheckbox } from "./SendLoginMailCheckbox";
 
 // ─── Hierarchy config (mirrors the single Add User cascade) ───────────────────
 const LEVEL_ORDER = ["Batch", "Degree", "Department", "Semester", "Section", "Phase"];
@@ -84,6 +85,7 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
   // successful parse; closes with the sub-modal's X and reopens via the
   // Preview button in the main modal's header.
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [sendMail, setSendMail] = useState(true);
 
   const { data: clientsData } = useClientsQuery(isOpen);
   const { data: mappingsData } = useServiceMappingsQuery(isOpen);
@@ -101,6 +103,7 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
     if (!isOpen) return;
     setRoleId(""); setClientId(""); setServiceModel(""); setFile(null); setResults(null); setProgress(0); setBusy(false);
     setPreviewRows(null); setParseError(null); setValidating(false); setPreviewOpen(false);
+    setSendMail(true);
   }, [isOpen]);
 
   const selectedClient = clients.find((c) => c._id === clientId);
@@ -339,7 +342,7 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
         email, firstName: row.data.firstName, lastName: row.data.lastName,
         phone: row.data.phone || "", gender: row.data.gender || "Male",
         password: row.data.password || DEFAULT_PASSWORD,
-        role: roleId, status: "active",
+        role: roleId, status: "active", sendEmail: sendMail,
         clientName: selectedClient?.clientCompany, clientId,
       };
       if (serviceModel) userData.serviceModel = serviceModel;
@@ -567,6 +570,8 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
               </Dropdown>
             </div>
 
+            {!results && <SendLoginMailCheckbox checked={sendMail} onChange={setSendMail} disabled={busy} />}
+
             {/* Dropzone (before results) */}
             {!results && (
               <div
@@ -647,6 +652,11 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
                       <span className="font-semibold tabular-nums">{existed}</span> existing user{existed === 1 ? "" : "s"} skipped ·{" "}
                       <span className="font-semibold tabular-nums">{errored}</span> invalid record{errored === 1 ? "" : "s"} skipped
                     </p>
+                    {!sendMail && created > 0 && (
+                      <p className="text-xs text-subtle mt-1">
+                        No emails were sent. Use Send Credentials when you want to mail the login details.
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     {[
@@ -785,7 +795,7 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
           </div>
 
           <DialogFooter className="bg-surface px-4 sm:px-6 pb-4 pt-3 border-t border-hairline">
-            <div className="flex w-full justify-between items-center">
+            <div className="flex flex-wrap w-full justify-between items-center gap-3">
               <Button data-modal-dismiss
                 variant="outline"
                 onClick={() => { if (!busy) setPreviewOpen(false); }}
@@ -794,6 +804,12 @@ export default function BulkUserModal({ isOpen, onClose, roles, existingUsers = 
               >
                 Cancel
               </Button>
+              {/* Same tick as on the main modal, next to the button it affects. */}
+              {counts.new > 0 && (
+                <div className="ml-auto">
+                  <SendLoginMailCheckbox checked={sendMail} onChange={setSendMail} disabled={busy} />
+                </div>
+              )}
               <span
                 title={counts.new === 0 ? "Every row is an existing, duplicate or invalid user — upload a file with new emails to add users." : undefined}
               >

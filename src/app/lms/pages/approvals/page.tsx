@@ -1,29 +1,15 @@
 "use client";
 
 /**
- * Admin-side Approvals — two tabs:
+ * Admin-side Approvals — three tabs:
  *
- *   • Queue           — approvals waiting on the signed-in user (unchanged).
- *   • Approval Chains — one flat table of every client's course, with filters
- *                       and per-row actions to open the Set-Approval modal.
+ *   • Need My Approval          — approvals waiting on the signed-in user.
+ *   • Sent by Me                — what the signed-in user sent for approval,
+ *                                 with where each one stands.
+ *   • Approved / Rejected by Me — what the signed-in user decided.
  *
- * Chains redesign (2026-09-04):
- *   The old design was a three-step drill-down (Clients → Courses → Modal).
- *   With ~50-200 courses across a handful of clients the two clicks to reach
- *   the useful screen felt like busywork, so the tab is now a single
- *   Client Management-style table. All the state — search text, client
- *   filter, course filter, status filter, page — lives on the flat table.
- *
- * Data sources — the same ones the old design used:
- *   • useClients()                        — institution's clients (for the
- *                                            Client filter and the row avatar/
- *                                            name/logo lookup)
- *   • courseStructuresSummaryQuery()      — every course, with the
- *                                            approvalHierarchy and
- *                                            defaultApproverRole scalars
- *                                            already on the summary projection
- *   • GET /approvals/pending              — the queue
- *   • PUT /courses/:id/approval-hierarchy — save (or clear, on empty steps)
+ * Who approves a course is picked in Course Setup › Approvals, or from the
+ * course's Course Actions › Approvals.
  *
  * Layout: the shared "non-scrolling shell + inner scrollable table body +
  * sticky pager footer" recipe (as used by Client Management / Service
@@ -32,26 +18,35 @@
  * behind an internal scrollbar.
  */
 
-import { useState } from "react";
-import { Info } from "lucide-react";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import DashboardLayout from "../../component/layout";
-import ChainsPanel from "./components/ChainsPanel";
 import PendingPanel from "./components/PendingPanel";
+import RequestsPanel from "./components/RequestsPanel";
+import { usePendingApprovals } from "./components/usePendingApprovals";
+import { approvalsUrl, type ApprovalTab } from "./components/approvalShared";
 
-type Tab = "queue" | "chains";
+const ABOUT: Record<ApprovalTab, string> = {
+    queue: "These wait for your decision. Click Review to approve or reject.",
+    requests: "What you sent for approval, and where it stands now.",
+    status: "What you approved or rejected.",
+};
 
 export default function ApprovalsPage() {
-    const [tab, setTab] = useState<Tab>("queue");
+    return <Suspense fallback={null}><Approvals /></Suspense>;
+}
 
-    const tabBtn = (id: Tab, label: string, hint?: string) => (
+function Approvals() {
+    // The open tab lives in the URL, so coming back from an item lands on it.
+    const asked = useSearchParams().get("tab");
+    const tab: ApprovalTab = asked === "requests" || asked === "status" ? asked : "queue";
+    const waiting = usePendingApprovals().items.length;
+
+    const tabBtn = (id: ApprovalTab, label: string, count = 0) => (
         <button
             type="button"
-            onClick={() => setTab(id)}
-            // Native `title` on the whole tab so a hover anywhere on the
-            // label — not just the info icon beside it — surfaces the
-            // meaning as a tooltip. Screen readers announce the same string
-            // through `aria-label` on the icon.
-            title={hint}
+            onClick={() => window.history.replaceState(null, "", approvalsUrl(id))}
+            aria-pressed={tab === id}
             className={`inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 sm:px-3.5 py-2 text-sm rounded-t-md border-b-2 -mb-px transition-colors ${
                 tab === id
                     ? "border-orange-500 text-orange-700 font-bold"
@@ -59,16 +54,8 @@ export default function ApprovalsPage() {
             }`}
         >
             {label}
-            {hint && (
-                <span
-                    role="img"
-                    aria-label={hint}
-                    title={hint}
-                    className="inline-flex items-center text-gray-400 hover:text-gray-600 cursor-help"
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    <Info size={13} />
-                </span>
+            {count > 0 && (
+                <span className="min-w-5 rounded-full bg-brand-500 px-1.5 text-center text-2xs font-semibold leading-5 text-white tabular-nums">{count}</span>
             )}
         </button>
     );
@@ -85,29 +72,20 @@ export default function ApprovalsPage() {
                     </h1>
                 </div>
 
-                {/* Tab strip — natural height. Labels renamed 2026-09-04
-                    from "Queue" / "Approval chains" so each tab's purpose
-                    reads off the label alone; the info icon (and the tab's
-                    own hover tooltip) still surface the fuller meaning for
-                    anyone who wants it. */}
-                <div className="shrink-0 flex gap-1 border-b border-gray-200 mb-4">
-                    {tabBtn(
-                        "queue",
-                        "Pending Approvals",
-                        "Review requests waiting for approval.",
-                    )}
-                    {tabBtn(
-                        "chains",
-                        "Approval Setup",
-                        "Configure approvers and approval levels for each course.",
-                    )}
+                <div className="shrink-0 flex gap-1 border-b border-gray-200 mb-3 overflow-x-auto overflow-y-hidden">
+                    {tabBtn("queue", "Need My Approval", waiting)}
+                    {tabBtn("requests", "Sent by Me")}
+                    {tabBtn("status", "Approved / Rejected by Me")}
                 </div>
 
-                {/* ── Pending Approvals: flat table (redesigned 2026-09-04) ── */}
+                <p className="shrink-0 mb-3 text-sm text-subtle">{ABOUT[tab]}</p>
+
+                {/* ── Need My Approval: flat table (redesigned 2026-09-04) ── */}
                 {tab === "queue" && <PendingPanel />}
 
-                {/* ── Chains: flat table (redesigned 2026-09-04) ── */}
-                {tab === "chains" && <ChainsPanel />}
+                {tab === "requests" && <RequestsPanel key="sent" view="sent" />}
+
+                {tab === "status" && <RequestsPanel key="reviewed" view="reviewed" />}
             </div>
         </DashboardLayout>
     );

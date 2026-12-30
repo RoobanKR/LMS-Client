@@ -34,6 +34,7 @@ import { feedbackKeys } from '../coursestructure/feedback/hooks/useFeedback';
 import { fetchPublishedFeedbackFlag } from '@/app/lms/pages/coursestructure/feedback/api/feedbackService';
 import { StudentLayout } from '../../component/student/student-layout';
 import { isBlockedEnrollment } from '@/lib/api/courses';
+import { COURSE_CLOSED_LABEL, courseClosedMessage, courseClosedReason } from '@/lib/courseAccess';
 import DashboardLayout from '../../component/layout';
 import { StaffLayout } from '../../component/stafflayout/staff-layout';
 import { NotificationBell } from '@/app/lms/component/NotificationBell';
@@ -43,6 +44,7 @@ import { PERMISSION_IDS } from '@/app/lms/pages/usermanagement/components/permis
 
 // Per-course progress comes from the student dashboard's own metrics engine —
 // see the note on computeCourseProgress below for what it replaced.
+import { isPreviewingAsStudent } from "@/lib/session";
 import { useCurrentUserQuery } from '@/queries/auth';
 import { useStudentAnalyticsQuery, getUserSpecificAnalytics } from '@/queries/studentDashboard';
 import { buildDashboard, idStr as metricsIdStr } from '../studentdashboard/_lib/metrics';
@@ -61,7 +63,6 @@ const PAGE_SIZE_OPTIONS = [8, 12, 16, 24] as const;
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 interface UserData { _id: string; email: string; firstName: string; lastName: string; role: { _id: string; originalRole: string; renameRole: string; roleValue: string } | string; permissions?: any[]; courses?: any[];[key: string]: any }
-interface RoleSwitchState { isDummyStudent: boolean; originalRole?: string; originalRenameRole?: string; switchTimestamp?: number }
 
 // ─── Animations ───────────────────────────────────────────────────────────────
 const containerV = { hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.05 } } };
@@ -78,18 +79,7 @@ const getUser = (): { valid: boolean; user: UserData | null } => {
   }
 };
 
-const isDummyMode = (): boolean => {
-  try {
-    const s = localStorage.getItem('smartcliff_roleSwitch');
-    if (s) {
-      const d: RoleSwitchState = JSON.parse(s);
-      return d.isDummyStudent === true
-    }
-    return localStorage.getItem('smartcliff_isDummyStudent') === 'true'
-  } catch {
-    return false
-  }
-};
+const isDummyMode = isPreviewingAsStudent;
 
 const getUserRole = (): string | null => {
   try {
@@ -147,6 +137,10 @@ const fallbackGradient = (name: string) => {
   const h = hues[(name.charCodeAt(0) || 0) % hues.length];
   return `linear-gradient(135deg, hsl(${h},65%,45%) 0%, hsl(${(h + 40) % 360},70%,60%) 100%)`;
 };
+// Staff in Student View are let through by the server, so by the card too.
+const studentClosedReason = (course?: Course) =>
+  isPreviewingAsStudent() ? null : courseClosedReason(course?.accessControl);
+
 const getBanner = (course: Course) =>
   BANNER_GRADIENTS[course.courseLevel] || fallbackGradient(course.courseName || '');
 
@@ -290,9 +284,17 @@ const CourseCard = React.memo(function CourseCard({
   // raise with an administrator. What changes is that nothing opens: the CTA is
   // disabled, a status chip names the state, and hovering the card says why and
   // what to do about it.
-  const blocked = isStudent && isBlockedEnrollment(course.enrollmentStatus);
-  const blockedLabel = course.enrollmentStatus === 'dropped' ? 'Dropped' : 'Suspended';
-  const BLOCKED_MESSAGE = "You're not allowed in this course. Please contact administration.";
+  // The same treatment when the whole course is closed to students (Course
+  // access: switched off, not open yet, or ended).
+  const enrolmentBlocked = isBlockedEnrollment(course.enrollmentStatus);
+  const closedReason = studentClosedReason(course);
+  const blocked = isStudent && (enrolmentBlocked || !!closedReason);
+  const blockedLabel = closedReason && !enrolmentBlocked
+    ? COURSE_CLOSED_LABEL[closedReason]
+    : course.enrollmentStatus === 'dropped' ? 'Dropped' : 'Suspended';
+  const BLOCKED_MESSAGE = closedReason && !enrolmentBlocked
+    ? courseClosedMessage(closedReason, course.accessControl)
+    : "You're not allowed in this course. Please contact administration.";
 
   // ── LIST view ────────────────────────────────────────────────────────────────
   if (viewMode === 'list') {
@@ -894,7 +896,7 @@ export default function CoursesPage() {
     // else called it.
     if (isStudent) {
       const course = (allCourses || []).find((c) => c._id === id);
-      if (isBlockedEnrollment(course?.enrollmentStatus)) return;
+      if (isBlockedEnrollment(course?.enrollmentStatus) || studentClosedReason(course)) return;
       router.push(`/lms/pages/courses/coursesdetailedview/${id}`);
     }
     else router.push(`/lms/pages/courses/uploadcourseresources?${new URLSearchParams({ courseId: id }).toString()}`);
@@ -905,7 +907,7 @@ export default function CoursesPage() {
   const onPrefetch = useCallback((id: string) => {
     if (!isStudent) return;
     const course = (allCourses || []).find((c) => c._id === id);
-    if (isBlockedEnrollment(course?.enrollmentStatus)) return;
+    if (isBlockedEnrollment(course?.enrollmentStatus) || studentClosedReason(course)) return;
     prefetchCourseDetail(id);
   }, [isStudent, prefetchCourseDetail, allCourses]);
 

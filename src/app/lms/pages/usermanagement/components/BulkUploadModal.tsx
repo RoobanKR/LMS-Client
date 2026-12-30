@@ -13,6 +13,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "react-toastify"
 import { bulkUploadUsers } from "@/app/lms/pages/usermanagement/api/userService"
+import { SendLoginMailCheckbox } from "./SendLoginMailCheckbox"
 import { courseStructuresSummaryQuery } from "@/app/lms/pages/coursestructure/api/createCourseStucture"
 import { type ServiceMapping } from "@/app/lms/pages/servicemapping/api/serviceMappingService"
 import { useClientsQuery, useServiceMappingsQuery } from "@/queries/referenceData"
@@ -339,6 +340,7 @@ const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
   // "Upload & create" shows this confirmation of what was read before anything
   // is sent; the button on it performs the real upload.
   const [showPreview, setShowPreview] = useState(false)
+  const [sendMail, setSendMail] = useState(true)
   const [uploadResults, setUploadResults] = useState<UploadResults | null>(null)
   const [uploadProgress, setUploadProgress] = useState<UploadProgress>({
     percentage: 0,
@@ -700,6 +702,7 @@ const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
     const formData = new FormData()
     formData.append('file', file)
     formData.append('notificationMethod', 'email')
+    formData.append('sendEmail', String(sendMail))
 
     // Real refs, not names — the server stores these as ObjectIds.
     formData.append('role', roleId)
@@ -1239,6 +1242,10 @@ const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
             </div>
           )}
 
+          {!uploadResults && uploadProgress.status === 'idle' && (
+            <SendLoginMailCheckbox checked={sendMail} onChange={setSendMail} />
+          )}
+
           {/* Upload Progress Section */}
           {isUploadInProgress && (
             <div className="space-y-3">
@@ -1286,6 +1293,12 @@ const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
                   </div>
                 ))}
               </div>
+
+              {!sendMail && (
+                <p className="text-xs text-subtle">
+                  No emails were sent. Use Send Credentials when you want to mail the login details.
+                </p>
+              )}
 
               {/* User List */}
               {uploadResults.users && uploadResults.users.length > 0 && (

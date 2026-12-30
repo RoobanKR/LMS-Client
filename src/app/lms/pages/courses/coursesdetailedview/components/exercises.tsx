@@ -2,6 +2,7 @@
 
 import { isPractice as isPracticeActivity } from '@/lib/activityKind'
 import { skillList } from '@/lib/skillLabels';
+import { isStudentView, openInStudentView } from '@/lib/studentView';
 import { useState, useMemo, useEffect, useRef } from "react"
 import ReactDOM from "react-dom"
 import {
@@ -458,7 +459,11 @@ function getDifficultyBreakdown(exercise: Exercise): { easy: number; medium: num
   return null
 }
 
-function getExerciseAvailability(exercise: Exercise, now: Date = new Date()): {
+function getExerciseAvailability(exercise: Exercise, now: Date = new Date()) {
+  return openInStudentView(scheduledAvailability(exercise, now))
+}
+
+function scheduledAvailability(exercise: Exercise, now: Date): {
   status: 'upcoming' | 'available' | 'expired' | 'grace-period' | 'late-attempt'
   message: string
   canStart: boolean
@@ -1292,7 +1297,7 @@ export default function Exercises({
   const clockTick = useTickAtNextStart(exercises, clockOffsetMs)
   const clockNow = () => Date.now() + clockOffsetMs
   const stateOf = (ex: Exercise) => {
-    const s = resolveAssignmentState(ex, studentAnswers, method, subcategory, { now: clockNow() })
+    const s = resolveAssignmentState(ex, studentAnswers, method, subcategory, { now: clockNow(), ignoreSchedule: isStudentView() })
     return studentView.viewGrade ? s : withoutMarks(s)
   }
 

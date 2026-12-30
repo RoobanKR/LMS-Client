@@ -4,7 +4,7 @@
 
 export type SortDir = "asc" | "desc";
 
-export type SortKey = "title" | "course" | "trainer" | "start" | "end" | "status";
+export type SortKey = "title" | "course" | "start" | "end";
 
 export type FeedbackRow = {
   id: string;
@@ -15,7 +15,7 @@ export type FeedbackRow = {
   batch: string;
   startISO: string;
   endISO: string;
-  /** The form's own window — drives the Open / Closed pill. */
+  /** The form's own window. */
   active: boolean;
   /** This student already has a response document on the form. */
   submitted: boolean;

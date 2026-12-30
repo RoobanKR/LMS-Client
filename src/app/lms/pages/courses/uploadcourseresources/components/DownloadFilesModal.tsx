@@ -20,15 +20,19 @@ interface ExerciseLike {
   exerciseType?: string;
   exerciseInformation?: { exerciseName?: string };
   questions?: QuestionLike[];
+  availabilityPeriod?: { endDate?: string };
 }
 
-/** True when the menu should offer Download files: type Other, with at least
- *  one question students answer by uploading (not only written, Notion-style
- *  ones). A question saved without a kind is an upload question, as on the
- *  server. */
-export const hasStudentUploads = (exercise: unknown): boolean => {
+/** True when the menu should offer Download files: type Other, completed (its
+ *  end date & time has passed, the assessment card's "Completed"), with at
+ *  least one question students answer by uploading (not only written,
+ *  Notion-style ones). A question saved without a kind is an upload question,
+ *  as on the server. */
+export const canDownloadFiles = (exercise: unknown): boolean => {
   const ex = exercise as ExerciseLike | null | undefined;
-  return ex?.exerciseType === "Other" && (ex.questions ?? []).some(
+  const end = ex?.availabilityPeriod?.endDate;
+  if (ex?.exerciseType !== "Other" || !end || !(new Date(end).getTime() < Date.now())) return false;
+  return (ex.questions ?? []).some(
     (q) => q?.questionType === "others" && (q.othersQuestionType || "file-upload") !== "notion",
   );
 };

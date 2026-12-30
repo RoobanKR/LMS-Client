@@ -1,6 +1,7 @@
 "use client";
 import { skillList } from '@/lib/skillLabels';
 import { getToken } from "@/lib/session";
+import { isStudentView } from "@/lib/studentView";
 
 // ════════════════════════════════════════════════════════════════════════════
 // You-Do · Assessment instruction page
@@ -832,7 +833,9 @@ function InstructionsContent() {
   const availability = useMemo(() => {
     if (!exercise) return null;
     const now = nowMs + clockOffsetMs;
-    const base = computeAvailability(exercise, now, retest);
+    const scheduled = computeAvailability(exercise, now, retest);
+    // Student View: Start works whatever the schedule; its line still shows.
+    const base = !scheduled.canStart && isStudentView() ? { ...scheduled, canStart: true, tone: "ok" as const } : scheduled;
     if (base.canStart || !underWay) return base;
     // Closed, but this student's test is under way: it can be reopened for
     // one test-length after the close (the server refuses later reopens).

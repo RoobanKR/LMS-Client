@@ -1,4 +1,5 @@
 import { io, Socket } from "socket.io-client";
+import { isPreviewingAsStudent } from "@/lib/session";
 
 // ─── Shared singleton Socket.IO client ──────────────────────────────────────
 // The app had no socket client before this. Everything real-time (live
@@ -13,12 +14,17 @@ function readToken(): string {
   return localStorage.getItem("smartcliff_token") || localStorage.getItem("token") || "";
 }
 
+// Student View (staff checking their work): the server lets such a connection
+// run code but not appear as a student anywhere (lib/studentView.ts).
+const socketAuth = (token: string) =>
+  isPreviewingAsStudent() ? { token, studentView: "1" } : { token };
+
 /** Get (lazily creating) the single shared socket connection. */
 export function getSocket(): Socket {
   if (socket) return socket;
 
   socket = io(API_URL, {
-    auth: { token: readToken() },
+    auth: socketAuth(readToken()),
     transports: ["websocket", "polling"],
     autoConnect: true,
     reconnection: true,
@@ -29,7 +35,7 @@ export function getSocket(): Socket {
 
   // Keep the auth token fresh on every (re)connect so reconnects stay authed.
   socket.on("reconnect_attempt", () => {
-    if (socket) socket.auth = { token: readToken() };
+    if (socket) socket.auth = socketAuth(readToken());
   });
 
   return socket;
@@ -59,7 +65,7 @@ export function syncSocketAuth(): Socket | null {
   const s = getSocket();
   const current = (s.auth as { token?: string } | undefined)?.token || "";
   if (current !== token) {
-    s.auth = { token };
+    s.auth = socketAuth(token);
     if (userIdOf(current) !== userIdOf(token)) {
       s.disconnect();
       s.connect();

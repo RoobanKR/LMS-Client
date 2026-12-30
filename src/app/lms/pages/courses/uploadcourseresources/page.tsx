@@ -50,7 +50,6 @@ import ContentSkeleton from "@/components/ContentSkeleton";
 import axios from "axios";
 import { getUploadErrorMessage } from "./components/uploadError";
 import { showErrorToast, showSuccessToast } from "@/components/ui/toastUtils";
-import { staffHomeRoute, studentRouteForCurrentCourse } from "../coursesdetailedview/components/useAccountMenu";
 // The trainer sees the student's PDF viewer in teacher mode (Teacher Mode
 // badge, right-click a page for MCQ / Live MCQ / Exercise).
 import PDFViewer from "../coursesdetailedview/components/pdf-viewer";
@@ -60,6 +59,8 @@ import ZipViewer from "../components/zipViewer";
 // right-click a slide for MCQ / Exercise) — the same Prev / Next and stage.
 import PPTViewer from "../coursesdetailedview/components/ppt-viewer";
 import { strictOn } from "../coursesdetailedview/components/strictMode";
+import { pollKindsOn } from "../coursesdetailedview/components/poll/pollKinds";
+import { PrivateHelp, RaisedHands, helpAnywhere, helpKindOf, type HelpKind } from "../coursesdetailedview/components/privateHelp";
 import { whiteboardOn } from "../coursesdetailedview/components/whiteboard/Whiteboard";
 import { updateURL } from "@/apiServices/urlParams";
 import { StaffLayout } from "@/app/lms/component/stafflayout/staff-layout";
@@ -70,7 +71,7 @@ import { transformToCourseNodes, withAssessmentNodes, findSidebarNode } from "./
 // Module "Assessment" items: where they go (Course Structure's merged You Do
 // assessment hours) and the page they open — the module's own You Do ›
 // Assessment list, laid out as cards.
-import { useAssessmentGroups, isAssessmentModule } from "@/apiServices/moduleAssessments";
+import { useAssessmentGroups, isAssessmentNode } from "@/apiServices/moduleAssessments";
 import Assessment, { type ModuleAssessmentSlot } from "./components/youdo/Assessment";
 import { CourseContent, VisibilityConfirmModal, type VisibilityRequest } from "./components/Coursecontent";
 // Warm-prefetch plumbing: the exact query keys + fetchers the We Do / You Do
@@ -379,8 +380,8 @@ function UserMenuButton({
             {!isActualStudent() && !isDummyStudent && (
               <UMRow
                 icon={UserCheck2}
-                label="Switch to Student"
-                sub="Preview student experience"
+                label="Student View"
+                sub="Check it as a student, nothing is saved"
                 color="#fb923c"
                 hoverBg="#fff7ed"
                 onClick={handleSwitchToStudent}
@@ -916,8 +917,8 @@ export default function DynamicLMSCoordinator() {
     () => withAssessmentNodes(courseData, assessmentGroups),
     [courseData, assessmentGroups],
   );
-  // A node to reopen by id (URL / remembered): an assessment module (Course
-  // Structure's "Assessment" box) and an "Assessment" item's id open the
+  // A node to reopen by id (URL / remembered): a node ticked "Assessment" in
+  // Course Structure and an "Assessment" item's id open the
   // sidebar's Assessment item; every other node is the course tree's own.
   const nodeToOpen = (id: string): CourseNode | null => {
     const find = (nodes: CourseNode[]): CourseNode | null => {
@@ -929,7 +930,7 @@ export default function DynamicLMSCoordinator() {
       return null;
     };
     const raw = find(courseData);
-    if (raw && !(raw.type === "module" && isAssessmentModule(raw.originalData))) return raw;
+    if (raw && !isAssessmentNode(raw.originalData, raw.type === "module")) return raw;
     return findSidebarNode(sidebarCourseData, id);
   };
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
@@ -1094,6 +1095,7 @@ export default function DynamicLMSCoordinator() {
   const [showZipViewer, setShowZipViewer] = useState(false);
   const [currentZipUrl, setCurrentZipUrl] = useState("");
   const [currentZipName, setCurrentZipName] = useState("");
+  const [currentZipFileId, setCurrentZipFileId] = useState("");
   const [showPPTViewer, setShowPPTViewer] = useState(false);
   const [currentPPTUrl, setCurrentPPTUrl] = useState("");
   const [currentPPTName, setCurrentPPTName] = useState("");
@@ -1102,8 +1104,6 @@ export default function DynamicLMSCoordinator() {
   const parentSection = useParentSection()
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
-  const [isDummyStudent, setIsDummyStudent] = useState(false)
-  const [originalRoleInfo, setOriginalRoleInfo] = useState<{ roleName: string; renameRole: string } | null>(null)
   const userRef = useRef<HTMLDivElement>(null)
   const hasInitialized = useRef(false);
   const isFetchingRef = useRef<string | null>(null);
@@ -1146,6 +1146,7 @@ export default function DynamicLMSCoordinator() {
   const [showTxtViewer, setShowTxtViewer] = useState(false);
   const [currentTxtUrl, setCurrentTxtUrl] = useState("");
   const [currentTxtName, setCurrentTxtName] = useState("");
+  const [currentTxtFileId, setCurrentTxtFileId] = useState("");
   const [showImageViewer, setShowImageViewer] = useState(false);
   const [currentImageUrl, setCurrentImageUrl] = useState("");
   const [currentImageName, setCurrentImageName] = useState("");
@@ -3450,6 +3451,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
 
     setShowFileUploadModal(true);
   };
+  // The students' raised hands, in a viewer whose type has Private help on (Course Setup)
+  const raisedHands = (type: HelpKind, fileId: string) => (
+    <PrivateHelp teacher kind={helpKindOf(courseStructureResponse?.data?.resourcesType, type)} courseId={courseId || ""} fileId={fileId} className="ph-plain" />
+  );
   const handleFileClick = (file: UploadedFile, tabType: "I_Do" | "We_Do" | "You_Do" | null, subcategory: string) => {
     const fileUrl = typeof file.url === "string" ? file.url : (file.url as any)?.base || "";
     if (!fileUrl) { alert("File URL is missing"); return; }
@@ -3502,6 +3507,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     if (type.includes("zip") || zipExts.some((e) => name.endsWith(e))) {
       setCurrentZipUrl(fileUrl);
       setCurrentZipName(file.name);
+      setCurrentZipFileId(file.id);
       setShowZipViewer(true);
       return;
     }
@@ -3520,6 +3526,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     if (name.endsWith(".txt") || type.includes("text/plain")) {
       setCurrentTxtUrl(fileUrl);
       setCurrentTxtName(file.name);
+      setCurrentTxtFileId(file.id);
       setShowTxtViewer(true);
       return;
     }
@@ -3680,9 +3687,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     const firstModule = courseData[0]?.children?.[0];
     if (!firstModule) return;
 
-    // An assessment module opens as its Assessment item (it has no topics).
+    // A node ticked "Assessment" opens as its Assessment item.
     const firstItem = nodeToOpen(firstModule.id);
-    const deepestNode = firstItem?.type === "assessment" ? firstItem : getDeepestFirstLeaf(firstModule);
+    const firstLeaf = getDeepestFirstLeaf(firstModule);
+    const deepestNode = firstItem?.type === "assessment" ? firstItem : nodeToOpen(firstLeaf.id) || firstLeaf;
     hasAutoSelected.current = true;
 
     // Expand path so the sidebar shows the selected item
@@ -3917,26 +3925,6 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
   })
   const user = userData?.user || null
 
-  const checkDummyStudentStatus = () => {
-    try {
-      const stored = localStorage.getItem('smartcliff_roleSwitch')
-      if (stored) {
-        const data = JSON.parse(stored)
-        setIsDummyStudent(data.isDummyStudent || false)
-        if (data.originalRole || data.originalRenameRole) {
-          setOriginalRoleInfo({ roleName: data.originalRole || '', renameRole: data.originalRenameRole || '' })
-        }
-      }
-    } catch { }
-  }
-
-  useEffect(() => {
-    checkDummyStudentStatus()
-    const handleStorage = () => checkDummyStudentStatus()
-    window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
-  }, [])
-
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (userRef.current && !userRef.current.contains(e.target as Node)) setShowUserMenu(false)
@@ -3977,34 +3965,6 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     router.push("/lms/pages/profile")
   }
 
-  const handleSwitchToStudent = () => {
-    try {
-      const data = { isDummyStudent: true, originalRole: user?.role?.roleName || '', originalRenameRole: user?.role?.renameRole || '', switchTimestamp: Date.now() }
-      localStorage.setItem('smartcliff_roleSwitch', JSON.stringify(data))
-      localStorage.setItem('smartcliff_isDummyStudent', 'true')
-      setIsDummyStudent(true)
-      setOriginalRoleInfo({ roleName: user?.role?.roleName || '', renameRole: user?.role?.renameRole || '' })
-      setShowUserMenu(false)
-      toast.success("Switched to Student View")
-      // Keep the course you were working on — the point of the preview is to
-      // see THIS course as the learner sees it, not the whole course list.
-      router.push(studentRouteForCurrentCourse())
-      setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
-    } catch { toast.error("Failed to switch role") }
-  }
-
-  const handleSwitchBackToOriginal = () => {
-    try {
-      localStorage.removeItem('smartcliff_roleSwitch')
-      localStorage.removeItem('smartcliff_isDummyStudent')
-      setIsDummyStudent(false)
-      setOriginalRoleInfo(null)
-      setShowUserMenu(false)
-      toast.success(`Switched back to ${originalRoleInfo?.renameRole || 'your original role'}`)
-      router.push(staffHomeRoute(originalRoleInfo?.renameRole))
-      setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
-    } catch { toast.error("Failed to switch role") }
-  }
   // LoadingSpinner removed — the app-wide route-change loader covers the
   // transition, and CourseContent renders its own "No content yet" empty
   // state while data is in flight. No more full-area spinner sitting in the
@@ -4281,6 +4241,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                       courseId={courseId || ""}
                     />
                     )}
+                    {/* Raised hands (Private help), those of links too: they open in a tab of their own */}
+                    {courseId && helpAnywhere(courseStructureResponse?.data?.resourcesType) && <RaisedHands courseId={courseId} className="ph-plain" />}
                     <NotificationBell />
                   </div>
                 }
@@ -4312,18 +4274,21 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                   <Assessment
                     key={`${selectedNode.id}-${activeBatchId || "shared"}`}
                     nodeId={moduleSlot.group.moduleId}
-                    nodeName={selectedNode.originalData?.moduleName || ""}
+                    nodeName={(moduleSlot.group.nodeType ? selectedNode.name : selectedNode.originalData?.moduleName) || ""}
                     subcategory="assesment"
                     subcategoryLabel={subcategories.You_Do.find(s => s.key === "assesment")?.label || "Assessment"}
                     courseId={courseId || undefined}
-                    nodeType="module"
+                    nodeType={moduleSlot.group.nodeType || "module"}
                     configuredLanguages={configuredLanguages}
                     batchId={activeBatchId}
                     hierarchyData={{
                       courseName: courseStructureResponse?.data?.courseName || "",
                       moduleName: selectedNode.originalData?.moduleName || "",
-                      submoduleName: "", topicName: "", subtopicName: "",
-                      nodeType: "module", level: 1,
+                      submoduleName: selectedNode.originalData?.submoduleName || "",
+                      topicName: selectedNode.originalData?.topicName || "",
+                      subtopicName: selectedNode.originalData?.subtopicName || "",
+                      nodeType: moduleSlot.group.nodeType || "module",
+                      level: moduleSlot.group.nodeType ? selectedNode.level : 1,
                     }}
                     moduleSlot={moduleSlot}
                   />
@@ -5047,7 +5012,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         onYes={confirmVisibility}
       />
       {/* ── Viewers ──────────────────────────────────────────────────────────────── */}
-      {showZipViewer && <ZipViewer fileUrl={currentZipUrl} fileName={currentZipName} onClose={() => setShowZipViewer(false)} />}
+      {showZipViewer && <ZipViewer privateHelp={raisedHands("zip", currentZipFileId)} fileUrl={currentZipUrl} fileName={currentZipName} onClose={() => setShowZipViewer(false)} />}
 
 {showPDFViewer && (
   <PDFViewer
@@ -5063,10 +5028,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     apiBaseUrl={API_BASE_URL}
     courseId={courseId || ""}
     hierarchy={breadcrumbs.map(b => b.label)}
-    // Course Setup › Resource Type › PDF › MCQ (on unless turned off) / Exercise
+    // Course Setup › Resource Type › PDF › MCQ (on unless turned off) / Exercise / Poll
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.exercise === true}
+    pollKinds={pollKindsOn((courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf)}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "pdf")}
+    helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "pdf")}
     whiteboard={whiteboardOn(courseStructureResponse?.data?.resourcesType, "pdf")}
     configuredLanguages={configuredLanguages}
     onDownload={() => {
@@ -5104,10 +5071,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     apiBaseUrl={API_BASE_URL}
     courseId={courseId || ""}
     viewerMode={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.viewer}
-    // Course Setup › Resource Type › PPT › MCQ (on unless turned off) / Exercise
+    // Course Setup › Resource Type › PPT › MCQ (on unless turned off) / Exercise / Poll
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt?.exercise === true}
+    pollKinds={pollKindsOn((courseStructureResponse?.data?.resourcesType as any)?.iDo?.ppt)}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "ppt")}
+    helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "ppt")}
     whiteboard={whiteboardOn(courseStructureResponse?.data?.resourcesType, "ppt")}
     configuredLanguages={configuredLanguages}
     onDownload={() => {
@@ -5131,10 +5100,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     folderPath={getCurrentNavState().currentFolderPath}
     apiBaseUrl={API_BASE_URL}
     courseId={courseId || ""}
-    // Course Setup › Resource Type › Word › MCQ (on unless turned off) / Exercise
+    // Course Setup › Resource Type › Word › MCQ (on unless turned off) / Exercise / Poll
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.word?.exercise === true}
+    pollKinds={pollKindsOn((courseStructureResponse?.data?.resourcesType as any)?.iDo?.word)}
     strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "word")}
+    helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "word")}
     configuredLanguages={configuredLanguages}
     onClose={() => {
       setShowWordViewer(false);
@@ -5151,6 +5122,8 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       {/* TXT Viewer */}
   {showTxtViewer && (
   <TxtViewerTeacher
+    // No row of its own in Course Setup: a document, as Word
+    privateHelp={raisedHands("word", currentTxtFileId)}
     fileUrl={currentTxtUrl}
     fileName={currentTxtName}
     isOpen={showTxtViewer}
@@ -5167,6 +5140,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       {/* Image Viewer */}
      {showImageViewer && (
   <ImageViewer
+    privateHelp={raisedHands("image", currentImageFileId)}
     isOpen={showImageViewer}
     imageUrl={currentImageUrl}
     title={currentImageName}
@@ -5240,10 +5214,12 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           isTeacher={true}
           courseId={courseId || ""}
           hierarchy={breadcrumbs.map(b => b.label)}
-          // Course Setup › Resource Type › Video › MCQ (on unless turned off) / Exercise
+          // Course Setup › Resource Type › Video › MCQ (on unless turned off) / Exercise / Poll
           mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.mcq !== false}
           exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.exercise === true}
+          pollKinds={pollKindsOn((courseStructureResponse?.data?.resourcesType as any)?.iDo?.video)}
           strictMode={strictOn(courseStructureResponse?.data?.resourcesType, "video")}
+          helpKind={helpKindOf(courseStructureResponse?.data?.resourcesType, "video")}
           configuredLanguages={configuredLanguages}
         />
       )}

@@ -2,45 +2,81 @@
 // One BoardStore per open viewer. The trainer's draws and sends every change on
 // the shared socket; a student's only listens. The server
 // (utils/whiteboard.js, controllers/courses/whiteboardController.js) keeps the
-// drawing while the class lasts and decides whose board a student sees.
+// drawing while the class lasts and decides whose board a student sees. When
+// the trainer saves it as a teacher note it is on the server for the class
+// (teacherNotes.tsx); kept for the day, in their browser until that night
+// (localBoards.ts).
 //
-// Places are in thousandths of the slide's / page's WIDTH, down as well as
-// across, so a drawing stays where it was made at any zoom or window size.
+// Places are in thousandths of the WIDTH of the whiteboard (or slide / page), down as
+// well as across, so a drawing stays where it was made at any zoom or window size.
 import { syncSocketAuth } from "@/apiServices/socketClient"
+import { clearOldBoards, clearsAt, readBoard, writeBoard } from "./localBoards"
 
-export type ItemType = "pen" | "hl" | "line" | "arrow" | "rect" | "oval" | "text"
+/** Drawn from corner to corner, a line from end to end (their looks: shapes.ts). The server knows the same ones (utils/whiteboard.js). */
+export type ShapeType =
+  | "oval" | "rect" | "round" | "tri" | "diamond" | "hex"
+  | "line" | "dash" | "arc" | "elbow" | "larrow" | "arrow" | "arrow2" | "carrow"
+  | "cyl" | "para" | "trap" | "doc" | "bubble" | "cloud" | "star" | "heart"
+export type ItemType = "pen" | "hl" | "text" | "img" | "file" | ShapeType
 
 export interface BoardItem {
   id: string
   t: ItemType
   /** #rrggbb */
   c: string
-  /** Line width; for text, the letters' size. */
+  /** Line width; for text and an attached file's name, the letters' size. */
   w: number
   /** Order: later ones lie on top. */
   z: number
-  /** x, y, x, y… A shape has its two corners, text its top left. */
+  /** x, y, x, y… A shape, photo or file has its two corners, text its top left. */
   p: number[]
-  /** text only */
+  /** The text; a photo's or file's name */
   s?: string
+  /** Text: "b", "i", "u" or more of them, in this order: bold, italic, underlined */
+  f?: string
+  /** A photo or file: where it is stored (boardFiles.ts) */
+  u?: string
 }
 
 export interface BoardView {
-  /** The toolbar is open: the drawing shows, for the trainer and the class. */
+  /** The whiteboard is open, for the trainer and the class. */
   shown: boolean
-  /** The blank board on show; 0 = the file. */
+  /** Which of the slide's whiteboards is on show, from 1. */
+  sheet: number
+  /** Instead of it, a board of no slide; 0 = none. */
   board: number
   boards: number
   /** The slide / page the trainer is on ("p3"). */
   place: string | null
 }
 
-/** Slide or page n. */
+/** On slide or page n itself. */
 export const pageKey = (n: number) => `p${n}`
-/** Blank board n. */
-export const blankKey = (n: number) => `w${n}`
+/** The k-th whiteboard of slide or page n. */
+export const sheetKey = (n: number, k: number) => `b${n}-${k}`
+/** Board k of no slide: for a viewer that can't tell the slide (Office Online), and in older notes. */
+export const blankKey = (k: number) => `w${k}`
+/** The slide or page a key belongs to; null = none. */
+export const placeOf = (key: string): number | null => (key[0] === "w" ? null : parseInt(key.slice(1), 10))
+const numberOf = (key: string) => Number(key.split("-")[1] || key.slice(1))
 
 export const MAX_BOARDS = 30
+
+/** What is written for slide n (null: the boards of no slide): its whiteboards in order, then the slide itself. */
+export const keysFor = (pages: Iterable<[string, BoardItem[]]>, n: number | null): string[] =>
+  [...pages].filter(([key, items]) => items.length && placeOf(key) === n).map(([key]) => key)
+    .sort((a, b) => (a[0] === "p" ? 1 : b[0] === "p" ? -1 : numberOf(a) - numberOf(b)))
+
+/** What of a drawing is saved: what is on the slides themselves, the whiteboards, or both. */
+export type Part = "both" | "slide" | "board"
+interface Pages { boards: number; pages: Record<string, BoardItem[]> }
+/** Only this part of the drawing. The other one stays as it is in `old`, the note this is saved over. */
+export const partOf = (all: Pages, part: Part, old?: Pages): Pages => {
+  if (part === "both") return all
+  const has = (key: string) => (key[0] === "p") === (part === "slide")
+  const some = (from: Pages | undefined, mine: boolean) => Object.entries(from?.pages || {}).filter(([key]) => has(key) === mine)
+  return { boards: (part === "board" ? all.boards : old?.boards) || 0, pages: Object.fromEntries([...some(all, true), ...some(old, false)]) }
+}
 
 type Op =
   | { a: "put"; page: string; items: BoardItem[] }
@@ -53,41 +89,69 @@ type Op =
 interface BoardState { epoch: string; rev: number; view: BoardView; pages: Record<string, BoardItem[]> }
 
 const NONE: BoardItem[] = []
-const START: BoardView = { shown: false, board: 0, boards: 0, place: null }
+const START: BoardView = { shown: false, sheet: 1, board: 0, boards: 0, place: null }
 // The server takes this many numbers in one stroke (utils/whiteboard.js)
 export const MAX_POINTS = 8000
 const UNDO_STEPS = 300
 // Well under the 1 MB a socket message may have
 const CHUNK_NUMBERS = 20000
 const SEND_MS = 45
+const STILL_WRITING_MS = 30 * 60 * 1000
 
 interface Step { page: string; before: BoardItem[]; after: BoardItem[] }
+
+/** The newest on top. */
+const inOrder = (pages: Record<string, BoardItem[]>) => new Map(Object.entries(pages).map(([k, v]) => [k, [...v].sort((a, b) => a.z - b.z)]))
 
 export class BoardStore {
   view: BoardView = START
   /** live = the class sees it; off = no connection; refused = the server said no. */
   link: "off" | "live" | "refused" = "off"
+  /** The teacher note this drawing is: Save goes over it. Null = not saved as one. */
+  note: { id: string; name: string } | null = null
+  /** The trainer had only this part of the drawing saved; the rest is not asked about again until it changes. */
+  part: Part | null = null
+  /** What closing would not lose: it is in that note, or in the copy for today. */
+  private kept = ""
+  /** What that note holds. */
+  private inNote = ""
+  /** The strokes it was opened with: from the copy for today, or the class that still goes on. */
+  private loaded = new Set<string>()
+  /** When it was last drawn on: the night after that clears it. */
+  private touched = Date.now()
   private pages = new Map<string, BoardItem[]>()
   private undone: Step[] = []
   private done: Step[] = []
   private listeners = new Set<() => void>()
+  /** The whiteboard last used with each slide. */
+  private sheets = new Map<string, number>()
   private z = 0
   private epoch: string | null = null
   private rev = 0
 
-  constructor(private file: { courseId: string; fileId: string; kind: "ppt" | "pdf" }, private trainer: boolean) {}
+  constructor(readonly file: { courseId: string; fileId: string; kind: "ppt" | "pdf" }, private trainer: boolean) {
+    const was = trainer ? readBoard(file) : null
+    if (!was) return
+    this.pages = new Map(Object.entries(was.pages))
+    this.pages.forEach(items => items.forEach(i => this.loaded.add(i.id)))
+    this.view = { ...START, boards: was.boards }
+    this.touched = was.at
+    this.kept = this.drawing()
+  }
 
   // ── Reading ────────────────────────────────────────────────────────────────
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
   private tell() { this.listeners.forEach(fn => fn()) }
   items = (page: string) => this.pages.get(page) || NONE
+  /** What is written for slide n (keysFor). */
+  keysOn = (n: number | null) => keysFor(this.pages, n)
   canUndo = (pages: string[]) => this.done.some(s => pages.includes(s.page))
   canRedo = (pages: string[]) => this.undone.some(s => pages.includes(s.page))
 
   // ── The trainer's changes ──────────────────────────────────────────────────
-  newItem(t: ItemType, c: string, w: number, p: number[], s?: string): BoardItem {
+  newItem(t: ItemType, c: string, w: number, p: number[], s?: string, u?: string): BoardItem {
     this.z = Math.max(this.z + 1, Date.now())
-    return { id: `${this.z.toString(36)}${Math.random().toString(36).slice(2, 7)}`, t, c, w, z: this.z, p, ...(s ? { s } : {}) }
+    return { id: `${this.z.toString(36)}${Math.random().toString(36).slice(2, 7)}`, t, c, w, z: this.z, p, ...(s ? { s } : {}), ...(u ? { u } : {}) }
   }
   put(page: string, items: BoardItem[]) { if (items.length) this.change({ a: "put", page, items }) }
   /** A stroke goes on. */
@@ -97,6 +161,15 @@ export class BoardStore {
     const next = { ...this.view, ...v }
     if ((Object.keys(next) as (keyof BoardView)[]).every(k => next[k] === this.view[k])) return
     this.change({ a: "view", ...next })
+  }
+  /** On to this slide: its own whiteboard comes up, the one last used. */
+  goTo(place: string) { this.setView({ place, board: 0, sheet: this.sheets.get(place) || 1, boards: this.looseBoards() }) }
+  /** Boards of no slide, in a viewer that knows its slides: only those of an older note, with something on them. */
+  private looseBoards = () => Math.max(0, ...this.keysOn(null).map(numberOf))
+  /** Another of the slide's whiteboards. */
+  turnTo(place: string, sheet: number) {
+    this.sheets.set(place, sheet)
+    this.setView({ place, board: 0, sheet })
   }
   /** One step for Undo: what was there before it, and what is there now. */
   remember(page: string, before: BoardItem[], after: BoardItem[]) {
@@ -125,13 +198,98 @@ export class BoardStore {
     this.remember(page, all, [])
   }
 
+  private filled = () => [...this.pages].filter(([, items]) => items.length > 0).sort(([a], [b]) => (a < b ? -1 : 1))
+  /** The drawing as text, "" when there is none. */
+  private drawing = () => this.textOf(this.filled())
+  private textOf(pages: [string, BoardItem[]][]) {
+    return pages.length ? JSON.stringify(pages.map(([page, items]) => [page, items.map(i => [i.id, i.t, i.c, i.w, i.p, i.s || "", i.u || "", i.f || ""])])) : ""
+  }
+  private textOfNote = (pages: Pages["pages"]) => this.textOf([...inOrder(pages)].sort(([a], [b]) => (a < b ? -1 : 1)))
+  get saved() { return this.kept !== "" }
+  /** Something would be lost on closing: ask Save / Don't save. */
+  needsSave = () => this.trainer && this.drawing() !== this.kept
+  /** The note the students see does not have all of this. */
+  behind = () => this.trainer && this.drawing() !== this.inNote
+  /** Something is drawn, on any slide or board. */
+  get any() { return this.filled().length > 0 }
+  /** All of it, to keep as a note. */
+  all = () => ({ boards: this.view.boards, pages: Object.fromEntries(this.filled()) })
+  /** `part` of `all` (from all()) is on the server as this note, which holds `sent` now; what was drawn meanwhile is still new. */
+  savedAs(note: { id: string; name: string }, all: Pages, part: Part = "both", sent: Pages = all) {
+    this.note = note
+    this.part = part
+    this.kept = this.textOf(Object.entries(all.pages))
+    this.inNote = this.textOfNote(sent.pages)
+    writeBoard(this.file, { at: Date.now(), boards: 0, pages: {} }) // the copy for today is not needed any more
+    this.tell()
+  }
+  /** Opened again after a reload, or from the copy for today: the note it is, known by its strokes. */
+  findNote(mine: { id: string; name: string; at: string; pages: Record<string, BoardItem[]> }[]) {
+    if (this.note || !this.loaded.size) return
+    // "Save as" makes a second note with the same strokes: the one that fits best, then the newest
+    const [note] = mine
+      .map(n => {
+        const ids = Object.values(n.pages).flat().map(i => i.id)
+        const here = ids.filter(id => this.loaded.has(id)).length
+        return { ...n, here, fits: here * 2 - ids.length }
+      })
+      .filter(n => n.here)
+      .sort((a, b) => b.fits - a.fits || Date.parse(b.at) - Date.parse(a.at))
+    if (!note) return
+    this.note = { id: note.id, name: note.name }
+    this.inNote = this.textOfNote(note.pages)
+    if (!this.kept) this.kept = this.inNote
+    this.tell()
+  }
+  /** Start again with a saved note, or (null) with nothing. */
+  startWith(note: { id: string; name: string; boards: number; pages: Record<string, BoardItem[]> } | null) {
+    this.done = []
+    this.undone = []
+    this.change({ a: "reset" })
+    for (const [page, items] of Object.entries(note?.pages || {})) { this.apply({ a: "put", page, items }); this.sendItems(page, items) }
+    this.note = note && { id: note.id, name: note.name }
+    this.part = null
+    this.kept = this.inNote = this.drawing()
+    this.loaded.clear()
+    this.sheets.clear()
+    const least = this.view.place === null ? 1 : 0 // Office Online has only boards of no slide
+    const boards = Math.max(least, note?.boards || 0)
+    this.setView({ sheet: 1, boards, board: this.view.place === null || (note && Object.keys(note.pages).every(p => p[0] === "w")) ? Math.min(1, boards) : 0 })
+    this.tell()
+  }
+  /** The note was deleted: the drawing is nobody's again. */
+  noteGone(id: string) { if (this.note?.id === id) { this.note = this.part = null; this.kept = this.inNote = ""; this.loaded.clear(); this.tell() } }
+  /** Keep the drawing in this browser until tonight. False: there is no room for it. */
+  save(): boolean {
+    const ok = writeBoard(this.file, { at: Date.now(), boards: this.view.boards, pages: Object.fromEntries(this.filled()) })
+    if (ok) { this.kept = this.drawing(); this.part = null }
+    return ok
+  }
+  /** Asked now and then: at 8 in the evening everything goes, but not while the trainer is still writing. */
+  nightly(now = Date.now()) {
+    clearOldBoards(now)
+    if (clearsAt(this.touched) > now || now - this.touched < STILL_WRITING_MS) return
+    this.touched = now
+    this.kept = this.inNote = ""
+    this.note = this.part = null
+    this.loaded.clear()
+    this.done = []
+    this.undone = []
+    if (this.filled().length) this.change({ a: "reset" })
+    this.sheets.clear()
+    const n = this.view.place === null ? 1 : 0 // Office Online has only boards of no slide
+    this.setView({ sheet: 1, board: n, boards: n })
+    this.tell()
+  }
+
   private change(op: Op) {
+    if (op.a !== "view") this.touched = Date.now()
     this.apply(op)
     this.send(op)
   }
   private apply(op: Op) {
     if (op.a === "reset") this.pages.clear()
-    else if (op.a === "view") this.view = { shown: op.shown, board: op.board, boards: op.boards, place: op.place }
+    else if (op.a === "view") this.view = { shown: op.shown, sheet: op.sheet || 1, board: op.board, boards: op.boards, place: op.place }
     else if (op.a === "put") {
       const now = [...this.items(op.page)]
       for (const it of op.items) {
@@ -193,7 +351,7 @@ export class BoardStore {
   }
 
   private take(s: BoardState | null) {
-    this.pages = new Map(Object.entries(s?.pages || {}).map(([k, v]) => [k, [...v].sort((a, b) => a.z - b.z)]))
+    this.pages = inOrder(s?.pages || {})
     this.view = s?.view || START
     this.tell()
   }
@@ -226,10 +384,13 @@ export class BoardStore {
         // Opened again during the class: go on with what was drawn before,
         // and add what was drawn while this was on its way.
         this.missed = false
-        const mine = [...this.pages], view = this.view
-        this.pages = new Map(Object.entries(r.state.pages))
-        this.view = { ...view, boards: Math.max(view.boards, r.state.view.boards) }
+        // It has changes when another tab has the board open, or this one was
+        // reloaded: then what was saved is in there, or was wiped since.
+        const mine = [...this.pages].map(([page, items]) => [page, r.state!.rev ? items.filter(i => !this.loaded.has(i.id)) : items] as const)
+        this.pages = inOrder(r.state.pages)
+        this.pages.forEach(items => items.forEach(i => this.loaded.add(i.id)))
         for (const [page, items] of mine) if (items.length) { this.apply({ a: "put", page, items }); this.sendItems(page, items) }
+        this.view = { ...this.view, boards: this.view.place === null ? Math.max(this.view.boards, r.state.view.boards) : this.looseBoards() }
         this.send({ a: "view", ...this.view })
         this.tell()
       } else {
@@ -241,6 +402,7 @@ export class BoardStore {
   private onOp = (d: { fileId: string; op: Op }) => {
     if (String(d?.fileId) !== this.file.fileId || this.link !== "live") return
     this.rev += 1
+    if (d.op.a !== "view" && d.op.a !== "none") this.touched = Date.now()
     this.apply(d.op)
   }
   private onState = (d: { fileId: string; state: BoardState | null }) => {
@@ -265,7 +427,8 @@ export class BoardStore {
     s.on("disconnect", this.onDown)
     this.ask()
   }
-  stop() {
+  /** `forget`: the trainer said Save or Don't save. The server then lets the drawing go; it does too with nothing unsaved. */
+  stop(forget = false) {
     if (this.link === "live") this.flush()
     const s = this.socket
     this.asking = null
@@ -277,62 +440,6 @@ export class BoardStore {
     s.off("board:state", this.onState)
     s.off("connect", this.ask)
     s.off("disconnect", this.onDown)
-    if (s.connected) s.emit(this.trainer ? "board:leave" : "board:unwatch", { courseId: this.file.courseId, fileId: this.file.fileId })
+    if (s.connected) s.emit(this.trainer ? "board:leave" : "board:unwatch", { courseId: this.file.courseId, fileId: this.file.fileId, forget: forget || !this.needsSave() })
   }
-}
-
-// ─── Geometry ────────────────────────────────────────────────────────────────
-
-const toSegment = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
-  const dx = bx - ax, dy = by - ay
-  const len = dx * dx + dy * dy
-  const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0
-  return Math.hypot(x - ax - t * dx, y - ay - t * dy)
-}
-
-export const LINE_HEIGHT = 1.25
-
-/** left, top, right, bottom */
-export function boundsOf(it: BoardItem): [number, number, number, number] {
-  if (it.t === "text") {
-    const lines = (it.s || "").split("\n")
-    return [it.p[0], it.p[1], it.p[0] + Math.max(...lines.map(l => l.length)) * it.w * 0.56, it.p[1] + lines.length * it.w * LINE_HEIGHT]
-  }
-  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity
-  for (let i = 0; i < it.p.length; i += 2) {
-    l = Math.min(l, it.p[i]); r = Math.max(r, it.p[i])
-    t = Math.min(t, it.p[i + 1]); b = Math.max(b, it.p[i + 1])
-  }
-  return [l - it.w / 2, t - it.w / 2, r + it.w / 2, b + it.w / 2]
-}
-
-/** The place x, y is on this item's line (within `reach`), or in its text. */
-export function touches(it: BoardItem, x: number, y: number, reach: number): boolean {
-  const [l, t, r, b] = boundsOf(it)
-  if (x < l - reach || x > r + reach || y < t - reach || y > b + reach) return false
-  if (it.t === "text") return true
-  const near = reach + it.w / 2
-  let p = it.p
-  const [ax, ay, bx = p[0], by = p[1]] = p
-  if (it.t === "rect") p = [ax, ay, bx, ay, bx, by, ax, by, ax, ay]
-  if (it.t === "oval") {
-    p = []
-    for (let i = 0; i <= 32; i++) {
-      const a = (i / 32) * 2 * Math.PI
-      p.push((ax + bx) / 2 + (Math.cos(a) * (bx - ax)) / 2, (ay + by) / 2 + (Math.sin(a) * (by - ay)) / 2)
-    }
-  }
-  if (p.length === 2) return Math.hypot(x - p[0], y - p[1]) <= near
-  for (let i = 2; i < p.length; i += 2) if (toSegment(x, y, p[i - 2], p[i - 1], p[i], p[i + 1]) <= near) return true
-  return false
-}
-
-const n1 = (n: number) => Math.round(n * 10) / 10
-
-/** SVG path of a pen stroke, rounded through the middles between its points. */
-export function strokePath(p: number[]): string {
-  if (p.length < 4) return `M${p[0]} ${p[1]}h.01`
-  let d = `M${p[0]} ${p[1]}`
-  for (let i = 2; i < p.length - 2; i += 2) d += `Q${p[i]} ${p[i + 1]} ${n1((p[i] + p[i + 2]) / 2)} ${n1((p[i + 1] + p[i + 3]) / 2)}`
-  return `${d}L${p[p.length - 2]} ${p[p.length - 1]}`
 }

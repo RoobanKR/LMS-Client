@@ -47,6 +47,8 @@ export interface ResourceTypeConfig {
   strictMode?: boolean;
   // PPT / PDF — the trainer's drawing, live (whiteboard/Whiteboard.tsx)
   whiteboard?: boolean;
+  // Every type — Raise hand for students, the list for trainers (privateHelp.tsx)
+  privateHelp?: boolean;
 }
 
 // One node's completion rollup — produced by server/utils/topicCompletion.js
@@ -104,6 +106,8 @@ export interface Resource {
   fileUrl?:string|{base?:string;[k:string]:string|undefined}; 
   mcqQuestions?:any[];
   isReference?:boolean; externalUrl?:string; fileSize?:string; uploadedAt?:string;
+  /** A URL / Link opened in one of our viewers (a video, PPT or PDF link) */
+  fromLink?:boolean;
   fileName?:string; isFolder?:boolean; folderContents?:Resource[]; folderType?:"similar"|"mixed";
   fileSettings?:{showToStudents:boolean;allowDownload:boolean};
   isVideo?:boolean; isArchive?:boolean; 

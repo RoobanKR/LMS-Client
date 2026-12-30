@@ -41,6 +41,8 @@ interface ImageViewerProps {
   onNavigateToDashboard?: () => void;
   onNavigateToCourses?: () => void;
   onNavigateToCourse?: () => void;
+  /** Raise hand, or the trainer's list of raised hands, while Private help is on (privateHelp.tsx) */
+  privateHelp?: React.ReactNode;
 }
 
 const ImageViewer: React.FC<ImageViewerProps> = ({
@@ -59,6 +61,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   onNavigateToDashboard,
   onNavigateToCourses,
   onNavigateToCourse,
+  privateHelp,
 }) => {
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
@@ -333,6 +336,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               )}
             </div>
 
+            {privateHelp}
             {/* Close button - RIGHT CORNER of breadcrumb */}
             <button data-modal-dismiss 
               onClick={onClose} 

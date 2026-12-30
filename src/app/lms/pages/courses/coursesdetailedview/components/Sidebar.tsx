@@ -14,7 +14,7 @@ import { FONT_PRIMARY, FONT_INTER_IMPORT } from "./types/constants"
 import { CourseData, SelectedItem, SelectedItemType, TopicProgressMap, TopicStatus } from "./types/types"
 import { fetchAllPedagogyViews } from "../../../../../../apiServices/pedagogyAndModuleAdd/pedagogy"
 import { groupByPhase } from "@/lib/phaseGroups"
-import type { AssessmentGroup } from "@/apiServices/moduleAssessments"
+import { ownAssessmentGroup, type AssessmentGroup } from "@/apiServices/moduleAssessments"
 
 /* ─── Design Tokens ──────────────────────────────────────────────────────── */
 const C = {
@@ -641,8 +641,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isDone = (id: string) => topicProgress?.[id]?.status === "completed"
   // done/total over the leaves ("files") under a branch; the total gives the
   // course's "N lessons".
+  // One ticked "Assessment" (Course Structure) is no lesson.
   const leafProgress = (node: any): { done: number; total: number } => {
     const k = childrenOf(node)
+    if (!k && ownAssessmentGroup(assessmentGroups, node._id)) return { done: 0, total: 0 }
     if (!k) return { done: isDone(node._id) ? 1 : 0, total: 1 }
     return k.list.reduce((a, c) => {
       const p = leafProgress(c)
@@ -658,13 +660,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ownSlot(items[i]) ? undefined : items.slice(0, i).filter((m: any) => !ownSlot(m)).length
   const courseName = courseData.courseName || "Course"
 
-  // Module "Assessment" items: right after the last topic a merged cell
-  // covers, or at the end of the module when it covers the whole module.
+  // "Assessment" items: right after the last sub-module, topic or sub-topic a
+  // merged cell covers, or at the end of the module when it covers all of it.
   const asmtAfter = new Map<string, AssessmentGroup[]>()
   const asmtAtEnd = new Map<string, AssessmentGroup[]>()
   for (const g of assessmentGroups || []) {
-    if (g.assessmentModule) continue // the module's own row (below)
-    const [map, at] = g.wholeModule ? [asmtAtEnd, g.moduleId] : [asmtAfter, g.anchorTopicId]
+    if (g.assessmentModule || g.nodeType) continue // the node's own row (below)
+    const [map, at] = g.wholeModule ? [asmtAtEnd, g.moduleId] : [asmtAfter, g.anchorId]
     map.set(at, [...(map.get(at) || []), g])
   }
   // `hierarchy`: the item's parents (module, sub-module) — it is no course node.
@@ -704,6 +706,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
 
     if (!kids) {
+      // A sub-module, topic or sub-topic ticked "Assessment": opens its assessments.
+      const own = ownAssessmentGroup(assessmentGroups, node._id)
+      if (own) {
+        return (
+          <LeafRow
+            key={node._id}
+            title={node.title}
+            assessment
+            isSelected={selectedItem?.id === own.key}
+            onClick={() => sel(own.key, node.title, "assessment", hierarchy)}
+          />
+        )
+      }
       return (
         <LeafRow
           key={node._id}

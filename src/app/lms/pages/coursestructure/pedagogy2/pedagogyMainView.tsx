@@ -28,6 +28,7 @@ import {
 } from "lucide-react"
 import TemplateDialog from "./TemplateDialog"
 import UploadStructureDialog from "./UploadStructureDialog"
+import { FinishStructureButton, StructureBackButton } from "./StructureActions"
 import { hierarchyModeOf } from "./importStructure"
 import { BackToSessionHours } from "./SessionAllocationResult"
 import { BulkClearDialog, MoveArrows, PedagogyExtrasBanner, renderTemplateSlotRow } from "./pedagogyExtrasView"
@@ -174,6 +175,8 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
     // Modules ticked "Assessment" (an assessment module holds no topics): the
     // module cell says so, and its empty row offers no "+ Sub Module / Topic".
     const asmtModuleIds = new Set((modules || []).filter((m: any) => m?.isAssessment === true).map((m: any) => m._id))
+    // The same for sub-modules, topics and sub-topics ticked "Assessment".
+    const asmtIds = new Set([...(subModules || []), ...(topics || []), ...(subTopics || [])].filter((n: any) => n?.isAssessment === true).map((n: any) => n._id))
 
     // With a structure template on, real rows and empty slot rows are laid out
     // together, so the hierarchy rowSpans come from that combined layout.
@@ -280,12 +283,14 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                     </Breadcrumb>
                     </div>
 
-                    {/* Phase — only for a course that actually runs in phases.
-                        Its own card rather than a slot in the breadcrumb line,
+                    {/* Back, Phase (only for a course that actually runs in
+                        phases), Upload document and Finish. Its own card rather than a slot in the breadcrumb line,
                         because that line is hidden when embedded and the phase
                         still has to be switchable there. */}
-                    {(phaseOptions.length > 0 || (selectedCourse && hierarchyModeOf(selectedCourse)) || pedagogyExtras?.sessionAllocation?.paused) && (
+                    {(selectedCourse || phaseOptions.length > 0 || pedagogyExtras?.sessionAllocation?.paused) && (
                         <div className="mt-2.5 flex flex-wrap items-center gap-2 bg-white rounded-xl border border-[#F0EFEE] shadow-[0_1px_2px_rgba(16,24,40,0.04)] px-4 py-2.5">
+                            {/* The L&D console has its own way back. */}
+                            {!embedded && <StructureBackButton />}
                             {phaseOptions.length > 0 && (
                                 <>
                                     <label htmlFor="pedagogy-phase" className="text-xs font-medium text-slate-600">Phase</label>
@@ -302,6 +307,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                 </>
                             )}
                             <BackToSessionHours allocation={pedagogyExtras?.sessionAllocation} />
+                            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                             {/* Upload document: the trainer's course-structure Excel
                                 fills this phase (see UploadStructureDialog). */}
                             {selectedCourse && hierarchyModeOf(selectedCourse) && (
@@ -310,12 +316,19 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                     onClick={() => pedagogyExtras?.setUploadOpen(true)}
                                     disabled={phaseOptions.length > 0 && !currentPhase}
                                     title={phaseOptions.length > 0 && !currentPhase ? "Select a phase first" : "Build this phase's modules, topics and hours from a course-structure Excel"}
-                                    className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-[#FB8C3C] to-[#F0701F] px-3 text-xs font-semibold text-white shadow-sm hover:from-[#F0701F] hover:to-[#C2540F] disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-[#FB8C3C] to-[#F0701F] px-3 text-xs font-semibold text-white shadow-sm hover:from-[#F0701F] hover:to-[#C2540F] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <Upload className="h-3.5 w-3.5" />
                                     Upload document
                                 </button>
                             )}
+                            {selectedCourse?._id && (
+                                <FinishStructureButton
+                                    courseId={String(selectedCourse._id)}
+                                    nodeCount={[modules, subModules, topics, subTopics].reduce((n, list) => n + (list?.length || 0), 0)}
+                                />
+                            )}
+                            </div>
                         </div>
                     )}
 
@@ -1350,6 +1363,11 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                         <>
                                                                                             <span className="flex-[0.8] text-center px-2 break-words whitespace-normal overflow-hidden text-ellipsis">
                                                                                                 {row.subModuleName}
+                                                                                                {asmtIds.has(row.subModuleId) && (
+                                                                                                    <span className="block mt-0.5">
+                                                                                                        <span className="inline-block rounded px-1.5 py-px text-[10px] font-semibold text-[#C2410C] bg-[#FFEDD5] border border-[#FDBA74]">Assessment</span>
+                                                                                                    </span>
+                                                                                                )}
                                                                                             </span>
                                                                                             {actionsEnabled && !isDefaultItem(row.subModuleName) && deleteMode.type !== 'submodule' && (
                                                                                                 <div className="flex-[0.2] flex justify-end">
@@ -1436,7 +1454,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                             />
                                                                                         </div>
                                                                                     ) : null}
-                                                                                    {actionsEnabled && isDefaultItem(row.topicName) && !asmtModuleIds.has(row.moduleId) ? (
+                                                                                    {actionsEnabled && isDefaultItem(row.topicName) && !asmtModuleIds.has(row.moduleId) && !asmtIds.has(row.subModuleId) ? (
                                                                                         <AddCellButton
                                                                                             onClick={() => {
                                                                                                 const hierarchyLevels = selectedCourse?.courseHierarchy.map((l: any) => l.toLowerCase()) || [];
@@ -1485,6 +1503,11 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                         <>
                                                                                             <span className="flex-[0.8] text-center px-2 break-words whitespace-normal overflow-hidden text-ellipsis">
                                                                                                 {row.topicName}
+                                                                                                {asmtIds.has(row.topicId) && (
+                                                                                                    <span className="block mt-0.5">
+                                                                                                        <span className="inline-block rounded px-1.5 py-px text-[10px] font-semibold text-[#C2410C] bg-[#FFEDD5] border border-[#FDBA74]">Assessment</span>
+                                                                                                    </span>
+                                                                                                )}
                                                                                             </span>
                                                                                             {actionsEnabled && !isDefaultItem(row.topicName) && deleteMode.type !== 'topic' && (
                                                                                                 <div className="flex-[0.2] flex justify-end">
@@ -1576,7 +1599,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                             />
                                                                                         </div>
                                                                                     ) : null}
-                                                                                    {actionsEnabled && isDefaultItem(row.subtopicName) ? (
+                                                                                    {actionsEnabled && isDefaultItem(row.subtopicName) && !asmtModuleIds.has(row.moduleId) && !asmtIds.has(row.subModuleId) && !asmtIds.has(row.topicId) ? (
                                                                                         <AddCellButton
                                                                                             onClick={() => {
                                                                                                 const parentTopic = topics.find((t: any) => t._id === row.topicId);
@@ -1611,6 +1634,11 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                         <>
                                                                                             <span className="flex-[0.8] text-center px-2 break-words whitespace-normal overflow-hidden text-ellipsis">
                                                                                                 {row.subtopicName}
+                                                                                                {asmtIds.has(row.subtopicId) && (
+                                                                                                    <span className="block mt-0.5">
+                                                                                                        <span className="inline-block rounded px-1.5 py-px text-[10px] font-semibold text-[#C2410C] bg-[#FFEDD5] border border-[#FDBA74]">Assessment</span>
+                                                                                                    </span>
+                                                                                                )}
                                                                                             </span>
                                                                                             {actionsEnabled && !isDefaultItem(row.subtopicName) && deleteMode.type !== 'subtopic' && (
                                                                                                 <div className="flex-[0.2] flex justify-end">

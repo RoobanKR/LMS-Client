@@ -5,7 +5,7 @@ import { ChevronRight, Layout, Bot, Sparkles, User, Settings, LogOut, BookOpen, 
 import { T, FONT_PRIMARY } from "./types/constants"
 import { userPermission } from "@/apiServices/tokenVerify"
 import { postLogout } from "@/apiServices/activityLog"
-import { RoleSwitchState } from "./types/types"
+import { enterStudentView, exitStudentView, isStudentView, staffRoleLabel } from "@/lib/studentView"
 import { staffHomeRoute, staffRouteForCurrentCourse, studentRouteForCurrentCourse } from "@/app/lms/pages/courses/coursesdetailedview/components/useAccountMenu"
 import { useQueryClient } from "@tanstack/react-query"
 import { clearAllStorage } from "@/lib/session"
@@ -31,19 +31,9 @@ export const TopBar: React.FC<TopBarProps> = ({ items, onAIClick, onSummaryClick
   const userRef = useRef<HTMLDivElement>(null)
 
   const checkDummyStatus = () => {
-    try {
-      const raw = localStorage.getItem('smartcliff_roleSwitch')
-      if (raw) {
-        const d: RoleSwitchState = JSON.parse(raw)
-        setIsDummyStudent(d.isDummyStudent || false)
-        if (d.originalRole || d.originalRenameRole) {
-          setOriginalRoleInfo({ roleName: d.originalRole || '', renameRole: d.originalRenameRole || '' })
-        }
-      } else {
-        setIsDummyStudent(false)
-        setOriginalRoleInfo(null)
-      }
-    } catch { }
+    if (!isStudentView()) return
+    setIsDummyStudent(true)
+    setOriginalRoleInfo({ roleName: staffRoleLabel(), renameRole: staffRoleLabel() })
   }
 
   useEffect(() => {
@@ -52,12 +42,6 @@ export const TopBar: React.FC<TopBarProps> = ({ items, onAIClick, onSummaryClick
       const raw = localStorage.getItem('smartcliff_userData') || localStorage.getItem('smartcliff_user') || localStorage.getItem('currentUser')
       if (raw) setUser(JSON.parse(raw))
     } catch { }
-  }, [])
-
-  useEffect(() => {
-    const h = () => checkDummyStatus()
-    window.addEventListener('storage', h)
-    return () => window.removeEventListener('storage', h)
   }, [])
 
   useEffect(() => {
@@ -133,38 +117,8 @@ export const TopBar: React.FC<TopBarProps> = ({ items, onAIClick, onSummaryClick
     }
   }
 
-  const handleSwitchToStudent = () => {
-    try {
-      const d: RoleSwitchState = {
-        isDummyStudent: true,
-        originalRole: user?.role?.roleName || '',
-        originalRenameRole: user?.role?.renameRole || '',
-        switchTimestamp: Date.now()
-      }
-      localStorage.setItem('smartcliff_roleSwitch', JSON.stringify(d))
-      localStorage.setItem('smartcliff_isDummyStudent', 'true')
-      setIsDummyStudent(true)
-      setOriginalRoleInfo({ roleName: user?.role?.roleName || '', renameRole: user?.role?.renameRole || '' })
-      setUserOpen(false)
-      // Already on this course — stay on it, now rendered as the learner sees it.
-      router.push(studentRouteForCurrentCourse())
-      setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
-    } catch { }
-  }
-
-  const handleSwitchBack = () => {
-    try {
-      localStorage.removeItem('smartcliff_roleSwitch')
-      localStorage.removeItem('smartcliff_isDummyStudent')
-      setIsDummyStudent(false)
-      setOriginalRoleInfo(null)
-      setUserOpen(false)
-      // Return to the staff side of the SAME course rather than a dashboard the
-      // role may not even have permission for.
-      router.push(staffRouteForCurrentCourse() || staffHomeRoute(originalRoleInfo?.renameRole))
-      setTimeout(() => window.dispatchEvent(new Event('storage')), 100)
-    } catch { }
-  }
+  const handleSwitchToStudent = () => enterStudentView(studentRouteForCurrentCourse())
+  const handleSwitchBack = () => exitStudentView(staffRouteForCurrentCourse() || staffHomeRoute(staffRoleLabel()))
 
   const isActualStudent = () => {
     if (user) {
@@ -343,7 +297,7 @@ export const TopBar: React.FC<TopBarProps> = ({ items, onAIClick, onSummaryClick
                     onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(249,115,22,0.06)' }}
                     onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent' }}>
                     <Eye size={13} style={{ color: T.orange, flexShrink: 0 }} />
-                    <span style={{ fontSize: '13.5px', fontWeight: 600, color: T.orange }}>View as Student</span>
+                    <span style={{ fontSize: '13.5px', fontWeight: 600, color: T.orange }}>Student View</span>
                   </button>
                 )}
                 {isDummyStudent && (
