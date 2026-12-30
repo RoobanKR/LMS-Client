@@ -11,7 +11,7 @@ import { summarise, type AllocationModule, type AllocationSummary, type SessionS
 
 /**
  * An allocation left through a topic's Edit: the row to show in Course
- * Structure, and the screen as it was, to come back to.
+ * Structure, and the modal as it was, to come back to.
  */
 export type PausedAllocation = {
     rowId: string
@@ -78,7 +78,7 @@ export function useSessionAllocation(input: {
     ), [query.data])
     const summary = useMemo(() => summarise(modules.flatMap((m) => m.rows), settings), [modules, settings])
 
-    // The screen belongs to the course + phase it was opened for.
+    // The modal belongs to the course + phase it was opened for.
     const scopeId = `${courseId}|${phase}`
     const [openFor, setOpenFor] = useState<string | null>(null)
     const [paused, setPaused] = useContext(PausedAllocationsContext)

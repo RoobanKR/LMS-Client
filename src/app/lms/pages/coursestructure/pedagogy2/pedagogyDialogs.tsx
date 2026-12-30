@@ -19,7 +19,7 @@ import { popupVariants } from "./constants"
 import LevelMultiSelect from "./LevelMultiSelect"
 import PreviewTable from "./PreviewTable"
 import PrintOptionsBar from "./PrintOptionsBar"
-import { SessionAllocationSummary } from "./SessionAllocationResult"
+import { SessionAllocationButton, SessionAllocationRows } from "./SessionAllocationResult"
 
 export interface PedagogyDialogsDeps {
     activateGlobalDeleteMode?: any;
@@ -28,7 +28,6 @@ export interface PedagogyDialogsDeps {
     areAllModuleTopicsCompleted?: any;
     areAllSubModulesCompleted?: any;
     arraysEqual?: any;
-    calculateSectionTotal?: any;
     sessionAllocation?: any;
     calculateTotalHours?: any;
     clearLevelMergeSelections?: any;
@@ -232,10 +231,11 @@ export function renderErrorDialog(deps: PedagogyDialogsDeps) {
 }
 
 export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
-    const { activityTypes, calculateSectionTotal, calculateTotalHours, sessionAllocation, setShowSummaryDialog, showSummaryDialog } = deps
+    const { activityTypes, calculateTotalHours, sessionAllocation, setShowSummaryDialog, showSummaryDialog } = deps
     return (
                 <Dialog open={showSummaryDialog} onOpenChange={setShowSummaryDialog}>
-                    <DialogContent className="sm:max-w-2xl" onInteractOutside={(e) => e.preventDefault()}>
+                    {/* Only shows: nothing in it can be lost by closing. */}
+                    <DialogContent confirmClose={false} className="sm:max-w-2xl" onInteractOutside={(e) => e.preventDefault()}>
                         <motion.div
                             initial="hidden"
                             animate="visible"
@@ -246,13 +246,12 @@ export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
                                 <DialogTitle className="text-lg font-semibold text-gray-800">Pedagogy Hours Summary</DialogTitle>
                             </DialogHeader>
                             <div className="max-h-[70vh] overflow-auto">
-                                <Table className="border">
+                                <Table className="border [&_td]:whitespace-normal">
                                     <TableHeader>
                                         <TableRow className="bg-gray-100 hover:bg-gray-100">
                                             <TableHead className="w-[200px] border font-medium text-gray-700">Activity Type</TableHead>
                                             <TableHead className="w-[200px] border font-medium text-gray-700">Elements</TableHead>
                                             <TableHead className="border font-medium text-gray-700">Hours</TableHead>
-                                            <TableHead className="w-[150px] border font-medium text-gray-700">Section Total</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -268,11 +267,6 @@ export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
                                                 <TableCell className="border text-gray-700">
                                                     {calculateTotalHours("iDo", activity)}
                                                 </TableCell>
-                                                {index === 0 && (
-                                                    <TableCell className="font-semibold border bg-yellow-100 text-yellow-800" rowSpan={activityTypes["iDo"].length}>
-                                                        {calculateSectionTotal("iDo", activityTypes["iDo"])}
-                                                    </TableCell>
-                                                )}
                                             </TableRow>
                                         ))}
 
@@ -288,11 +282,6 @@ export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
                                                 <TableCell className="border text-gray-700">
                                                     {calculateTotalHours("weDo", activity)}
                                                 </TableCell>
-                                                {index === 0 && (
-                                                    <TableCell className="font-semibold border bg-orange-100 text-orange-800" rowSpan={activityTypes["weDo"].length}>
-                                                        {calculateSectionTotal("weDo", activityTypes["weDo"])}
-                                                    </TableCell>
-                                                )}
                                             </TableRow>
                                         ))}
 
@@ -308,17 +297,12 @@ export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
                                                 <TableCell className="border text-gray-700">
                                                     {calculateTotalHours("youDo", activity)}
                                                 </TableCell>
-                                                {index === 0 && (
-                                                    <TableCell className="font-semibold border bg-green-100 text-green-800" rowSpan={activityTypes["youDo"].length}>
-                                                        {calculateSectionTotal("youDo", activityTypes["youDo"])}
-                                                    </TableCell>
-                                                )}
                                             </TableRow>
                                         ))}
 
                                         {/* Grand Total */}
                                         <TableRow className="bg-gray-100 hover:bg-gray-100">
-                                            <TableCell className="font-semibold border text-gray-800" colSpan={3}>Total Hours</TableCell>
+                                            <TableCell className="font-semibold border text-gray-800" colSpan={2}>Total Hours</TableCell>
                                             <TableCell className="font-semibold border text-gray-800">
                                                 {Object.entries(activityTypes).reduce((sum: number, [type, activities]: [string, any]) => {
                                                     return sum + activities.reduce((typeSum: any, activity: any) => {
@@ -327,9 +311,15 @@ export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
                                                 }, 0)}
                                             </TableCell>
                                         </TableRow>
-                                        <SessionAllocationSummary allocation={sessionAllocation} />
+                                        <SessionAllocationRows allocation={sessionAllocation} />
                                     </TableBody>
                                 </Table>
+                            </div>
+                            <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+                                <SessionAllocationButton
+                                    allocation={sessionAllocation}
+                                    onOpen={() => { setShowSummaryDialog(false); sessionAllocation.setOpen(true) }}
+                                />
                             </div>
                         </motion.div>
                     </DialogContent>

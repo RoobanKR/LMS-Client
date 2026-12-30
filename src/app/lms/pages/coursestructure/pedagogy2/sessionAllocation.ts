@@ -14,6 +14,8 @@ import type { CourseHours, MergedCell, PedagogyType } from "./types"
 /** Hours per day by row key. A row without them has not been set yet. */
 export type SessionSettings = Record<string, number>
 
+/** Monday to Saturday, as the Program Calendar plans. */
+export const DAYS_PER_WEEK = 6
 export const MAX_SESSION_HOURS = 24
 const PEDAGOGY_TYPES: PedagogyType[] = ["iDo", "weDo", "youDo"]
 

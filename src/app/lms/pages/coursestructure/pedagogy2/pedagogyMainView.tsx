@@ -29,7 +29,7 @@ import {
 import TemplateDialog from "./TemplateDialog"
 import UploadStructureDialog from "./UploadStructureDialog"
 import { hierarchyModeOf } from "./importStructure"
-import { SessionAllocationControl } from "./SessionAllocationResult"
+import { BackToSessionHours } from "./SessionAllocationResult"
 import { BulkClearDialog, MoveArrows, PedagogyExtrasBanner, renderTemplateSlotRow } from "./pedagogyExtrasView"
 import type { TemplateLevel, TemplateSlotItem } from "./pedagogyTemplate"
 import { Button } from "@/components/ui/button"
@@ -284,7 +284,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                         Its own card rather than a slot in the breadcrumb line,
                         because that line is hidden when embedded and the phase
                         still has to be switchable there. */}
-                    {(phaseOptions.length > 0 || selectedCourse) && (
+                    {(phaseOptions.length > 0 || (selectedCourse && hierarchyModeOf(selectedCourse)) || pedagogyExtras?.sessionAllocation?.paused) && (
                         <div className="mt-2.5 flex flex-wrap items-center gap-2 bg-white rounded-xl border border-[#F0EFEE] shadow-[0_1px_2px_rgba(16,24,40,0.04)] px-4 py-2.5">
                             {phaseOptions.length > 0 && (
                                 <>
@@ -301,8 +301,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                     </Select>
                                 </>
                             )}
-                            {/* Session hours → teaching days, for this phase. */}
-                            {selectedCourse && <SessionAllocationControl allocation={pedagogyExtras?.sessionAllocation} />}
+                            <BackToSessionHours allocation={pedagogyExtras?.sessionAllocation} />
                             {/* Upload document: the trainer's course-structure Excel
                                 fills this phase (see UploadStructureDialog). */}
                             {selectedCourse && hierarchyModeOf(selectedCourse) && (

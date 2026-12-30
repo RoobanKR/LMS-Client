@@ -100,7 +100,7 @@ function PedagogyScreen(
     const {
     AddCellButton, CellActionsMenu, ConfirmationPreviewTable, CoursePreviewPopup, DuplicationPreviewTable, MergeButton, ModuleSelectionToggle, PreviewButton,
     SearchableCourseSelect, ValidationFeedback, actionsEnabled, activateGlobalDeleteMode, activateHierarchicalDeleteMode, activityTypes, addOnlyPedagogyLevel, areAllModuleTopicsCompleted,
-    areAllSubModulesCompleted, arraysEqual, calculateConfirmationStats, calculateNegativeMargin, calculateSectionTotal, calculateTotalHours, cancelDeleteMode, cellToDelete,
+    areAllSubModulesCompleted, arraysEqual, calculateConfirmationStats, calculateNegativeMargin, calculateTotalHours, cancelDeleteMode, cellToDelete,
     clearLevelMergeSelections, clearPedagogyMergeSelections, confirmCellDelete, confirmDelete, confirmLevelMerge, confirmLevelUnmerge, confirmMerge, confirmMultipleDelete,
     confirmUnmerge, contentHeight, courseHours, courses, createDuplicateTableRows, currentMergeActivity, deleteLevelMutation, deleteMode,
     dialogType, directActionsEnabled, disableAddonlyMode, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId,
@@ -142,7 +142,7 @@ function PedagogyScreen(
     } = usePedagogyManagement(courseId, phase, onPhaseChange)
     const allocation = pedagogyExtras.sessionAllocation
 
-    // A topic's Edit on the allocation screen leads here: to its row, with every
+    // A topic's Edit in Allocate session hours leads here: to its row, with every
     // hours column beside it.
     const rowToEdit = allocation.status === "ready" && !allocation.open ? allocation.paused?.rowId : undefined
     React.useEffect(() => {
@@ -159,21 +159,7 @@ function PedagogyScreen(
         <div className={embedded ? "w-full" : "min-h-screen w-full"}>
             {/* The shell used to supply the page gutters; with it gone the
                 content needs its own, or everything sits flush to the glass. */}
-            {/* Allocate session hours takes the page's place until it is saved or left. */}
-            {allocation.open ? (
-                <AllocateSessionHours
-                    courseName={allocation.courseName}
-                    phase={allocation.phase}
-                    modules={allocation.modules}
-                    initial={allocation.settings}
-                    resume={allocation.paused}
-                    embedded={embedded}
-                    saving={allocation.saving}
-                    onSave={allocation.save}
-                    onEditTopic={allocation.editTopic}
-                    onClose={() => allocation.setOpen(false)}
-                />
-            ) : renderMainContent({ phaseOptions, currentPhase, handlePhaseSelect, embedded, AddCellButton, CellActionsMenu, MergeButton, ValidationFeedback, actionsEnabled, activateHierarchicalDeleteMode, activityTypes, calculateTotalHours, cancelDeleteMode, confirmMerge, contentHeight, deleteMode, directActionsEnabled, duplicateChecked, filterPlaceholders2, fullscreenContainerRef, getImmediateChildrenForParent, getItemsForDeletion, handleDeleteClick, handleDeleteModeSelectAll, handleDeleteModeSelection, handleDragOver, handleEdit, handleModuleDragEnd, handleModuleDragStart, handleModuleDrop, handleMultipleDeleteClick, handleSubModuleDragEnd, handleSubModuleDragStart, handleSubModuleDrop, handleSubtopicDragEnd, handleSubtopicDragStart, handleSubtopicDrop, handleTopicDragEnd, handleTopicDragStart, handleTopicDrop, hierarchicalDeleteMode, hierarchyWidthPercentage, isCellMerged, isDefaultItem, isLastHierarchy2, isMergeConfirm, isOpen, isTableFullView, mergeHours, moduleSearchQuery, moduleSpans, modules, pendingMerge, renderActivityCell, renderAddFirstMessages, renderLevelCell, resetTableZoom, scaledContentRef, selected, selectedCourse, selectedModuleToHighlight, selectedPedagogyTypes, setActionsEnabled, setAddOnlyPedagogyLevel, setDialogType, setDirectActionsEnabled, setDisableAddonlyMode, setDuplicateChecked, setIsMoveModeActive, setIsOpen, setIsTableFullView, setMergeHours, setModuleSearchQuery, setMovableCell, setPendingMerge, setSelectedModuleForSubModule, setSelectedModuleToHighlight, setSelectedPedagogyTypes, setSelectedSubModuleForTopic, setSelectedTopicForSubTopic, setShowDeleteConfirmation, setShowDialog, setShowDuplicatePopup, setShowInstructions, setShowMainFullPreviewDialog, setShowMergeDialog, setShowPreviewDialog, setShowSummaryDialog, shouldDisableControls, shouldShowHierarchicalCheckbox, showAddModuleFirst, showAddTopicFirst, showInstructions, showMergeDialog, showSuccessMessage, sortedModules, subModuleSpans, subModules, subTopics, tableRows, tableZoomLevel, topicSpans, topics, zoomTableIn, zoomTableOut, calculateNegativeMargin, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId, isCellMovable, movableCell, ondragover, pedagogyExtras })}
+            {renderMainContent({ phaseOptions, currentPhase, handlePhaseSelect, embedded, AddCellButton, CellActionsMenu, MergeButton, ValidationFeedback, actionsEnabled, activateHierarchicalDeleteMode, activityTypes, calculateTotalHours, cancelDeleteMode, confirmMerge, contentHeight, deleteMode, directActionsEnabled, duplicateChecked, filterPlaceholders2, fullscreenContainerRef, getImmediateChildrenForParent, getItemsForDeletion, handleDeleteClick, handleDeleteModeSelectAll, handleDeleteModeSelection, handleDragOver, handleEdit, handleModuleDragEnd, handleModuleDragStart, handleModuleDrop, handleMultipleDeleteClick, handleSubModuleDragEnd, handleSubModuleDragStart, handleSubModuleDrop, handleSubtopicDragEnd, handleSubtopicDragStart, handleSubtopicDrop, handleTopicDragEnd, handleTopicDragStart, handleTopicDrop, hierarchicalDeleteMode, hierarchyWidthPercentage, isCellMerged, isDefaultItem, isLastHierarchy2, isMergeConfirm, isOpen, isTableFullView, mergeHours, moduleSearchQuery, moduleSpans, modules, pendingMerge, renderActivityCell, renderAddFirstMessages, renderLevelCell, resetTableZoom, scaledContentRef, selected, selectedCourse, selectedModuleToHighlight, selectedPedagogyTypes, setActionsEnabled, setAddOnlyPedagogyLevel, setDialogType, setDirectActionsEnabled, setDisableAddonlyMode, setDuplicateChecked, setIsMoveModeActive, setIsOpen, setIsTableFullView, setMergeHours, setModuleSearchQuery, setMovableCell, setPendingMerge, setSelectedModuleForSubModule, setSelectedModuleToHighlight, setSelectedPedagogyTypes, setSelectedSubModuleForTopic, setSelectedTopicForSubTopic, setShowDeleteConfirmation, setShowDialog, setShowDuplicatePopup, setShowInstructions, setShowMainFullPreviewDialog, setShowMergeDialog, setShowPreviewDialog, setShowSummaryDialog, shouldDisableControls, shouldShowHierarchicalCheckbox, showAddModuleFirst, showAddTopicFirst, showInstructions, showMergeDialog, showSuccessMessage, sortedModules, subModuleSpans, subModules, subTopics, tableRows, tableZoomLevel, topicSpans, topics, zoomTableIn, zoomTableOut, calculateNegativeMargin, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId, isCellMovable, movableCell, ondragover, pedagogyExtras })}
             {/* Consolidated Dialog */}
             <AnimatePresence>
                 {renderMainEditDialog({ activityTypes, addOnlyPedagogyLevel, areAllModuleTopicsCompleted, areAllSubModulesCompleted, clearLevelMergeSelections, clearPedagogyMergeSelections, currentMergeActivity, dialogType, disableAddonlyMode, editLevelMergeSelections, editMode, editPedagogyMergeSelections, errorMessage, expandedModules, expandedSubModules, expandedTopics, getCourseSkillSet, getHeaderText, getLevelMergeSelectionCount, handleModuleFormChange, handleModuleSubmit, handleSkillSetChange, handleSubModuleFormChange, handleSubModuleSubmit, handleSubTopicFormChange, handleSubTopicSubmit, handleTopicFormChange, handleTopicSubmit, hasActualMergeSelection, hasPedagogyHoursGreaterThanZero, isCreatingModule, isCreatingSubModule, isCreatingSubTopic, isCreatingTopic, isLastHierarchy, isMergeSectionOpen, moduleFormData, moduleTestConfig, pedagogyHours, resetAllFormStates, saveLevelMergeSelections, savePedagogyMergeSelections, savedLevelMergeSelections, savedPedagogyMergeSelections, selected, selectedCourse, selectedLevel, selectedLevelModulesForMerge, selectedLevelSubModulesForMerge, selectedLevelSubTopicsForMerge, selectedLevelTopicsForMerge, selectedModuleForSubModule, selectedPedagogyActivities, selectedPedagogyModulesForMerge, selectedPedagogySubModulesForMerge, selectedPedagogySubTopicsForMerge, selectedPedagogyTopicsForMerge, selectedSubModuleForTopic, setAddOnlyPedagogyLevel, setCurrentMergeActivity, setExpandedModules, setExpandedSubModules, setExpandedTopics, setPedagogyHours, setSelectedLevel, setSelectedLevelModulesForMerge, setSelectedLevelSubModulesForMerge, setSelectedLevelSubTopicsForMerge, setSelectedLevelTopicsForMerge, setSelectedPedagogyActivities, setSelectedPedagogyModulesForMerge, setSelectedPedagogySubModulesForMerge, setSelectedPedagogySubTopicsForMerge, setSelectedPedagogyTopicsForMerge, setShowDialog, setShowFullPreviewDialog, setShowLevelSection, setShowMergeLevelSection, setShowMergePedagogySection, setShowPedagogySection, shouldShowPedagogyLevelToggle, showDialog, showLevelSection, showMergeLevelSection, showMergePedagogySection, showPedagogySection, sortedModules, sortedSubModules, sortedSubTopics, sortedTopics, subModuleFormData, subTopicFormData, toggleExpansion, topicFormData, topicSubTopics })}
@@ -259,8 +245,21 @@ function PedagogyScreen(
             </AnimatePresence>
             {/* Summary Dialog */}
             <AnimatePresence>
-                {renderSummaryDialog({ activityTypes, calculateSectionTotal, calculateTotalHours, sessionAllocation: pedagogyExtras.sessionAllocation, setShowSummaryDialog, showSummaryDialog })}
+                {renderSummaryDialog({ activityTypes, calculateTotalHours, sessionAllocation: pedagogyExtras.sessionAllocation, setShowSummaryDialog, showSummaryDialog })}
             </AnimatePresence>
+            {/* Opened from the Summary card, and back to it when saved or left. */}
+            <AllocateSessionHours
+                open={allocation.open}
+                courseName={allocation.courseName}
+                phase={allocation.phase}
+                modules={allocation.modules}
+                initial={allocation.settings}
+                resume={allocation.paused}
+                saving={allocation.saving}
+                onSave={allocation.save}
+                onEditTopic={allocation.editTopic}
+                onClose={() => { allocation.setOpen(false); setShowSummaryDialog(true) }}
+            />
             {/* Instructions Dialog */}
             <AnimatePresence>
                 {renderInstructionsDialog({ modules, selected, setShowInstructions, showInstructions })}

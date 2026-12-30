@@ -3416,11 +3416,6 @@ export function usePedagogyManagement(
         }
     };
 
-    const calculateSectionTotal = (type: "iDo" | "weDo" | "youDo", activities: any) => {
-        return activities.reduce((sum: number, activity: string) => {
-            return sum + calculateTotalHours(type, activity);
-        }, 0);
-    };
     const calculateTotalHours = (type: "iDo" | "weDo" | "youDo", activity: string) => {
         // Calculate merged values
         const columnKey = `${type}-${activity}`;
@@ -6938,7 +6933,7 @@ export function usePedagogyManagement(
     return {
     AddCellButton, CellActionsMenu, ConfirmationPreviewTable, CoursePreviewPopup, DuplicationPreviewTable, MergeButton, ModuleSelectionToggle, PreviewButton,
     SearchableCourseSelect, ValidationFeedback, actionsEnabled, activateGlobalDeleteMode, activateHierarchicalDeleteMode, activityTypes, addOnlyPedagogyLevel, areAllModuleTopicsCompleted,
-    areAllSubModulesCompleted, arraysEqual, calculateConfirmationStats, calculateNegativeMargin, calculateSectionTotal, calculateTotalHours, cancelDeleteMode, cellToDelete,
+    areAllSubModulesCompleted, arraysEqual, calculateConfirmationStats, calculateNegativeMargin, calculateTotalHours, cancelDeleteMode, cellToDelete,
     clearLevelMergeSelections, clearPedagogyMergeSelections, confirmCellDelete, confirmDelete, confirmLevelMerge, confirmLevelUnmerge, confirmMerge, confirmMultipleDelete,
     confirmUnmerge, contentHeight, courseHours, courses, createDuplicateTableRows, currentMergeActivity, deleteLevelMutation, deleteMode,
     dialogType, directActionsEnabled, disableAddonlyMode, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId,
