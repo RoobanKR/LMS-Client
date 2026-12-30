@@ -30,6 +30,7 @@ type Rating = { style: "number" | "star" | "emoji" | "slider"; min: number; max:
 type Question = { text: string; type: string; category: string; required: boolean; rating?: Rating };
 type Content = {
     nodes?: { id: string; type: string; title: string; under: string }[];
+    changes?: { key: string; label: string; title: string; under: string; from: string; to: string; removed: boolean }[];
     startDate?: string; phase?: string; sessions?: Session[]; deviations?: { date?: string; reason?: string }[]; changedFromApproved?: boolean;
     description?: string; endDate?: string; batchName?: string; trainerName?: string;
     questions?: Question[];
@@ -48,7 +49,7 @@ const HEADING = "text-sm font-semibold text-heading";
 
 /** What it is, in the middle of a sentence; and over the thing itself. */
 const THING: Record<ApprovalKind, [string, string]> = {
-    structure: ["course structure", "New course structure"],
+    structure: ["course structure", "Course structure"],
     calendar: ["program calendar", "Program calendar"],
     resource: ["learning material", "Learning material"],
     feedback: ["feedback form", "Feedback form"],
@@ -101,15 +102,43 @@ function ContentView({ request }: { request: RequestDetail }) {
 
     if (request.kind === "structure") {
         return (
-            <ul className={LIST}>
-                {c.nodes?.map((n) => (
-                    <li key={n.id} className="flex flex-wrap items-baseline gap-x-3 px-4 py-2.5 text-sm">
-                        <span className="w-20 shrink-0 text-xs text-subtle">{NODE_LABEL[n.type]}</span>
-                        <span className="font-medium text-heading">{n.title}</span>
-                        {n.under && <span className="text-xs text-subtle">in {n.under}</span>}
-                    </li>
-                ))}
-            </ul>
+            <div className="space-y-5">
+                {!!c.nodes?.length && (
+                    <div>
+                        <p className="mb-2 text-xs text-subtle">New ({c.nodes.length})</p>
+                        <ul className={LIST}>
+                            {c.nodes.map((n) => (
+                                <li key={n.id} className="flex flex-wrap items-baseline gap-x-3 px-4 py-2.5 text-sm">
+                                    <span className="w-20 shrink-0 text-xs text-subtle">{NODE_LABEL[n.type]}</span>
+                                    <span className="font-medium text-heading">{n.title}</span>
+                                    {n.under && <span className="text-xs text-subtle">in {n.under}</span>}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+                {!!c.changes?.length && (
+                    <div>
+                        <p className="mb-2 text-xs text-subtle">Changed ({c.changes.length})</p>
+                        <ul className={LIST}>
+                            {c.changes.map((ch) => (
+                                <li key={ch.key} className="px-4 py-2.5 text-sm">
+                                    <span className="font-medium text-heading break-words">{ch.title || "Course"}</span>
+                                    {ch.under && <span className="ml-2 text-xs text-subtle">in {ch.under}</span>}
+                                    <span className="mt-0.5 block break-words text-body">
+                                        {ch.removed ? <span className="font-medium text-red-700">Removed</span> : (
+                                            <>
+                                                <span className="text-subtle">{ch.label}: </span>
+                                                {ch.from || "none"} <span aria-hidden>→</span><span className="sr-only">to</span> <b className="font-semibold text-heading">{ch.to || "none"}</b>
+                                            </>
+                                        )}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+            </div>
         );
     }
     if (request.kind === "calendar") {
@@ -229,22 +258,26 @@ const stepText = (s: ApprovalStepView, mine: boolean): string => {
     return "Decides after the one before";
 };
 
+/** Only changes of what was already in the course: those are not held back. */
+const isLive = (r: RequestDetail) => r.kind === "structure" && !!r.content && !r.content.nodes?.length;
+
 /** What this page is about now, in a sentence or two. */
 function summaryOf(r: RequestDetail): { look: string; Icon: typeof Clock; title: string; text: string } {
     const [thing] = THING[r.kind], from = r.submittedBy.name || r.submittedBy.email || "Someone";
     const step = r.steps[r.currentStep - 1], who = step?.userName || step?.roleName || "the approver";
+    const live = isLive(r);
     const amber = "border-amber-200 bg-amber-50 text-amber-800";
-    if (r.status === "approved") return { look: "border-emerald-200 bg-emerald-50 text-emerald-800", Icon: CircleCheck, title: `This ${thing} is approved`, text: "Students can see it." };
+    if (r.status === "approved") return { look: "border-emerald-200 bg-emerald-50 text-emerald-800", Icon: CircleCheck, title: `This ${thing} is approved`, text: live ? "" : "Students can see it." };
     if (r.status === "rejected") {
         const no = r.steps.find((s) => s.status === "rejected");
         return {
             look: "border-red-200 bg-red-50 text-red-800", Icon: CircleX, title: `This ${thing} was rejected`,
-            text: `${no?.comment ? `${no.decidedByName} wrote: “${no.comment}” ` : ""}${r.canResubmit ? "Make the change in the course, then send it again." : "Students can't see it."}`,
+            text: `${no?.comment ? `${no.decidedByName} wrote: “${no.comment}” ` : ""}${r.canResubmit ? "Make the change in the course, then send it again." : live ? "" : "Students can't see it."}`,
         };
     }
-    if (r.status === "not_sent") return { look: amber, Icon: Clock, title: `This ${thing} is not sent for approval yet`, text: "Students can't see it." };
-    if (r.canDecide) return { look: amber, Icon: Clock, title: `${from} asks you to approve this ${thing}`, text: "Check it below, then approve or reject it. Students can't see it until it is approved." };
-    return { look: amber, Icon: Clock, title: `This ${thing} is waiting for ${who}`, text: "Students can't see it until it is approved." };
+    if (r.status === "not_sent") return { look: amber, Icon: Clock, title: `This ${thing} is not sent for approval yet`, text: live ? "The changes are already in the course." : "Students can't see it." };
+    if (r.canDecide) return { look: amber, Icon: Clock, title: `${from} asks you to approve this ${thing}`, text: live ? "The changes below are already in the course. Approve them, or reject and write what should be changed." : "Check it below, then approve or reject it. Students can't see it until it is approved." };
+    return { look: amber, Icon: Clock, title: `This ${thing} is waiting for ${who}`, text: live ? "The changes are already in the course." : "Students can't see it until it is approved." };
 }
 
 function Review() {
@@ -348,7 +381,7 @@ function Review() {
                                 <button type="button" disabled={act.isPending} onClick={reject} className={`${button} flex-1 border border-red-300 text-red-700 hover:bg-red-50`}><X size={16} /> Reject</button>
                             </div>
                             <ul className="mt-3 space-y-1 text-xs text-subtle">
-                                <li><b className="font-semibold text-body">Approve:</b> {next ? `goes to ${next.userName || next.roleName} next.` : "students can see it."}</li>
+                                <li><b className="font-semibold text-body">Approve:</b> {next ? `goes to ${next.userName || next.roleName} next.` : isLive(request) ? "nothing more to do." : "students can see it."}</li>
                                 <li><b className="font-semibold text-body">Reject:</b> goes back to {request.submittedBy.name || "the sender"} with your comment.</li>
                             </ul>
                         </section>
@@ -365,16 +398,16 @@ function Review() {
                             {request.status === "not_sent"
                                 ? <Stop look="now" title={request.submittedBy.name || request.submittedBy.email || "Sender"} text="Not sent yet" />
                                 : <Stop look="done" title={request.submittedBy.name || request.submittedBy.email || "Sender"} text={`Sent on ${fmtDateTime(request.submittedAt ?? undefined)}`} />}
-                            {request.steps.map((s) => {
+                            {request.steps.map((s, i) => {
                                 const mine = request.canDecide && s.status === "pending";
                                 const name = s.decidedByName || s.userName || s.roleName;
                                 return (
-                                    <Stop key={s.order} look={request.status === "not_sent" ? "later" : stepLook[s.status]} comment={s.comment}
+                                    <Stop key={s.order} last={isLive(request) && i === request.steps.length - 1} look={request.status === "not_sent" ? "later" : stepLook[s.status]} comment={s.comment}
                                         title={<>{name}{mine && " (you)"}{name !== s.roleName && <span className="font-normal text-subtle"> · {s.roleName}</span>}</>}
                                         text={request.status === "not_sent" ? "Decides once it is sent" : stepText(s, mine)} />
                                 );
                             })}
-                            <Stop last look={request.status === "approved" ? "done" : "later"} title="Students" text={request.status === "approved" ? "Can see it" : "Can see it after approval"} />
+                            {!isLive(request) && <Stop last look={request.status === "approved" ? "done" : "later"} title="Students" text={request.status === "approved" ? "Can see it" : "Can see it after approval"} />}
                         </ol>
                     </section>
                     {!!request.earlier?.length && (
