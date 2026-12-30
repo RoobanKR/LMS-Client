@@ -1,25 +1,26 @@
 // Module-level Assessments — where the course sidebar shows "Assessment" items.
 //
-// Course Structure's hours grid can give You Do "Assessment" hours to a whole
-// module or to several merged topics; each such merge is one assessment slot,
-// shown in the sidebar right after the last topic it covers. The server works
+// Course Structure's hours grid can give You Do "Assessment" hours to several
+// merged rows (a whole module or sub-module, some topics, some sub-topics); each
+// such merge is one assessment slot, shown at the bottom of what was merged. The server works
 // them out (GET /module-assessments/groups/:courseId), so the trainer
 // workspace and the student course view place them the same way.
 import { useQuery } from "@tanstack/react-query";
 import { http } from "@/lib/http";
 
 export interface AssessmentGroup {
-  /** "asmt-<last topic id>" — the sidebar item's id. */
+  /** "asmt-<anchor id>" — the sidebar item's id. */
   key: string;
   moduleId: string;
-  /** The topics the merge covers, in course order. */
+  /** What the merge covers, in course order: topics; a sub-topic when only part
+   *  of its topic is merged; a sub-module without topics. */
   topicIds: string[];
   topics: { id: string; title: string }[];
-  /** The item sits right after this topic. */
-  anchorTopicId: string;
+  /** The item sits right after this sub-module, topic or sub-topic. */
+  anchorId: string;
   /** The merged cell's You Do assessment hours. */
   hours: number;
-  /** The merge spans every topic of the module. */
+  /** The merge spans the whole module: the item is the module's last. */
   wholeModule: boolean;
   /**
    * The slot of an assessment module (Course Structure's "Assessment" box):
@@ -92,11 +93,11 @@ export function withAssessmentModuleGroups(
     ...(groups || []).filter((g) => !missing.some((m) => String(m._id) === g.moduleId)),
     ...missing.map((m): AssessmentGroup => ({
       key: assessmentModuleKey(String(m._id)), moduleId: String(m._id),
-      topicIds: [], topics: [], anchorTopicId: "", hours: 0, wholeModule: true, assessmentModule: true,
+      topicIds: [], topics: [], anchorId: "", hours: 0, wholeModule: true, assessmentModule: true,
     })),
     ...missingNodes.map((n): AssessmentGroup => ({
       key: assessmentNodeKey(n.id), moduleId: n.id, nodeType: n.nodeType,
-      topicIds: [], topics: [], anchorTopicId: "", hours: 0, wholeModule: true,
+      topicIds: [], topics: [], anchorId: "", hours: 0, wholeModule: true,
     })),
   ];
 }
@@ -123,6 +124,8 @@ const groupsQuery = (courseId?: string | null) => ({
   queryFn: () => fetchAssessmentGroups(courseId as string),
   enabled: !!courseId,
   staleTime: 5 * 60 * 1000,
+  // Opening the course again shows a merge made in Course Structure just now.
+  refetchOnMount: "always" as const,
 });
 
 /** The course's assessment slots, in course order. */
@@ -145,7 +148,8 @@ export function coveredTopicIds(ex: any): string[] {
 /**
  * Which of a module's assessment slots an assessment saved on that module
  * belongs to, so each one shows under exactly one sidebar "Assessment" item:
- * the slot sharing most of its covered topics (the later slot on a tie); one
+ * the slot sharing most of its covered topics (on a tie the slot covering
+ * less, then the later one); one
  * that covers none of them goes to the module's last slot.
  */
 export function groupKeyForExercise(ex: any, moduleGroups: AssessmentGroup[]): string | null {
@@ -155,7 +159,7 @@ export function groupKeyForExercise(ex: any, moduleGroups: AssessmentGroup[]): s
   let bestScore = 0;
   for (const g of moduleGroups) {
     const score = g.topicIds.filter((id) => covered.has(id)).length;
-    if (score > 0 && score >= bestScore) { best = g; bestScore = score; }
+    if (score > bestScore || (score > 0 && score === bestScore && g.topicIds.length <= best.topicIds.length)) { best = g; bestScore = score; }
   }
   return best.key;
 }
