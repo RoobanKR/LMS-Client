@@ -14,7 +14,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { HelpCircle, Code2, BarChart3, type LucideIcon } from "lucide-react"
 import { POLL_ART_CSS, PollArt } from "./poll/PollArt"
-import { ALL_POLLS, POLL_KINDS, type PollKind } from "./poll/pollKinds"
+import { POLL_KINDS, type PollKind } from "./poll/pollKinds"
 
 export const TEACHER_TOOLS_CSS = `${POLL_ART_CSS}
   @keyframes tst-blink {
@@ -81,11 +81,10 @@ export function TeacherModeBadge({ word, pollEnabled, mcqEnabled, exerciseEnable
 export interface SlideMenuState { x: number; y: number; position: number }
 
 type Tool = "poll" | "mcq" | "exercise"
-const TOOLS: Record<Tool, { name: string; icon: LucideIcon; colour: string; use: string; get: string }> = {
+const TOOLS: Record<Tool, { name: string; icon: LucideIcon; colour: string; use: string; /** Of a poll: the kinds there are */ get?: string }> = {
   poll: {
     name: "Poll", icon: BarChart3, colour: "#EA580C",
     use: "Ask the whole class. Students scan a QR code and answer on their phones, without signing in.",
-    get: "Multiple choice, true / false, word cloud, ranking, Q&A and more",
   },
   mcq: {
     name: "MCQ", icon: HelpCircle, colour: "#7C3AED",
@@ -97,12 +96,6 @@ const TOOLS: Record<Tool, { name: string; icon: LucideIcon; colour: string; use:
     use: "A small coding task right here in the file. Students write the code and run it.",
     get: "You see who has tried it",
   },
-}
-
-/** Some of the kinds of poll, by name */
-const someOf = (kinds: PollKind[]) => {
-  const names = kinds.map(k => POLL_KINDS[k].label)
-  return names.length > 5 ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more` : names.join(", ")
 }
 
 export function SlideMenu({ menu, head, pollCount, mcqCount, exerciseCount, hasExercise, pollKinds, mcqEnabled, exerciseEnabled, onPoll, onMcq, onExercise, onClose }: {
@@ -177,7 +170,7 @@ export function SlideMenu({ menu, head, pollCount, mcqCount, exerciseCount, hasE
           <div className="tst-tip-art"><PollArt kind={tip} /></div>
           <b>{about.name}</b>
           <p>{about.use}</p>
-          <p>{tip === "poll" && pollKinds.length < ALL_POLLS.length ? someOf(pollKinds) : about.get}</p>
+          <p>{about.get || pollKinds.map(k => POLL_KINDS[k].label).join(", ")}</p>
         </div>
       )}
     </div>

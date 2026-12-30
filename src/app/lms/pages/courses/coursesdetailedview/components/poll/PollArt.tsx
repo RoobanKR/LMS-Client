@@ -10,19 +10,13 @@ export type Art = PollKind | "poll" | "mcq" | "exercise"
 export const POLL_ART_CSS = `
   .pa { display: block; width: 100%; height: 100%; }
   .pa text { font-family: inherit; font-weight: 800; }
-  .pa-w, .pa-h, .pa-pop { transform-box: fill-box; animation: .65s cubic-bezier(.2,.85,.25,1) calc(var(--i, 0) * .09s) backwards; }
+  .pa-w, .pa-pop { transform-box: fill-box; animation: .65s cubic-bezier(.2,.85,.25,1) calc(var(--i, 0) * .09s) backwards; }
   .pa-w { transform-origin: left; }
-  .pa-h { transform-origin: bottom; }
   .pa-pop { transform-origin: center; animation-duration: .45s; }
-  .pa-line { stroke-dasharray: 1; animation: .6s ease-out calc(var(--i, 0) * .16s) backwards; }
   :is(.pa-play, .pa-hover:hover, .pa-hover:focus-visible) .pa-w { animation-name: pa-w; }
-  :is(.pa-play, .pa-hover:hover, .pa-hover:focus-visible) .pa-h { animation-name: pa-h; }
   :is(.pa-play, .pa-hover:hover, .pa-hover:focus-visible) .pa-pop { animation-name: pa-pop; }
-  :is(.pa-play, .pa-hover:hover, .pa-hover:focus-visible) .pa-line { animation-name: pa-line; }
   @keyframes pa-w { from { transform: scaleX(0) } }
-  @keyframes pa-h { from { transform: scaleY(0) } }
   @keyframes pa-pop { from { transform: scale(.4); opacity: 0 } }
-  @keyframes pa-line { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
   @media (prefers-reduced-motion: reduce) { .pa * { animation: none !important } }
 `
 
@@ -82,56 +76,6 @@ const ART: Record<Art, React.ReactNode> = {
   cloud: ([["loops", 100, 58, 31, 1], ["arrays", 57, 27, 16, 0.75], ["easy", 145, 29, 18, 0.6], ["logic", 46, 84, 15, 0.55], ["fun", 154, 81, 17, 0.8], ["hard", 101, 86, 13, 0.45]] as const).map(([t, x, y, size, o], i) => (
     <text key={t} className="pa-pop" style={nth(i)} x={x} y={y} fontSize={size} textAnchor="middle" fill={C} opacity={o}>{t}</text>
   )),
-  short_answer: (
-    <>
-      <g className="pa-pop"><circle cx={33} cy={23} r={7} fill={C} opacity={0.3} /><rect x={46} y={12} width={104} height={22} rx={9} fill={C} />{line(56, 20.5, 80, "#fff", 0.9)}</g>
-      <g className="pa-pop" style={nth(2)}><circle cx={167} cy={50} r={7} fill={TRACK} /><rect x={78} y={39} width={76} height={22} rx={9} fill={TRACK} />{line(88, 47.5, 54)}</g>
-      <g className="pa-pop" style={nth(4)}><circle cx={33} cy={77} r={7} fill={TRACK} /><rect x={46} y={66} width={90} height={22} rx={9} fill={TRACK} />{line(56, 74.5, 68)}</g>
-    </>
-  ),
-  essay: (
-    <>
-      <rect x={52} y={7} width={88} height={87} rx={8} fill="#fff" stroke={EDGE} strokeWidth={2} />
-      {([[17, 46, C], [31, 66], [42, 60], [53, 66], [64, 50], [75, 32]] as [number, number, string?][]).map(([y, w, fill], i) => <g key={y} className="pa-w" style={nth(i)}>{line(63, y, w, fill || LINE)}</g>)}
-      <g className="pa-pop" style={nth(5)}><path d="M113 84l3.5-13 34-34 9.5 9.5-34 34z" fill={C} /><path d="M113 84l3.5-13 9.5 9.5z" fill={C} opacity={0.35} /><path d="M145 42.5l9.5 9.5" stroke="#fff" strokeWidth={2} /></g>
-    </>
-  ),
-  numeric: (
-    <>
-      {[13, 28, 54, 37, 21, 9].map((h, i) => <rect key={i} className="pa-h" style={nth(i)} x={36 + i * 22} y={84 - h} width={16} height={h} rx={3.5} fill={C} opacity={i === 2 ? 1 : 0.32} />)}
-      <path d="M30 87h142" stroke={LINE} strokeWidth={2.5} strokeLinecap="round" />
-      <text className="pa-pop" style={nth(4)} x={88} y={24} fontSize={15} textAnchor="middle" fill={C}>42</text>
-    </>
-  ),
-  ordering: [116, 80, 46].map((w, i) => {
-    const y = 23 + i * 27
-    return (
-      <g key={i}>
-        <rect x={27} y={y - 9} width={18} height={18} rx={5.5} fill={C} opacity={1 - i * 0.28} />
-        <text x={36} y={y + 4} fontSize={11.5} textAnchor="middle" fill="#fff">{i + 1}</text>
-        <rect className="pa-w" style={nth(i)} x={53} y={y - 5.5} width={w} height={11} rx={5.5} fill={C} opacity={1 - i * 0.28} />
-      </g>
-    )
-  }),
-  matching: (
-    <>
-      {[[22, 50], [50, 22], [78, 78]].map(([a, b], i) => <path key={i} className="pa-line" style={nth(i)} pathLength={1} d={`M80 ${a}C102 ${a} 98 ${b} 120 ${b}`} stroke={C} strokeWidth={2.8} strokeLinecap="round" opacity={1 - i * 0.22} />)}
-      {[22, 50, 78].map((y, i) => (
-        <g key={y}>
-          <rect x={26} y={y - 10.5} width={54} height={21} rx={6.5} fill={C} opacity={1 - i * 0.22} />{line(36, y - 2.5, 34 - i * 5, "#fff", 0.9)}
-          <rect x={120} y={y - 10.5} width={54} height={21} rx={6.5} fill="#fff" stroke={EDGE} strokeWidth={2} />{line(130, y - 2.5, 24 + i * 5)}
-        </g>
-      ))}
-    </>
-  ),
-  ideas: (
-    <>
-      <g className="pa-pop" style={nth(1)}><g transform="rotate(-7 48 52)"><rect x={24} y={30} width={48} height={46} rx={5} fill={C} opacity={0.24} />{line(32, 41, 30, C, 0.5)}{line(32, 51, 22, C, 0.5)}</g></g>
-      <g className="pa-pop" style={nth(2)}><g transform="rotate(6 152 52)"><rect x={128} y={30} width={48} height={46} rx={5} fill={C} opacity={0.24} />{line(136, 41, 22, C, 0.5)}{line(136, 51, 30, C, 0.5)}</g></g>
-      <g className="pa-pop"><rect x={70} y={12} width={60} height={60} rx={6} fill={C} />{line(80, 25, 40, "#fff", 0.92)}{line(80, 36, 32, "#fff", 0.92)}{line(80, 47, 38, "#fff", 0.92)}</g>
-      <g className="pa-pop" style={nth(5)}><rect x={80} y={66} width={40} height={22} rx={11} fill="#fff" stroke={EDGE} strokeWidth={2} /><path d="M94.5 82c-3.8-2.6-5.8-4.6-5.8-6.9a3 3 0 0 1 5.8-1.2 3 3 0 0 1 5.8 1.2c0 2.3-2 4.3-5.8 6.9z" fill={C} /><text x={109} y={81.5} fontSize={12} textAnchor="middle" fill={C}>9</text></g>
-    </>
-  ),
   qna: ([[14, 92, 7], [54, 66, 3]] as const).map(([y, w, n], i) => (
     <g key={y} className="pa-pop" style={nth(i * 3)}>
       <rect x={29} y={y} width={142} height={33} rx={9} fill={i ? "#fff" : C} stroke={i ? EDGE : C} strokeWidth={2} />

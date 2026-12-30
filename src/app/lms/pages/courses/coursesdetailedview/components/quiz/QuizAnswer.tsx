@@ -7,8 +7,7 @@
 //   AnswerShown  the answer given, with what is right about it.
 // Matching and Ordering go by tapping, not dragging: that works the same on a phone,
 // with a mouse and with the keyboard. A tap on an answer puts it in the marked place,
-// a tap on a filled place takes it out again. The live poll's phone page has these
-// rows too (poll/PhoneAnswer.tsx).
+// a tap on a filled place takes it out again.
 import React, { useMemo, useRef, useState } from "react"
 import { Check, ChevronDown, CornerDownRight, X } from "lucide-react"
 import { getUserId } from "@/lib/session"
@@ -189,11 +188,10 @@ export function AnswerBox({ q, draft, onDraft, onTap, onEnter }: {
 /** On a phone the answers lie over the rows further down: the place that is next comes out from behind them. */
 function showPlace(tray: HTMLElement | null) {
   const place = tray?.previousElementSibling?.querySelector(".fq-slot.now")
-  const page = document.scrollingElement
-  const scroll = [tray?.closest(".fq-body"), tray?.closest(".fq"), page].find(el => el && el.scrollHeight > el.clientHeight + 1)
+  const scroll = [tray?.closest(".fq-body"), tray?.closest(".fq")].find(el => el && el.scrollHeight > el.clientHeight + 1)
   if (!tray || !place || !scroll) return
   const at = place.getBoundingClientRect()
-  const under = at.bottom + 14 - tray.getBoundingClientRect().top, over = (scroll === page ? 0 : scroll.getBoundingClientRect().top) + 14 - at.top
+  const under = at.bottom + 14 - tray.getBoundingClientRect().top, over = scroll.getBoundingClientRect().top + 14 - at.top
   if (under > 0 || over > 0) scroll.scrollTop += under > 0 ? under : -over
 }
 

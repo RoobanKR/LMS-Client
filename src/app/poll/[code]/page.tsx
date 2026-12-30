@@ -9,7 +9,7 @@ import Link from "next/link"
 import { useParams } from "next/navigation"
 import { BarChart3 } from "lucide-react"
 import { PollVote } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PhoneAnswer"
-import { isTyped } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
+import { isAsk } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
 import { pollDevice, usePollRoom } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollRoom"
 
 export default function PollPage() {
@@ -18,7 +18,7 @@ export default function PollPage() {
   const [device, setDevice] = useState<string | null>(null)
   useEffect(() => setDevice(pollDevice()), [])
   const room = usePollRoom(device ? code : null, device)
-  const typed = isTyped(room.state?.question?.kind || "multiple_choice")
+  const typed = isAsk(room.state?.question?.kind || "multiple_choice")
 
   return (
     <main style={{ minHeight: "100dvh", background: "#F5F6F8", display: "flex", flexDirection: "column", alignItems: "center", padding: "0 14px 28px" }}>

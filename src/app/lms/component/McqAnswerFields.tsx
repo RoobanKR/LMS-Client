@@ -2,11 +2,11 @@
 
 // The answer part of the Create MCQ and Create Poll form (FileMCQAnnotationForm.tsx):
 // the type of the question, and what each type asks the trainer for, as in the MCQ
-// exercise's form. A poll has a few kinds more (poll/pollKinds.ts), and may leave its
-// right answer out: it can also ask for an opinion.
+// exercise's form. A poll has the types with options and two kinds of its own
+// (poll/pollKinds.ts), and may leave its right answer out: it can also ask for an opinion.
 import React, { useEffect, useRef, useState } from "react"
 import { AlertCircle, Check, ChevronDown, ChevronUp, Equal, Image as ImageIcon, Plus, Presentation, Smartphone, X, type LucideIcon } from "lucide-react"
-import { answerSide, isChoice, isText } from "@/app/lms/pages/courses/coursesdetailedview/components/quiz/mcqTypes"
+import { answerSide, isChoice, isText, type McqType } from "@/app/lms/pages/courses/coursesdetailedview/components/quiz/mcqTypes"
 import { isAsk, POLL_KINDS, pollKindOf, type AskKind, type PollKind } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
 import { ABOUT_POLL } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PollPicker"
 import { PollArt } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PollArt"
@@ -17,9 +17,12 @@ export interface MCQOpt {
   imageUrl?: string
 }
 
+/** Of an MCQ, or of a poll */
+export type AnswerType = McqType | PollKind
+
 /** What the trainer has filled in. What another type asks for stays while the type is switched. */
 export interface AnswerForm {
-  type: PollKind
+  type: AnswerType
   opts: MCQOpt[]
   truth: boolean | null
   expected: string
@@ -27,22 +30,19 @@ export interface AnswerForm {
   tolerance: string
   pairs: { left: string; right: string }[]
   items: string[]
-  /** A poll's items: typed in the right order, not only to be ranked */
-  rightOrder: boolean
 }
 
 const MOST = 26 // options, pairs, items: A to Z
 const noPair = { left: "", right: "" }
 const boxes = (opts: MCQOpt[], n: number): MCQOpt[] => [...opts, ...Array.from({ length: Math.max(0, n - opts.length) }, () => ({ text: "", isCorrect: false }))]
 
-export const newAnswers = (type: PollKind = "multiple_choice"): AnswerForm => ({
-  type, opts: boxes([], 4), truth: null, expected: "", number: "", tolerance: "", pairs: [noPair, noPair, noPair], items: ["", "", ""], rightOrder: false,
+export const newAnswers = (type: AnswerType = "multiple_choice"): AnswerForm => ({
+  type, opts: boxes([], 4), truth: null, expected: "", number: "", tolerance: "", pairs: [noPair, noPair, noPair], items: ["", "", ""],
 })
 
 /** A saved question's answers, back in the form. */
 export function readAnswers(q: any, poll: boolean): AnswerForm {
-  const inner = q?.mcqQuestion || q
-  const side = answerSide(inner)
+  const side = answerSide(q?.mcqQuestion || q)
   const opts = side.options.map(o => ({ text: o.text, isCorrect: o.correct, imageUrl: o.image }))
   const form = newAnswers(poll ? pollKindOf(q) : side.type)
   if (isAsk(form.type)) return form
@@ -54,7 +54,7 @@ export function readAnswers(q: any, poll: boolean): AnswerForm {
     ...form,
     ...(isChoice(side.type) && { opts: boxes(opts, 2) }),
     ...(side.pairs?.length && { pairs: side.pairs }),
-    ...(side.items?.length && { items: side.items, rightOrder: !!inner?.rightOrder }),
+    ...(side.items?.length && { items: side.items }),
     expected: side.expected || "",
     number: typeof side.number === "number" ? String(side.number) : "",
     tolerance: side.tolerance ? String(side.tolerance) : "",
@@ -80,7 +80,7 @@ export function answersMissing(a: AnswerForm, poll = false): string {
     return pairs.length < 2 ? "At least 2 matching pairs are required." : pairs.some(p => !p.left || !p.right) ? "Fill both sides of every matching pair." : ""
   }
   if (a.type === "ordering") return filledItems(a).length < 2 ? "At least 2 items to put in order are required." : ""
-  if (a.type === "numeric") return poll || isNumber(a.number) ? "" : "Enter a numeric answer."
+  if (a.type === "numeric") return isNumber(a.number) ? "" : "Enter a numeric answer."
   return "" // the expected answer to a text question may be left out
 }
 
@@ -93,13 +93,13 @@ export function answersToSend(a: AnswerForm) {
     return { mcqQuestionType, mcqQuestionOptions: options, mcqQuestionCorrectAnswers: options.filter(o => o.isCorrect).map(o => o.text) }
   }
   if (a.type === "matching") return { mcqQuestionType, matchingPairs: filledPairs(a) }
-  if (a.type === "ordering") return { mcqQuestionType, orderingItems: filledItems(a).map((text, i) => ({ text, order: i + 1 })), rightOrder: a.rightOrder }
-  if (a.type === "numeric") return { mcqQuestionType, numericAnswer: isNumber(a.number) ? Number(a.number) : null, numericTolerance: isNumber(a.tolerance) ? Math.abs(Number(a.tolerance)) : null }
+  if (a.type === "ordering") return { mcqQuestionType, orderingItems: filledItems(a).map((text, i) => ({ text, order: i + 1 })) }
+  if (a.type === "numeric") return { mcqQuestionType, numericAnswer: Number(a.number), numericTolerance: isNumber(a.tolerance) ? Math.abs(Number(a.tolerance)) : null }
   return { mcqQuestionType, shortAnswer: a.expected.trim(), ...(a.type === "essay" ? { essayAnswer: a.expected.trim() } : {}) }
 }
 
 /** The answers as another type has them: the options stay, with one right answer where only one is allowed. */
-export function withType(a: AnswerForm, type: PollKind): AnswerForm {
+export function withType(a: AnswerForm, type: AnswerType): AnswerForm {
   const first = a.opts.findIndex(o => o.isCorrect)
   return { ...a, type, opts: type === "multiple_select" ? a.opts : a.opts.map((o, i) => (o.isCorrect && i !== first ? { ...o, isCorrect: false } : o)) }
 }
@@ -263,10 +263,7 @@ export function McqAnswerFields({ value, onChange, poll, tried, onImage }: {
           ? <textarea id="mcq-expected" rows={5} value={value.expected} onChange={e => onChange({ expected: e.target.value })} placeholder="Type the expected answer here…" className="w-full outline-none focus:border-[color:var(--lms-orange)]" style={{ ...boxed, resize: "vertical" }} />
           : <input id="mcq-expected" type="text" value={value.expected} onChange={e => onChange({ expected: e.target.value })} placeholder="Type the expected answer here…" className="w-full outline-none focus:border-[color:var(--lms-orange)]" style={boxed} />}
         <p className="mt-2" style={small}>
-          {poll ? value.expected.trim()
-            ? "You decide in class when to show it, with how many had it: the same, or at least 70% of its key words."
-            : "Set it if there is one. Every answer comes up on your screen as a card."
-          : value.expected.trim()
+          {value.expected.trim()
             ? "A student's answer is right when it says this, or has at least 70% of its key words. Capital letters don't matter."
             : "Without an expected answer nothing is marked right or wrong: you read the answers in Live MCQ and in the report."}
         </p>
@@ -291,7 +288,7 @@ export function McqAnswerFields({ value, onChange, poll, tried, onImage }: {
           ))}
         </div>
         {value.pairs.length < MOST && <AddRow onClick={() => onChange({ pairs: [...value.pairs, noPair] })}>Add pair</AddRow>}
-        <p className="mt-2" style={small}>Students get the right side mixed up and put each one back to its left item.{poll && " You decide in class when to show the right pairs."}</p>
+        <p className="mt-2" style={small}>Students get the right side mixed up and put each one back to its left item.</p>
       </div>
     )
   }
@@ -304,7 +301,7 @@ export function McqAnswerFields({ value, onChange, poll, tried, onImage }: {
     }
     return (
       <div className="px-5 py-3">
-        <p className="lms-section-label" style={{ color: "var(--lms-text-sec)" }}>{poll ? "Items to put in order" : "Correct order (top = first)"}</p>
+        <p className="lms-section-label" style={{ color: "var(--lms-text-sec)" }}>Correct order (top = first)</p>
         {warning}
         <div className="space-y-2.5">
           {value.items.map((t, i) => (
@@ -320,17 +317,7 @@ export function McqAnswerFields({ value, onChange, poll, tried, onImage }: {
           ))}
         </div>
         {value.items.length < MOST && <AddRow onClick={() => onChange({ items: [...value.items, ""] })}>Add item</AddRow>}
-        {poll && (
-          <label className="mt-4 flex w-fit cursor-pointer items-center gap-2" style={{ ...font, fontSize: 13.5, fontWeight: 500, color: "var(--lms-text-main)" }}>
-            <input type="checkbox" checked={value.rightOrder} onChange={e => onChange({ rightOrder: e.target.checked })} style={{ width: 15, height: 15, cursor: "pointer" }} />
-            The order above is the right one
-          </label>
-        )}
-        <p className="mt-2" style={small}>
-          {!poll ? "Students get the items mixed up and put them in this order."
-            : value.rightOrder ? "Students get the items mixed up. You decide in class when to show the right order."
-            : "Students get the items mixed up and rank them as they like. Your screen shows the ranking of the whole class."}
-        </p>
+        <p className="mt-2" style={small}>Students get the items mixed up and put them in this order.</p>
       </div>
     )
   }
@@ -342,7 +329,7 @@ export function McqAnswerFields({ value, onChange, poll, tried, onImage }: {
       <div className="px-5 py-3">
         {warning}
         <div className="flex flex-wrap gap-6" style={{ maxWidth: 520 }}>
-          {([["number", poll ? "Correct answer (optional)" : "Correct answer"], ["tolerance", "Tolerance (±, optional)"]] as const).map(([key, label]) => (
+          {([["number", "Correct answer"], ["tolerance", "Tolerance (±, optional)"]] as const).map(([key, label]) => (
             <div key={key} className="flex flex-1 flex-col" style={{ minWidth: 180 }}>
               <label className="lms-section-label" htmlFor={`mcq-${key}`} style={{ color: "var(--lms-text-sec)", marginBottom: 4 }}>{label}</label>
               <input id={`mcq-${key}`} type="number" step="any" value={value[key]} placeholder="0" onWheel={e => e.currentTarget.blur()} onChange={e => onChange({ [key]: e.target.value })} className={lineInput} style={{ ...lineStyle, fontSize: 16 }} />
@@ -352,7 +339,6 @@ export function McqAnswerFields({ value, onChange, poll, tried, onImage }: {
         <p className="mt-3" style={small}>
           {isNumber(value.number) && by > 0
             ? <>Accepted: <b style={{ color: "var(--lms-text-main)" }}>{show(answer - by)}</b> to <b style={{ color: "var(--lms-text-main)" }}>{show(answer + by)}</b></>
-            : poll && !isNumber(value.number) ? "Leave it empty for a guess or a rating. Your screen shows a column for each number, with the average."
             : "With a tolerance, answers close to the number count as right too."}
         </p>
       </div>

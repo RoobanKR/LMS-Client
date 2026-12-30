@@ -18,20 +18,14 @@ export interface PollPublic {
   total: number
   title: string
   image?: string
-  /** What there is to pick; ranking and matching: mixed */
+  /** What there is to pick */
   options: { text: string; image?: string }[]
-  /** Matching: what an option is put beside */
-  lefts?: string[]
   open: boolean
   revealed: boolean
   /** How many phones answered it */
   voted: number
   /** How many picked each option */
   votes: number[]
-  /** Ranking: each option's place on average, 0 = no answer yet */
-  places?: number[]
-  /** Matching: per left item, how many put each option there */
-  matched?: number[][]
 
   // Typed answers: how many different ones, and how many people are typing. `rev` goes
   // up with each change
@@ -40,33 +34,24 @@ export interface PollPublic {
   rev?: number
   /** Word cloud: the words most people sent */
   words?: CloudWord[]
-  /** Numbers: how many fell in each step; null: and all below, and all above */
-  columns?: { from: number | null; to: number | null; n: number }[]
-  lowest?: number
-  highest?: number
-  average?: number
-  /** Ideas and questions, the most liked first */
+  /** Questions, the most liked first */
   posts?: { id: number; text: string; n: number }[]
 
   // Once the trainer shows the answer
-  /** Options; ranking and matching: the one at each place, for each left item */
   correct: number[]
-  answer?: number | null
-  tolerance?: number
-  expected?: string
   /** How many had it */
   right?: number
   why?: string
 
-  /** This phone's own answer: its option(s) or text; of ideas and questions the one it
-   *  sent and those it likes. null: none yet */
+  /** This phone's own answer: its option(s) or word; of questions the one it sent
+   *  and those it likes. null: none yet */
   mine?: number | number[] | string | { sent: number[]; liked: number[] } | null
 }
 /** Each phone answers a question once */
 export const hasAnswered = ({ mine }: PollPublic) =>
   typeof mine === "object" ? !!mine && (Array.isArray(mine) ? mine : mine.sent).length > 0 : mine !== undefined
 /** A question with other options is a new one (Server: `shape` in utils/livePoll.js) */
-const idOf = (q: PollPublic) => JSON.stringify([q.key, q.kind, q.options.map(o => o.text), q.lefts])
+const idOf = (q: PollPublic) => JSON.stringify([q.key, q.kind, q.options.map(o => o.text)])
 
 export interface PollState {
   code: string

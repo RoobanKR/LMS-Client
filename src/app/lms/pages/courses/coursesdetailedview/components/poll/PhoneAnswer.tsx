@@ -3,15 +3,12 @@
 // What a phone shows on a live poll after scanning the QR code, without signing in
 // (app/poll/[code]/page.tsx): the question on show and a form to answer it, once.
 // After that "You have answered" is in its place, also when the code is scanned again,
-// and below it what the class answered. Ideas and questions of the class are there
-// from the start, to like.
+// and below it what the class answered. Questions of the class are there from the
+// start, to like.
 // Whoever types may give a name. Only the trainer's list has it (AnswerCards.tsx).
 import React, { useEffect, useRef, useState } from "react"
 import { Check, ChevronDown, Lock, SquarePen, ThumbsUp, Users } from "lucide-react"
-import { isText } from "../quiz/mcqTypes"
-import { ANSWER_CSS, AnswerBox, isReady, type Draft } from "../quiz/QuizAnswer"
-import type { QuizQuestion } from "../quiz/quizModel"
-import { isAsk, isRows, isShared, isTyped, POLL_KINDS, thingOf, type PollKind } from "./pollKinds"
+import { isAsk, POLL_KINDS, thingOf, type AskKind, type PollKind } from "./pollKinds"
 import PollResults, { markOn, PollWhy, RESULT_CSS, useGlide } from "./PollResults"
 import { hasAnswered, type PollPublic, type PollRoom } from "./pollRoom"
 
@@ -52,7 +49,6 @@ const PV_CSS = `
   .pv-field:focus { border-color: #EA580C; }
   .pv-field::placeholder { color: #6B7280; }
   textarea.pv-field { resize: vertical; field-sizing: content; min-height: 84px; max-height: 60vh; }
-  textarea.pv-field.long { min-height: 158px; }
   .pv-pick { position: relative; }
   .pv-pick select { appearance: none; padding-right: 46px; text-overflow: ellipsis; }
   .pv-pick svg { position: absolute; right: 15px; top: 18px; pointer-events: none; color: #EA580C; }
@@ -67,7 +63,7 @@ const PV_CSS = `
   .pv-send { width: 100%; min-height: 52px; margin-top: 18px; border: 0; border-radius: 12px; background: #C2410C; color: #fff; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; }
   .pv-send:hover { background: #9A3412; }
   .pv-send:disabled { opacity: .65; cursor: default; }
-  .pv-own { margin: 0; padding: 14px 16px; border-left: 4px solid #F97316; border-radius: 6px 12px 12px 6px; background: #F9FAFB; font-size: 16px; font-weight: 500; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+  .pv-own { margin: 0; padding: 14px 16px; border-left: 4px solid #F97316; border-radius: 6px 12px 12px 6px; background: #F9FAFB; font-size: 16px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
   .pv-cloud { display: flex; height: 250px; margin-top: 18px; padding-top: 18px; border-top: 1px solid #F3F4F6; }
   .pv-posts { margin: 20px 0 0; padding: 0; list-style: none; border-top: 1px solid #E5E7EB; }
   .pv-posts li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #F0F1F3; font-size: 15.5px; line-height: 1.45; }
@@ -84,31 +80,11 @@ const PV_CSS = `
   .pv .lpw-opt-pct { min-width: 44px; }
   .pv .pr:not(.bare) .lpw-bar { margin-left: 38px; }
   .pv .lpw-bar { height: 9px; }
-  .pv .pr-pair { gap: 7px; grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1.45fr); }
-  .pv .pr-pair > span, .pv .pr-pair > div { padding: 9px 11px; }
-  .pv .pr-numbers { min-height: 230px; }
-  .pv-own + .pr-numbers { margin-top: 14px; }
-  /* The rows of the MCQ card, in the poll's colours */
-  .pv .fq-item { background: #F3F4F6; }
-  .pv .fq-rows li > i { background: #D1D5DB; }
-  .pv .fq-num { background: #C2410C; }
-  .pv .fq-slot { border-color: #9CA3AF; color: #4B5563; }
-  .pv .fq-slot.now { border-color: #EA580C; background: #FFF7ED; color: #9A3412; box-shadow: 0 0 0 4px rgba(234,88,12,.13); }
-  .pv .fq-slot.full { border-color: #FDBA74; color: #111827; }
-  .pv .fq-tray { bottom: 0; margin: 14px -18px 0; padding: 12px 18px; border-top-color: #E5E7EB; background: #FAFAFA; }
-  .pv .fq-chip { border-color: #FDBA74; box-shadow: 0 3px 0 #FDBA74; color: #111827; }
-  .pv .fq-chip:hover:enabled { background: #FFF7ED; box-shadow: 0 4px 0 #FDBA74; }
-  .pv .fq-chip:active:enabled { box-shadow: 0 1px 0 #FDBA74; }
-  .pv .fq-chip:disabled { border-color: #D1D5DB; box-shadow: none; color: transparent; }
 `
 
 const HINT: Partial<Record<PollKind, string>> = {
   multiple_select: "Tick all that fit",
   dropdown: "Pick one from the list",
-  short_answer: "Answer in a few words",
-  essay: "Answer in your own words",
-  ordering: "Tap them one after the other in your order",
-  matching: "Tap the partner of each one",
 }
 
 export function PollVote({ room, waitingText = "Keep this page open" }: { room: PollRoom; waitingText?: string }) {
@@ -128,7 +104,7 @@ export function PollVote({ room, waitingText = "Keep this page open" }: { room: 
   const answered = hasAnswered(q)
   return (
     <div className="pv" key={q.key + kind}>
-      <style>{ANSWER_CSS + RESULT_CSS + PV_CSS}</style>
+      <style>{RESULT_CSS + PV_CSS}</style>
       {isAsk(kind) && (
         <div className="pv-head">
           <Icon size={22} color="#EA580C" />
@@ -142,7 +118,7 @@ export function PollVote({ room, waitingText = "Keep this page open" }: { room: 
       {q.image && <img className="pv-pic" src={q.image} alt="" />}
       {answered && <Answered q={q} kind={kind} />}
       {!q.open ? <Closed kind={kind} /> : !answered && <AnswerForm room={room} q={q} kind={kind} />}
-      {isShared(kind) ? <Posts room={room} q={q} kind={kind} /> : (answered || !q.open) && <Results q={q} kind={kind} />}
+      {kind === "qna" ? <Posts room={room} q={q} /> : (answered || !q.open) && <Results q={q} kind={kind} />}
       <PollWhy q={q} count />
     </div>
   )
@@ -167,22 +143,17 @@ const Closed = ({ kind }: { kind: PollKind }) => {
 }
 const Wrong = ({ children }: { children: string | null }) => (children ? <p className="pv-error" role="alert">{children}</p> : null)
 
-/** What the class answered. Written answers are only on the trainer's screen. */
+/** What the class answered */
 function Results({ q, kind }: Omit<Part, "room">) {
-  if (isText(kind) || (kind === "cloud" && !q.words?.length)) return null
-  const results = <PollResults q={q} phone />
-  return kind === "cloud" ? <div className="pv-cloud">{results}</div> : results
+  if (kind === "cloud") return q.words?.length ? <div className="pv-cloud"><PollResults q={q} phone /></div> : null
+  return <PollResults q={q} phone />
 }
 
 // ─── The form ────────────────────────────────────────────────────────────────
 
 /** What is typed. The most letters as in Server: utils/pollTexts.js */
-const FIELD: Partial<Record<PollKind, { maxLength: number; placeholder: string; "aria-label": string }>> = {
+const FIELD: Record<AskKind, { maxLength: number; placeholder: string; "aria-label": string }> = {
   cloud: { maxLength: 30, placeholder: "Type your word…", "aria-label": "Your word" },
-  short_answer: { maxLength: 200, placeholder: "Type your answer…", "aria-label": "Your answer" },
-  essay: { maxLength: 1500, placeholder: "Write your answer…", "aria-label": "Your answer" },
-  numeric: { maxLength: 30, placeholder: "Type a number…", "aria-label": "Your answer" },
-  ideas: { maxLength: 200, placeholder: "Type your idea…", "aria-label": "Your idea" },
   qna: { maxLength: 300, placeholder: "Type your question…", "aria-label": "Your question" },
 }
 /** Send was tapped too early */
@@ -192,81 +163,66 @@ const FIRST: Record<PollKind, string> = {
   true_false: "Pick one first",
   dropdown: "Pick one from the list",
   cloud: "Type your word first",
-  short_answer: "Type your answer first",
-  essay: "Type your answer first",
-  numeric: "Type a number",
-  ordering: "Put all of them in order first",
-  matching: "Match all of them first",
-  ideas: "Type your idea first",
   qna: "Type your question first",
 }
 
 function AnswerForm({ room, q, kind }: Part) {
-  const [draft, setDraft] = useState<Draft>({ picks: [], text: "", slots: isRows(kind) ? q.options.map(() => -1) : [] })
+  const [picks, setPicks] = useState<number[]>([])
+  const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { name, setName } = useOwnName()
   const form = useRef<HTMLFormElement>(null)
-  const change = (by: Partial<Draft>) => { setDraft(d => ({ ...d, ...by })); setError(null) }
-  const type = (text: string) => { change({ text }); if (text.trim()) room.typing() }
-  // As the MCQ card has it, for its rows. Each phone has them in an order of its own.
-  const asked: QuizQuestion = {
-    id: `${q.key}${room.device}`, place: 0, title: q.title, topic: "", image: "", why: "", type: isAsk(kind) ? "short_answer" : kind,
-    options: q.options.map(o => ({ text: o.text, correct: false })),
-    ...(kind === "matching" ? { pairs: (q.lefts || []).map((left, i) => ({ left, right: q.options[i].text })) } : kind === "ordering" ? { items: q.options.map(o => o.text) } : {}),
-  }
+  const pick = (to: number[]) => { setPicks(to); setError(null) }
+  const type = (to: string) => { setText(to); setError(null); if (to.trim()) room.typing() }
 
+  const several = kind === "multiple_select"
   const send = async (e?: React.FormEvent) => {
     e?.preventDefault()
     if (busy) return
-    if (!isReady(asked, draft)) {
+    if (isAsk(kind) ? !text.trim() : !picks.length) {
       setError(FIRST[kind])
       form.current?.querySelector<HTMLElement>(".pv-field")?.focus()
       return
     }
     setBusy(true)
-    const why = isTyped(kind) ? await room.say(q.key, draft.text, name) : await room.vote(q.key, isRows(kind) ? draft.slots : kind === "multiple_select" ? draft.picks : draft.picks[0])
+    const why = isAsk(kind) ? await room.say(q.key, text, name) : await room.vote(q.key, several ? picks : picks[0])
     setBusy(false)
     setError(why)
   }
 
-  const several = kind === "multiple_select"
-  const lines = kind === "essay" // Enter begins a new line there; elsewhere it sends
   return (
     <form ref={form} onSubmit={send}>
       {kind === "dropdown" ? (
         <div className="pv-pick">
-          <select className="pv-field" aria-label="Your answer" value={draft.picks[0] ?? ""} onChange={e => change({ picks: e.target.value === "" ? [] : [Number(e.target.value)] })}>
+          <select className="pv-field" aria-label="Your answer" value={picks[0] ?? ""} onChange={e => pick(e.target.value === "" ? [] : [Number(e.target.value)])}>
             <option value="">Pick one…</option>
             {q.options.map((o, i) => <option key={i} value={i}>{o.text}</option>)}
           </select>
           <ChevronDown size={22} strokeWidth={2.6} aria-hidden="true" />
         </div>
-      ) : isRows(kind) ? <AnswerBox q={asked} draft={draft} onDraft={change} onTap={() => {}} onEnter={send} />
-      : !isTyped(kind) ? (
+      ) : !isAsk(kind) ? (
         <div className="pv-opts" role={several ? "group" : "radiogroup"} aria-label="Options">
           {q.options.map((o, i) => {
-            const on = draft.picks.includes(i)
+            const on = picks.includes(i)
             return (
               <button key={i} type="button" role={several ? "checkbox" : "radio"} aria-checked={on} className={`pv-opt${on ? " mine" : ""}`}
-                onClick={() => change({ picks: !several ? [i] : on ? draft.picks.filter(p => p !== i) : [...draft.picks, i].sort((a, b) => a - b) })}>
+                onClick={() => pick(!several ? [i] : on ? picks.filter(p => p !== i) : [...picks, i].sort((a, b) => a - b))}>
                 <span className={`pv-letter${several ? " tick" : ""}`}>{several ? <Check size={18} strokeWidth={3.2} /> : markOn(kind, o.text, i)}</span>
                 <span className="pv-text">{o.text}{o.image && <img src={o.image} alt="" />}</span>
               </button>
             )
           })}
         </div>
-      ) : lines || isShared(kind) ? (
-        <textarea className={`pv-field${lines ? " long" : ""}`} rows={lines ? 5 : 2} enterKeyHint={lines ? "enter" : "send"} {...FIELD[kind]} value={draft.text}
-          onChange={e => type(lines ? e.target.value : e.target.value.replace(/\n/g, " "))}
-          onKeyDown={e => { if (!lines && e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
+      ) : kind === "qna" ? (
+        <textarea className="pv-field" rows={2} enterKeyHint="send" {...FIELD[kind]} value={text} onChange={e => type(e.target.value.replace(/\n/g, " "))}
+          onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
       ) : (
-        <input className="pv-field" autoComplete="off" enterKeyHint="send" {...FIELD[kind]} {...(kind === "numeric" ? { type: "number", step: "any" } : { type: "text" })}
-          value={draft.text} onChange={e => type(e.target.value)} />
+        <input className="pv-field" type="text" autoComplete="off" enterKeyHint="send" {...FIELD[kind]} value={text} onChange={e => type(e.target.value)} />
       )}
-      {isTyped(kind) && <AnswerAs name={name} onName={setName} />}
+      {isAsk(kind) && <AnswerAs name={name} onName={setName} />}
       <Wrong>{error}</Wrong>
-      <button type="submit" className="pv-send" disabled={busy}>{busy ? "Sending…" : kind === "ideas" ? "Send idea" : kind === "qna" ? "Send question" : "Send"}</button>
+      <button type="submit" className="pv-send" disabled={busy}>{busy ? "Sending…" : kind === "qna" ? "Send question" : "Send"}</button>
     </form>
   )
 }
@@ -308,19 +264,18 @@ function AnswerAs({ name, onName }: { name: string; onName: (name: string) => vo
   )
 }
 
-/** The ideas or questions of the class, to like */
-function Posts({ room, q, kind }: Part) {
+/** The questions of the class, to like */
+function Posts({ room, q }: Omit<Part, "kind">) {
   const [notLiked, setNotLiked] = useState<string | null>(null)
   useEffect(() => { if (!q.open) setNotLiked(null) }, [q.open])
   const list = useGlide<HTMLUListElement>()
   const mine = (q.mine && typeof q.mine === "object" && !Array.isArray(q.mine) ? q.mine : { sent: [], liked: [] }) as { sent: number[]; liked: number[] }
   const posts = q.posts || []
-  const ask = kind === "qna"
-  if (!posts.length) return q.open && !hasAnswered(q) ? <p className="pv-note">{ask ? "No questions yet. Ask the first one!" : "No ideas yet. Send the first one!"}</p> : null
+  if (!posts.length) return q.open && !hasAnswered(q) ? <p className="pv-note">No questions yet. Ask the first one!</p> : null
   return (
     <>
       <Wrong>{notLiked}</Wrong>
-      <ul ref={list} className="pv-posts" aria-label={ask ? "Questions of the class" : "Ideas of the class"}>
+      <ul ref={list} className="pv-posts" aria-label="Questions of the class">
         {posts.map(p => {
           const own = mine.sent.includes(p.id), on = mine.liked.includes(p.id)
           return (

@@ -12,7 +12,7 @@ import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
 import { answerSide, MCQ_GROUPS, MCQ_TYPES, rightAnswer, type McqType } from "@/app/lms/pages/courses/coursesdetailedview/components/quiz/mcqTypes"
 import { ALL_POLLS, isAsk, POLL_KINDS, pollGroupsOf, pollKindOf, type PollKind } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
 import PollPicker, { ABOUT_POLL } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PollPicker"
-import { answersMissing, answersToSend, McqAnswerFields, newAnswers, readAnswers, TypeMenu, withType, type AnswerForm } from "./McqAnswerFields"
+import { answersMissing, answersToSend, McqAnswerFields, newAnswers, readAnswers, TypeMenu, withType, type AnswerForm, type AnswerType } from "./McqAnswerFields"
 import McqTopicField, { sameTopic, topicOfMcq, TOPIC_NEEDED, useFileTopics } from "./McqTopicField"
 
 // ─── TYPES ──────────────────────────────────────────────────────────────────────
@@ -317,7 +317,7 @@ export default function FileMCQAnnotationForm({
     setEditingId(null); setError("")
     setValidationAttempted(false); setIsQuestionEmpty(true)
   }
-  const switchType = (type: PollKind) => { setAnswers(a => withType(a, type)); setFormNo(n => n + 1); setError(""); setValidationAttempted(false) }
+  const switchType = (type: AnswerType) => { setAnswers(a => withType(a, type)); setFormNo(n => n + 1); setError(""); setValidationAttempted(false) }
 
   // ── Load question into form ──
   const loadQuestion = (q: any) => {
@@ -560,7 +560,7 @@ export default function FileMCQAnnotationForm({
 
                     {/* The question's type, and a menu to switch it (a poll made before its kind was unticked keeps it) */}
                     {savePoll
-                      ? <TypeMenu name="Poll type" type={answers.type} kinds={POLL_KINDS} groups={pollGroupsOf([...pollKinds, answers.type])} about={ABOUT_POLL} onChange={switchType} />
+                      ? <TypeMenu name="Poll type" type={answers.type as PollKind} kinds={POLL_KINDS} groups={pollGroupsOf([...pollKinds, answers.type as PollKind])} about={ABOUT_POLL} onChange={switchType} />
                       : <TypeMenu name="Question type" type={answers.type as McqType} kinds={MCQ_TYPES} groups={MCQ_GROUPS} onChange={switchType} />}
                   </div>
                 </div>
@@ -777,8 +777,7 @@ export default function FileMCQAnnotationForm({
                     const isActive = editingId === qId
                     const inner = q.mcqQuestion || q
                     const side = answerSide(inner)
-                    // A poll's items may be there to be ranked only: no order is right
-                    const right = savePoll && side.type === "ordering" && !inner.rightOrder ? "" : rightAnswer(side)
+                    const right = rightAnswer(side)
                     const kind = savePoll ? POLL_KINDS[pollKindOf(q)] : MCQ_TYPES[side.type]
                     return (
                       <div key={qId} className={`lms-preview-card ${isActive ? "active" : ""}`}
