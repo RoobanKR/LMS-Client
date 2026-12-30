@@ -1,5 +1,5 @@
 // The Live poll window in the LMS's orange, softly: a warm white page, white cards, and orange
-// only where it says something (the answers, the code, the main button). It lies over LPW_CSS
+// only where it says something (the answers, the main button). It lies over LPW_CSS
 // (livePoll.tsx), RESULT_CSS (PollResults.tsx), CARDS_CSS (AnswerCards.tsx) and WC_CSS
 // (wordCloud.tsx), which the Live MCQ window and the phones use too and which stay as they are there.
 export const POLL_THEME_CSS = `
@@ -46,13 +46,8 @@ export const POLL_THEME_CSS = `
   .lpw.warm .lpw-opt.right .lpw-opt-pct { color: #166534; }
   .lpw.warm .lpw-opt.right .lpw-bar span { background: #C8EFD4; }
 
-  /* To the poll: scan, or open the address and type the code */
   .lpw.warm .lpw-join { gap: 18px; background: #fff linear-gradient(180deg, #FFF1E5, #FFFAF6 70%); }
   .lpw.warm .lpw-join img { padding: 4px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 10px 28px rgba(154,67,12,.1); }
-  .lpw.warm .lpw-join-at { color: var(--soft); }
-  .lpw.warm .lpw-join-at b { display: block; color: #2B211B; }
-  .lpw.warm .lpw-code { padding: 8px 26px 10px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px #F4D8C3; color: var(--main); line-height: 1.2; white-space: nowrap; }
-  .lpw.warm .lpw-code small { display: block; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--soft); }
 
   .lpw.warm .lpw-list { top: 60px; border-color: var(--line); box-shadow: 0 18px 44px rgba(110,48,10,.18); }
   .lpw.warm :is(.lpw-list-head, .lpw-row-votes, .wcl-text, .wcl-none) { color: var(--soft); }

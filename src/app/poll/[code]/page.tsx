@@ -5,7 +5,6 @@
 // kind, so it stays open for the class
 // (lms/pages/courses/coursesdetailedview/components/livePoll.tsx).
 import React, { useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams } from "next/navigation"
 import { BarChart3 } from "lucide-react"
 import { PollVote } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PhoneAnswer"
@@ -30,11 +29,8 @@ export default function PollPage() {
       <section style={{ width: "100%", maxWidth: 560, background: "#fff", border: "1px solid #E5E7EB", borderRadius: 18, padding: "20px 18px", boxShadow: "0 6px 20px rgba(17,24,39,.05)" }}>
         {!code || room.missing ? (
           <div style={{ textAlign: "center", padding: "26px 6px", color: "#4B5563" }}>
-            <b style={{ display: "block", fontSize: 17, color: "#111827", marginBottom: 6 }}>No live poll has this code</b>
-            Check the code on the screen.
-            <div style={{ marginTop: 18 }}>
-              <Link href="/poll" style={{ color: "#C2410C", fontWeight: 600 }}>Enter the code</Link>
-            </div>
+            <b style={{ display: "block", fontSize: 17, color: "#111827", marginBottom: 6 }}>This poll is not on</b>
+            Scan the QR code on the screen again.
           </div>
         ) : !room.state ? (
           <div style={{ textAlign: "center", padding: "30px 6px", color: "#6B7280" }}>Joining…</div>

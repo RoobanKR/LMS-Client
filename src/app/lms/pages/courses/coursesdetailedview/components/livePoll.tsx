@@ -65,8 +65,6 @@ export function pollQuestionsOf(saved: any[], fileId: string, place: number): Po
     .filter(q => (isAsk(q.kind) ? q.title : q.options.length >= 2))
 }
 
-const spaced = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`
-
 /**
  * Where the poll's layers go: the fullscreen viewer, else the page. (A pager bar
  * with a blur would otherwise hold a fixed layer inside itself.)
@@ -117,11 +115,8 @@ export const LPW_CSS = RESULT_CSS + CARDS_CSS + `
   .lpw-body { flex: 1; min-height: 0; display: flex; gap: 22px; padding: 22px; }
   .lpw-join { width: clamp(260px, 30vw, 440px); flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
     background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; padding: 22px; text-align: center; }
-  .lpw-join img { width: 100%; max-width: min(400px, 46vh); aspect-ratio: 1; image-rendering: pixelated; }
+  .lpw-join img { width: 100%; max-width: min(400px, 60vh); aspect-ratio: 1; image-rendering: pixelated; }
   .lpw-join-head { font-size: clamp(20px, 2vw, 30px); font-weight: 800; order: -1; }
-  .lpw-join-at { font-size: clamp(14px, 1.3vw, 18px); color: #4B5563; line-height: 1.4; overflow-wrap: anywhere; }
-  .lpw-join-at b { color: #111827; }
-  .lpw-code { font-size: clamp(26px, 2.8vw, 40px); font-weight: 800; letter-spacing: 1px; color: #111827; }
   .lpw-card { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; overflow: hidden; }
   .lpw-q { padding: 26px 30px 6px; overflow-y: auto; flex: 1; }
   .lpw-q-label { font-size: 14px; font-weight: 600; color: #6B7280; margin: 0 0 8px; }
@@ -250,7 +245,6 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
   }, [code])
 
   const joinUrl = code && typeof window !== "undefined" ? `${window.location.origin}/poll/${code}` : ""
-  const joinAt = typeof window !== "undefined" ? `${window.location.host}/poll` : "/poll"
   useEffect(() => {
     if (!joinUrl) return
     let gone = false
@@ -395,8 +389,6 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
             <div className="lpw-join">
               {qrImg}
               <div className="lpw-join-head">{SCAN[kind] || "Scan to vote"}</div>
-              <div className="lpw-join-at">or open <b>{joinAt}</b></div>
-              <div className="lpw-code"><small>and enter</small>{code ? spaced(code) : "··· ···"}</div>
             </div>
           </>
         )}
