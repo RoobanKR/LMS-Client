@@ -7,7 +7,7 @@
 import React, { useEffect, useRef, useState } from "react"
 import { BarChart3, KeyRound, Presentation, Smartphone, X } from "lucide-react"
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
-import { isAsk, POLL_KINDS, pollGroupsOf, type PollKind } from "./pollKinds"
+import { isAsk, POLL_KINDS, type PollKind } from "./pollKinds"
 import { POLL_ART_CSS, PollArt } from "./PollArt"
 
 interface About {
@@ -78,11 +78,8 @@ const CSS = `
   .pp-x { display: flex; margin-left: auto; padding: 8px; border: 0; border-radius: 9px; background: transparent; color: #4B5563; cursor: pointer; }
   .pp-x:hover { background: #F3F4F6; color: #111827; }
   .pp-body { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 1fr) 306px; min-height: 0; overflow-y: auto; }
-  /* The cards share the window's height: the fewer kinds, the bigger they are, and then with a word on each */
-  .pp-kinds { display: grid; grid-auto-rows: 1fr; gap: 10px 12px; padding: 12px 20px 18px; }
-  .pp-kinds section { display: flex; flex-direction: column; min-width: 0; }
-  .pp-kinds h3 { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: #4B5563; }
-  .pp-row { display: grid; flex: 1; grid-auto-rows: 1fr; gap: 12px; }
+  /* The cards share the window's height: the fewer kinds, the bigger they are */
+  .pp-kinds { display: grid; grid-auto-rows: 1fr; gap: 14px; padding: 18px 20px; }
   .pp-card { display: flex; flex-direction: column; min-width: 0; max-height: 270px; padding: 0; border: 1.5px solid #E3E6EB; border-radius: 14px; background: #fff; color: #111827; font: inherit; text-align: left; cursor: pointer; overflow: hidden; outline: none; transition: transform .16s, border-color .16s, box-shadow .16s; }
   .pp-card:hover, .pp-card:focus-visible { border-color: var(--c); transform: translateY(-2px); box-shadow: 0 10px 24px rgba(17,24,39,.13); }
   .pp-card:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5.5px var(--c); }
@@ -91,10 +88,9 @@ const CSS = `
   .pp-card:hover .pp-art, .pp-card:focus-visible .pp-art { background: color-mix(in srgb, var(--c) 8%, #fff); }
   .pp-name { display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-size: 13.5px; font-weight: 600; line-height: 1.35; }
   .pp-name svg { flex-shrink: 0; }
-  .pp-line { display: none; min-height: calc(2.8em + 11px); padding: 0 12px 11px; margin-top: -5px; font-size: 12px; line-height: 1.4; color: #4B5563; }
+  .pp-line { min-height: calc(2.8em + 11px); padding: 0 12px 11px; margin-top: -5px; font-size: 12px; line-height: 1.4; color: #4B5563; }
   .pp-side { border-left: 1px solid #ECEEF2; background: #FAFAFB; }
   .pp-about { display: flex; flex-direction: column; gap: 12px; padding: 18px; animation: pp-in .2s ease-out; }
-  .pp-few .pp-line { display: block; }
   .pp-about .pp-art { flex: none; height: 146px; padding: 10px 14px; border-radius: 13px; background: #EFF1F4; background: color-mix(in srgb, var(--c) 10%, #fff); }
   .pp-about h3 { display: flex; align-items: center; gap: 9px; margin: 2px 0 0; font-size: 17px; font-weight: 700; }
   .pp-about > p { margin: 0; font-size: 13.5px; line-height: 1.5; color: #1F2937; }
@@ -109,30 +105,15 @@ const CSS = `
     .pp { height: auto; }
     .pp-body { grid-template-columns: minmax(0, 1fr); }
     .pp-side { display: none; }
-    .pp-line { display: block; }
   }
   @media (max-width: 760px) {
     .pp-back { padding: 0; }
     .pp { height: 100%; border-radius: 0; }
     .pp-head { padding-left: 14px; }
-    .pp-kinds { display: block; padding: 12px 14px 24px; }
-    .pp-kinds section { margin-bottom: 16px; }
-    .pp-row { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .pp-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 12px; padding: 14px 14px 24px; }
   }
   @media (prefers-reduced-motion: reduce) { .pp-back, .pp, .pp-about { animation: none } .pp-card { transition: none } .pp-card:hover { transform: none } }
 `
-
-/** As few cards side by side as give no more than two rows of them; with too many kinds for that: none */
-const columnsFor = (groups: { types: PollKind[] }[]) => [1, 2, 3, 4].find(cols => {
-  let rows = 1, used = 0
-  for (const { types } of groups) {
-    const wide = Math.min(cols, types.length)
-    if (used + wide > cols) { rows++; used = 0 }
-    used += wide
-    rows += Math.ceil(types.length / cols) - 1
-  }
-  return rows <= 2
-})
 
 const Does = ({ icon, what, children }: { icon: React.ReactNode; what?: string; children: React.ReactNode }) => (
   <div className="pp-does"><i>{icon}</i><span>{what && <small>{what}</small>}{children}</span></div>
@@ -164,14 +145,13 @@ export default function PollPicker({ place, kinds, onPick, onClose }: {
     const far = (c: HTMLElement) => { const r = c.getBoundingClientRect(); return { c, y: Math.round((way * (r.top - at.top)) / 20), x: Math.abs(r.left - at.left) } }
     cards.map(far).filter(d => d.y > 0).sort((a, b) => a.y - b.y || a.x - b.x)[0]?.c.focus()
   }
-  const groups = pollGroupsOf(kinds)
-  const few = columnsFor(groups), cols = few || 4
+  const cols = Math.ceil(kinds.length / 2) // two rows: all six kinds are three and three
   const kind = at && POLL_KINDS[at]
   const about = at && ABOUT_POLL[at]
   return (
     <div className="pp-back" onClick={blinkOutside} onContextMenu={e => e.preventDefault()}>
       <style>{CSS + POLL_ART_CSS}</style>
-      <div ref={box} className="pp" style={{ maxWidth: 306 + cols * (cols < 4 ? 250 : 206) }} role="dialog" aria-modal="true" aria-label="Create a poll" tabIndex={-1} onKeyDown={onKey}>
+      <div ref={box} className="pp" style={{ maxWidth: 306 + cols * 250 }} role="dialog" aria-modal="true" aria-label="Create a poll" tabIndex={-1} onKeyDown={onKey}>
         <div className="pp-head">
           <span className="pp-logo"><BarChart3 size={20} strokeWidth={2.4} /></span>
           <div>
@@ -181,25 +161,18 @@ export default function PollPicker({ place, kinds, onPick, onClose }: {
           <button type="button" className="pp-x" data-modal-close onClick={onClose} aria-label="Close"><X size={19} /></button>
         </div>
         <div className="pp-body">
-          <div className={`pp-kinds ${few ? "pp-few" : ""}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-            {groups.map(({ group, types }) => (
-              <section key={group} aria-label={group} style={{ gridColumn: `span ${Math.min(cols, types.length)}` }}>
-                <h3>{group}</h3>
-                <div className="pp-row" style={{ gridTemplateColumns: `repeat(${Math.min(cols, types.length)}, minmax(0, 1fr))` }}>
-                  {types.map(k => {
-                    const { label, icon: Icon, colour } = POLL_KINDS[k]
-                    return (
-                      <button key={k} type="button" className="pp-card pa-hover" style={{ "--c": colour } as React.CSSProperties} aria-label={`${label}. ${ABOUT_POLL[k].use}`}
-                        onMouseEnter={() => setAt(k)} onFocus={() => setAt(k)} onClick={() => onPick(k)}>
-                        <span className="pp-art"><PollArt kind={k} /></span>
-                        <span className="pp-name"><Icon size={17} color={colour} strokeWidth={2.3} />{label}</span>
-                        <span className="pp-line">{ABOUT_POLL[k].line}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
-            ))}
+          <div className="pp-kinds" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+            {kinds.map(k => {
+              const { label, icon: Icon, colour } = POLL_KINDS[k]
+              return (
+                <button key={k} type="button" className="pp-card pa-hover" style={{ "--c": colour } as React.CSSProperties} aria-label={`${label}. ${ABOUT_POLL[k].use}`}
+                  onMouseEnter={() => setAt(k)} onFocus={() => setAt(k)} onClick={() => onPick(k)}>
+                  <span className="pp-art"><PollArt kind={k} /></span>
+                  <span className="pp-name"><Icon size={17} color={colour} strokeWidth={2.3} />{label}</span>
+                  <span className="pp-line">{ABOUT_POLL[k].line}</span>
+                </button>
+              )
+            })}
           </div>
           <aside className="pp-side" aria-hidden="true">
             {kind && about ? (
