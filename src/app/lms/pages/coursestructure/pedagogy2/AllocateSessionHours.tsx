@@ -10,8 +10,8 @@ import dynamic from "next/dynamic"
 import { ChevronRight, Loader2, Pencil, Printer } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
-    DAYS_PER_WEEK, MAX_SESSION_HOURS, commonSetting, daysOf, formatDays, formatHours, parseSessionHours, settingFor, summarise,
-    type AllocationModule, type AllocationRow, type SessionSettings,
+    DAYS_PER_WEEK, MAX_SESSION_HOURS, TYPE_LABELS, commonSetting, daysOf, formatDays, formatHours, parseSessionHours, settingFor, summarise,
+    type AllocationModule, type AllocationRow, type HoursByType, type SessionSettings,
 } from "./sessionAllocation"
 import type { PausedAllocation } from "./useSessionAllocation"
 
@@ -51,6 +51,13 @@ function HoursField({ value, onChange, label }: { value: string; onChange: (text
     )
 }
 
+/** The I Do, We Do and You Do cells of a topic or a module. */
+function TypeCells({ hours, className }: { hours: HoursByType; className: string }) {
+    return TYPE_LABELS.map(([type]) => (
+        <td key={type} className={`px-3 text-slate-600 ${className}`}>{hours[type] > 0 ? formatHours(hours[type]) : <span className="text-slate-400">—</span>}</td>
+    ))
+}
+
 type FormProps = {
     courseName: string
     phase: string
@@ -72,7 +79,7 @@ export default function AllocateSessionHours({ open, ...form }: FormProps & { op
         <Dialog open={open} onOpenChange={(next) => { if (!next) leave.current?.() }}>
             <DialogContent
                 confirmClose={false}
-                className="flex flex-col gap-3 overflow-y-auto p-4 sm:h-[min(48rem,calc(100dvh-2rem))] sm:max-w-[min(72rem,calc(100%-2rem))] sm:p-5"
+                className="flex flex-col gap-3 overflow-y-auto p-4 sm:h-[min(48rem,calc(100dvh-2rem))] sm:max-w-[min(80rem,calc(100%-2rem))] sm:p-5"
             >
                 <AllocationForm {...form} leaveRef={leave} />
             </DialogContent>
@@ -208,7 +215,8 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
                         </span>
                     </label>
                 </td>
-                <td className="px-3 py-2 text-slate-600">
+                <TypeCells hours={row.byType} className="py-2" />
+                <td className="px-3 py-2 text-[#111827]">
                     <span className="flex items-center gap-1">
                         <span className="min-w-12">{formatHours(row.hours)}</span>
                         <button
@@ -276,14 +284,15 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
             {/* Only the topics scroll: the bar above, the total and Save stay in view.
                 Square corners: rounded ones let a line of the rows show above the headings. */}
             <div ref={list} className="min-h-60 flex-1 overflow-auto scroll-pt-14 border border-[#F0EFEE]">
-                <table className="w-full min-w-[728px] table-fixed text-left text-[13px]">
+                <table className="w-full min-w-[904px] table-fixed text-left text-[13px]">
                     <colgroup>
-                        <col /><col className="w-44" /><col className="w-44" /><col className="w-48" />
+                        <col />{TYPE_LABELS.map(([type]) => <col key={type} className="w-20" />)}<col className="w-40" /><col className="w-44" /><col className="w-40" />
                     </colgroup>
                     <thead className="sticky -top-0.5 z-10 bg-[#F9FAFB]">
                         <tr className="border-b border-[#E5E7EB] align-top text-xs font-semibold text-slate-700">
                             <th scope="col" className="py-2.5 pl-4 pr-3">Module</th>
-                            <th scope="col" className="px-3 py-2.5">Total hours<span className="block text-[11px] font-normal text-slate-500">I Do + We Do + You Do</span></th>
+                            {TYPE_LABELS.map(([type, label]) => <th key={type} scope="col" className="px-3 py-2.5">{label}</th>)}
+                            <th scope="col" className="px-3 py-2.5">Total hours</th>
                             <th scope="col" className="px-3 py-2.5 text-[#C2540F]">Hours per day<span className="block text-[11px] font-normal text-slate-500">Session hours in a day</span></th>
                             <th scope="col" className="px-3 py-2.5">Teaching days<span className="block text-[11px] font-normal text-slate-500">Calculated</span></th>
                         </tr>
@@ -312,7 +321,8 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
                                                 </button>
                                             </span>
                                         </td>
-                                        <td className="px-3 py-3 text-slate-600">{formatHours(module.hours)}</td>
+                                        <TypeCells hours={module.byType} className="py-3" />
+                                        <td className="px-3 py-3 font-medium text-[#111827]">{formatHours(module.hours)}</td>
                                         <td className="px-3 py-3 text-[#111827]">
                                             {usual ? formatHours(usual) : <span className="text-slate-400">Not set</span>}
                                             {custom > 0 && <span className="mt-1 block"><span className={PILL}>{plural(custom, "custom topic")}</span></span>}

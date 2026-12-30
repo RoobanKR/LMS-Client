@@ -53,6 +53,9 @@ export type ReportAppendix = {
     widths?: number[]
     /** Columns, besides the first, whose text reads left-aligned. */
     leftAligned?: number[]
+    /** In Excel on a sheet of its own, with columns as wide as its text,
+     *  instead of under the main table and in that one's columns. */
+    ownSheet?: boolean
     rows: {
         cells: string[]
         /** CSS colours for the first (label) cell — or the whole row with

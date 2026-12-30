@@ -7,19 +7,21 @@ import type { FieldRow } from "@/app/lms/pages/businessreports/components/PrintP
 import { GROUP_SPAN_KEY } from "@/app/lms/pages/businessreports/groupSpans"
 import type { ReportAppendix, ReportClientBlock } from "@/app/lms/pages/servicemapping/components/serviceReport"
 import {
-    DAYS_PER_WEEK, addDays, commonSetting, daysOf, formatDays, formatHours, settingFor, summarise,
-    type AllocationModule, type AllocationRow, type SessionSettings,
+    DAYS_PER_WEEK, TYPE_LABELS, addDays, commonSetting, daysOf, formatDays, formatHours, settingFor, sumByType, summarise,
+    type AllocationModule, type AllocationRow, type HoursByType, type SessionSettings,
 } from "./sessionAllocation"
 
 const FIELDS: FieldRow[] = [
-    { key: "module", label: "Module", scope: "client", column: "Module Name", dataKey: "client" },
-    { key: "topic", label: "Topic", scope: "service", column: "Topic Name", dataKey: "topic" },
-    { key: "hours", label: "Total hours", scope: "service", column: "Hours", dataKey: "hours", number: true, mergeGroup: true },
-    { key: "perDay", label: "Hours per day", scope: "service", column: "Hours per Day", dataKey: "perDay", number: true, mergeGroup: true },
-    { key: "days", label: "Teaching days", scope: "service", column: "Teaching Days", dataKey: "days", mergeGroup: true },
+    { key: "module", label: "Module", scope: "client", column: "Module name", dataKey: "client" },
+    { key: "topic", label: "Topic", scope: "service", column: "Topic name", dataKey: "topic" },
+    ...TYPE_LABELS.map(([type, label]): FieldRow => ({ key: type, label, scope: "service", column: label, dataKey: type, number: true, mergeGroup: true })),
+    { key: "hours", label: "Total hours", scope: "service", column: "Total hours", dataKey: "hours", number: true, mergeGroup: true },
+    { key: "perDay", label: "Hours per day", scope: "service", column: "Hours per day", dataKey: "perDay", number: true, mergeGroup: true },
+    { key: "days", label: "Teaching days", scope: "service", column: "Teaching days", dataKey: "days", mergeGroup: true },
 ]
 const ALL_FIELDS = new Set(FIELDS.map((f) => f.key))
 const NONE = "—"
+const typeCells = (hours: HoursByType, none: string) => TYPE_LABELS.map(([type]) => (hours[type] > 0 ? String(hours[type]) : none))
 
 /** The next rows of a merged block: their hours are in the row that opens it. */
 const countedAbove = (row: AllocationRow | undefined, first: AllocationRow) =>
@@ -30,13 +32,15 @@ function topicRows(rows: AllocationRow[], settings: SessionSettings): Record<str
     return rows.map((row, i) => {
         const topic = row.isTopic ? [row.context, row.name].filter(Boolean).join(" › ") : ""
         // One tall cell with the hours, as the structure has them. Excel's rows are not merged: it says so there.
-        if (first && countedAbove(row, first)) return { topic, hours: "", perDay: "", days: "Counted above", [GROUP_SPAN_KEY]: "0" }
+        if (first && countedAbove(row, first)) return { topic, iDo: "", weDo: "", youDo: "", hours: "", perDay: "", days: "Counted above", [GROUP_SPAN_KEY]: "0" }
         first = row
         const perDay = settingFor(settings, row)
+        const [iDo, weDo, youDo] = typeCells(row.byType, "")
         // Merged with a topic that is not right above it: said beside its name, where there is room
         const elsewhere = row.hours <= 0 && row.countedIn.length ? `(hours counted in “${row.countedIn.join("”, “")}”)` : ""
         return {
             topic: [topic, elsewhere].filter(Boolean).join(" "),
+            iDo, weDo, youDo,
             hours: row.hours > 0 ? String(row.hours) : "",
             perDay: row.hours > 0 && perDay ? String(perDay) : "",
             days: row.hours > 0 && perDay ? formatDays(daysOf(row.hours, perDay)) : "",
@@ -66,14 +70,15 @@ export function buildSessionPrint({ courseName, phase, modules, settings }: {
         title: "Module Summary",
         // Only when adding up the column by hand would give something else
         note: formatDays(addDays(days)) === formatDays(total) ? undefined : "Hours left over in the modules are put together into full days in the total.",
-        headers: ["Module Name", "Topics", "Hours", "Hours per Day", "Teaching Days"],
-        widths: [44, 12, 12, 14, 18],
+        headers: ["Module name", "Topics", ...TYPE_LABELS.map(([, label]) => label), "Total hours", "Hours per day", "Teaching days"],
+        widths: [30, 8, 8, 8, 8, 11, 12, 15],
+        ownSheet: true,
         rows: [
             ...modules.map((m, i) => ({
-                cells: [m.name, String(m.topicCount), m.hours > 0 ? String(m.hours) : NONE, hoursPerDayOf(m.rows, settings) || NONE, m.hours > 0 ? formatDays(days[i]) : NONE],
+                cells: [m.name, String(m.topicCount), ...typeCells(m.byType, NONE), m.hours > 0 ? String(m.hours) : NONE, hoursPerDayOf(m.rows, settings) || NONE, m.hours > 0 ? formatDays(days[i]) : NONE],
             })),
             {
-                cells: ["Total", String(modules.reduce((sum, m) => sum + m.topicCount, 0)), String(hours), hoursPerDayOf(rows, settings), formatDays(total)],
+                cells: ["Total", String(modules.reduce((sum, m) => sum + m.topicCount, 0)), ...typeCells(sumByType(modules), NONE), String(hours), hoursPerDayOf(rows, settings), formatDays(total)],
                 fill: "#FFE9D9", color: "#7C2D12", fillAll: true, bold: true,
             },
         ],

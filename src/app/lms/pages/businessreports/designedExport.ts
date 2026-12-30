@@ -184,6 +184,8 @@ export type ReportColumnRole =
     // Course Report: short figures, mark totals, the question text, the
     // exercise name and the student's name.
     | 'num' | 'marks' | 'longText' | 'exercise' | 'person'
+    // Session hours: "10 days + 3 h"
+    | 'days'
 
 /** Preferred column widths, in "share" units. The renderer normalises the
  *  chosen columns' shares to 100 so any subset of columns fills the page
@@ -220,12 +222,13 @@ export const REPORT_COLUMN_WIDTHS: Record<ReportColumnRole, number> = {
     longText: 34,
     exercise: 22,
     person: 16,
+    days: 13,
     // Fallback
     other: 12,
 }
 
 /** Roles whose cells (and header) sit centred in every renderer. */
-const CENTERED_ROLES: ReadonlySet<ReportColumnRole> = new Set(['sno', 'year', 'status', 'pincode', 'num', 'marks'])
+const CENTERED_ROLES: ReadonlySet<ReportColumnRole> = new Set(['sno', 'year', 'status', 'pincode', 'num', 'marks', 'days'])
 export const reportColumnCentered = (role: ReportColumnRole) => CENTERED_ROLES.has(role)
 
 /** What the column carries — used to line up alignment, wrapping and
@@ -255,10 +258,14 @@ export function reportColumnRole(header: string, columnIndex: number): ReportCol
         case 'attended': case 'not attended': case 'coding': case 'correct': case 'correct %': case 'score %':
             return 'marks'
         case 'remarks': return 'person'
-        // The session hours of a course (coursestructure/pedagogy2/sessionPrint)
-        case 'module name': return 'exercise'
-        case 'topic name': return 'longText'
-        case 'hours': case 'hours per day': case 'teaching days': return 'marks'
+    }
+    // The session hours of a course (coursestructure/pedagogy2/sessionPrint). In their own
+    // case: the Program Calendar's "Total Hours" keeps the width it has.
+    switch (header) {
+        case 'Module name': return 'person'
+        case 'Topic name': return 'longText'
+        case 'I Do': case 'We Do': case 'You Do': case 'Total hours': case 'Hours per day': return 'num'
+        case 'Teaching days': return 'days'
     }
     // Daily Report's count columns ("We Do Done (of 20)", "We Do %",
     // "No. of Questions", "Solved %") and its item column — also exact, by pattern.
@@ -1657,7 +1664,7 @@ export function printDesignedReport(format: ReportFormat, table: ReportTable, me
       td.c-sno { color:#667085; }
       th.c-year, td.c-year { text-align:center; font-variant-numeric: tabular-nums; }
       th.c-status, td.c-status { text-align:center; }
-      th.c-pincode, td.c-pincode, th.c-num, td.c-num, th.c-marks, td.c-marks { text-align:center; font-variant-numeric: tabular-nums; }
+      th.c-pincode, td.c-pincode, th.c-num, td.c-num, th.c-marks, td.c-marks, th.c-days, td.c-days { text-align:center; font-variant-numeric: tabular-nums; }
       th.c-client, td.c-client { text-align:left; }
       td.c-client { color:#0f172a; font-weight:700; background:#fafbfc; }
       th.c-business, td.c-business { text-align:left; }
@@ -1804,18 +1811,21 @@ export async function buildDesignedWorkbook(
     const box = { top: thin, bottom: thin, left: thin, right: thin }
     const argb = (hex?: string) => (hex && /^#?[0-9a-f]{6}$/i.test(hex) ? `FF${hex.replace('#', '').toUpperCase()}` : undefined)
     for (const extra of table.appendix ?? []) {
+        const sheet = extra.ownSheet ? wb.addWorksheet(extra.title.replace(/[\\/*?:[\]]/g, '').slice(0, 31), { views: [{}] }) : ws
+        const below = row
+        if (extra.ownSheet) row = 0
         row++
         const n = extra.headers.length
-        if (n > 1) ws.mergeCells(row, 1, row, n)
-        const titleCell = ws.getCell(row, 1)
+        if (n > 1) sheet.mergeCells(row, 1, row, n)
+        const titleCell = sheet.getCell(row, 1)
         titleCell.value = extra.title
         titleCell.font = { bold: true, size: 12, color: { argb: 'FFFFFFFF' } }
         titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF344B63' } }
         titleCell.alignment = { horizontal: 'center', vertical: 'middle' }
         row++
         if (extra.note) {
-            if (n > 1) ws.mergeCells(row, 1, row, n)
-            const noteCell = ws.getCell(row, 1)
+            if (n > 1) sheet.mergeCells(row, 1, row, n)
+            const noteCell = sheet.getCell(row, 1)
             noteCell.value = extra.note
             noteCell.font = { bold: true, color: { argb: 'FF000000' } }
             noteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } }
@@ -1824,7 +1834,7 @@ export async function buildDesignedWorkbook(
         }
         const centred = (i: number) => i > 0 && !extra.leftAligned?.includes(i)
         extra.headers.forEach((label, i) => {
-            const cell = ws.getCell(row, i + 1)
+            const cell = sheet.getCell(row, i + 1)
             cell.value = label
             cell.font = { bold: true, color: { argb: argb(extra.headColor) ?? 'FFFFFFFF' } }
             cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: argb(extra.headFill) ?? 'FF5A7690' } }
@@ -1834,7 +1844,7 @@ export async function buildDesignedWorkbook(
         row++
         for (const r of extra.rows) {
             r.cells.forEach((text, i) => {
-                const cell = ws.getCell(row, i + 1)
+                const cell = sheet.getCell(row, i + 1)
                 const asNumber = i > 0 && text !== '' && !Number.isNaN(Number(text))
                 cell.value = asNumber ? Number(text) : text
                 const tinted = r.fillAll || i === 0
@@ -1845,6 +1855,13 @@ export async function buildDesignedWorkbook(
                 cell.border = box
             })
             row++
+        }
+        if (extra.ownSheet) {
+            extra.headers.forEach((label, i) => {
+                const widest = Math.max(label.length, ...extra.rows.map((r) => (r.cells[i] ?? '').length))
+                sheet.getColumn(i + 1).width = Math.max(10, Math.min(48, widest + 3))
+            })
+            row = below
         }
     }
     // Width estimate: max(header, sampled rows) × character factor, clamped

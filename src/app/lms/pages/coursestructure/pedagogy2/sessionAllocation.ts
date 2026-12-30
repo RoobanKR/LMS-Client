@@ -18,6 +18,10 @@ export type SessionSettings = Record<string, number>
 export const DAYS_PER_WEEK = 6
 export const MAX_SESSION_HOURS = 24
 const PEDAGOGY_TYPES: PedagogyType[] = ["iDo", "weDo", "youDo"]
+export const TYPE_LABELS: [PedagogyType, string][] = [["iDo", "I Do"], ["weDo", "We Do"], ["youDo", "You Do"]]
+
+/** Hours of I Do, We Do and You Do. */
+export type HoursByType = Record<PedagogyType, number>
 
 export type AllocationRow = {
     /** The deepest real id of the row: sub topic, else topic, sub module, module. */
@@ -31,17 +35,21 @@ export type AllocationRow = {
     context: string
     /** False for a module that has no topics yet: its single row IS the module. */
     isTopic: boolean
-    /** Course hours counted on this row. */
+    /** Course hours counted on this row, and what they are made of. */
     hours: number
+    byType: HoursByType
     /** Of `hours`, a merged block this row carries for itself and `others` more rows. */
     merged: { hours: number; others: number }
     /** Set on the other rows of a merged block: the row that carries its hours. */
     countedIn: string[]
 }
 
-export type AllocationModule = { id: string; name: string; rows: AllocationRow[]; hours: number; topicCount: number }
+export type AllocationModule = { id: string; name: string; rows: AllocationRow[]; hours: number; byType: HoursByType; topicCount: number }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
+const byTypeOf = (hoursOf: (type: PedagogyType) => number): HoursByType =>
+    ({ iDo: round2(hoursOf("iDo")), weDo: round2(hoursOf("weDo")), youDo: round2(hoursOf("youDo")) })
+export const sumByType = (list: { byType: HoursByType }[]) => byTypeOf((type) => list.reduce((sum, { byType }) => sum + byType[type], 0))
 const isReal = (id: unknown): id is string => typeof id === "string" && id !== "" && !id.includes("placeholder")
 
 /**
@@ -77,6 +85,7 @@ export function buildAllocationModules(input: {
         const subtopicKey = row.subtopicId || (row.topicId ? `${row.topicId}-default-subtopic` : `${row.moduleId}-default-subtopic`)
         const cell = (courseHours[row.moduleId]?.[topicKey] as any)?.[subtopicKey]
 
+        const byType = byTypeOf((type) => columns.reduce((sum, c) => sum + (c.type === type ? Number(cell?.[type]?.[c.activity]) || 0 : 0), 0))
         const entry: AllocationRow = {
             key: own.id,
             rowId: row.rowId,
@@ -84,14 +93,15 @@ export function buildAllocationModules(input: {
             name: own.name || "Untitled",
             context: levels.slice(1, -1).map((level) => level.name).filter(Boolean).join(" › "),
             isTopic: levels.length > 1,
-            hours: columns.reduce((sum, { type, activity }) => sum + (Number(cell?.[type]?.[activity]) || 0), 0),
+            hours: byType.iDo + byType.weDo + byType.youDo,
+            byType,
             merged: { hours: 0, others: 0 },
             countedIn: [],
         }
         byRowId.set(row.rowId, entry)
 
         let owner = modules.find((m) => m.id === row.moduleId)
-        if (!owner) modules.push(owner = { id: row.moduleId, name: row.moduleName, rows: [], hours: 0, topicCount: 0 })
+        if (!owner) modules.push(owner = { id: row.moduleId, name: row.moduleName, rows: [], hours: 0, byType: byTypeOf(() => 0), topicCount: 0 })
         owner.rows.push(entry)
     }
 
@@ -102,6 +112,7 @@ export function buildAllocationModules(input: {
             if (!covered.length || value <= 0) continue
             const [first, ...others] = covered
             first.hours += value
+            first.byType[type] = round2(first.byType[type] + value)
             first.merged.hours += value
             first.merged.others = Math.max(first.merged.others, others.length)
             for (const other of others) if (!other.countedIn.includes(first.name)) other.countedIn.push(first.name)
@@ -114,6 +125,7 @@ export function buildAllocationModules(input: {
             row.merged.hours = round2(row.merged.hours)
         }
         owner.hours = round2(owner.rows.reduce((sum, row) => sum + row.hours, 0))
+        owner.byType = sumByType(owner.rows)
         owner.topicCount = owner.rows.filter((row) => row.isTopic).length
     }
     return modules
