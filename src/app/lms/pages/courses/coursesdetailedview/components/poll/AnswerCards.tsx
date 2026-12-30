@@ -3,11 +3,10 @@
 // What the class typed, on the trainer's poll window (../livePoll.tsx), without names:
 //   • AnswerCards: the students' questions, each on a card.
 //   • ReadAnswer: one of them over the whole card, to read it out and answer it.
-//   • AnswerList: everything that was sent, for the trainer: with the names that were
-//     given, and to take something off the screen or put it back. Word clouds have it
-//     too.
+//   • AnswerList: everything that was sent, for the trainer, with the names that were
+//     given. Word clouds have it too. An answered question can be put back from here.
 import React, { useEffect, useRef, useState } from "react"
-import { Check, ChevronLeft, ChevronRight, EyeOff, ThumbsUp, Undo2, X } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, ThumbsUp, Undo2, X } from "lucide-react"
 import { API_ORIGIN } from "@/lib/apiBase"
 import { getToken } from "@/lib/session"
 import { plural, POLL_KINDS } from "./pollKinds"
@@ -147,20 +146,20 @@ export function ReadAnswer({ answers, at, onAt, onHide }: {
   )
 }
 
-export function AnswerList({ head, list, failed, at, onHide }: {
+export function AnswerList({ head, list, failed, at, onBack }: {
   head: string
   /** null: not loaded */
   list: Answer[] | null
   failed: boolean
   /** The word clicked in the cloud */
   at: string | null
-  onHide: (key: string, off: boolean) => void
+  onBack: (key: string) => void
 }) {
   const clicked = useRef<HTMLDivElement>(null)
   const loaded = !!list
   useEffect(() => { clicked.current?.scrollIntoView({ block: "nearest" }) }, [at, loaded])
   return (
-    <div className="lpw-list" role="dialog" aria-label="All answers">
+    <div className="lpw-list" role="dialog" aria-label="All responses">
       <div className="lpw-list-head">{head}</div>
       {!list?.length && <div className="wcl-none">{list ? "Nothing yet" : failed ? "The answers could not be loaded" : "Loading…"}</div>}
       {list?.map(a => {
@@ -171,11 +170,9 @@ export function AnswerList({ head, list, failed, at, onHide }: {
           <div key={a.key} ref={on ? clicked : undefined} className={`wcl-row${on ? " on" : ""}${a.hidden ? " off" : ""}`}>
             <span className="wcl-text">
               <b dir="auto">{a.text}</b>
-              {[a.hidden && "Off the screen", a.likes !== undefined ? plural(a.likes, "like", "likes") : plural(a.n, "person", "people"), who].filter(Boolean).join(" · ")}
+              {[a.hidden && "Answered", a.likes !== undefined ? plural(a.likes, "like", "likes") : plural(a.n, "person", "people"), who].filter(Boolean).join(" · ")}
             </span>
-            <button type="button" className="lpw-btn lpw-small" onClick={() => onHide(a.key, !a.hidden)}>
-              {a.hidden ? <><Undo2 size={14} /> Put back</> : <><EyeOff size={14} /> Take off</>}
-            </button>
+            {a.hidden && <button type="button" className="lpw-btn lpw-small" onClick={() => onBack(a.key)}><Undo2 size={14} /> Put back</button>}
           </div>
         )
       })}

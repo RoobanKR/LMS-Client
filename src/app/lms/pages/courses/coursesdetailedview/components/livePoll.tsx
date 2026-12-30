@@ -264,6 +264,8 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
     ? { kind, key: q.key, label, number: live + 1, total: questions.length, title: q.title, options: q.options, open: true, revealed: false, voted: 0, votes: [], correct: [] }
     : null)
   const sent = shown?.voted ?? 0
+  // With those who answered and put their phone away
+  const participants = Math.max(state?.here ?? 0, sent)
   const answers = useAnswers(q && (kind === "qna" || (kind === "cloud" && list === "answers")) ? q.key : null, shown?.rev)
   const cards = (answers.list || []).filter(a => !a.hidden)
   const read = cards.some(a => a.key === reading) ? reading : null
@@ -295,8 +297,6 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
     setList(null)
     setReading(null)
   }
-  // Beside "Questions", the poll's own
-  const allSent = kind === "qna" ? "All asked" : "All answers"
   const openAnswers = (key: string | null) => { setWord(key); setList("answers") }
   const qrImg = qr ? <img src={qr} alt={`QR code for ${joinUrl}`} /> : <div style={{ width: "100%", aspectRatio: "1", background: "#FFF4EB", borderRadius: 20 }} />
   const root = useLayerRoot()
@@ -311,11 +311,11 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
         <span className="lpw-kind"><KindIcon size={16} /> {kindName}</span>
         {lost && <span className="lpw-where" style={{ color: "#B91C1C" }}>No connection, trying again</span>}
         <span className="lpw-gap" />
-        <span className="lpw-here" title="People on the poll page"><Users size={17} /> {state?.here ?? 0}</span>
+        <span className="lpw-here"><Users size={17} /> Participants <b>{participants}</b></span>
         {q && isAsk(kind) && (
           <button type="button" className={`lpw-btn${list === "answers" ? " on" : ""}`} onClick={() => (list === "answers" ? setList(null) : openAnswers(null))} aria-expanded={list === "answers"}
-            title="Everything that was sent, with the names people added. Take one off the screen, or put it back">
-            <MessageCircle size={17} /> {allSent} <span className="lpw-count">{sent}</span>
+            title="Everything that was sent, with the names people added">
+            <MessageCircle size={17} /> All responses
           </button>
         )}
         {questions.length > 1 && (
@@ -327,7 +327,7 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
       </div>
 
       {list === "answers" && q && isAsk(kind) && (
-        <AnswerList head={`${label} · ${allSent}`} list={answers.list} failed={answers.failed} at={word} onHide={hide} />
+        <AnswerList head={`${label} · All responses`} list={answers.list} failed={answers.failed} at={word} onBack={key => hide(key, false)} />
       )}
       {list === "questions" && (
         <div className="lpw-list" role="menu">

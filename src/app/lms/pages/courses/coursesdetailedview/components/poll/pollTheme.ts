@@ -9,6 +9,8 @@ export const POLL_THEME_CSS = `
   .lpw.warm .lpw-where { color: var(--soft); }
   .lpw.warm .lpw-kind { background: #FFEBDC; color: var(--deep); }
   .lpw.warm :is(.lpw-here, .lpw-count) { background: var(--tint); color: var(--deep); }
+  .lpw.warm .lpw-here { height: 38px; font-size: 14px; font-weight: 600; }
+  .lpw.warm .lpw-here b { font-size: 16px; }
 
   .lpw.warm .lpw-btn { height: 38px; border-color: #EAD6C7; color: #3D2C21; }
   .lpw.warm .lpw-btn:hover { border-color: #E5A97F; background: #FFF9F4; }
@@ -78,6 +80,6 @@ export const POLL_THEME_CSS = `
     .lpw.warm .lpw-foot { flex-wrap: wrap; padding: 12px 16px; }
     .lpw.warm .lpw-join { flex-direction: column; gap: 12px; padding: 18px 16px; }
     .lpw.warm .lpw-join img { max-width: 190px; }
-    .lpw.warm .lpw-list { top: 104px; right: 12px; width: calc(100vw - 24px); }
+    .lpw.warm .lpw-list { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-height: calc(100% - 160px); }
   }
 `
