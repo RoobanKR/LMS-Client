@@ -19,7 +19,7 @@ import { popupVariants } from "./constants"
 import LevelMultiSelect from "./LevelMultiSelect"
 import PreviewTable from "./PreviewTable"
 import PrintOptionsBar from "./PrintOptionsBar"
-import { SessionAllocationButton, SessionAllocationRows } from "./SessionAllocationResult"
+import { OverallDaysRow, SessionAllocationButton, TopicWiseDaysRow } from "./SessionAllocationResult"
 
 export interface PedagogyDialogsDeps {
     activateGlobalDeleteMode?: any;
@@ -232,6 +232,11 @@ export function renderErrorDialog(deps: PedagogyDialogsDeps) {
 
 export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
     const { activityTypes, calculateTotalHours, sessionAllocation, setShowSummaryDialog, showSummaryDialog } = deps
+    const grandTotal = Object.entries(activityTypes).reduce((sum: number, [type, activities]: [string, any]) => {
+        return sum + activities.reduce((typeSum: any, activity: any) => {
+            return typeSum + calculateTotalHours(type, activity)
+        }, 0)
+    }, 0)
     return (
                 <Dialog open={showSummaryDialog} onOpenChange={setShowSummaryDialog}>
                     {/* Only shows: nothing in it can be lost by closing. */}
@@ -304,14 +309,11 @@ export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
                                         <TableRow className="bg-gray-100 hover:bg-gray-100">
                                             <TableCell className="font-semibold border text-gray-800" colSpan={2}>Total Hours</TableCell>
                                             <TableCell className="font-semibold border text-gray-800">
-                                                {Object.entries(activityTypes).reduce((sum: number, [type, activities]: [string, any]) => {
-                                                    return sum + activities.reduce((typeSum: any, activity: any) => {
-                                                        return typeSum + calculateTotalHours(type as "iDo" | "weDo" | "youDo", activity);
-                                                    }, 0);
-                                                }, 0)}
+                                                {grandTotal}
                                             </TableCell>
                                         </TableRow>
-                                        <SessionAllocationRows allocation={sessionAllocation} />
+                                        <OverallDaysRow allocation={sessionAllocation} totalHours={grandTotal} />
+                                        <TopicWiseDaysRow allocation={sessionAllocation} />
                                     </TableBody>
                                 </Table>
                             </div>

@@ -201,8 +201,20 @@ export function commonSetting(rows: AllocationRow[], settings: SessionSettings):
     return top ? { usual: top[0], custom: rows.length - top[1] } : { custom: 0 }
 }
 
-/** What is typed in an hours box, or null when it cannot be a day's hours. */
-export const parseSessionHours = (text: string): number | null => {
+/** What is typed in an hours box, or null when it cannot be a day's hours (or a week's: `most`). */
+export const parseSessionHours = (text: string, most = MAX_SESSION_HOURS): number | null => {
     const value = Number(text.trim())
-    return text.trim() !== "" && Number.isFinite(value) && round2(value) > 0 && value <= MAX_SESSION_HOURS ? round2(value) : null
+    return text.trim() !== "" && Number.isFinite(value) && round2(value) > 0 && value <= most ? round2(value) : null
+}
+
+// ── The whole course at one pace ────────────────────────────────────────────
+
+/** What is filled in under Total Hours in the Summary card. */
+export type OverallPace = { per: "day" | "week"; hours: string }
+export const mostHours = (per: OverallPace["per"]) => MAX_SESSION_HOURS * (per === "week" ? DAYS_PER_WEEK : 1)
+
+/** Its hours of one day, or null while there are none (or they are not possible). */
+export const paceOfDay = ({ per, hours }: OverallPace): number | null => {
+    const value = parseSessionHours(hours, mostHours(per))
+    return value === null ? null : per === "week" ? value / DAYS_PER_WEEK : value
 }

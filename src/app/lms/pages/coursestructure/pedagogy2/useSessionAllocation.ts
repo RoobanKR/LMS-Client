@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type Dispatc
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { fetchSessionAllocation, saveSessionAllocation } from "./api/sessionAllocation"
-import { summarise, type AllocationModule, type AllocationSummary, type SessionSettings } from "./sessionAllocation"
+import { commonSetting, summarise, type AllocationModule, type AllocationSummary, type OverallPace, type SessionSettings } from "./sessionAllocation"
 
 /**
  * An allocation left through a topic's Edit: the row to show in Course
@@ -38,6 +38,9 @@ export type SessionAllocationState = {
     /** "loading" until the structure, its hours AND the saved record are in. */
     status: "loading" | "error" | "ready"
     retry: () => void
+    /** The Summary card's own hours per day or week, for the course as a whole. Not saved. */
+    overall: OverallPace
+    setOverall: (pace: OverallPace) => void
     open: boolean
     setOpen: (open: boolean) => void
     /** Set from a topic's Edit until the allocation is saved or left. */
@@ -78,8 +81,11 @@ export function useSessionAllocation(input: {
     ), [query.data])
     const summary = useMemo(() => summarise(modules.flatMap((m) => m.rows), settings), [modules, settings])
 
-    // The modal belongs to the course + phase it was opened for.
+    // The modal, and what is typed in the Summary card, belong to the course + phase they were opened for.
     const scopeId = `${courseId}|${phase}`
+    const [typed, setTyped] = useState<Record<string, OverallPace | undefined>>({})
+    // Until something is typed: the hours per day most topics were given
+    const usual = useMemo(() => commonSetting(modules.flatMap((m) => m.rows), settings).usual, [modules, settings])
     const [openFor, setOpenFor] = useState<string | null>(null)
     const [paused, setPaused] = useContext(PausedAllocationsContext)
     const setOpen = useCallback((next: boolean) => {
@@ -98,6 +104,7 @@ export function useSessionAllocation(input: {
         }),
         onSuccess: (record) => {
             queryClient.setQueryData(queryKey, record)
+            setTyped({})
             toast.success("Session hours saved")
         },
     })
@@ -107,6 +114,8 @@ export function useSessionAllocation(input: {
         saved: Boolean(query.data?.items?.length),
         status: query.isError && !query.data ? "error" : !structureReady || query.isPending ? "loading" : "ready",
         retry: () => { void query.refetch() },
+        overall: typed[scopeId] ?? { per: "day", hours: String(usual ?? "") },
+        setOverall: (pace) => setTyped((all) => ({ ...all, [scopeId]: pace })),
         open: openFor === scopeId,
         setOpen,
         paused: paused[scopeId],

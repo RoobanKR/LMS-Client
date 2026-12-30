@@ -6,7 +6,7 @@
 import React from "react"
 import { ArrowLeft, CalendarClock, Pencil } from "lucide-react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { DAYS_PER_WEEK, commonSetting, formatDays, formatHours, settingFor } from "./sessionAllocation"
+import { DAYS_PER_WEEK, commonSetting, daysOf, formatDays, formatHours, mostHours, paceOfDay, settingFor, type OverallPace } from "./sessionAllocation"
 import type { SessionAllocationState } from "./useSessionAllocation"
 
 const outlineButton = "inline-flex h-8 items-center gap-1.5 rounded-md border border-[#F0701F] bg-white px-3 text-xs font-semibold text-[#C2540F] transition-colors hover:bg-[#FFF3EA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/40 disabled:cursor-not-allowed disabled:opacity-50"
@@ -45,7 +45,7 @@ export function SessionAllocationButton({ allocation, onOpen }: { allocation: Se
     const empty = modules.length === 0
     return (
         <>
-            {!saved && <span className="mr-auto text-xs text-slate-600">{empty ? "Add modules and topics first." : "Set the hours per day to see the teaching days."}</span>}
+            {!saved && <span className="mr-auto text-xs text-slate-600">{empty ? "Add modules and topics first." : "Different hours for some topics?"}</span>}
             <button type="button" onClick={onOpen} disabled={empty} className={outlineButton}>
                 {saved ? <Pencil className="h-3.5 w-3.5" /> : <CalendarClock className="h-3.5 w-3.5" />}
                 {saved ? "Edit allocation" : "Allocate session hours"}
@@ -54,36 +54,76 @@ export function SessionAllocationButton({ allocation, onOpen }: { allocation: Se
     )
 }
 
-function SummaryRow({ label, value, note }: { label: string; value: string; note?: string }) {
+const cell = "border text-gray-800"
+const field = "h-8 rounded-md border border-slate-300 bg-white text-xs text-gray-800 outline-none focus-visible:border-[#F97316] focus-visible:ring-2 focus-visible:ring-[#F97316]/15"
+
+/**
+ * Under Total Hours in the Summary card: the hours of one day or one week, and
+ * how many days the whole course takes at that. Needs nothing saved.
+ */
+export function OverallDaysRow({ allocation, totalHours }: { allocation: SessionAllocationState; totalHours: number }) {
+    const { overall, setOverall } = allocation
+    const perDay = paceOfDay(overall)
+    const wrong = overall.hours.trim() !== "" && perDay === null
     return (
-        <TableRow className="bg-gray-100 hover:bg-gray-100">
-            <TableCell className="font-semibold border text-gray-800" colSpan={2}>{label}</TableCell>
-            <TableCell className="font-semibold border text-gray-800">
-                {value}
-                {note && <span className="block text-xs font-normal text-gray-600">{note}</span>}
+        <TableRow className="bg-[#FFF8F3] hover:bg-[#FFF8F3]">
+            <TableCell className={`${cell} font-semibold`}>Teaching Days</TableCell>
+            <TableCell className={cell}>
+                <div className="flex flex-wrap items-center gap-1.5">
+                    {/* The browser's own list: Esc in it does not close the card with it. */}
+                    <select
+                        value={overall.per}
+                        onChange={(e) => setOverall({ ...overall, per: e.target.value as OverallPace["per"] })}
+                        aria-label="Hours per day or per week"
+                        className={`${field} cursor-pointer pl-2 pr-1`}
+                    >
+                        <option value="day">Per day</option>
+                        <option value="week">Per week</option>
+                    </select>
+                    <input
+                        type="text"
+                        inputMode="decimal"
+                        value={overall.hours}
+                        onChange={(e) => setOverall({ ...overall, hours: e.target.value })}
+                        placeholder="Hours"
+                        aria-label={`Hours per ${overall.per}`}
+                        aria-invalid={wrong}
+                        className={`${field} w-16 px-2.5 placeholder:text-slate-500 aria-invalid:border-red-500`}
+                    />
+                    <span className="text-xs text-gray-600">h</span>
+                </div>
+            </TableCell>
+            <TableCell className={cell} aria-live="polite">
+                {wrong ? <span className="text-xs text-red-700">{`More than 0, at most ${mostHours(overall.per)} h`}</span>
+                    : perDay === null ? <span className="text-xs text-gray-600">Enter the hours</span>
+                    : totalHours <= 0 ? <span className="text-xs text-gray-600">No course hours yet</span>
+                    : (
+                        <>
+                            <span className="font-semibold text-[#C2540F]">{formatDays(daysOf(totalHours, perDay))}</span>
+                            {overall.per === "week" && <span className="block text-xs text-gray-600">{`${formatHours(perDay)} per day, ${DAYS_PER_WEEK} days a week`}</span>}
+                        </>
+                    )}
             </TableCell>
         </TableRow>
     )
 }
 
-/** Under Total Hours in the Summary card, once an allocation is saved. */
-export function SessionAllocationRows({ allocation }: { allocation: SessionAllocationState }) {
+/** Below it, once an allocation is saved: the days with each topic at its own hours. */
+export function TopicWiseDaysRow({ allocation }: { allocation: SessionAllocationState }) {
     const { status, saved, settings, modules, summary } = allocation
     if (status !== "ready" || !saved) return null
     const { usual, custom } = commonSetting(modules.flatMap((m) => m.rows).filter((row) => settingFor(settings, row)), settings)
     return (
-        <>
-            {usual && (
-                <>
-                    <SummaryRow label="Hours per Day" value={formatHours(usual)} note={custom ? `${custom} custom topic${custom === 1 ? "" : "s"}` : undefined} />
-                    <SummaryRow label="Hours per Week" value={formatHours(usual * DAYS_PER_WEEK)} />
-                </>
-            )}
-            <SummaryRow
-                label="Total Teaching Days"
-                value={summary.hours > 0 ? formatDays(summary.total) : "Awaiting hours"}
-                note={summary.unset.hours > 0 ? `${formatHours(summary.unset.hours)} not allocated` : undefined}
-            />
-        </>
+        <TableRow className="bg-gray-100 hover:bg-gray-100">
+            <TableCell className={`${cell} font-semibold`}>By topic allocation</TableCell>
+            <TableCell className={`${cell} text-xs`}>
+                {usual && `${formatHours(usual)} per day · ${formatHours(usual * DAYS_PER_WEEK)} per week`}
+                {custom > 0 && <span className="block text-gray-600">{`${custom} custom topic${custom === 1 ? "" : "s"}`}</span>}
+            </TableCell>
+            <TableCell className={`${cell} font-semibold`}>
+                {summary.hours > 0 ? formatDays(summary.total) : "Awaiting hours"}
+                {summary.unset.hours > 0 && <span className="block text-xs font-normal text-gray-600">{`${formatHours(summary.unset.hours)} not allocated`}</span>}
+            </TableCell>
+        </TableRow>
     )
 }
