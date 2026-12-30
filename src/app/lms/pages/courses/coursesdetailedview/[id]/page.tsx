@@ -1286,23 +1286,21 @@ const subcategories = useMemo(() => {
       setIsLoading(false)
       return
     }
-    if (asmtId && asmtId.startsWith('asmt-')) {
-      const topicId = asmtId.slice('asmt-'.length)
-      let parents: string[] | null = null
-      for (const m of courseData.modules as any[]) {
-        if (m.topics?.some((t: any) => t._id === topicId)) { parents = [m._id]; break }
-        const sub = (m.subModules || []).find((sm2: any) => sm2.topics?.some((t: any) => t._id === topicId))
-        if (sub) { parents = [m._id, sub._id]; break }
-      }
-      if (parents) {
-        const [moduleId, subModuleId] = parents
-        handleItemSelect(asmtId, 'Assessment', 'assessment', parents)
-        setExpandedModules(p => new Set(p).add(moduleId))
-        if (subModuleId) setExpandedSubModules(p => new Set(p).add(subModuleId))
-        if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
-        setIsLoading(false)
-        return
-      }
+    // An "Assessment" item of merged hours: it sits beside the node it follows.
+    if (asmtId?.startsWith('asmt-') && assessmentGroupsQuery.isLoading) return // its place comes with the list
+    const asmtSlot = asmtId ? assessmentGroups?.find((g) => g.key === asmtId && g.anchorId) : null
+    const anchorMeta = asmtSlot ? findNodeMeta(asmtSlot.anchorId) : null
+    if (asmtSlot && anchorMeta) {
+      // Beside a whole module's last node; else inside the anchor's own parent.
+      const parents = asmtSlot.wholeModule ? [asmtSlot.moduleId] : anchorMeta.hierarchy.slice(0, -1)
+      const [moduleId, ...below] = parents
+      handleItemSelect(asmtSlot.key, 'Assessment', 'assessment', parents)
+      setExpandedModules(p => new Set(p).add(moduleId))
+      setExpandedSubModules(p => new Set([...p, ...below]))
+      setExpandedTopics(p => new Set([...p, ...below]))
+      if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
+      setIsLoading(false)
+      return
     }
     if (nid) {
       const restore = (id: string, title: string, type: SelectedItemType, hier: string[], ped?: any) => {

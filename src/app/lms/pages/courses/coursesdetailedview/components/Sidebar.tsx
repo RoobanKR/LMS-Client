@@ -660,13 +660,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ownSlot(items[i]) ? undefined : items.slice(0, i).filter((m: any) => !ownSlot(m)).length
   const courseName = courseData.courseName || "Course"
 
-  // Module "Assessment" items: right after the last topic a merged cell
-  // covers, or at the end of the module when it covers the whole module.
+  // "Assessment" items: right after the last sub-module, topic or sub-topic a
+  // merged cell covers, or at the end of the module when it covers all of it.
   const asmtAfter = new Map<string, AssessmentGroup[]>()
   const asmtAtEnd = new Map<string, AssessmentGroup[]>()
   for (const g of assessmentGroups || []) {
     if (g.assessmentModule || g.nodeType) continue // the node's own row (below)
-    const [map, at] = g.wholeModule ? [asmtAtEnd, g.moduleId] : [asmtAfter, g.anchorTopicId]
+    const [map, at] = g.wholeModule ? [asmtAtEnd, g.moduleId] : [asmtAfter, g.anchorId]
     map.set(at, [...(map.get(at) || []), g])
   }
   // `hierarchy`: the item's parents (module, sub-module) — it is no course node.

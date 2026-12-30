@@ -70,9 +70,9 @@ export function findPathToNode(nodes: CourseNode[], targetId: string, trail: str
 
 /**
  * The tree with each module's "Assessment" items: Course Structure gave You Do
- * assessment hours to several merged topics (or the whole module), and the
- * item sits right after the last topic it covers — at the end of the module
- * when it covers all of it. Only the Resources workspace adds them; the shared
+ * assessment hours to several merged rows (sub-modules, topics, sub-topics or
+ * the whole module), and the item sits right after the last one it covers — at
+ * the end of the module when it covers all of it. Only the Resources workspace adds them; the shared
  * transform above stays as it is (the Grades rail has no such items).
  *
  * An assessment module (Course Structure's "Assessment" box) becomes its own
@@ -89,12 +89,12 @@ export function withAssessmentNodes(tree: CourseNode[], serverGroups: Assessment
   );
   if (!groups?.length) return tree;
   const ownSlot = new Map(groups.filter((g) => g.assessmentModule || g.nodeType).map((g) => [g.moduleId, g]));
-  const afterTopic = new Map<string, AssessmentGroup[]>();
+  const afterNode = new Map<string, AssessmentGroup[]>();
   const endOfModule = new Map<string, AssessmentGroup[]>();
   for (const g of groups) {
     if (g.assessmentModule || g.nodeType) continue;
-    const at = g.wholeModule ? endOfModule : afterTopic;
-    const k = g.wholeModule ? g.moduleId : g.anchorTopicId;
+    const at = g.wholeModule ? endOfModule : afterNode;
+    const k = g.wholeModule ? g.moduleId : g.anchorId;
     at.set(k, [...(at.get(k) || []), g]);
   }
   const item = (g: AssessmentGroup, level: number, module: CourseNode): CourseNode => ({
@@ -126,8 +126,7 @@ export function withAssessmentNodes(tree: CourseNode[], serverGroups: Assessment
       const own = ownSlot.get(c.id);
       const node = own && !c.children?.length ? nodeItem(own, c, [...path, c], module)
         : c.children?.length ? { ...c, children: place(c.children, module, [...path, c]) } : c;
-      if (c.type !== "topic") return [node];
-      return [node, ...(afterTopic.get(c.id) || []).map((g) => item(g, c.level, module))];
+      return [node, ...(afterNode.get(c.id) || []).map((g) => item(g, c.level, module))];
     });
   const moduleItem = (g: AssessmentGroup, module: CourseNode): CourseNode => {
     const it = item(g, module.level, module);
