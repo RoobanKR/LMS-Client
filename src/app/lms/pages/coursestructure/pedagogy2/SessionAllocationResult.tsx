@@ -100,7 +100,7 @@ export function OverallDaysRow({ allocation, totalHours }: { allocation: Session
                     : (
                         <>
                             <span className="font-semibold text-[#C2540F]">{formatDays(daysOf(totalHours, perDay))}</span>
-                            {overall.per === "week" && <span className="block text-xs text-gray-600">{`${formatHours(perDay)} per day, ${DAYS_PER_WEEK} days a week`}</span>}
+                            {overall.per === "week" && <span className="block text-xs text-gray-600">{`${formatHours(perDay)} per day`}</span>}
                         </>
                     )}
             </TableCell>

@@ -202,7 +202,6 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
                         </span>
                     </label>
                 </td>
-                <td />
                 <td className="px-3 py-2 text-slate-600">
                     <span className="flex items-center gap-1">
                         <span className="min-w-12">{formatHours(row.hours)}</span>
@@ -236,7 +235,7 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
                 <DialogTitle className="text-xl font-bold tracking-tight text-[#111827]">Allocate session hours</DialogTitle>
                 <DialogDescription className="text-[13px] text-slate-600">
                     <span className="font-semibold text-[#111827]">{courseName}{phase && ` / ${phase}`}</span>
-                    {" · "}{plural(modules.length, "module")} · {plural(topicCount, "topic row")} · {plural(summary.hours, "course hour")}
+                    {" · "}{plural(modules.length, "module")} · {plural(topicCount, "topic")} · {plural(summary.hours, "hour")}
                 </DialogDescription>
             </DialogHeader>
 
@@ -256,7 +255,6 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
                 <span className="flex items-baseline gap-2 text-xs text-slate-600">
                     Hours per week
                     <output className="text-[13px] font-semibold text-[#111827]">{bulkHours === null ? "—" : formatHours(bulkHours * DAYS_PER_WEEK)}</output>
-                    <span className="text-slate-500">{DAYS_PER_WEEK} days, Mon–Sat</span>
                 </span>
                 <button type="submit" disabled={bulkHours === null || !picked.size} className={PRIMARY}>Apply to selected</button>
                 <span role="status" className="text-xs font-medium text-[#15803D]">{applied}</span>
@@ -265,15 +263,14 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
             {/* Only the topics scroll: the bar above, the total and Save stay in view.
                 Square corners: rounded ones let a line of the rows show above the headings. */}
             <div ref={list} className="min-h-60 flex-1 overflow-auto scroll-pt-14 border border-[#F0EFEE]">
-                <table className="w-full min-w-[840px] table-fixed text-left text-[13px]">
+                <table className="w-full min-w-[728px] table-fixed text-left text-[13px]">
                     <colgroup>
-                        <col /><col className="w-28" /><col className="w-40" /><col className="w-44" /><col className="w-48" />
+                        <col /><col className="w-44" /><col className="w-44" /><col className="w-48" />
                     </colgroup>
                     <thead className="sticky -top-0.5 z-10 bg-[#F9FAFB]">
                         <tr className="border-b border-[#E5E7EB] align-top text-xs font-semibold text-slate-700">
                             <th scope="col" className="py-2.5 pl-4 pr-3">Module</th>
-                            <th scope="col" className="px-3 py-2.5">Topic rows</th>
-                            <th scope="col" className="px-3 py-2.5">Course hours<span className="block text-[11px] font-normal text-slate-500">From the structure</span></th>
+                            <th scope="col" className="px-3 py-2.5">Total hours<span className="block text-[11px] font-normal text-slate-500">I Do + We Do + You Do</span></th>
                             <th scope="col" className="px-3 py-2.5 text-[#C2540F]">Hours per day<span className="block text-[11px] font-normal text-slate-500">Session hours in a day</span></th>
                             <th scope="col" className="px-3 py-2.5">Teaching days<span className="block text-[11px] font-normal text-slate-500">Calculated</span></th>
                         </tr>
@@ -302,7 +299,6 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
                                                 </button>
                                             </span>
                                         </td>
-                                        <td className="px-3 py-3 text-slate-600">{module.topicCount}</td>
                                         <td className="px-3 py-3 text-slate-600">{formatHours(module.hours)}</td>
                                         <td className="px-3 py-3 text-[#111827]">
                                             {usual ? formatHours(usual) : <span className="text-slate-400">Not set</span>}
@@ -329,7 +325,7 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                 <div aria-live="polite" className="flex flex-wrap items-baseline gap-x-5 gap-y-1 rounded-lg bg-[#F0FDF4] px-4 py-2 text-[13px] text-[#14532D]">
                     <span className="flex items-baseline gap-2.5 font-semibold">Total teaching days <span className="text-xl font-bold tabular-nums">{formatDays(summary.total)}</span></span>
-                    <span><span className="font-semibold">Course hours:</span> {formatHours(summary.hours)}</span>
+                    <span><span className="font-semibold">Total hours:</span> {formatHours(summary.hours)}</span>
                 </div>
                 {error
                     ? <span role="alert" className="min-w-40 flex-1 text-xs font-medium text-red-600">{error}</span>
