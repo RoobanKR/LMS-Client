@@ -34,7 +34,7 @@ import Exercises from "../components/exercises"
 import Assessments from "../components/assessments"
 import ModuleAssessmentsStudent, { readAssessmentReturn } from "../components/ModuleAssessmentsStudent"
 import { rememberStudentView, studentViewOf } from "../components/lib/studentView"
-import { useAssessmentGroups, useServerClockOffset, withAssessmentModuleGroups, isAssessmentModule, assessmentModuleKey } from "@/apiServices/moduleAssessments"
+import { useAssessmentGroups, useServerClockOffset, withAssessmentModuleGroups, isAssessmentModule, assessmentModuleKey, assessmentNodeKey, ownAssessmentGroup } from "@/apiServices/moduleAssessments"
 import { useTheme as useNextTheme } from "next-themes"
 import DBQueryEditor from "@/app/lms/pages/courses/coursesdetailedview/components/db-queryEditor"
 import OneSystemGuard from "../components/OneSystemGuard"
@@ -1093,6 +1093,10 @@ const subcategories = useMemo(() => {
 
   // UPDATED: handleItemSelect with progress tracking
   const handleItemSelect = useCallback(async (itemId: string, itemTitle: string, itemType: SelectedItemType, hierarchyIds: string[], pedagogy?: any) => {
+    // A node ticked "Assessment" in Course Structure opens as its Assessment
+    // item, wherever it is picked from (overview rows, hierarchy tables, ...).
+    const own = itemType !== 'assessment' ? ownAssessmentGroup(assessmentGroups, itemId) : undefined
+    if (own) { itemId = own.key; itemType = 'assessment'; pedagogy = undefined }
     if (selectedItem?.id === itemId) return
     save('lms_student_selected_node_id', itemId)
     const findLabel = (id: string): string => {
@@ -1118,7 +1122,7 @@ const subcategories = useMemo(() => {
     setUserSelectedResourceType(false)
     setSortOption("newest")
     // Node-visit tracking removed — selecting a module/submodule/topic/subtopic is no longer stored as "visited".
-  }, [courseData, selectedItem, courseId])
+  }, [courseData, selectedItem, courseId, assessmentGroups])
 
   const openInNewTab = (url: string, resource: Resource) => {
     window.open(url, '_blank', 'noopener,noreferrer')
@@ -1263,6 +1267,21 @@ const subcategories = useMemo(() => {
       : null
     if (asmtModule) {
       handleItemSelect(assessmentModuleKey(asmtModule._id), asmtModule.title, 'assessment', [asmtModule._id])
+      if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
+      setIsLoading(false)
+      return
+    }
+    // A sub-module, topic or sub-topic ticked "Assessment": the same.
+    const asmtNode = asmtId
+      ? assessmentGroups?.find((g) => g.nodeType && (asmtId === g.moduleId || asmtId === assessmentNodeKey(g.moduleId)))
+      : null
+    const asmtMeta = asmtNode ? findNodeMeta(asmtNode.moduleId) : null
+    if (asmtNode && asmtMeta) {
+      const [moduleId, ...below] = asmtMeta.hierarchy
+      handleItemSelect(asmtNode.key, asmtMeta.title, 'assessment', asmtMeta.hierarchy)
+      setExpandedModules(p => new Set(p).add(moduleId))
+      setExpandedSubModules(p => new Set([...p, ...below]))
+      setExpandedTopics(p => new Set([...p, ...below]))
       if (fromUrl) router.replace(`/lms/pages/courses/coursesdetailedview/${courseId}`)
       setIsLoading(false)
       return

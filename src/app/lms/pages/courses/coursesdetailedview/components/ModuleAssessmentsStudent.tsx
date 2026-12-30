@@ -31,6 +31,17 @@ export function readAssessmentReturn(moduleId: string): string | null {
   return null
 }
 
+/** The course node an item's assessments are stored on: a module, or the
+ *  sub-module, topic or sub-topic ticked "Assessment". */
+function findNode(nodes: any[] | undefined, id: string): any {
+  for (const n of nodes || []) {
+    if (String(n?._id) === id) return n
+    const found = findNode(n.subModules, id) || findNode(n.topics, id) || findNode(n.subTopics, id)
+    if (found) return found
+  }
+  return null
+}
+
 interface Props {
   /** The sidebar item's id ("asmt-<topic id>"). */
   itemKey: string
@@ -55,7 +66,8 @@ export default function ModuleAssessmentsStudent({
   studentAnswers, clockOffsetMs, studentView, onExerciseSelect, onSectionSubmit,
 }: Props) {
   const group = groups?.find(g => g.key === itemKey) || null
-  const module = group ? (modules || []).find((m: any) => String(m?._id) === group.moduleId) : null
+  const nodeType = group?.nodeType || "module"
+  const module = group ? findNode(modules, group.moduleId) : null
 
   // The module's own You Do assessments that belong to this item (each one to
   // exactly one of the module's items — see groupKeyForExercise).
@@ -72,12 +84,12 @@ export default function ModuleAssessmentsStudent({
         if (!id || seen.has(id) || !ex.exerciseInformation) continue
         if (groupKeyForExercise(ex, moduleGroups) !== group.key) continue
         seen.add(id)
-        // Stored on the module: a Mock test's Retest resets it there.
-        out.push({ ...ex, __ownerNodeId: group.moduleId, __ownerNodeType: "modules" })
+        // Where it is stored: a Mock test's Retest resets it there.
+        out.push({ ...ex, __ownerNodeId: group.moduleId, __ownerNodeType: `${nodeType}s` })
       }
     }
     return out
-  }, [group, module, groups])
+  }, [group, module, groups, nodeType])
 
   if (!group || !module) {
     return <ModuleAssessmentsView role="student" items={[]} loading={!!groupsLoading} />
@@ -98,10 +110,10 @@ export default function ModuleAssessmentsStudent({
       subcategory={subcategory}
       topic={module.title}
       module={module.title}
-      nodeType="module"
+      nodeType={nodeType}
       hierarchy={[module.title]}
       currentHierarchy={[module.title]}
-      selectedItem={{ id: group.moduleId, title: module.title, type: "module" }}
+      selectedItem={{ id: group.moduleId, title: module.title, type: nodeType }}
       studentAnswers={studentAnswers}
       onSectionSubmit={onSectionSubmit}
       onCardStart={() => {

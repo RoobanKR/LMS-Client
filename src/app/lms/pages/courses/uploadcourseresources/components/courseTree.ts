@@ -9,7 +9,9 @@ import type {
 } from "@/app/lms/pages/courses/api/coursesData";
 import type { CourseNode } from "./Types";
 import { groupByPhase } from "@/lib/phaseGroups";
-import { withAssessmentModuleGroups, type AssessmentGroup } from "@/apiServices/moduleAssessments";
+import {
+  assessmentModuleKey, assessmentNodeKey, withAssessmentModuleGroups, type AssessmentGroup,
+} from "@/apiServices/moduleAssessments";
 
 /**
  * The modules this rail may show: a phase that Service Mapping hides ("Hide"
@@ -75,7 +77,9 @@ export function findPathToNode(nodes: CourseNode[], targetId: string, trail: str
  *
  * An assessment module (Course Structure's "Assessment" box) becomes its own
  * item: the module's row itself, with its title and no dropdown, id
- * "asmt-<module id>" (its `originalData.phase` keeps it in its phase).
+ * "asmt-<module id>" (its `originalData.phase` keeps it in its phase). A
+ * sub-module, topic or sub-topic with the box ticked does the same in its own
+ * place, id "asmt-own-<node id>".
  */
 export function withAssessmentNodes(tree: CourseNode[], serverGroups: AssessmentGroup[] | undefined): CourseNode[] {
   if (!tree.length) return tree;
@@ -84,11 +88,11 @@ export function withAssessmentNodes(tree: CourseNode[], serverGroups: Assessment
     tree.flatMap((c) => (c.children || []).filter((m) => m.type === "module").map((m) => m.originalData)),
   );
   if (!groups?.length) return tree;
-  const ownSlot = new Map(groups.filter((g) => g.assessmentModule).map((g) => [g.moduleId, g]));
+  const ownSlot = new Map(groups.filter((g) => g.assessmentModule || g.nodeType).map((g) => [g.moduleId, g]));
   const afterTopic = new Map<string, AssessmentGroup[]>();
   const endOfModule = new Map<string, AssessmentGroup[]>();
   for (const g of groups) {
-    if (g.assessmentModule) continue;
+    if (g.assessmentModule || g.nodeType) continue;
     const at = g.wholeModule ? endOfModule : afterTopic;
     const k = g.wholeModule ? g.moduleId : g.anchorTopicId;
     at.set(k, [...(at.get(k) || []), g]);
@@ -103,11 +107,27 @@ export function withAssessmentNodes(tree: CourseNode[], serverGroups: Assessment
       testConfiguration: module.originalData?.testConfiguration,
     },
   });
-  const place = (children: CourseNode[], module: CourseNode): CourseNode[] =>
+  // A ticked node's row: its own title, the assessments stored on it. `path`:
+  // its parents and itself, for the assessment page's names.
+  const nodeItem = (g: AssessmentGroup, node: CourseNode, path: CourseNode[], module: CourseNode): CourseNode => {
+    const it = item(g, node.level, module);
+    const nameOf = (type: CourseNode["type"]) => path.find((p) => p.type === type)?.name || "";
+    return {
+      ...it, name: node.name,
+      originalData: {
+        ...it.originalData,
+        testConfiguration: node.originalData?.testConfiguration,
+        submoduleName: nameOf("submodule"), topicName: nameOf("topic"), subtopicName: nameOf("subtopic"),
+      },
+    };
+  };
+  const place = (children: CourseNode[], module: CourseNode, path: CourseNode[] = []): CourseNode[] =>
     children.flatMap((c) => {
-      if (c.type === "submodule") return [{ ...c, children: place(c.children || [], module) }];
-      if (c.type !== "topic") return [c];
-      return [c, ...(afterTopic.get(c.id) || []).map((g) => item(g, c.level, module))];
+      const own = ownSlot.get(c.id);
+      const node = own && !c.children?.length ? nodeItem(own, c, [...path, c], module)
+        : c.children?.length ? { ...c, children: place(c.children, module, [...path, c]) } : c;
+      if (c.type !== "topic") return [node];
+      return [node, ...(afterTopic.get(c.id) || []).map((g) => item(g, c.level, module))];
     });
   const moduleItem = (g: AssessmentGroup, module: CourseNode): CourseNode => {
     const it = item(g, module.level, module);
@@ -125,7 +145,7 @@ export function withAssessmentNodes(tree: CourseNode[], serverGroups: Assessment
   }));
 }
 
-/** A node in the sidebar's tree; an assessment module's id finds its Assessment item. */
+/** A node in the sidebar's tree; the id of a node ticked "Assessment" finds its Assessment item. */
 export function findSidebarNode(tree: CourseNode[], id: string): CourseNode | null {
   const find = (nodes: CourseNode[], target: string): CourseNode | null => {
     for (const n of nodes) {
@@ -135,5 +155,5 @@ export function findSidebarNode(tree: CourseNode[], id: string): CourseNode | nu
     }
     return null;
   };
-  return find(tree, id) || find(tree, `asmt-${id}`);
+  return find(tree, id) || find(tree, assessmentNodeKey(id)) || find(tree, assessmentModuleKey(id));
 }

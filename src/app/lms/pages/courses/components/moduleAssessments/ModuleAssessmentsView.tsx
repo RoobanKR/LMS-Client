@@ -382,7 +382,7 @@ export default function ModuleAssessmentsView({
         <div className="ma-head-icon"><ClipboardList size={24} strokeWidth={1.8} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h1>Assessments</h1>
-          <p>{trainer ? "Create and manage assessments for this module." : "View and attend your scheduled assessments."}</p>
+          <p>{trainer ? "Create and manage the assessments here." : "View and attend your scheduled assessments."}</p>
         </div>
         {trainer && onAdd && (
           <button className="ma-add" onClick={onAdd} disabled={!canAdd} title={!canAdd ? addDisabledHint : undefined}>
@@ -406,7 +406,7 @@ export default function ModuleAssessmentsView({
           {trainer ? (
             <>
               <h3>No assessments yet</h3>
-              <p>Create an assessment to evaluate students on the topics covered in this module.</p>
+              <p>Create an assessment to evaluate students on the topics covered here.</p>
               {onAdd && (
                 <button className="ma-add" onClick={onAdd} disabled={!canAdd} title={!canAdd ? addDisabledHint : undefined}>
                   <Plus size={17} strokeWidth={2.4} />Add Assessment
@@ -416,7 +416,7 @@ export default function ModuleAssessmentsView({
           ) : (
             <>
               <h3>No assessments scheduled</h3>
-              <p style={{ marginBottom: 0 }}>Assessments scheduled for this module will appear here.</p>
+              <p style={{ marginBottom: 0 }}>Scheduled assessments will appear here.</p>
             </>
           )}
         </div>

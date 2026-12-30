@@ -71,7 +71,7 @@ import { transformToCourseNodes, withAssessmentNodes, findSidebarNode } from "./
 // Module "Assessment" items: where they go (Course Structure's merged You Do
 // assessment hours) and the page they open — the module's own You Do ›
 // Assessment list, laid out as cards.
-import { useAssessmentGroups, isAssessmentModule } from "@/apiServices/moduleAssessments";
+import { useAssessmentGroups, isAssessmentNode } from "@/apiServices/moduleAssessments";
 import Assessment, { type ModuleAssessmentSlot } from "./components/youdo/Assessment";
 import { CourseContent, VisibilityConfirmModal, type VisibilityRequest } from "./components/Coursecontent";
 // Warm-prefetch plumbing: the exact query keys + fetchers the We Do / You Do
@@ -917,8 +917,8 @@ export default function DynamicLMSCoordinator() {
     () => withAssessmentNodes(courseData, assessmentGroups),
     [courseData, assessmentGroups],
   );
-  // A node to reopen by id (URL / remembered): an assessment module (Course
-  // Structure's "Assessment" box) and an "Assessment" item's id open the
+  // A node to reopen by id (URL / remembered): a node ticked "Assessment" in
+  // Course Structure and an "Assessment" item's id open the
   // sidebar's Assessment item; every other node is the course tree's own.
   const nodeToOpen = (id: string): CourseNode | null => {
     const find = (nodes: CourseNode[]): CourseNode | null => {
@@ -930,7 +930,7 @@ export default function DynamicLMSCoordinator() {
       return null;
     };
     const raw = find(courseData);
-    if (raw && !(raw.type === "module" && isAssessmentModule(raw.originalData))) return raw;
+    if (raw && !isAssessmentNode(raw.originalData, raw.type === "module")) return raw;
     return findSidebarNode(sidebarCourseData, id);
   };
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
@@ -3687,9 +3687,10 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     const firstModule = courseData[0]?.children?.[0];
     if (!firstModule) return;
 
-    // An assessment module opens as its Assessment item (it has no topics).
+    // A node ticked "Assessment" opens as its Assessment item.
     const firstItem = nodeToOpen(firstModule.id);
-    const deepestNode = firstItem?.type === "assessment" ? firstItem : getDeepestFirstLeaf(firstModule);
+    const firstLeaf = getDeepestFirstLeaf(firstModule);
+    const deepestNode = firstItem?.type === "assessment" ? firstItem : nodeToOpen(firstLeaf.id) || firstLeaf;
     hasAutoSelected.current = true;
 
     // Expand path so the sidebar shows the selected item
@@ -4273,18 +4274,21 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
                   <Assessment
                     key={`${selectedNode.id}-${activeBatchId || "shared"}`}
                     nodeId={moduleSlot.group.moduleId}
-                    nodeName={selectedNode.originalData?.moduleName || ""}
+                    nodeName={(moduleSlot.group.nodeType ? selectedNode.name : selectedNode.originalData?.moduleName) || ""}
                     subcategory="assesment"
                     subcategoryLabel={subcategories.You_Do.find(s => s.key === "assesment")?.label || "Assessment"}
                     courseId={courseId || undefined}
-                    nodeType="module"
+                    nodeType={moduleSlot.group.nodeType || "module"}
                     configuredLanguages={configuredLanguages}
                     batchId={activeBatchId}
                     hierarchyData={{
                       courseName: courseStructureResponse?.data?.courseName || "",
                       moduleName: selectedNode.originalData?.moduleName || "",
-                      submoduleName: "", topicName: "", subtopicName: "",
-                      nodeType: "module", level: 1,
+                      submoduleName: selectedNode.originalData?.submoduleName || "",
+                      topicName: selectedNode.originalData?.topicName || "",
+                      subtopicName: selectedNode.originalData?.subtopicName || "",
+                      nodeType: moduleSlot.group.nodeType || "module",
+                      level: moduleSlot.group.nodeType ? selectedNode.level : 1,
                     }}
                     moduleSlot={moduleSlot}
                   />

@@ -171,6 +171,8 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
     // Modules ticked "Assessment" (an assessment module holds no topics): the
     // module cell says so, and its empty row offers no "+ Sub Module / Topic".
     const asmtModuleIds = new Set((modules || []).filter((m: any) => m?.isAssessment === true).map((m: any) => m._id))
+    // The same for sub-modules, topics and sub-topics ticked "Assessment".
+    const asmtIds = new Set([...(subModules || []), ...(topics || []), ...(subTopics || [])].filter((n: any) => n?.isAssessment === true).map((n: any) => n._id))
 
     // With a structure template on, real rows and empty slot rows are laid out
     // together, so the hierarchy rowSpans come from that combined layout.
@@ -1355,6 +1357,11 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                         <>
                                                                                             <span className="flex-[0.8] text-center px-2 break-words whitespace-normal overflow-hidden text-ellipsis">
                                                                                                 {row.subModuleName}
+                                                                                                {asmtIds.has(row.subModuleId) && (
+                                                                                                    <span className="block mt-0.5">
+                                                                                                        <span className="inline-block rounded px-1.5 py-px text-[10px] font-semibold text-[#C2410C] bg-[#FFEDD5] border border-[#FDBA74]">Assessment</span>
+                                                                                                    </span>
+                                                                                                )}
                                                                                             </span>
                                                                                             {actionsEnabled && !isDefaultItem(row.subModuleName) && deleteMode.type !== 'submodule' && (
                                                                                                 <div className="flex-[0.2] flex justify-end">
@@ -1441,7 +1448,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                             />
                                                                                         </div>
                                                                                     ) : null}
-                                                                                    {actionsEnabled && isDefaultItem(row.topicName) && !asmtModuleIds.has(row.moduleId) ? (
+                                                                                    {actionsEnabled && isDefaultItem(row.topicName) && !asmtModuleIds.has(row.moduleId) && !asmtIds.has(row.subModuleId) ? (
                                                                                         <AddCellButton
                                                                                             onClick={() => {
                                                                                                 const hierarchyLevels = selectedCourse?.courseHierarchy.map((l: any) => l.toLowerCase()) || [];
@@ -1490,6 +1497,11 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                         <>
                                                                                             <span className="flex-[0.8] text-center px-2 break-words whitespace-normal overflow-hidden text-ellipsis">
                                                                                                 {row.topicName}
+                                                                                                {asmtIds.has(row.topicId) && (
+                                                                                                    <span className="block mt-0.5">
+                                                                                                        <span className="inline-block rounded px-1.5 py-px text-[10px] font-semibold text-[#C2410C] bg-[#FFEDD5] border border-[#FDBA74]">Assessment</span>
+                                                                                                    </span>
+                                                                                                )}
                                                                                             </span>
                                                                                             {actionsEnabled && !isDefaultItem(row.topicName) && deleteMode.type !== 'topic' && (
                                                                                                 <div className="flex-[0.2] flex justify-end">
@@ -1581,7 +1593,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                             />
                                                                                         </div>
                                                                                     ) : null}
-                                                                                    {actionsEnabled && isDefaultItem(row.subtopicName) ? (
+                                                                                    {actionsEnabled && isDefaultItem(row.subtopicName) && !asmtModuleIds.has(row.moduleId) && !asmtIds.has(row.subModuleId) && !asmtIds.has(row.topicId) ? (
                                                                                         <AddCellButton
                                                                                             onClick={() => {
                                                                                                 const parentTopic = topics.find((t: any) => t._id === row.topicId);
@@ -1616,6 +1628,11 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                         <>
                                                                                             <span className="flex-[0.8] text-center px-2 break-words whitespace-normal overflow-hidden text-ellipsis">
                                                                                                 {row.subtopicName}
+                                                                                                {asmtIds.has(row.subtopicId) && (
+                                                                                                    <span className="block mt-0.5">
+                                                                                                        <span className="inline-block rounded px-1.5 py-px text-[10px] font-semibold text-[#C2410C] bg-[#FFEDD5] border border-[#FDBA74]">Assessment</span>
+                                                                                                    </span>
+                                                                                                )}
                                                                                             </span>
                                                                                             {actionsEnabled && !isDefaultItem(row.subtopicName) && deleteMode.type !== 'subtopic' && (
                                                                                                 <div className="flex-[0.2] flex justify-end">
