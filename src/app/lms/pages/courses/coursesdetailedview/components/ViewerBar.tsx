@@ -17,7 +17,7 @@
 // number: Enter or leaving it goes to that slide or page. In full view of a PPT or
 // PDF the bar floats over the file (`float`), so the file fills the screen, and
 // stays away (`away`) until the mouse goes to the top of the screen (useFullViewBar).
-import React, { Fragment, useCallback, useEffect, useRef, useState } from "react"
+import React, { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, Maximize, Minimize, Minus, Plus, X } from "lucide-react"
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 
@@ -38,6 +38,8 @@ const CSS = `
     overflow: hidden; white-space: nowrap; font-size: 13px; color: #6b6f76;
   }
   .vb-trail > span { overflow: hidden; text-overflow: ellipsis; min-width: 3ch; max-width: 32%; flex-shrink: 1; }
+  /* The long names give way first: "Dashboard" stays whole */
+  .vb-trail > span.vb-long { flex-shrink: 99999; }
   .vb-trail > span.vb-here { min-width: 0; max-width: none; font-weight: 500; color: #45484f; }
   .vb-trail > svg { flex-shrink: 0; color: #8a8e95; }
   .vb-title { min-width: 0; display: flex; align-items: center; gap: 12px; }
@@ -92,18 +94,10 @@ const CSS = `
   }
   .vb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  /* All the buttons in one row: the pager moves a little to the left for them */
-  @container (min-width: 1200px) { .vb-bar { grid-template-columns: minmax(0,1fr) auto minmax(max-content,1fr); } }
-  /* Less room: the extra buttons (AI Assistant, Dictionary…) keep only their icon.
-     The page is zoomed to 95% (globals.css): a 1366 wide screen is 1438 in here. */
-  @container (max-width: 1800px) {
-    .vb-label-roomy { display: none; }
-    .vb-btn:has(> .vb-label-roomy) { padding: 0 9px; }
-  }
-  @container (max-width: 1460px) {
-    .vb-label-wide { display: none; }
-    .vb-btn:has(> .vb-label-wide) { padding: 0 9px; }
-  }
+  /* The pager stays in the middle. Where the buttons don't fit beside it, they keep only
+     their icon: first the extra ones (AI Assistant, Dictionary…), then all, and at last "Teacher Mode" goes (useFit) */
+  .vb-bar[data-tight~="roomy"] .vb-label-roomy, .vb-bar[data-tight~="wide"] .vb-label-wide, .vb-bar[data-tight~="all"] .vb-label, .vb-bar[data-tight~="badge"] .tst-teacher { display: none; }
+  .vb-bar[data-tight~="roomy"] .vb-btn:has(> .vb-label-roomy), .vb-bar[data-tight~="wide"] .vb-btn:has(> .vb-label-wide), .vb-bar[data-tight~="all"] .vb-btn:has(> .vb-label) { padding: 0 9px; }
   @container (max-width: 820px) {
     .vb-bar { grid-template-columns: minmax(0,1fr) auto; }
     .vb-title { grid-column: 1 / span 2; }
@@ -192,6 +186,34 @@ export function useFullViewBar(on: boolean) {
   return { shown: on && !away, props: { float: on, away, onHover } }
 }
 
+/** Takes the names off the bar's buttons, step by step, until they are in one row beside the pager (CSS: data-tight). */
+function useFit() {
+  const ref = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const bar = ref.current!, mid = bar.querySelector<HTMLElement>(".vb-mid")!, actions = bar.querySelector<HTMLElement>(".vb-actions")!
+    const fits = () => {
+      const shown = ([...actions.children] as HTMLElement[]).filter(e => e.offsetWidth)
+      const [first, last] = [shown[0], shown[shown.length - 1]]
+      return (!first || last.offsetTop < first.offsetTop + first.offsetHeight) && mid.scrollWidth <= mid.clientWidth + 1
+    }
+    const fit = () => {
+      for (const tight of ["", "roomy", "roomy wide", "roomy wide all", "roomy wide all badge"]) {
+        bar.dataset.tight = tight
+        if (fits()) return
+      }
+    }
+    fit()
+    // Another width, or other buttons, names and numbers in it
+    let frame = 0
+    const size = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(fit) })
+    const content = new MutationObserver(fit)
+    size.observe(bar)
+    content.observe(bar, { childList: true, characterData: true, subtree: true })
+    return () => { cancelAnimationFrame(frame); size.disconnect(); content.disconnect() }
+  }, [])
+  return ref
+}
+
 /** Full view (the file fills the screen): `on` while it does. */
 export interface FullView { on: boolean; onToggle: () => void }
 
@@ -234,6 +256,7 @@ export default function ViewerBar({
   fullView?: FullView
 }) {
   const [asking, setAsking] = useState(false)
+  const bar = useFit()
   // While the bar is away, the first tap at the top of the screen only brings it back (vb-wake).
   // ✕ sits in that row, so a click just after the bar came back is not taken as a close.
   const backAt = useRef(0)
@@ -259,7 +282,7 @@ export default function ViewerBar({
             slideshow's frame, which keeps the mouse's moves to itself. A tap there lands on
             this strip, not on ✕ (and requestClose ignores a click in the moment after). */}
         {float && <div className="vb-wake" aria-hidden="true" style={{ height: edge }} />}
-        <header className="vb-bar">
+        <header ref={bar} className="vb-bar">
           {(hasTrail || onClose) && (
             <div className="vb-top">
               <Trail items={trail} keep={3} />
@@ -302,12 +325,13 @@ function Trail({ items, keep }: { items: Array<string | null | undefined | false
   if (!list.length) return null
   const whole = list.join(" › ")
   const far = (i: number) => i < list.length - keep
+  const look = (t: string, i: number) => [i === list.length - 1 && "vb-here", far(i) && "vb-far", t.length > 24 && "vb-long"].filter(Boolean).join(" ")
   return (
     <nav className="vb-trail" aria-label={`Where this is: ${whole}`} title={whole}>
       {list.map((t, i) => (
         <Fragment key={i}>
           {i > 0 && <ChevronRight size={12} strokeWidth={2} className={far(i - 1) ? "vb-far" : undefined} />}
-          <span className={[i === list.length - 1 ? "vb-here" : "", far(i) ? "vb-far" : ""].join(" ").trim() || undefined}>{t}</span>
+          <span className={look(t, i) || undefined}>{t}</span>
         </Fragment>
       ))}
     </nav>
@@ -373,7 +397,7 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, next
 /**
  * A toolbar button: an icon and a label (the label hides on a narrow viewer). `on`: pressed, e.g. Notes open.
  * `iconOnly`: never a label (Download, Full view — the tooltip names them). `extra`: a button beyond Kalvi's
- * own (AI Assistant, Dictionary…) — its label shows only on a wide bar, so the bar keeps to one row.
+ * own (AI Assistant, Dictionary…) — its label goes first when there is no room for all in one row.
  */
 export function BarButton({ icon, label, count, onClick, on, title, disabled, iconOnly, extra }: {
   icon: React.ReactNode
@@ -385,7 +409,7 @@ export function BarButton({ icon, label, count, onClick, on, title, disabled, ic
   title?: string
   disabled?: boolean
   iconOnly?: boolean
-  /** Only its icon when there is less room; "roomy": already on a laptop */
+  /** Among the first to keep only its icon when there is less room; "roomy": the very first */
   extra?: boolean | "roomy"
 }) {
   return (
