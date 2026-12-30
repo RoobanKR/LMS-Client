@@ -1,9 +1,11 @@
 "use client"
 
+import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, Check, Loader2 } from "lucide-react"
-import { toast } from "react-toastify"
+// The one toaster of the root layout: this page has no layout of its own.
+import toast from "react-hot-toast"
 import { api } from "@/app/lms/pages/clientmanagement/lib/apiClient"
 import { queryKeys } from "@/lib/queryKeys"
 import type { StructureApproval } from "../components/CourseActionsMenu"
@@ -28,10 +30,13 @@ type State = StructureApproval & { unsent: number; waitingFor: string; comment: 
 
 const noteOf = (s: State): string => {
     if (s.status === "rejected") return `Rejected${s.comment ? `: ${s.comment}` : ""}`
-    if (s.status === "not_sent") return `${s.unsent} ${s.unsent === 1 ? "item" : "items"} not sent for approval yet`
+    if (s.status === "not_sent") return `${s.unsent} ${s.unsent === 1 ? "change" : "changes"} not sent for approval yet`
     if (s.status === "waiting") return `Waiting for ${s.waitingFor || "approval"}`
     return s.status === "approved" ? "Approved" : ""
 }
+
+// The page loads these again after every save.
+const STRUCTURE_QUERIES = ["pedagogyViews", "levelViews", "modules", "subModules", "topics", "subTopics"]
 
 /**
  * Finish — the structure can take days to build, so the approver hears of it
@@ -46,6 +51,12 @@ export function FinishStructureButton({ courseId, nodeCount }: { courseId: strin
         placeholderData: keepPreviousData,
         refetchOnMount: "always",
     })
+    // Changed hours, levels, names… add nothing to count: ask again on each load.
+    useEffect(() => client.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "success") return
+        if (!STRUCTURE_QUERIES.includes(String(event.query.queryKey[0]))) return
+        client.invalidateQueries({ queryKey: queryKeys.approvals.structure(courseId, nodeCount) })
+    }), [client, courseId, nodeCount])
     const finish = useMutation({
         mutationFn: () => api.post<{ message: string }>(`/courses/${courseId}/structure-approval/finish`, {}),
         onSuccess: (res) => toast.success(res.message),
