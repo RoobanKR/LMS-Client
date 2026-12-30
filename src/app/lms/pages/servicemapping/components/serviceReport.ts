@@ -35,7 +35,7 @@ export type ReportColumn = {
     /** Service-scope only: merge this column down a row group marked with
      *  GROUP_SPAN_KEY (see businessreports/groupSpans.ts). */
     mergeGroup?: boolean
-    /** Whole numbers in this column are numbers in Excel too. */
+    /** Numbers in this column are numbers in Excel too. */
     number?: boolean
 }
 /** A small table printed after the main one (the Course Report's Grade

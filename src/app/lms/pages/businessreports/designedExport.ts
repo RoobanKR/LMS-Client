@@ -255,6 +255,10 @@ export function reportColumnRole(header: string, columnIndex: number): ReportCol
         case 'attended': case 'not attended': case 'coding': case 'correct': case 'correct %': case 'score %':
             return 'marks'
         case 'remarks': return 'person'
+        // The session hours of a course (coursestructure/pedagogy2/sessionPrint)
+        case 'module name': return 'exercise'
+        case 'topic name': return 'longText'
+        case 'hours': case 'hours per day': case 'teaching days': return 'marks'
     }
     // Daily Report's count columns ("We Do Done (of 20)", "We Do %",
     // "No. of Questions", "Solved %") and its item column — also exact, by pattern.
@@ -798,7 +802,11 @@ export async function exportDesignedPdf(
                 // Read the format off the data URL rather than assuming PNG:
                 // the editor accepts PNG, JPEG and SVG uploads, and jsPDF throws
                 // when the declared format and the actual bytes disagree.
-                doc.addImage(element.dataUrl, imageFormat(element.dataUrl), x, y, w, h, undefined, 'FAST')
+                // Whole and undistorted inside its box, as the preview and the print show it.
+                const image = doc.getImageProperties(element.dataUrl)
+                const scale = Math.min(w / image.width, h / image.height)
+                const [iw, ih] = [image.width * scale, image.height * scale]
+                doc.addImage(element.dataUrl, imageFormat(element.dataUrl), x + (w - iw) / 2, y + (h - ih) / 2, iw, ih, undefined, 'FAST')
             } catch {
                 // A corrupt or unsupported data URL must not take the whole
                 // export down — the rest of the page is still worth having.
@@ -1773,7 +1781,7 @@ export async function buildDesignedWorkbook(
     for (const dataRow of table.rows) {
         const excelRow = ws.getRow(row)
         // The first column is the S. No.; `columns` starts after it
-        dataRow.forEach((value, i) => { excelRow.getCell(i + 1).value = table.columns?.[i - 1]?.number && /^\d+$/.test(value) ? Number(value) : value })
+        dataRow.forEach((value, i) => { excelRow.getCell(i + 1).value = table.columns?.[i - 1]?.number && /^\d+(\.\d+)?$/.test(value) ? Number(value) : value })
         excelRow.eachCell({ includeEmpty: false }, (cell) => {
             cell.alignment = { horizontal: 'left', vertical: 'top', wrapText: true }
             cell.border = {

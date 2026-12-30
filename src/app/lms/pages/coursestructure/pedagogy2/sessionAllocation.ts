@@ -140,7 +140,7 @@ export const daysOf = (hours: number, perDay: number): Days => {
     return Math.abs(left * 2 - perDay) < 0.005 ? { full, half: 1, restHours: 0 } : { full, half: 0, restHours: left }
 }
 
-const addDays = (list: Days[]): Days => list.reduce<Days>(
+export const addDays = (list: Days[]): Days => list.reduce<Days>(
     (sum, d) => ({ full: sum.full + d.full, half: sum.half + d.half, restHours: round2(sum.restHours + d.restHours) }),
     { full: 0, half: 0, restHours: 0 },
 )

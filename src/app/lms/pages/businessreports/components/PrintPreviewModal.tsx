@@ -168,7 +168,7 @@ export type FieldRow = {
     /** Merge this service column down a marked row group on the sheet
      *  (Program Calendar's Total Hours / Start / End). See groupSpans.ts. */
     mergeGroup?: boolean
-    /** Whole numbers in this column are numbers in Excel too, so they add up. */
+    /** Numbers in this column are numbers in Excel too, so they add up. */
     number?: boolean
 }
 /* The column set the reader can put on the sheet.

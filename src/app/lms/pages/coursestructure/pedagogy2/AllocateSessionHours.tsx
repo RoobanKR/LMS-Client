@@ -6,7 +6,8 @@
 // topic in its row.
 
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react"
-import { ChevronRight, Loader2, Pencil } from "lucide-react"
+import dynamic from "next/dynamic"
+import { ChevronRight, Loader2, Pencil, Printer } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
     DAYS_PER_WEEK, MAX_SESSION_HOURS, commonSetting, daysOf, formatDays, formatHours, parseSessionHours, settingFor, summarise,
@@ -14,10 +15,14 @@ import {
 } from "./sessionAllocation"
 import type { PausedAllocation } from "./useSessionAllocation"
 
+// With the PDF and the page designer in it: not before the modal is opened
+const SessionHoursPrint = dynamic(() => import("./SessionHoursPrint"), { ssr: false })
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 const FIELD = "h-8 rounded-control border border-hairline-strong bg-white px-2.5 text-xs text-[#111827] outline-none transition-colors placeholder:text-slate-400 hover:border-line-hover focus-visible:border-[#F97316] focus-visible:ring-2 focus-visible:ring-[#F97316]/15 aria-invalid:border-red-500"
 const PRIMARY = "inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-gradient-to-r from-[#FB8C3C] to-[#F0701F] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:from-[#F0701F] hover:to-[#C2540F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/40 disabled:cursor-not-allowed disabled:opacity-50"
 const SECONDARY = "inline-flex h-9 items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/40 disabled:opacity-50"
+const OUTLINE = "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#F0701F] bg-white px-3.5 text-xs font-semibold text-[#C2540F] transition-colors hover:bg-[#FFF3EA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/40 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-500"
 const DANGER = "inline-flex h-9 items-center justify-center rounded-md bg-red-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/40"
 const LINK = "inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold text-[#C2540F] transition-colors hover:bg-[#FFE4D0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/40 disabled:opacity-50"
 const PILL = "inline-flex items-center rounded-full bg-[#FFF3EA] px-2 py-0.5 text-[11px] font-medium text-[#C2540F]"
@@ -95,6 +100,7 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
     const [applied, setApplied] = useState("")
     const [error, setError] = useState("")
     const [leaving, setLeaving] = useState(false)
+    const [printing, setPrinting] = useState(false)
 
     const { settings, invalid } = useMemo(() => {
         const next: SessionSettings = {}
@@ -231,13 +237,20 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
 
     return (
         <>
-            <DialogHeader className="pr-10 text-left">
-                <DialogTitle className="text-xl font-bold tracking-tight text-[#111827]">Allocate session hours</DialogTitle>
-                <DialogDescription className="text-[13px] text-slate-600">
-                    <span className="font-semibold text-[#111827]">{courseName}{phase && ` / ${phase}`}</span>
-                    {" · "}{plural(modules.length, "module")} · {plural(topicCount, "topic")} · {plural(summary.hours, "hour")}
-                </DialogDescription>
-            </DialogHeader>
+            <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 pr-10">
+                <DialogHeader className="min-w-0 text-left">
+                    <DialogTitle className="text-xl font-bold tracking-tight text-[#111827]">Allocate session hours</DialogTitle>
+                    <DialogDescription className="text-[13px] text-slate-600">
+                        <span className="font-semibold text-[#111827]">{courseName}{phase && ` / ${phase}`}</span>
+                        {" · "}{plural(modules.length, "module")} · {plural(topicCount, "topic")} · {plural(summary.hours, "hour")}
+                    </DialogDescription>
+                </DialogHeader>
+                {/* Prints what is on screen, saved or not: every topic needs its hours per day, as for Save. */}
+                <button type="button" onClick={() => setPrinting(true)} disabled={Boolean(blocked) || saving} title={blocked || undefined} className={`${OUTLINE} sm:-mt-1`}>
+                    <Printer className="h-3.5 w-3.5" aria-hidden />
+                    Preview &amp; Print
+                </button>
+            </div>
 
             {/* One setting for everything that is ticked */}
             <form
@@ -338,6 +351,8 @@ function AllocationForm({ courseName, phase, modules, initial, resume, saving, o
                     </button>
                 </span>
             </div>
+
+            <SessionHoursPrint open={printing} onClose={() => setPrinting(false)} courseName={courseName} phase={phase} modules={modules} settings={settings} />
 
             <Dialog open={leaving} onOpenChange={setLeaving}>
                 <DialogContent showCloseButton={false} className="sm:max-w-[420px]">
