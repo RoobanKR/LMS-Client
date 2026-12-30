@@ -10,6 +10,7 @@ import { BarChart3 } from "lucide-react"
 import { PollVote } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PhoneAnswer"
 import { isAsk } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
 import { pollDevice, usePollRoom } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollRoom"
+import { BRAND_MARK_PNG, BRAND_NAME } from "@/app/lms/pages/reportsettings/api/brand"
 
 export default function PollPage() {
   const params = useParams<{ code: string }>()
@@ -21,10 +22,12 @@ export default function PollPage() {
 
   return (
     <main style={{ minHeight: "100dvh", background: "#F5F6F8", display: "flex", flexDirection: "column", alignItems: "center", padding: "0 14px 28px" }}>
-      <header style={{ width: "100%", maxWidth: 560, display: "flex", alignItems: "center", gap: 9, padding: "16px 2px" }}>
-        <BarChart3 size={20} color="#EA580C" />
-        <b style={{ fontSize: 16, flex: 1, color: "#111827" }}>Live poll</b>
-        {code && <span style={{ fontSize: 14, fontWeight: 600, color: "#6B7280" }}>#{code.slice(0, 3)} {code.slice(3)}</span>}
+      <header style={{ width: "100%", maxWidth: 560, display: "flex", alignItems: "center", gap: 11, padding: "14px 2px" }}>
+        <img src={BRAND_MARK_PNG} alt="" width={44} height={44} style={{ borderRadius: "50%", background: "#fff" }} />
+        <b style={{ flex: 1, minWidth: 0, fontSize: 20, fontWeight: 800, letterSpacing: "-.01em", color: "#111827" }}>{BRAND_NAME}</b>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 99, background: "#FFEBDC", color: "#9A430C", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap" }}>
+          <BarChart3 size={16} /> Live poll
+        </span>
       </header>
       <section style={{ width: "100%", maxWidth: 560, background: "#fff", border: "1px solid #E5E7EB", borderRadius: 18, padding: "20px 18px", boxShadow: "0 6px 20px rgba(17,24,39,.05)" }}>
         {!code || room.missing ? (
