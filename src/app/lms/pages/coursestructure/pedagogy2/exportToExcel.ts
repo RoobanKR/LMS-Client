@@ -23,13 +23,15 @@ export interface ExportDeps {
     isLevelMerged: (rowIndex: number) => any;
     mergeCells: (type: "iDo" | "weDo" | "youDo", activity: string, selectedRowsArray?: number[]) => any;
     pedagogyViews: any;
+    /** Added to the file name when only some modules are exported. */
+    fileLabel?: string;
 }
 
 export async function exportToExcelImpl(deps: ExportDeps) {
 const {
         activityTypes, courseHours, exportSelections, isLevelMerged, mergeCells,
         mergedCells, selectedCourse, selectedPedagogyTypes, setExportSelections,
-        setShowPreviewDialog, tableRows, pedagogyViews,
+        setShowPreviewDialog, tableRows, pedagogyViews, fileLabel = "",
     } = deps
     if (!selectedCourse) return;
 
@@ -1239,7 +1241,7 @@ const {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
 
-    saveAs(blob, `${selectedCourse.courseName.replace(/[^a-z0-9]/gi, '_')}_pedagogy_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    saveAs(blob, `${[selectedCourse.courseName, fileLabel.slice(0, 60)].filter(Boolean).join('_').replace(/[^a-z0-9]/gi, '_')}_pedagogy_${new Date().toISOString().slice(0, 10)}.xlsx`);
 
     // Reset export selections
     setExportSelections({

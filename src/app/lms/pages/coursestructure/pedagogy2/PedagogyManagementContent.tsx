@@ -135,7 +135,7 @@ function PedagogyScreen(
     showLevelDialog, showLevelSection, showMainFullPreviewDialog, showMergeDialog, showMergeLevelDialog, showMergeLevelSection, showMergePedagogySection, showMultipleDeleteDialog,
     showPedagogyDialog, showPedagogySection, showPreviewDialog, showSuccessMessage, showSummaryDialog, showUnmergeDialog, showUnmergeLevelDialog, sortedModules,
     sortedSubModules, sortedSubTopics, sortedTopics, subModuleFormData, subModuleSpans, subModules, subTopicFormData, subTopics,
-    tableRows, tableZoomLevel, toggleExpansion, topicFormData, topicSpans, topicSubTopics, topics, updateMergedPedagogy,
+    moduleScope, tableRows, tableZoomLevel, toggleExpansion, topicFormData, topicSpans, topicSubTopics, topics, updateMergedPedagogy,
     zoomTableIn, zoomTableOut, pedagogyExtras,
     } = usePedagogyManagement(courseId, phase, onPhaseChange)
 
@@ -143,7 +143,7 @@ function PedagogyScreen(
         <div className={embedded ? "w-full" : "min-h-screen w-full"}>
             {/* The shell used to supply the page gutters; with it gone the
                 content needs its own, or everything sits flush to the glass. */}
-            {renderMainContent({ phaseOptions, currentPhase, handlePhaseSelect, embedded, AddCellButton, CellActionsMenu, MergeButton, ValidationFeedback, actionsEnabled, activateHierarchicalDeleteMode, activityTypes, calculateTotalHours, cancelDeleteMode, confirmMerge, contentHeight, deleteMode, directActionsEnabled, duplicateChecked, filterPlaceholders2, fullscreenContainerRef, getImmediateChildrenForParent, getItemsForDeletion, handleDeleteClick, handleDeleteModeSelectAll, handleDeleteModeSelection, handleDragOver, handleEdit, handleModuleDragEnd, handleModuleDragStart, handleModuleDrop, handleMultipleDeleteClick, handleSubModuleDragEnd, handleSubModuleDragStart, handleSubModuleDrop, handleSubtopicDragEnd, handleSubtopicDragStart, handleSubtopicDrop, handleTopicDragEnd, handleTopicDragStart, handleTopicDrop, hierarchicalDeleteMode, hierarchyWidthPercentage, isCellMerged, isDefaultItem, isLastHierarchy2, isMergeConfirm, isOpen, isTableFullView, mergeHours, moduleSearchQuery, moduleSpans, modules, pendingMerge, renderActivityCell, renderAddFirstMessages, renderLevelCell, resetTableZoom, scaledContentRef, selected, selectedCourse, selectedModuleToHighlight, selectedPedagogyTypes, setActionsEnabled, setAddOnlyPedagogyLevel, setDialogType, setDirectActionsEnabled, setDisableAddonlyMode, setDuplicateChecked, setIsMoveModeActive, setIsOpen, setIsTableFullView, setMergeHours, setModuleSearchQuery, setMovableCell, setPendingMerge, setSelectedModuleForSubModule, setSelectedModuleToHighlight, setSelectedPedagogyTypes, setSelectedSubModuleForTopic, setSelectedTopicForSubTopic, setShowDeleteConfirmation, setShowDialog, setShowDuplicatePopup, setShowInstructions, setShowMainFullPreviewDialog, setShowMergeDialog, setShowPreviewDialog, setShowSummaryDialog, shouldDisableControls, shouldShowHierarchicalCheckbox, showAddModuleFirst, showAddTopicFirst, showInstructions, showMergeDialog, showSuccessMessage, sortedModules, subModuleSpans, subModules, subTopics, tableRows, tableZoomLevel, topicSpans, topics, zoomTableIn, zoomTableOut, calculateNegativeMargin, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId, isCellMovable, movableCell, ondragover, pedagogyExtras })}
+            {renderMainContent({ phaseOptions, currentPhase, handlePhaseSelect, embedded, AddCellButton, CellActionsMenu, MergeButton, ValidationFeedback, actionsEnabled, activateHierarchicalDeleteMode, activityTypes, calculateTotalHours, cancelDeleteMode, confirmMerge, contentHeight, deleteMode, directActionsEnabled, duplicateChecked, filterPlaceholders2, fullscreenContainerRef, getImmediateChildrenForParent, getItemsForDeletion, handleDeleteClick, handleDeleteModeSelectAll, handleDeleteModeSelection, handleDragOver, handleEdit, handleModuleDragEnd, handleModuleDragStart, handleModuleDrop, handleMultipleDeleteClick, handleSubModuleDragEnd, handleSubModuleDragStart, handleSubModuleDrop, handleSubtopicDragEnd, handleSubtopicDragStart, handleSubtopicDrop, handleTopicDragEnd, handleTopicDragStart, handleTopicDrop, hierarchicalDeleteMode, hierarchyWidthPercentage, isCellMerged, isDefaultItem, isLastHierarchy2, isMergeConfirm, isOpen, isTableFullView, mergeHours, moduleSearchQuery, moduleSpans, modules, pendingMerge, renderActivityCell, renderAddFirstMessages, renderLevelCell, resetTableZoom, scaledContentRef, selected, selectedCourse, selectedModuleToHighlight, selectedPedagogyTypes, setActionsEnabled, setAddOnlyPedagogyLevel, setDialogType, setDirectActionsEnabled, setDisableAddonlyMode, setDuplicateChecked, setIsMoveModeActive, setIsOpen, setIsTableFullView, setMergeHours, setModuleSearchQuery, setMovableCell, setPendingMerge, setSelectedModuleForSubModule, setSelectedModuleToHighlight, setSelectedPedagogyTypes, setSelectedSubModuleForTopic, setSelectedTopicForSubTopic, setShowDeleteConfirmation, setShowDialog, setShowDuplicatePopup, setShowInstructions, setShowMainFullPreviewDialog, setShowMergeDialog, setShowPreviewDialog, setShowSummaryDialog, shouldDisableControls, shouldShowHierarchicalCheckbox, showAddModuleFirst, showAddTopicFirst, showInstructions, showMergeDialog, showSuccessMessage, sortedModules, subModuleSpans, subModules, subTopics, tableRows, tableZoomLevel, topicSpans, topics, zoomTableIn, zoomTableOut, calculateNegativeMargin, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId, isCellMovable, movableCell, ondragover, pedagogyExtras, moduleScope })}
             {/* Consolidated Dialog */}
             <AnimatePresence>
                 {renderMainEditDialog({ activityTypes, addOnlyPedagogyLevel, areAllModuleTopicsCompleted, areAllSubModulesCompleted, clearLevelMergeSelections, clearPedagogyMergeSelections, currentMergeActivity, dialogType, disableAddonlyMode, editLevelMergeSelections, editMode, editPedagogyMergeSelections, errorMessage, expandedModules, expandedSubModules, expandedTopics, getCourseSkillSet, getHeaderText, getLevelMergeSelectionCount, handleModuleFormChange, handleModuleSubmit, handleSkillSetChange, handleSubModuleFormChange, handleSubModuleSubmit, handleSubTopicFormChange, handleSubTopicSubmit, handleTopicFormChange, handleTopicSubmit, hasActualMergeSelection, hasPedagogyHoursGreaterThanZero, isCreatingModule, isCreatingSubModule, isCreatingSubTopic, isCreatingTopic, isLastHierarchy, isMergeSectionOpen, moduleFormData, moduleTestConfig, pedagogyHours, resetAllFormStates, saveLevelMergeSelections, savePedagogyMergeSelections, savedLevelMergeSelections, savedPedagogyMergeSelections, selected, selectedCourse, selectedLevel, selectedLevelModulesForMerge, selectedLevelSubModulesForMerge, selectedLevelSubTopicsForMerge, selectedLevelTopicsForMerge, selectedModuleForSubModule, selectedPedagogyActivities, selectedPedagogyModulesForMerge, selectedPedagogySubModulesForMerge, selectedPedagogySubTopicsForMerge, selectedPedagogyTopicsForMerge, selectedSubModuleForTopic, setAddOnlyPedagogyLevel, setCurrentMergeActivity, setExpandedModules, setExpandedSubModules, setExpandedTopics, setPedagogyHours, setSelectedLevel, setSelectedLevelModulesForMerge, setSelectedLevelSubModulesForMerge, setSelectedLevelSubTopicsForMerge, setSelectedLevelTopicsForMerge, setSelectedPedagogyActivities, setSelectedPedagogyModulesForMerge, setSelectedPedagogySubModulesForMerge, setSelectedPedagogySubTopicsForMerge, setSelectedPedagogyTopicsForMerge, setShowDialog, setShowFullPreviewDialog, setShowLevelSection, setShowMergeLevelSection, setShowMergePedagogySection, setShowPedagogySection, shouldShowPedagogyLevelToggle, showDialog, showLevelSection, showMergeLevelSection, showMergePedagogySection, showPedagogySection, sortedModules, sortedSubModules, sortedSubTopics, sortedTopics, subModuleFormData, subTopicFormData, toggleExpansion, topicFormData, topicSubTopics })}
@@ -229,7 +229,7 @@ function PedagogyScreen(
             </AnimatePresence>
             {/* Summary Dialog */}
             <AnimatePresence>
-                {renderSummaryDialog({ activityTypes, calculateSectionTotal, calculateTotalHours, setShowSummaryDialog, showSummaryDialog })}
+                {renderSummaryDialog({ activityTypes, calculateSectionTotal: moduleScope.calculateSectionTotal, calculateTotalHours: moduleScope.calculateTotalHours, moduleScope, setShowSummaryDialog, showSummaryDialog })}
             </AnimatePresence>
             {/* Instructions Dialog */}
             <AnimatePresence>
@@ -241,7 +241,7 @@ function PedagogyScreen(
             </AnimatePresence>
             {/* Preview Dialog */}
             <AnimatePresence>
-                {renderPreviewDialog({ activityTypes, courseHours, exportSelections, exportToExcel, handlePrint, isLevelMerged, mergedCells, moduleSpans, pedagogyViews, renderActivityCell, selected, selectedCourse, selectedPedagogyTypes, setExportSelections, setShowPreviewDialog, showPreviewDialog, subModuleSpans, tableRows, topicSpans })}
+                {renderPreviewDialog({ activityTypes, exportSelections, exportToExcel, handlePrint, moduleSpans, pedagogyViews, renderActivityCell, selected, selectedCourse, selectedPedagogyTypes, setExportSelections, setShowPreviewDialog, showPreviewDialog, subModuleSpans, topicSpans, ...moduleScope.view, moduleScope })}
             </AnimatePresence>
             {/* Full Preview Dialog - Shows all details by default */}
             <AnimatePresence>
@@ -261,11 +261,11 @@ function PedagogyScreen(
                     tableComponent={
                         <PreviewTable
                                     pedagogyViews={pedagogyViews}
-                                    isLevelMerged={isLevelMerged}
+                                    isLevelMerged={moduleScope.view.isLevelMerged}
                                     renderActivityCell={renderActivityCell}
-                            tableRows={tableRows}
-                            courseHours={courseHours}
-                            mergedCells={mergedCells}
+                            tableRows={moduleScope.view.tableRows}
+                            courseHours={moduleScope.view.courseHours}
+                            mergedCells={moduleScope.view.mergedCells}
                             selectedCourse={selectedCourse}
                             activityTypes={activityTypes}
                             selectedPedagogyTypes={selectedPedagogyTypes}
@@ -297,6 +297,7 @@ function PedagogyScreen(
                             },
 
                         calculateTotalHours: (type: "iDo" | "weDo" | "youDo", activity: string) => {
+                            const { mergedCells, courseHours } = moduleScope.view;
                             const columnKey = `${type}-${activity}`;
 
                             // Calculate merged values
@@ -1069,7 +1070,7 @@ function PedagogyScreen(
                             <div>
                                 <h2 className="text-lg sm:text-xl font-bold text-gray-900">Course Structure Preview</h2>
                                 <p className="text-sm text-gray-600 mt-1">
-                                    {selectedCourse?.courseName} - Complete hierarchy view
+                                    {selectedCourse?.courseName} - {moduleScope.active ? moduleScope.names : "Complete hierarchy view"}
                                 </p>
                             </div>
                             <button data-modal-close
@@ -1086,11 +1087,11 @@ function PedagogyScreen(
                             {selectedCourse && (
                                 <PreviewTable
                                     pedagogyViews={pedagogyViews}
-                                    isLevelMerged={isLevelMerged}
+                                    isLevelMerged={moduleScope.view.isLevelMerged}
                                     renderActivityCell={renderActivityCell}
-                                    tableRows={tableRows}
-                                    courseHours={courseHours}
-                                    mergedCells={mergedCells}
+                                    tableRows={moduleScope.view.tableRows}
+                                    courseHours={moduleScope.view.courseHours}
+                                    mergedCells={moduleScope.view.mergedCells}
                                     selectedCourse={selectedCourse}
                                     activityTypes={activityTypes}
                                     selectedPedagogyTypes={["iDo", "weDo", "youDo"]} // Show all pedagogy types
@@ -1124,7 +1125,9 @@ function PedagogyScreen(
                         {/* Footer */}
                         <div className="flex flex-wrap justify-between items-center gap-3 p-4 border-t border-gray-200 bg-gray-50 rounded-b-xl">
                             <div className="text-sm text-gray-600">
-                                Showing all hierarchy levels for {selectedCourse?.courseName}
+                                {moduleScope.active
+                                    ? `Showing ${moduleScope.count} of ${moduleScope.total} modules`
+                                    : `Showing all hierarchy levels for ${selectedCourse?.courseName}`}
                             </div>
                             <div className="flex gap-2">
                                 <button data-modal-dismiss
