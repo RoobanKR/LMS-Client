@@ -103,6 +103,7 @@ import { handleModuleDropImpl, handleSubModuleDropImpl, handleTopicDropImpl, han
 import { handleModuleSubmitImpl, handleSubModuleSubmitImpl, handleTopicSubmitImpl, handleSubTopicSubmitImpl } from "./submitHandlers"
 import { createTableRowsImpl, createDuplicateTableRowsImpl, processPedagogyDataImpl, collectCompleteHierarchyIdsImpl, getAllSelectedHierarchyIdsImpl, fetchAndSetPedagogyDataImpl } from "./dataBuilders"
 import { isOwnPedagogyRow, isOwnLevelRow, type HierarchyType } from "./pedagogyRowIdentity"
+import { scopeToModules } from "./moduleScope"
 import { confirmUnmergeImpl, confirmCellDeleteImpl, handleDeleteLevelImpl, isCellMergedImpl, isLevelMergedImpl } from "./mergeHelpers"
 import { canMoveItem, moveItemImpl, type MoveLevel } from "./moveHelpers"
 import { buildTemplateLayout, hierarchyLevelsOf, usePedagogyTemplate, type PedagogyTemplate } from "./pedagogyTemplate"
@@ -3419,7 +3420,12 @@ export function usePedagogyManagement(
             return sum + calculateTotalHours(type, activity);
         }, 0);
     };
-    const calculateTotalHours = (type: "iDo" | "weDo" | "youDo", activity: string) => {
+    const calculateTotalHours = (type: "iDo" | "weDo" | "youDo", activity: string) => totalHoursOf({ mergedCells, courseHours }, type, activity);
+    const totalHoursOf = (
+        { mergedCells, courseHours }: { mergedCells: { [key: string]: MergedCell[] }; courseHours: CourseHours },
+        type: "iDo" | "weDo" | "youDo",
+        activity: string,
+    ) => {
         // Calculate merged values
         const columnKey = `${type}-${activity}`;
         const mergedValue = mergedCells[columnKey]?.reduce((sum, merge) => sum + merge.value, 0) || 0;
@@ -4469,6 +4475,44 @@ export function usePedagogyManagement(
         }
     };
     const isLevelMerged = (rowIndex: number) => isLevelMergedImpl(rowIndex, { getAffectedRowIds, levelsData, modules, subModules, subTopics, tableRows, topics })
+
+    // ── Module Wise (Action Settings): tick modules in the table, and Summary,
+    // Preview, Print / Excel and Full View show only those. None ticked = all. ──
+    const [moduleWiseOn, setModuleWiseOn] = useState(false);
+    const [tickedModules, setTickedModules] = useState<Set<string>>(new Set());
+    const listedModules = sortedModules.filter(m => tableRows.some(row => row.moduleId === m._id));
+    const scopedModules = moduleWiseOn ? listedModules.filter(m => tickedModules.has(m._id)) : [];
+    const moduleWiseActive = scopedModules.length > 0;
+    const scoped = moduleWiseActive
+        ? scopeToModules(new Set(scopedModules.map(m => m._id)), { tableRows, courseHours, mergedCells })
+        : { tableRows, courseHours, mergedCells, sharedMerge: false };
+    const scopedTotalHours = (type: "iDo" | "weDo" | "youDo", activity: string) => totalHoursOf(scoped, type, activity);
+    const moduleScope = {
+        on: moduleWiseOn,
+        setOn: (on: boolean) => { setModuleWiseOn(on); if (!on) setTickedModules(new Set()); },
+        active: moduleWiseActive,
+        count: scopedModules.length,
+        total: listedModules.length,
+        names: scopedModules.map(m => m.title).join(", "),
+        sharedMerge: scoped.sharedMerge,
+        isTicked: (id: string) => tickedModules.has(id),
+        toggle: (id: string) => setTickedModules(prev => {
+            const next = new Set(prev);
+            if (!next.delete(id)) next.add(id);
+            return next;
+        }),
+        tickAll: (all: boolean) => setTickedModules(new Set(all ? listedModules.map(m => m._id) : [])),
+        // Row numbers in here count the shown rows only.
+        view: {
+            tableRows: scoped.tableRows,
+            courseHours: scoped.courseHours,
+            mergedCells: scoped.mergedCells,
+            isLevelMerged: (rowIndex: number) => isLevelMergedImpl(rowIndex, { getAffectedRowIds, levelsData, modules, subModules, subTopics, tableRows: scoped.tableRows, topics }),
+        },
+        isCellMerged: (rowIndex: number, type: "iDo" | "weDo" | "youDo", activity: string) => isCellMergedImpl(rowIndex, type, activity, { activityTypes, getAffectedRowIds, mergedCells, modules, pedagogyViews, selectedPedagogyTypes, subModules, subTopics, tableRows: scoped.tableRows, topics }),
+        calculateTotalHours: scopedTotalHours,
+        calculateSectionTotal: (type: "iDo" | "weDo" | "youDo", activities: string[]) => activities.reduce((sum, activity) => sum + scopedTotalHours(type, activity), 0),
+    };
     const handleDeleteLevel = (row: any, mergeInfo: any) => handleDeleteLevelImpl(row, mergeInfo, { levelsData, setErrorMessage, setLevelToDelete, setShowErrorDialog, setShowLevelDeleteConfirmation, unmergeLevel })
 
     // Helper function to compare arrays
@@ -4478,8 +4522,7 @@ export function usePedagogyManagement(
         const sortedB = [...b].sort();
         return sortedA.every((val, index) => val === sortedB[index]);
     };
-    const renderLevelCell = (row: any, rowIndex: number) => {
-        const mergeInfo = isLevelMerged(rowIndex);
+    const renderLevelCell = (row: any, rowIndex: number, mergeInfo: any = isLevelMerged(rowIndex)) => {
 
         const isSelected = selectedMergeCells.has(`level::${row.rowId}`);
         const disabledClass = "cursor-pointer";
@@ -5658,7 +5701,9 @@ export function usePedagogyManagement(
     const selectCellRange = (type: "iDo" | "weDo" | "youDo", activity: string, a: number, b: number) => {
         const [lo, hi] = a < b ? [a, b] : [b, a];
         const keys = new Set<string>();
-        for (let i = lo; i <= hi; i++) if (tableRows[i]) keys.add(cellKeyOf(type, activity, tableRows[i].rowId));
+        // Full View may show some modules only: a drag never reaches the hidden ones.
+        const reachable = new Set(isTableFullView ? moduleScope.view.tableRows : tableRows);
+        for (let i = lo; i <= hi; i++) if (reachable.has(tableRows[i])) keys.add(cellKeyOf(type, activity, tableRows[i].rowId));
         setMergeSelectionMode('pedagogy');
         setSelectedMergeCells(keys);
     };
@@ -6363,9 +6408,11 @@ export function usePedagogyManagement(
     // Keeps this name and signature so every call site stays exactly as it was;
     // the eleven values it used to close over are handed across in one object.
     const exportToExcel = async () => exportToExcelImpl({
-        activityTypes, courseHours, exportSelections, isLevelMerged, mergeCells,
-        mergedCells, selectedCourse, selectedPedagogyTypes, setExportSelections,
-        setShowPreviewDialog, tableRows, pedagogyViews,
+        activityTypes, exportSelections, mergeCells,
+        selectedCourse, selectedPedagogyTypes, setExportSelections,
+        setShowPreviewDialog, pedagogyViews,
+        ...moduleScope.view,
+        fileLabel: moduleScope.active ? (moduleScope.count === 1 ? moduleScope.names : `${moduleScope.count}_modules`) : "",
     })
 
     const deletePedagogyMerges = async (hierarchyIds: {
@@ -6955,7 +7002,7 @@ export function usePedagogyManagement(
     showLevelDialog, showLevelSection, showMainFullPreviewDialog, showMergeDialog, showMergeLevelDialog, showMergeLevelSection, showMergePedagogySection, showMultipleDeleteDialog,
     showPedagogyDialog, showPedagogySection, showPreviewDialog, showSuccessMessage, showSummaryDialog, showUnmergeDialog, showUnmergeLevelDialog, sortedModules,
     sortedSubModules, sortedSubTopics, sortedTopics, subModuleFormData, subModuleSpans, subModules, subTopicFormData, subTopics,
-    tableRows, tableZoomLevel, toggleExpansion, topicFormData, topicSpans, topicSubTopics, topics, updateMergedPedagogy,
+    moduleScope, tableRows, tableZoomLevel, toggleExpansion, topicFormData, topicSpans, topicSubTopics, topics, updateMergedPedagogy,
     zoomTableIn, zoomTableOut, pedagogyExtras,
     }
 }

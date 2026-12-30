@@ -86,6 +86,7 @@ export interface PedagogyDialogsDeps {
     mergedCells?: any;
     moduleFormData?: any;
     moduleSpans?: any;
+    moduleScope?: any;
     moduleTestConfig?: any;
     modules?: any;
     pedagogyFormData?: any;
@@ -229,8 +230,19 @@ export function renderErrorDialog(deps: PedagogyDialogsDeps) {
     )
 }
 
+/** Which modules the dialog is about, when not the whole course. */
+function ModuleScopeNote({ scope }: { scope: any }) {
+    if (!scope?.active) return null
+    return (
+        <div className="text-xs text-gray-600">
+            <p className="line-clamp-2" title={scope.names}>{scope.count} of {scope.total} modules: <span className="font-medium text-gray-800">{scope.names}</span></p>
+            {scope.sharedMerge && <p className="text-amber-700">Some merged hours also cover modules that are not ticked. They are counted in full.</p>}
+        </div>
+    )
+}
+
 export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
-    const { activityTypes, calculateSectionTotal, calculateTotalHours, setShowSummaryDialog, showSummaryDialog } = deps
+    const { activityTypes, calculateSectionTotal, calculateTotalHours, moduleScope, setShowSummaryDialog, showSummaryDialog } = deps
     return (
                 <Dialog open={showSummaryDialog} onOpenChange={setShowSummaryDialog}>
                     <DialogContent className="sm:max-w-2xl" onInteractOutside={(e) => e.preventDefault()}>
@@ -242,6 +254,7 @@ export function renderSummaryDialog(deps: PedagogyDialogsDeps) {
                         >
                             <DialogHeader>
                                 <DialogTitle className="text-lg font-semibold text-gray-800">Pedagogy Hours Summary</DialogTitle>
+                                <ModuleScopeNote scope={moduleScope} />
                             </DialogHeader>
                             <div className="max-h-[70vh] overflow-auto">
                                 <Table className="border">
@@ -493,6 +506,7 @@ export function renderPreviewDialog(deps: PedagogyDialogsDeps) {
                                 <DialogTitle className="text-sm font-semibold">
                                     Pedagogy Preview - {selectedCourse?.courseName}
                                 </DialogTitle>
+                                <ModuleScopeNote scope={deps.moduleScope} />
                             </DialogHeader>
 
                             {/* Print / export options: one row of dropdowns (PrintOptionsBar).

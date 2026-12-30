@@ -25,6 +25,7 @@ import {
     Minimize2,
     LayoutGrid,
     Upload,
+    ListChecks,
 } from "lucide-react"
 import TemplateDialog from "./TemplateDialog"
 import UploadStructureDialog from "./UploadStructureDialog"
@@ -163,10 +164,31 @@ export interface PedagogyMainViewDeps {
     zoomTableOut?: any;
     /** Move ▲ ▼, structure template, Excel-style cells (usePedagogyManagement). */
     pedagogyExtras?: any;
+    moduleScope?: any;
+}
+
+/** Under the toolbar while Module Wise is on: what is ticked, and what it does. */
+function ModuleScopeBar({ scope }: { scope: any }) {
+    const link = "font-semibold text-[#C2540F] hover:underline cursor-pointer disabled:cursor-default disabled:text-gray-400 disabled:no-underline"
+    return (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-[#FDBA74] bg-[#FFF3EA] px-3 py-2 text-xs text-gray-700">
+            <span className="min-w-0 flex-1">
+                {scope.active
+                    ? <><b className="text-gray-900">{scope.count} of {scope.total} modules selected.</b> Summary, Preview, Print and Full View show only these.</>
+                    : <><b className="text-gray-900">Tick modules in the table.</b> Until then Summary, Preview, Print and Full View show the whole course.</>}
+                {scope.sharedMerge && <span className="block text-amber-700">Some merged hours also cover modules that are not ticked. They are counted in full.</span>}
+            </span>
+            <button type="button" className={link} disabled={scope.count === scope.total} onClick={() => scope.tickAll(true)}>Select all</button>
+            <button type="button" className={link} disabled={!scope.active} onClick={() => scope.tickAll(false)}>Clear</button>
+            <button type="button" className={link} onClick={() => scope.setOn(false)}>Turn off</button>
+        </div>
+    )
 }
 
 export function renderMainContent(deps: PedagogyMainViewDeps) {
-    const { phaseOptions = [], currentPhase, handlePhaseSelect, embedded, AddCellButton, CellActionsMenu, MergeButton, ValidationFeedback, actionsEnabled, activateHierarchicalDeleteMode, activityTypes, calculateTotalHours, cancelDeleteMode, confirmMerge, contentHeight, deleteMode, directActionsEnabled, duplicateChecked, filterPlaceholders2, fullscreenContainerRef, getImmediateChildrenForParent, getItemsForDeletion, handleDeleteClick, handleDeleteModeSelectAll, handleDeleteModeSelection, handleDragOver, handleEdit, handleModuleDragEnd, handleModuleDragStart, handleModuleDrop, handleMultipleDeleteClick, handleSubModuleDragEnd, handleSubModuleDragStart, handleSubModuleDrop, handleSubtopicDragEnd, handleSubtopicDragStart, handleSubtopicDrop, handleTopicDragEnd, handleTopicDragStart, handleTopicDrop, hierarchicalDeleteMode, hierarchyWidthPercentage, isCellMerged, isDefaultItem, isLastHierarchy2, isMergeConfirm, isOpen, isTableFullView, setIsTableFullView, mergeHours, moduleSearchQuery, moduleSpans: moduleSpansBase, modules, pendingMerge, renderActivityCell, renderAddFirstMessages, renderLevelCell, resetTableZoom, scaledContentRef, selected, selectedCourse, selectedModuleToHighlight, selectedPedagogyTypes, setActionsEnabled, setAddOnlyPedagogyLevel, setDialogType, setDirectActionsEnabled, setDisableAddonlyMode, setDuplicateChecked, setIsMoveModeActive, setIsOpen, setMergeHours, setModuleSearchQuery, setMovableCell, setPendingMerge, setSelectedModuleForSubModule, setSelectedModuleToHighlight, setSelectedPedagogyTypes, setSelectedSubModuleForTopic, setSelectedTopicForSubTopic, setShowDeleteConfirmation, setShowDialog, setShowDuplicatePopup, setShowInstructions, setShowMainFullPreviewDialog, setShowMergeDialog, setShowPreviewDialog, setShowSummaryDialog, shouldDisableControls, shouldShowHierarchicalCheckbox, showAddModuleFirst, showAddTopicFirst, showInstructions, showMergeDialog, showSuccessMessage, sortedModules, subModuleSpans: subModuleSpansBase, subModules, subTopics, tableRows, tableZoomLevel, topicSpans: topicSpansBase, topics, zoomTableIn, zoomTableOut, calculateNegativeMargin, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId, isCellMovable, movableCell, ondragover, pedagogyExtras } = deps
+    const { phaseOptions = [], currentPhase, handlePhaseSelect, embedded, AddCellButton, CellActionsMenu, MergeButton, ValidationFeedback, actionsEnabled, activateHierarchicalDeleteMode, activityTypes, calculateTotalHours, cancelDeleteMode, confirmMerge, contentHeight, deleteMode, directActionsEnabled, duplicateChecked, filterPlaceholders2, fullscreenContainerRef, getImmediateChildrenForParent, getItemsForDeletion, handleDeleteClick, handleDeleteModeSelectAll, handleDeleteModeSelection, handleDragOver, handleEdit, handleModuleDragEnd, handleModuleDragStart, handleModuleDrop, handleMultipleDeleteClick, handleSubModuleDragEnd, handleSubModuleDragStart, handleSubModuleDrop, handleSubtopicDragEnd, handleSubtopicDragStart, handleSubtopicDrop, handleTopicDragEnd, handleTopicDragStart, handleTopicDrop, hierarchicalDeleteMode, hierarchyWidthPercentage, isCellMerged, isDefaultItem, isLastHierarchy2, isMergeConfirm, isOpen, isTableFullView, setIsTableFullView, mergeHours, moduleSearchQuery, moduleSpans: moduleSpansBase, modules, pendingMerge, renderActivityCell, renderAddFirstMessages, renderLevelCell, resetTableZoom, scaledContentRef, selected, selectedCourse, selectedModuleToHighlight, selectedPedagogyTypes, setActionsEnabled, setAddOnlyPedagogyLevel, setDialogType, setDirectActionsEnabled, setDisableAddonlyMode, setDuplicateChecked, setIsMoveModeActive, setIsOpen, setMergeHours, setModuleSearchQuery, setMovableCell, setPendingMerge, setSelectedModuleForSubModule, setSelectedModuleToHighlight, setSelectedPedagogyTypes, setSelectedSubModuleForTopic, setSelectedTopicForSubTopic, setShowDeleteConfirmation, setShowDialog, setShowDuplicatePopup, setShowInstructions, setShowMainFullPreviewDialog, setShowMergeDialog, setShowPreviewDialog, setShowSummaryDialog, shouldDisableControls, shouldShowHierarchicalCheckbox, showAddModuleFirst, showAddTopicFirst, showInstructions, showMergeDialog, showSuccessMessage, sortedModules, subModuleSpans: subModuleSpansBase, subModules, subTopics, tableRows, tableZoomLevel, topicSpans: topicSpansBase, topics, zoomTableIn, zoomTableOut, calculateNegativeMargin, dragOverId, draggingModuleId, draggingSubModuleId, draggingSubtopicId, draggingTopicId, isCellMovable, movableCell, ondragover, moduleScope, pedagogyExtras } = deps
+
+    const moduleWiseOff = shouldDisableControls || !selectedCourse?.courseHierarchy?.includes('Module')
 
     // Modules ticked "Assessment" (an assessment module holds no topics): the
     // module cell says so, and its empty row offers no "+ Sub Module / Topic".
@@ -176,13 +198,21 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
 
     // With a structure template on, real rows and empty slot rows are laid out
     // together, so the hierarchy rowSpans come from that combined layout.
-    const templateLayout = pedagogyExtras?.templateLayout ?? null
+    // Full View of ticked modules (Module Wise) shows their rows and nothing else.
+    const scopedView = isTableFullView && moduleScope?.active
+    const templateLayout = scopedView ? null : pedagogyExtras?.templateLayout ?? null
+    const shownTotalHours = scopedView ? moduleScope.calculateTotalHours : calculateTotalHours
     const moduleSpans = templateLayout ? templateLayout.spans.module : moduleSpansBase
     const subModuleSpans = templateLayout ? templateLayout.spans.submodule : subModuleSpansBase
     const topicSpans = templateLayout ? templateLayout.spans.topic : topicSpansBase
     const displayItems: any[] = templateLayout
         ? templateLayout.items
-        : (tableRows || []).map((row: any, srcIndex: number) => ({ kind: 'real', row, srcIndex }))
+        : scopedView
+            ? moduleScope.view.tableRows.map((row: any, shownIndex: number) => ({ kind: 'real', row, srcIndex: tableRows.indexOf(row), shownIndex }))
+            : (tableRows || []).map((row: any, srcIndex: number) => ({ kind: 'real', row, srcIndex }))
+    // Merged blocks as they look among the rows on screen.
+    const mergeOf = (index: number, shownIndex: number | undefined, type: "iDo" | "weDo" | "youDo", activity: string) =>
+        shownIndex === undefined ? isCellMerged(index, type, activity) : moduleScope.isCellMerged(shownIndex, type, activity)
 
     // A slot's Add opens the same dialog, with the same parent wiring, as
     // the placeholder cells' Add buttons below.
@@ -563,6 +593,32 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                             {/* Divider */}
                                                             <div className="h-px bg-gradient-to-r from-transparent via-gray-200 to-transparent" />
 
+                                                            {/* Module Wise */}
+                                                            <label className={`flex items-center justify-between p-2 rounded-md hover:bg-[#FFF3EA] transition-colors duration-150 ${moduleWiseOff ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+                                                                <div className="flex items-center gap-2">
+                                                                    <div className={`w-7 h-7 rounded-md flex items-center justify-center ${moduleScope?.on ? "bg-[#FFE4D0] text-[#F97316]" : "bg-gray-100 text-gray-500"}`}>
+                                                                        <ListChecks className="w-3.5 h-3.5" />
+                                                                    </div>
+                                                                    <div>
+                                                                        <span className="text-xs font-medium text-gray-900">Module Wise</span>
+                                                                        <p className="text-[10px] text-gray-500">View and print by module</p>
+                                                                    </div>
+                                                                </div>
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={!!moduleScope?.on}
+                                                                    disabled={moduleWiseOff}
+                                                                    onChange={(e) => { moduleScope.setOn(e.target.checked); setIsOpen(false) }}
+                                                                    className="peer sr-only"
+                                                                />
+                                                                <div className={`w-9 h-4 shrink-0 rounded-full shadow-inner transition-all duration-300 peer-focus-visible:ring-2 peer-focus-visible:ring-[#FDBA74] ${moduleScope?.on ? "bg-[#F97316]" : "bg-gray-300"}`}>
+                                                                    <div className={`w-4 h-4 bg-white rounded-full shadow transition-transform duration-300 transform ${moduleScope?.on ? "translate-x-5" : "translate-x-0"}`} />
+                                                                </div>
+                                                            </label>
+
+                                                            {/* Divider */}
+                                                            <div className="h-px bg-gradient-to-r from-transparent via-gray-200 to-transparent" />
+
                                                             {/* Multiple Delete */}
                                                             <div className="group p-2 rounded-md hover:bg-red-50 transition-colors duration-150 cursor-pointer">
                                                                 <button
@@ -910,6 +966,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                 </div>
 
                                 <PedagogyExtrasBanner extras={pedagogyExtras} />
+                                {moduleScope?.on && <ModuleScopeBar scope={moduleScope} />}
 
                                 {/* Main Course Structure Table.
                                     Full View swaps this wrapper to a fixed overlay covering the
@@ -1201,7 +1258,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                     openAdd: openSlotAdd,
                                                                     canAdd: (level, slot) => Boolean(slotParent(level, slot)),
                                                                 })
-                                                                : ((row: any, index: any) => {
+                                                                : ((row: any, index: any, shownIndex?: number) => {
                                                                 const isFirstSubtopicInModule = !moduleRowTracker[row.moduleId]
                                                                 const isFirstSubtopicInSubModule = !subModuleRowTracker[row.subModuleId];
                                                                 const isFirstSubtopicInTopic = !topicRowTracker[row.topicId]
@@ -1269,6 +1326,15 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                                 className="w-3.5 h-3.5 cursor-pointer accent-red-500"
                                                                                             />
                                                                                         </div>
+                                                                                    )}
+                                                                                    {moduleScope?.on && !isTableFullView && !deleteMode.type && (
+                                                                                        <input
+                                                                                            type="checkbox"
+                                                                                            aria-label={`Select module ${row.moduleName}`}
+                                                                                            checked={moduleScope.isTicked(row.moduleId)}
+                                                                                            onChange={() => moduleScope.toggle(row.moduleId)}
+                                                                                            className="h-4 w-4 shrink-0 cursor-pointer accent-[#F97316]"
+                                                                                        />
                                                                                     )}
                                                                                     <span
                                                                                         className="flex-[0.8] text-center px-2 break-words whitespace-normal overflow-hidden text-ellipsis"
@@ -1755,12 +1821,12 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                             );
                                                                         })()}
                                                                         {/* Learning Level Cell */}
-                                                                        {renderLevelCell(row, index)}
+                                                                        {renderLevelCell(row, index, shownIndex === undefined ? undefined : moduleScope.view.isLevelMerged(shownIndex))}
                                                                         {/* Replace the activity cells rendering with: */}
                                                                         {selectedPedagogyTypes.length > 0 && (
                                                                             <>
                                                                                 {selectedPedagogyTypes.includes("iDo") && activityTypes["iDo"].map((activity: any) => {
-                                                                                    const mergeInfo = isCellMerged(index, "iDo", activity);
+                                                                                    const mergeInfo = mergeOf(index, shownIndex, "iDo", activity);
                                                                                     if (mergeInfo.isMerged && !mergeInfo.isStart) return null;
                                                                                     return renderActivityCell("iDo", activity, {
                                                                                         ...row,
@@ -1768,7 +1834,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                     }, index, mergeInfo)
                                                                                 })}
                                                                                 {selectedPedagogyTypes.includes("weDo") && activityTypes["weDo"].map((activity: any) => {
-                                                                                    const mergeInfo = isCellMerged(index, "weDo", activity);
+                                                                                    const mergeInfo = mergeOf(index, shownIndex, "weDo", activity);
                                                                                     if (mergeInfo.isMerged && !mergeInfo.isStart) return null;
                                                                                     return renderActivityCell("weDo", activity, {
                                                                                         ...row,
@@ -1776,7 +1842,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                     }, index, mergeInfo)
                                                                                 })}
                                                                                 {selectedPedagogyTypes.includes("youDo") && activityTypes["youDo"].map((activity: any) => {
-                                                                                    const mergeInfo = isCellMerged(index, "youDo", activity);
+                                                                                    const mergeInfo = mergeOf(index, shownIndex, "youDo", activity);
                                                                                     if (mergeInfo.isMerged && !mergeInfo.isStart) return null;
                                                                                     return renderActivityCell("youDo", activity, {
                                                                                         ...row,
@@ -1787,7 +1853,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                         )}
                                                                     </motion.tr>
                                                                 )
-                                                            })(item.row, item.srcIndex))
+                                                            })(item.row, item.srcIndex, item.shownIndex))
                                                         })()}
 
                                                     </TableBody>
@@ -1865,7 +1931,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                 key={`total-iDo-${activity}`}
                                                                                 className="border-r border-b border-gray-400 text-center font-bold p-0.5 text-[10px] bg-yellow-100 min-w-[70px] h-[32px]"
                                                                             >
-                                                                                {calculateTotalHours("iDo", activity) || "0"}
+                                                                                {shownTotalHours("iDo", activity) || "0"}
                                                                             </TableCell>
                                                                         ))}
                                                                         {selectedPedagogyTypes.includes("weDo") && activityTypes["weDo"].map((activity: any) => (
@@ -1873,7 +1939,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                 key={`total-weDo-${activity}`}
                                                                                 className="border-r border-b border-gray-400 text-center font-bold p-0.5 text-[10px] bg-orange-100 min-w-[70px] h-[32px]"
                                                                             >
-                                                                                {calculateTotalHours("weDo", activity) || "0"}
+                                                                                {shownTotalHours("weDo", activity) || "0"}
                                                                             </TableCell>
                                                                         ))}
                                                                         {selectedPedagogyTypes.includes("youDo") && activityTypes["youDo"].map((activity: any) => (
@@ -1881,7 +1947,7 @@ export function renderMainContent(deps: PedagogyMainViewDeps) {
                                                                                 key={`total-youDo-${activity}`}
                                                                                 className="border-r border-b border-gray-400 text-center font-bold p-0.5 text-[10px] bg-green-100 min-w-[70px] h-[32px]"
                                                                             >
-                                                                                {calculateTotalHours("youDo", activity) || "0"}
+                                                                                {shownTotalHours("youDo", activity) || "0"}
                                                                             </TableCell>
                                                                         ))}
                                                                     </TableRow>
