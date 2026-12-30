@@ -25,9 +25,9 @@ import { getToken } from "@/lib/session"
 import { mcqText } from "./mcqText"
 import { AnswerCards, AnswerList, CARDS_CSS, ReadAnswer, Typing, useAnswers } from "./poll/AnswerCards"
 import { counted, isAsk, POLL_KINDS, pollKindOf, thingOf, type PollKind } from "./poll/pollKinds"
-import { POLL_BLUE_CSS } from "./poll/pollBlue"
 import PollResults, { PollWhy, RESULT_CSS } from "./poll/PollResults"
 import type { PollPublic, PollState } from "./poll/pollRoom"
+import { POLL_THEME_CSS } from "./poll/pollTheme"
 import { answerSide } from "./quiz/mcqTypes"
 
 // ─── What goes to the poll ───────────────────────────────────────────────────
@@ -254,7 +254,7 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
   useEffect(() => {
     if (!joinUrl) return
     let gone = false
-    // The white edge: phones need it on the blue
+    // The white edge: phones need it to find the code
     QRCode.toDataURL(joinUrl, { errorCorrectionLevel: "M", margin: 3, width: 640, color: { dark: "#111827", light: "#FFFFFF" } })
       .then(url => { if (!gone) setQr(url) })
       .catch(() => setQr(""))
@@ -304,18 +304,18 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
   // Beside "Questions", the poll's own
   const allSent = kind === "qna" ? "All asked" : "All answers"
   const openAnswers = (key: string | null) => { setWord(key); setList("answers") }
-  const qrImg = qr ? <img src={qr} alt={`QR code for ${joinUrl}`} /> : <div style={{ width: "100%", aspectRatio: "1", background: "rgba(255,255,255,.14)", borderRadius: 12 }} />
+  const qrImg = qr ? <img src={qr} alt={`QR code for ${joinUrl}`} /> : <div style={{ width: "100%", aspectRatio: "1", background: "#FFF4EB", borderRadius: 20 }} />
   const root = useLayerRoot()
   if (!root) return null
 
   return createPortal(
-    <div ref={box} tabIndex={-1} className="lpw blue" role="dialog" aria-label="Live poll" onKeyDown={e => e.stopPropagation()} style={{ outline: "none" }}>
-      <style>{LPW_CSS + POLL_BLUE_CSS}</style>
+    <div ref={box} tabIndex={-1} className="lpw warm" role="dialog" aria-label="Live poll" onKeyDown={e => e.stopPropagation()} style={{ outline: "none" }}>
+      <style>{LPW_CSS + POLL_THEME_CSS}</style>
       <div className="lpw-top">
         <span className="lpw-live"><i /> Live poll</span>
         <span className="lpw-where">{label}</span>
         <span className="lpw-kind"><KindIcon size={16} /> {kindName}</span>
-        {lost && <span className="lpw-where" style={{ color: "#FECACA" }}>No connection, trying again</span>}
+        {lost && <span className="lpw-where" style={{ color: "#B91C1C" }}>No connection, trying again</span>}
         <span className="lpw-gap" />
         <span className="lpw-here" title="People on the poll page"><Users size={17} /> {state?.here ?? 0}</span>
         {q && isAsk(kind) && (
@@ -395,8 +395,8 @@ export function LivePollWindow({ fileId, label, questions, onClose }: {
             <div className="lpw-join">
               {qrImg}
               <div className="lpw-join-head">{SCAN[kind] || "Scan to vote"}</div>
-              <div className="lpw-join-at">or open <b>{joinAt}</b> and enter</div>
-              <div className="lpw-code">{code ? spaced(code) : "··· ···"}</div>
+              <div className="lpw-join-at">or open <b>{joinAt}</b></div>
+              <div className="lpw-code"><small>and enter</small>{code ? spaced(code) : "··· ···"}</div>
             </div>
           </>
         )}
