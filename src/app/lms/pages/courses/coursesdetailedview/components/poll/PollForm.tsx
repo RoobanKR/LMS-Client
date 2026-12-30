@@ -7,11 +7,11 @@
 import React, { useRef, useState } from "react"
 import { ChartNoAxesColumn, Check, ChevronDown, CircleX, Eye, GripVertical, Image as ImageIcon, Loader2, Plus, Presentation, Trash2, X } from "lucide-react"
 import { ImageUploadModal } from "@/app/lms/component/FileMCQAnnotationForm"
-import { answersMissing, answersToSend, MOST, newAnswers, readAnswers, withType, type AnswerForm, type MCQOpt } from "@/app/lms/component/McqAnswerFields"
+import { answersMissing, answersToSend, MOST, newAnswers, readAnswers, type AnswerForm, type MCQOpt } from "@/app/lms/component/McqAnswerFields"
 import { blinkBox, blinkOutside } from "@/app/lms/shared/ui/useModalBlink"
 import { mcqText } from "../mcqText"
 import { PollVote } from "./PhoneAnswer"
-import { isAsk, POLL_KINDS, pollGroupsOf, type PollKind } from "./pollKinds"
+import { isAsk, POLL_KINDS, type PollKind } from "./pollKinds"
 import PollPicker from "./PollPicker"
 import type { PollPublic, PollRoom } from "./pollRoom"
 
@@ -262,7 +262,7 @@ export default function PollForm({ place, kinds, questions, save, onClose }: {
           <span className="pf-logo"><ChartNoAxesColumn size={27} strokeWidth={3} /></span>
           <div>
             <h2 id="pf-name">{saved ? "Edit poll" : "Create poll"}</h2>
-            <p><Presentation size={17} />{place}</p>
+            <p><Presentation size={17} />{place} · {POLL_KINDS[kind].label}</p>
           </div>
           {/* The mark makes ModalCloseGuard ask before what is typed gets lost */}
           <button type="button" className="pf-x" aria-label="Close" title="Close" onClick={onClose} {...(unsaved ? { "data-modal-dismiss": "" } : {})}><X size={23} strokeWidth={2.3} /></button>
@@ -278,19 +278,6 @@ export default function PollForm({ place, kinds, questions, save, onClose }: {
                 {saved && <button type="button" className="pf-del" disabled={busy} onClick={onDelete}><Trash2 size={15} />Delete</button>}
               </div>
             )}
-
-            <div>
-              <label className="pf-label" htmlFor="pf-kind">Poll type</label>
-              <div className="pf-select" style={{ maxWidth: 330 }}>
-                <select id="pf-kind" className="pf-box" value={kind} onChange={e => { change({ answers: withType(answers, e.target.value as PollKind) }); setTried(false) }}>
-                  {/* A poll made before its kind was unticked keeps it */}
-                  {pollGroupsOf([...kinds, kind]).map(g => (
-                    <optgroup key={g.group} label={g.group}>{g.types.map(t => <option key={t} value={t}>{POLL_KINDS[t].label}</option>)}</optgroup>
-                  ))}
-                </select>
-                <ChevronDown size={19} />
-              </div>
-            </div>
 
             <div>
               <label className="pf-label" htmlFor="pf-ask">Question</label>
