@@ -102,6 +102,8 @@ export function describeActivity(e: ActivityEntry, questions: Map<string, { n: n
     }
     case "fullscreen_entered":
       return { label: "Back in fullscreen", detail: "", tone: "gray", icon: Maximize2 };
+    case "face_check_off":
+      return { label: "Face check is not running", detail: e.detail, tone: "amber", icon: ShieldAlert };
     case "offline":
       return { label: "Network went off", detail: "Seen by the test page on this system. The timer is paused", tone: "red", icon: WifiOff };
     case "online":

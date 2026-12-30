@@ -28,6 +28,7 @@ import { BULK_BAR_BTN, BULK_BAR_BTN_DANGER } from "@/app/lms/pages/usermanagemen
 import AssessmentReportHeader from "./AssessmentReportHeader";
 import ActivityLogModal from "./ActivityLogModal";
 import StudentsResultTable from "./StudentsResultTable";
+import TrustReportModal from "./TrustReportModal";
 import MessageStudentModal from "./MessageStudentModal";
 import LearnerDetailModal from "./LearnerDetailModal";
 import ReportGenerateModal from "./ReportGenerateModal";
@@ -100,6 +101,15 @@ const ATTENDANCE_OPTIONS: { value: AttendanceFilter; label: string }[] = [
   { value: "all", label: "All attendance" },
   { value: "present", label: "Present" },
   { value: "absent", label: "Absent" },
+];
+
+// The trust report's risk (utils/trustRisk.ts).
+type RiskFilter = "all" | "high" | "medium" | "low";
+const RISK_OPTIONS: { value: RiskFilter; label: string }[] = [
+  { value: "all", label: "All risk levels" },
+  { value: "high", label: "High risk" },
+  { value: "medium", label: "Medium risk" },
+  { value: "low", label: "Low risk" },
 ];
 
 // Modern compact dropdown — a real popover, not a native `<select>`, so the
@@ -222,6 +232,8 @@ export default function SessionDetail() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<UiStatus>("all");
   const [attendanceFilter, setAttendanceFilter] = useState<AttendanceFilter>("all");
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
+  const [trustId, setTrustId] = useState<string | null>(null);
   // Batch tab next to "Students" — "all" or one batch's name.
   const [batchTab, setBatchTab] = useState("all");
   // The Trial checkbox after the batch tabs: ticked, the list holds only the
@@ -400,6 +412,8 @@ export default function SessionDetail() {
   // Unlock is a You Do assessment's (Manage Users is too); a We Do / Practice
   // assignment keeps taking work, so there is nothing to unlock.
   const unlockCategory = rerunLocation?.category || (/^you[\s_-]?do$/i.test(tabType) ? "You_Do" : "");
+  // The same tests are the ones the security settings watch: the trust report.
+  const watched = unlockCategory === "You_Do" && !assignmentStyle;
   const canUnlock = !!(courseId && assessmentId) && unlockCategory === "You_Do" && !assignmentStyle;
   // Same rule as Manage Users: past the end time (or not known yet) the
   // Unlock asks for this student's own retest window.
@@ -1004,6 +1018,8 @@ export default function SessionDetail() {
             onRerunStudent={canRerun ? ((student) => setRerunAsk(student)) : undefined}
             onUnlock={canUnlock ? ((student) => setUnlockTarget({ studentId: student.id, name: student.studentName })) : undefined}
             onOpenActivityLog={(student) => setActivityLog({ studentId: student.id })}
+            onOpenTrust={watched ? ((student) => setTrustId(student.id)) : undefined}
+            riskFilter={riskFilter}
             selectedIds={selectedIds}
             onSelectedIdsChange={setSelectedIds}
             renderBulkActions={renderBulkActions}
@@ -1097,6 +1113,14 @@ export default function SessionDetail() {
                     onChange={setStatusFilter}
                     options={STATUS_OPTIONS}
                   />
+                  {watched && (
+                    <StatusSelect
+                      label="Filter by risk"
+                      value={riskFilter}
+                      onChange={setRiskFilter}
+                      options={RISK_OPTIONS}
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => setRerunAsk(null)}
@@ -1143,6 +1167,18 @@ export default function SessionDetail() {
         exercise={exercise}
         students={studentsWithMarks}
         studentId={activityLog?.studentId ?? null}
+      />
+
+      {/* The Activity log opens above it. */}
+      <TrustReportModal
+        student={(trustId && studentsWithMarks.find((s) => s.id === trustId)) || null}
+        assessmentId={assessmentId}
+        assessmentName={assessmentName || "Session"}
+        exercise={exercise}
+        onClose={() => setTrustId(null)}
+        onOpenLog={(student) => setActivityLog({ studentId: student.id })}
+        onOpenReview={openReviewSubmission}
+        onOpenVideo={openVideoAssessment}
       />
 
       <TerminatedListModal

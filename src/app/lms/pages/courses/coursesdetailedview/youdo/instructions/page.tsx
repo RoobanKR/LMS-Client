@@ -738,25 +738,32 @@ function InstructionsContent() {
     } catch { /* ignore */ }
   }, [exerciseId]);
 
+  const readExercise = useCallback(async (): Promise<any | null> => {
+    try {
+      const token = getToken() || localStorage.getItem("token") || "";
+      const res = await fetch(`${API_BASE}/exercise/${exerciseId}`, {
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const full = data?.data?.exercise || data?.data || data?.exercise || data;
+      // questionsLocked is only sent before the test opens: a copy read then
+      // must not keep it (or its bare questions) after.
+      return full?._id ? { ...full, questionsLocked: !!full.questionsLocked } : null;
+    } catch { return null; }
+  }, [exerciseId]);
+
   useEffect(() => {
     if (!exerciseId) return;
     let cancelled = false;
     (async () => {
-      try {
-        const token = getToken() || localStorage.getItem("token") || "";
-        const res = await fetch(`${API_BASE}/exercise/${exerciseId}`, {
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const full = data?.data?.exercise || data?.data || data?.exercise || data;
-          if (!cancelled && full?._id) setExercise((prev: any) => ({ ...(prev || {}), ...full }));
-        }
-      } catch { /* keep localStorage copy */ }
-      finally { if (!cancelled) setLoading(false); }
+      const full = await readExercise();
+      if (cancelled) return;
+      if (full) setExercise((prev: any) => ({ ...(prev || {}), ...full }));
+      setLoading(false); // no answer: the localStorage copy stays
     })();
     return () => { cancelled = true; };
-  }, [exerciseId]);
+  }, [exerciseId, readExercise]);
 
   // ── Derived, all from the stored configuration ────────────────────────────
   const info = exercise?.exerciseInformation || {};
@@ -1043,14 +1050,33 @@ function InstructionsContent() {
       }
     }
 
-    const qs = Array.isArray(exercise.questions) ? exercise.questions : [];
+    // The server sends the questions only once the test is open; the copy on
+    // this page may be from before that.
+    let opened = exercise;
+    if (exercise.questionsLocked) {
+      let fresh = await readExercise();
+      for (let i = 0; i < 3 && (!fresh || fresh.questionsLocked); i += 1) {
+        await new Promise((r) => window.setTimeout(r, 1000));
+        fresh = await readExercise();
+      }
+      if (!fresh || fresh.questionsLocked) {
+        if (typeof document !== "undefined" && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        setStartError("The questions could not be loaded. Check your connection and click Start again.");
+        setStarting(false);
+        return;
+      }
+      opened = { ...exercise, ...fresh };
+      setExercise(opened);
+    }
+
+    const qs = Array.isArray(opened.questions) ? opened.questions : [];
     const courseId = context?.courseId || exercise?.courseId || "";
     // No "Course" placeholder in the URL — the test page falls back itself.
     const courseName = context?.courseName || exercise?.courseName || "";
     const hierarchy: string[] = Array.isArray(context?.hierarchy) ? context.hierarchy.filter(Boolean) : [];
 
     const stored = {
-      ...exercise, questions: qs, courseId, courseName,
+      ...opened, questions: qs, courseId, courseName,
       context: { courseId, nodeId: context?.nodeId, nodeTitle: context?.nodeName, method: context?.method, activity: context?.subcategory },
       storedAt: new Date().toISOString(),
     };
@@ -1068,7 +1094,7 @@ function InstructionsContent() {
       securityAck: "1",
     });
     router.push(`/lms/pages/courses/coursesdetailedview/youdo/${path}?${params.toString()}`);
-  }, [exercise, starting, context, exerciseId, info.exerciseName, router, security, mock]);
+  }, [exercise, starting, context, exerciseId, info.exerciseName, router, security, mock, readExercise]);
 
   // ── Attendance ────────────────────────────────────────────────────────────
   // Ticking "I've read the instructions" marks the student Present on the

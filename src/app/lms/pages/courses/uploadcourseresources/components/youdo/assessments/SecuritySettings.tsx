@@ -165,6 +165,37 @@ const SCORE_WEIGHTS: Array<{ key: keyof SecuritySettingsData; weight: number }> 
   { key: 'preventDevTools',         weight: 4 },
 ];
 
+// ─── Presets ──────────────────────────────────────────────────────────────────
+// One click sets every switch below; each can still be changed after. A preset
+// is shown as picked while the switches are as it sets them, else "Custom".
+type PresetValues = Partial<SecuritySettingsData>;
+const PRACTICE: PresetValues = {
+  preventTabSwitch: false, preventCopyPaste: false, requireFullscreen: false,
+  screenRecordingEnabled: false, enableFaceVerification: false, multipleFaceDetection: false, faceMonitoringDetection: false,
+  autoSubmitOnTimeout: true, warnBeforeTimeout: true,
+  preventDevTools: false, preventPrinting: false, preventRefresh: false, preventBackNavigation: false,
+};
+const NORMAL: PresetValues = {
+  ...PRACTICE,
+  preventTabSwitch: true, maxTabSwitches: 3, preventCopyPaste: true, requireFullscreen: true,
+  preventDevTools: true, preventPrinting: true, preventRefresh: true, preventBackNavigation: true,
+};
+const STRICT: PresetValues = {
+  ...NORMAL,
+  maxTabSwitches: 2, screenRecordingEnabled: true, enableFaceVerification: true,
+  multipleFaceDetection: true, faceWarningLimit: 3, faceMonitoringDetection: true, faceMonitoringWarningLimit: 3,
+};
+const PRESETS: { key: string; name: string; says: string; values: PresetValues }[] = [
+  { key: 'practice', name: 'Practice', says: 'For learning. Nothing is blocked; only the time limit applies.', values: PRACTICE },
+  { key: 'normal', name: 'Normal', says: 'For class tests. Fullscreen, no copy and paste. The 3rd tab switch ends the test.', values: NORMAL },
+  { key: 'strict', name: 'Strict', says: 'For final exams. Normal, plus camera, face checks and screen recording. The 2nd tab switch ends the test.', values: STRICT },
+];
+const fitsPreset = (value: SecuritySettingsData, preset: PresetValues) =>
+  (Object.keys(preset) as (keyof SecuritySettingsData)[]).every((k) => {
+    const want = preset[k];
+    return typeof want === 'boolean' ? !!value[k] === want : value[k] === want;
+  });
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ value, onChange, disabled = false }) => {
   const updateField = useCallback(<K extends keyof SecuritySettingsData>(field: K, newValue: SecuritySettingsData[K]) => {
@@ -188,10 +219,41 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({ value, onCha
     return total > 0 ? Math.round((score / total) * 100) : 0;
   }, [value]);
 
+  const picked = PRESETS.find((p) => fitsPreset(value, p.values))?.key;
+
   const scoreColor = scorePct >= 70 ? D.emerald : scorePct >= 40 ? D.amber : D.red;
 
   return (
     <StepShell>
+      {/* ── Presets ───────────────────────────────────────────────────────── */}
+      <SectionHeading>Security Level</SectionHeading>
+      <div role="radiogroup" aria-label="Security level" className="grid grid-cols-1 sm:grid-cols-3" style={{ gap: 10 }}>
+        {PRESETS.map((p) => {
+          const on = picked === p.key;
+          return (
+            <button
+              key={p.key}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={disabled}
+              onClick={() => onChange({ ...value, ...p.values })}
+              className="text-left transition-colors focus-visible:outline-none focus-visible:ring-2"
+              style={{
+                padding: '10px 12px', borderRadius: 8, cursor: disabled ? 'default' : 'pointer', fontFamily: 'inherit',
+                border: `1px solid ${on ? D.orange : D.border2}`, background: on ? D.orangeLight : D.bg,
+              }}
+            >
+              <span style={{ display: 'block', fontSize: 12, fontWeight: 600, color: on ? D.orange : '#101828' }}>{p.name}</span>
+              <span style={{ display: 'block', marginTop: 3, fontSize: 11, lineHeight: 1.45, color: D.textSub }}>{p.says}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p style={{ margin: '8px 0 20px', fontSize: 11, color: D.textSub }}>
+        {picked ? 'You can still change any setting below.' : 'Custom: your own choice of the settings below. Pick a level to replace it.'}
+      </p>
+
       {/* ── Security score ────────────────────────────────────────────────── */}
       <SectionHeading>Security Score</SectionHeading>
       <div className="flex items-center gap-3" style={{ paddingBottom: 4 }}>

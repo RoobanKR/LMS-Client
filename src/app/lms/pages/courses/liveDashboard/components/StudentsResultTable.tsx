@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   ExternalLink, MoreVertical, ClipboardList, RefreshCw, Video, MessageSquare,
-  Zap, CircleCheck, ArrowLeftRight, X, Lock, AlertTriangle, History, Monitor, WifiOff,
+  Zap, CircleCheck, ArrowLeftRight, X, Lock, AlertTriangle, History, Monitor, WifiOff, ShieldCheck,
 } from "lucide-react";
 
 import type { MisuseEnd, StudentProgress } from "../types/liveDashboard.types";
@@ -23,6 +23,8 @@ import { violationCounts, violationMeta, violationTotal } from "../utils/securit
 import { fetchActivityLog, type ActivityEntry, type ActivitySystem } from "../api/activityLogApi";
 import { describeActivity, questionIndex, systemNames, type SystemName } from "../utils/activityLog";
 import SystemTag from "./SystemTag";
+import { RiskPill } from "./TrustReportModal";
+import { RISK_ORDER, trustRisk } from "../utils/trustRisk";
 import { findExercise } from "../utils/assessmentHeader";
 
 // ── Overview tab — the learner list ─────────────────────────────────────────
@@ -77,8 +79,13 @@ export interface StudentsResultTableProps {
   /** Kebab entry #7 and the warning sign's card — this learner's entries in
    *  the Activity log. */
   onOpenActivityLog?: (student: StudentProgress) => void;
+  /** The Trust column and kebab entry: this learner's trust report. Absent
+   *  (an assignment, which nothing watches): no column. */
+  onOpenTrust?: (student: StudentProgress) => void;
   search?: string;
   statusFilter?: string;
+  /** "all" | "high" | "medium" | "low" — see utils/trustRisk.ts. */
+  riskFilter?: string;
   /** "all" | "present" | "absent" — see utils/attendance.ts. */
   attendanceFilter?: string;
   toolbar?: React.ReactNode;
@@ -639,7 +646,7 @@ function TimerCell({ student, nowMs }: { student: StudentProgress; nowMs: number
 
 // Sortable column keys. `action` isn't sortable — a per-row navigate button
 // has no natural order.
-type SortKey = "student" | "status" | "marks" | "percent" | "scale";
+type SortKey = "student" | "status" | "trust" | "marks" | "percent" | "scale";
 type SortDir = "asc" | "desc";
 
 // Order buckets used for the Test Status sort. Matches the reading order the
@@ -666,9 +673,11 @@ export default function StudentsResultTable({
   onRerunStudent,
   onUnlock,
   onOpenActivityLog,
+  onOpenTrust,
   search = "",
   statusFilter = "all",
   attendanceFilter = "all",
+  riskFilter = "all",
   toolbar,
   graded = true,
   batchOf,
@@ -778,6 +787,11 @@ export default function StudentsResultTable({
     return -1;
   }, [bands]);
 
+  const riskOf = useCallback(
+    (s: StudentProgress) => trustRisk(s, findExercise(courseData, assessmentId)?.securitySettings),
+    [courseData, assessmentId],
+  );
+
   // Filter by search + Test Status — same shape SessionDetail hands in.
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -797,11 +811,14 @@ export default function StudentsResultTable({
       if (attendanceFilter && attendanceFilter !== "all") {
         if (attendanceOf(s) !== attendanceFilter) return false;
       }
+      if (riskFilter && riskFilter !== "all") {
+        if (riskOf(s)?.level !== riskFilter) return false;
+      }
       return true;
     });
-  }, [students, search, statusFilter, attendanceFilter]);
+  }, [students, search, statusFilter, attendanceFilter, riskFilter, riskOf]);
 
-  useEffect(() => { setPage(1); }, [search, statusFilter, attendanceFilter, students.length, pageSize, sortKey, sortDir]);
+  useEffect(() => { setPage(1); }, [search, statusFilter, attendanceFilter, riskFilter, students.length, pageSize, sortKey, sortDir]);
 
   // Sort AFTER filter and BEFORE pagination so the currently-visible page
   // always shows the top N of what the trainer asked for, not the first N
@@ -837,6 +854,10 @@ export default function StudentsResultTable({
           const bRank = STATUS_ORDER[deriveTestStatus(b)] ?? 99;
           return (aRank - bRank) * dir;
         }
+        case "trust": {
+          const of = (s: StudentProgress) => { const r = riskOf(s); return r ? RISK_ORDER[r.level] : null; };
+          return cmpNumWithNulls(of(a), of(b));
+        }
         case "marks":
           return cmpNumWithNulls(a.scoredMarks ?? null, b.scoredMarks ?? null);
         case "percent":
@@ -860,7 +881,7 @@ export default function StudentsResultTable({
       }
     });
     return arr;
-  }, [filteredStudents, sortKey, sortDir, bands, bandIndexOf]);
+  }, [filteredStudents, sortKey, sortDir, bands, bandIndexOf, riskOf]);
 
   // Learners whose security highlight is not cleared go first, the latest
   // try on top; everyone else follows in the order above. Clearing a row
@@ -1018,6 +1039,11 @@ export default function StudentsResultTable({
               <th className="border-b border-gray-200 px-3 py-2 text-left text-[11px] font-medium text-gray-500 w-[130px] bg-gray-50">
                 <SortableHeader label="Test Status" columnKey="status" align="left" active={sortKey} dir={sortDir} onToggle={toggleSort} />
               </th>
+              {onOpenTrust && (
+                <th className="border-b border-gray-200 px-3 py-2 text-left text-[11px] font-medium text-gray-500 w-[108px] bg-gray-50">
+                  <SortableHeader label="Risk" columnKey="trust" align="left" active={sortKey} dir={sortDir} onToggle={toggleSort} />
+                </th>
+              )}
               {/* A non-graded exercise has no marks to show. */}
               {graded && (<>
               <th className="border-b border-gray-200 px-3 py-2 text-right text-[11px] font-medium text-gray-500 w-[108px] bg-gray-50">
@@ -1056,6 +1082,7 @@ export default function StudentsResultTable({
                 const bandIndex = scaleLabel ? bandIndexOf(scaleLabel) : -1;
                 const tabAlert = securityAlertActive(s, tabSeen);
                 const flash = tabAlert ? securityFlashClass(s, nowMs) : "";
+                const risk = onOpenTrust ? riskOf(s) : null;
                 const ticked = selectable && !!selectedIds?.has(s.id);
                 return (
                   <tr
@@ -1152,6 +1179,23 @@ export default function StudentsResultTable({
                         offline={isOfflineNow(s)} offlineSince={s.lastActivity}
                       />
                     </td>
+                    {onOpenTrust && (
+                      <td className="w-[108px] px-3 py-1.5">
+                        {risk ? (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); onOpenTrust(s); }}
+                            title={risk.reasons.length ? `${risk.reasons.map((r) => r.text).join("\n")}\nClick for the trust report` : "Open the trust report"}
+                            aria-label={`Trust report of ${s.studentName}`}
+                            className="rounded-full transition-shadow hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+                          >
+                            <RiskPill level={risk.level} />
+                          </button>
+                        ) : (
+                          <span className="text-[12.5px] text-gray-400">—</span>
+                        )}
+                      </td>
+                    )}
                     {graded && (<>
                     <td className="w-[108px] px-3 py-1.5 text-right">
                       {marksPending && !finished ? (
@@ -1230,7 +1274,7 @@ export default function StudentsResultTable({
               })}
               {pagedStudents.length === 0 && (
                 <tr>
-                  <td colSpan={(graded ? 9 : 6) + (batchOf ? 1 : 0) + (selectable ? 1 : 0)} className="px-4 py-8 text-center text-[12.5px] text-gray-400">
+                  <td colSpan={(graded ? 9 : 6) + (onOpenTrust ? 1 : 0) + (batchOf ? 1 : 0) + (selectable ? 1 : 0)} className="px-4 py-8 text-center text-[12.5px] text-gray-400">
                     No learners match this search or filter.
                   </td>
                 </tr>
@@ -1362,6 +1406,17 @@ export default function StudentsResultTable({
             >
               <Video size={13} className="text-gray-400" />
               Video Assessment
+            </button>
+          )}
+          {onOpenTrust && !!riskOf(openMenuStudent) && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { onOpenTrust(openMenuStudent); setOpenMenuId(null); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-gray-700 hover:bg-gray-50"
+            >
+              <ShieldCheck size={13} className="text-gray-400" />
+              Trust report
             </button>
           )}
           {/* Activity log — everything this learner did in the test. */}
