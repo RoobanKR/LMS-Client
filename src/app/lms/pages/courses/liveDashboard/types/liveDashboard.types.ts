@@ -51,6 +51,8 @@ export interface StudentProgress {
   securityViolations?: Partial<Record<SecurityViolationType, number>>;
   lastViolationAt?: string | null;
   lastViolationType?: SecurityViolationType | null;
+  /** From this attempt's Activity log, for the trust report (utils/trustRisk). */
+  trust?: { awaySeconds: number; systems: number; blockedSystems: number; faceCheckOff: string } | null;
   /** Resume permission-gate state (see attemptController.js). Drives the
    *  Approve / Reject action in the dashboard row's kebab. */
   resumeState?: 'active' | 'awaiting_approval' | 'approved_for_resume' | 'rejected';

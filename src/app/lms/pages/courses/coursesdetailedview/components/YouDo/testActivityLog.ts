@@ -4,6 +4,7 @@ import { API_BASE_URL } from "@/lib/http";
 import { getToken } from "@/lib/session";
 import { getDeviceId } from "@/lib/deviceId";
 import { onConnectionBack } from "./connectionPause";
+import { FACE_CHECK_OFF_EVENT } from "./useFaceProctor";
 import { TEST_AWAY_EVENT, TEST_BACK_EVENT, type TestAwayDetail, type TestBackDetail } from "./testAway";
 
 // ─── Test activity → the Live Dashboard's Activity log ─────────────────────
@@ -21,7 +22,10 @@ import { TEST_AWAY_EVENT, TEST_BACK_EVENT, type TestAwayDetail, type TestBackDet
 
 export type TestActivityType =
   | "start_clicked" | "start_confirmed" | "run_code" | "page_closed"
-  | "tab_returned" | "fullscreen_entered" | "offline" | "online"
+  | "tab_returned" | "fullscreen_entered"
+  // The camera face check is on for this test but not running (useFaceProctor).
+  | "face_check_off"
+  | "offline" | "online"
   // Out of the test while it was offline, to fix the network: not a tab
   // switch. Two entries: going out (no `seconds`), and back (`seconds` away).
   | "left_offline";
@@ -222,6 +226,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
   const onFullscreen = () => {
     if (document.fullscreenElement) logTestActivity(id, { type: "fullscreen_entered", kind: "fullscreenExit" });
   };
+  const onFaceOff = (e: Event) => logTestActivity(id, { type: "face_check_off", detail: (e as CustomEvent<string>).detail });
   const onHide = (e: PageTransitionEvent) => {
     if (e.persisted) return; // into the back-forward cache, not closed
     logTestActivity(id, { type: "page_closed" }, { now: true });
@@ -237,6 +242,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
   window.addEventListener(TEST_BACK_EVENT, onBackOffline);
   document.addEventListener("fullscreenchange", onFullscreen);
   window.addEventListener("pagehide", onHide);
+  window.addEventListener(FACE_CHECK_OFF_EVENT, onFaceOff);
   // Anything left from before (a page closed while offline).
   scheduleFlush(1000);
 
@@ -252,6 +258,7 @@ export function watchTestPage(assessmentId: string | null | undefined): () => vo
       window.removeEventListener(TEST_BACK_EVENT, onBackOffline);
       document.removeEventListener("fullscreenchange", onFullscreen);
       window.removeEventListener("pagehide", onHide);
+      window.removeEventListener(FACE_CHECK_OFF_EVENT, onFaceOff);
     },
   });
   return () => release(id);

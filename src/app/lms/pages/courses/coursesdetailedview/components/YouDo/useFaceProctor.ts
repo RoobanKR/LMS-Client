@@ -28,6 +28,10 @@ interface UseFaceProctorOptions {
 const NO_FACE = 'Face not detected';
 const MULTI_FACE = 'Multiple person detected';
 
+/** The check can't run on this system: `detail` is why (watchTestPage logs it
+ *  for the trainer's trust report). The test is never held up by it. */
+export const FACE_CHECK_OFF_EVENT = 'lms:face-check-off';
+
 /** Sent to the trainer's live dashboard (useExamLiveEmitter). */
 function reportFace(type: AssessmentViolationType, count: number, limit: number, ended: boolean) {
   reportAssessmentViolation({ type, stamp: Date.now(), count, limit, ended });
@@ -74,6 +78,14 @@ export function useFaceProctor({
     let ownsStream = false;
     let video: HTMLVideoElement | null = null;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let toldOff = false;
+    let blankSamples = 0;
+    const tellOff = (detail: string) => {
+      if (toldOff || cancelled) return;
+      toldOff = true;
+      window.dispatchEvent(new CustomEvent(FACE_CHECK_OFF_EVENT, { detail }));
+    };
+    let loadingModel = true;
 
     multiCountRef.current = 0;
     noFaceCountRef.current = 0;
@@ -102,6 +114,7 @@ export function useFaceProctor({
         if (!faceapi.nets.tinyFaceDetector.isLoaded) {
           await faceapi.nets.tinyFaceDetector.loadFromUri(modelUri);
         }
+        loadingModel = false;
         if (cancelled) return;
 
         // Reuse an already-open camera (proctoring preview/recorder). Opening a
@@ -152,7 +165,13 @@ export function useFaceProctor({
 
         const sample = async () => {
           if (cancelled || firedRef.current || !video) return;
-          if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+          const ended = !!stream && !stream.getVideoTracks().some(t => t.readyState === 'live');
+          if (ended || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+            blankSamples += 1;
+            if (blankSamples >= 5) tellOff(ended ? 'The camera was turned off or unplugged' : 'The camera gave no picture');
+            return;
+          }
+          blankSamples = 0;
 
           let faces = 1;
           try {
@@ -198,6 +217,7 @@ export function useFaceProctor({
       } catch (err) {
         // Camera/model unavailable — fail open, never block the exam.
         console.warn('useFaceProctor: disabled —', err);
+        tellOff(loadingModel ? 'The face check could not be loaded' : 'The camera could not be opened');
       }
     })();
 
