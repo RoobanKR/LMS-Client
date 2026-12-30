@@ -30,6 +30,8 @@ interface SubModuleCreateData {
   level?: string;
   index?: number;
   createdBy?: string;
+  /** "Assessment" box: opens as its assessments in the course sidebar. */
+  isAssessment?: boolean;
 }
 
 interface SubModuleUpdateData {
@@ -41,6 +43,8 @@ interface SubModuleUpdateData {
   index?: number;
   moduleId?: any;
   courses?: any;
+  /** "Assessment" box: opens as its assessments in the course sidebar. */
+  isAssessment?: boolean;
 }
 
 // Basic fetch functions

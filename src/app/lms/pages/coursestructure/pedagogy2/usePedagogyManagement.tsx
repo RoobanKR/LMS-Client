@@ -4830,7 +4830,8 @@ export function usePedagogyManagement(
                 title: data.title,
                 description: data.description || '',
                 level: data.level || 'Easy',
-                duration: data.duration || 0
+                duration: data.duration || 0,
+                isAssessment: data.isAssessment === true
             });
 
             const testConfig = {
@@ -4853,7 +4854,8 @@ export function usePedagogyManagement(
                 title: data.title,
                 description: data.description || '',
                 level: data.level || 'Easy',
-                duration: data.duration || 0
+                duration: data.duration || 0,
+                isAssessment: data.isAssessment === true
             });
 
             const testConfig = {
@@ -4889,7 +4891,8 @@ export function usePedagogyManagement(
                 title: data.title,
                 description: data.description || '',
                 level: data.level || 'Easy',
-                duration: data.duration || 0
+                duration: data.duration || 0,
+                isAssessment: data.isAssessment === true
             });
 
             const testConfig = {

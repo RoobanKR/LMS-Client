@@ -27,7 +27,15 @@ export interface AssessmentGroup {
    * the item, with no dropdown.
    */
   assessmentModule?: boolean;
+  /**
+   * The slot of a sub-module, topic or sub-topic ticked "Assessment": key
+   * "asmt-own-<node id>"; `moduleId` is then the node itself (always where the
+   * slot's assessments are stored).
+   */
+  nodeType?: AssessmentNodeType;
 }
+
+export type AssessmentNodeType = "submodule" | "topic" | "subtopic";
 
 /** A module ticked "Assessment" in Course Structure (`isAssessment`): it holds no topics. */
 export const isAssessmentModule = (module: any): boolean => module?.isAssessment === true;
@@ -35,10 +43,42 @@ export const isAssessmentModule = (module: any): boolean => module?.isAssessment
 /** The sidebar item id of an assessment module. */
 export const assessmentModuleKey = (moduleId: string) => `asmt-${moduleId}`;
 
+/** The sidebar item id of a sub-module, topic or sub-topic ticked "Assessment"
+ *  ("asmt-<topic id>" is the item of a merged cell ending at that topic). */
+export const assessmentNodeKey = (nodeId: string) => `asmt-own-${nodeId}`;
+
+/** A course node with the "Assessment" box ticked that opens as its
+ *  assessments: any module; below that, one with nothing under it. */
+export const isAssessmentNode = (node: any, isModule: boolean): boolean =>
+  node?.isAssessment === true && (isModule || !(node.topics?.length || node.subTopics?.length));
+
+/** The slot a course node opens as (it is ticked "Assessment"), if any. */
+export const ownAssessmentGroup = (groups: AssessmentGroup[] | undefined, nodeId: string): AssessmentGroup | undefined =>
+  groups?.find((g) => (g.assessmentModule || g.nodeType) && g.moduleId === String(nodeId));
+
+/** The ticked sub-modules, topics and sub-topics under `modules`. */
+function tickedNodes(modules: any[]): { id: string; nodeType: AssessmentNodeType }[] {
+  const out: { id: string; nodeType: AssessmentNodeType }[] = [];
+  const walk = (nodes: any[] | undefined, nodeType: AssessmentNodeType) => {
+    for (const n of nodes || []) {
+      if (isAssessmentNode(n, false)) out.push({ id: String(n._id), nodeType });
+      walk(n.topics, "topic");
+      walk(n.subTopics, "subtopic");
+    }
+  };
+  for (const m of modules) {
+    if (isAssessmentModule(m)) continue;
+    walk(m.subModules, "submodule");
+    walk(m.topics, "topic");
+  }
+  return out;
+}
+
 /**
- * The course's slots, plus one for each assessment module the list lacks
- * (the list is still loading, or the server predates the flag), so such a
- * module always opens as its Assessment item, never as an empty folder.
+ * The course's slots, plus one for each assessment module (or other node
+ * ticked "Assessment") the list lacks (the list is still loading, or the server
+ * predates the flag), so it always opens as its Assessment item, never as an
+ * empty folder.
  */
 export function withAssessmentModuleGroups(
   groups: AssessmentGroup[] | undefined,
@@ -46,12 +86,17 @@ export function withAssessmentModuleGroups(
 ): AssessmentGroup[] | undefined {
   const missing = (modules || []).filter((m) =>
     isAssessmentModule(m) && !groups?.some((g) => g.moduleId === String(m._id) && g.assessmentModule));
-  if (!missing.length) return groups;
+  const missingNodes = tickedNodes(modules || []).filter((n) => !ownAssessmentGroup(groups, n.id));
+  if (!missing.length && !missingNodes.length) return groups;
   return [
     ...(groups || []).filter((g) => !missing.some((m) => String(m._id) === g.moduleId)),
     ...missing.map((m): AssessmentGroup => ({
       key: assessmentModuleKey(String(m._id)), moduleId: String(m._id),
       topicIds: [], topics: [], anchorTopicId: "", hours: 0, wholeModule: true, assessmentModule: true,
+    })),
+    ...missingNodes.map((n): AssessmentGroup => ({
+      key: assessmentNodeKey(n.id), moduleId: n.id, nodeType: n.nodeType,
+      topicIds: [], topics: [], anchorTopicId: "", hours: 0, wholeModule: true,
     })),
   ];
 }

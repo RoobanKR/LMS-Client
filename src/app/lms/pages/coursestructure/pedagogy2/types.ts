@@ -32,6 +32,8 @@ export interface SubModuleCreateData {
     // courses: string;
     index?: number;
     duration?: number;
+    /** "Assessment" box: opens as its assessments in the course sidebar. */
+    isAssessment?: boolean;
 }
 
 export interface PreviewTableProps {
@@ -120,6 +122,8 @@ export interface TopicCreateData {
     subModuleId: string;
     courses: string;
     duration?: number;
+    /** "Assessment" box: opens as its assessments in the course sidebar. */
+    isAssessment?: boolean;
 }
 
 // Add these to your existing interfaces
@@ -142,6 +146,8 @@ export interface SubTopicCreateData {
     topicId: string;
     courses: string;
     duration?: number;
+    /** "Assessment" box: opens as its assessments in the course sidebar. */
+    isAssessment?: boolean;
 }
 
 export interface ExportSelections {
