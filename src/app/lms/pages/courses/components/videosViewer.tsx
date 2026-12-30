@@ -5,6 +5,7 @@ import { TEACHER_TOOLS_CSS, SlideMenu, CornerBadges } from "../coursesdetailedvi
 import { StrictSwitch, useStrictClass } from "../coursesdetailedview/components/strictMode"
 import { RaisedHands, type HelpKind } from "../coursesdetailedview/components/privateHelp"
 import { LivePollWindow, pollQuestionsOf } from "../coursesdetailedview/components/livePoll";
+import PollForm from "../coursesdetailedview/components/poll/PollForm";
 import { useSlidePolls } from "../coursesdetailedview/components/slidePolls";
 import { ALL_POLLS, type PollKind } from "../coursesdetailedview/components/poll/pollKinds";
 import LiveMcq from "../coursesdetailedview/components/file-report/LiveMcq"
@@ -53,6 +54,8 @@ export default function VideoViewer({
   notesEnabled = false,
   courseId = "",
   hierarchy = [] as string[],
+  // Where the video is, over its name: Course › Module › Topic › …
+  trail = [] as string[],
   // Course Setup → Resource Type → Video → MCQ (on unless turned off) and
   // Exercise (coding questions at a moment of the video; off unless turned on)
   mcqEnabled = true,
@@ -485,13 +488,13 @@ export default function VideoViewer({
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent z-20">
 
             {/* Top bar */}
-            <div className="absolute top-0 left-0 right-0 p-4 flex items-center justify-between">
-              {/* <div className="flex items-center gap-3">
-                <div className="text-white text-sm font-medium truncate max-w-xs" title={fileName}>{fileName||"Video"}</div>
-                <div className="text-white/60 text-xs bg-black/40 px-2 py-1 rounded">Right-click to add MCQ</div>
-              </div> */}
+            <div className="absolute top-0 left-0 right-0 p-4 flex items-center justify-between gap-4 bg-gradient-to-b from-black/70 to-transparent">
+              <div className="relative z-40 min-w-0 flex-1">
+                {trail.length>0 && <div className="text-white/70 text-xs truncate" title={trail.join(" › ")}>{trail.join(" › ")}</div>}
+                <div className="text-white text-sm font-semibold truncate" title={fileName}>{fileName||"Video"}</div>
+              </div>
               {/* Over the middle's play area: it covers the whole picture while the video is paused */}
-              <div className="relative z-40 flex items-center gap-1.5">
+              <div className="relative z-40 flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap">
                 {pollOn && pollTimes.length>0 && (
                   <button onClick={pollNow}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm bg-white text-gray-900 hover:bg-gray-100 transition-colors"
@@ -781,23 +784,7 @@ export default function VideoViewer({
       )}
 
       {pollEditAt !== null && (
-        <FileMCQAnnotationForm
-          positionValue={pollEditAt}
-          positionLabel={clock(pollEditAt)}
-          positionField="videoTimestamp"
-          entityType={entityType}
-          entityId={entityId}
-          tabType={tabType}
-          subcategory={subcategory}
-          folderPath={folderPath}
-          fileId={fileId}
-          apiBaseUrl={apiBaseUrl}
-          initialQuestions={pollsOn(pollEditAt)}
-          onQuestionsChanged={() => {}}
-          savePoll={questions => savePoll(pollEditAt, questions)}
-          pollKinds={pollKinds}
-          onClose={() => setPollEditAt(null)}
-        />
+        <PollForm place={clock(pollEditAt)} kinds={pollKinds} questions={pollsOn(pollEditAt)} save={questions => savePoll(pollEditAt, questions)} onClose={() => setPollEditAt(null)} />
       )}
       {liveMcqAt !== null && !showAnnotationModal && (
         <LiveMcq target={exTarget} place={liveMcqAt} label={`At ${clock(liveMcqAt)}`} inClass={false}

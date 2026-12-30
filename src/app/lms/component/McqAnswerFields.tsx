@@ -1,15 +1,14 @@
 "use client"
 
-// The answer part of the Create MCQ and Create Poll form (FileMCQAnnotationForm.tsx):
-// the type of the question, and what each type asks the trainer for, as in the MCQ
-// exercise's form. A poll has the types with options and two kinds of its own
-// (poll/pollKinds.ts), and may leave its right answer out: it can also ask for an opinion.
+// The answer part of the Create MCQ form (FileMCQAnnotationForm.tsx): the type of the
+// question, and what each type asks the trainer for, as in the MCQ exercise's form.
+// Create Poll (poll/PollForm.tsx) reads, checks and sends its answers the same way. It has
+// the types with options and two kinds of its own (poll/pollKinds.ts), and may leave its
+// right answer out: it can also ask for an opinion.
 import React, { useEffect, useRef, useState } from "react"
-import { AlertCircle, Check, ChevronDown, ChevronUp, Equal, Image as ImageIcon, Plus, Presentation, Smartphone, X, type LucideIcon } from "lucide-react"
+import { AlertCircle, Check, ChevronDown, ChevronUp, Equal, Image as ImageIcon, Plus, X, type LucideIcon } from "lucide-react"
 import { answerSide, isChoice, isText, type McqType } from "@/app/lms/pages/courses/coursesdetailedview/components/quiz/mcqTypes"
-import { isAsk, POLL_KINDS, pollKindOf, type AskKind, type PollKind } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
-import { ABOUT_POLL } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PollPicker"
-import { PollArt } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PollArt"
+import { isAsk, pollKindOf, type PollKind } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
 
 export interface MCQOpt {
   text: string
@@ -32,7 +31,7 @@ export interface AnswerForm {
   items: string[]
 }
 
-const MOST = 26 // options, pairs, items: A to Z
+export const MOST = 26 // options, pairs, items: A to Z
 const noPair = { left: "", right: "" }
 const boxes = (opts: MCQOpt[], n: number): MCQOpt[] => [...opts, ...Array.from({ length: Math.max(0, n - opts.length) }, () => ({ text: "", isCorrect: false }))]
 
@@ -107,14 +106,11 @@ export function withType(a: AnswerForm, type: AnswerType): AnswerForm {
 const font: React.CSSProperties = { fontFamily: "var(--lms-font)" }
 
 /** In the form's toolbar: which type the question is, and a menu to switch it. */
-export function TypeMenu<T extends string>({ name, type, kinds, groups, about, onChange }: {
-  /** "Question type", "Poll type" */
+export function TypeMenu<T extends string>({ name, type, kinds, groups, onChange }: {
   name: string
   type: T
   kinds: Record<T, { label: string; icon: LucideIcon; colour: string }>
   groups: { group: string; types: T[] }[]
-  /** What a type is for, shown on pointing at it */
-  about?: Record<T, { use: string }>
   onChange: (t: T) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -154,7 +150,7 @@ export function TypeMenu<T extends string>({ name, type, kinds, groups, about, o
               {types.map(t => {
                 const { label, icon: Icon, colour } = kinds[t]
                 return (
-                  <button key={t} type="button" role="menuitemradio" aria-checked={t === type} title={about?.[t].use} className="lms-diff-dropdown-item w-full text-left focus:bg-[#f7f7fb] focus:outline-none"
+                  <button key={t} type="button" role="menuitemradio" aria-checked={t === type} className="lms-diff-dropdown-item w-full text-left focus:bg-[#f7f7fb] focus:outline-none"
                     style={{ fontWeight: t === type ? 700 : 500 }} onClick={() => { onChange(t); shut() }}>
                     <Icon style={{ width: 14, height: 14, color: colour }} />
                     {label}
@@ -196,52 +192,31 @@ const lineStyle: React.CSSProperties = { ...font, fontSize: 14, fontWeight: 500,
 const boxed: React.CSSProperties = { ...font, fontSize: 14, fontWeight: 500, lineHeight: 1.6, color: "var(--lms-text-main)", border: "1.5px solid var(--lms-border)", borderRadius: "var(--lms-radius-md)", padding: "10px 12px" }
 const small: React.CSSProperties = { ...font, fontSize: 12.5, lineHeight: 1.55, color: "var(--lms-text-sec)" }
 
-/** A poll that only asks: nothing to fill in but its question. So what comes of it. */
-function AskFields({ kind }: { kind: AskKind }) {
-  const { icon: Icon, colour } = POLL_KINDS[kind]
-  const { use, students, screen } = ABOUT_POLL[kind]
-  return (
-    <div className="px-5 py-3">
-      <div className="flex flex-wrap items-center gap-5 rounded-xl p-4" style={{ maxWidth: 620, background: "var(--lms-bg-surface)" }}>
-        <div className="flex-shrink-0 rounded-lg bg-white p-2" style={{ width: 172, height: 96, color: colour }}><PollArt kind={kind} /></div>
-        <div className="min-w-[220px] flex-1 space-y-1.5" style={{ ...font, fontSize: 13, lineHeight: 1.5, color: "var(--lms-text-main)" }}>
-          {([[Icon, use], [Smartphone, `Students: ${students}`], [Presentation, `Your screen: ${screen}`]] as const).map(([I, text], i) => (
-            <p key={i} className="flex items-start gap-2"><I className="h-4 w-4 flex-shrink-0" style={{ marginTop: 2, color: i ? "var(--lms-text-sec)" : colour }} />{text}</p>
-          ))}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-export function McqAnswerFields({ value, onChange, poll, tried, onImage }: {
+export function McqAnswerFields({ value, onChange, tried, onImage }: {
   value: AnswerForm
   onChange: (change: Partial<AnswerForm>) => void
-  poll: boolean
   /** Save was pressed: what is missing is marked */
   tried: boolean
   /** Asks for a picture for this option */
   onImage: (option: number) => void
 }) {
   const { type } = value
-  const missing = tried ? answersMissing(value, poll) : ""
+  const missing = tried ? answersMissing(value) : ""
   const warning = missing && (
     <p className="mb-2 flex items-center gap-1.5 text-xs" style={{ ...font, color: "var(--lms-danger)" }}><AlertCircle className="h-3 w-3 flex-shrink-0" />{missing}</p>
   )
   const swap = <T,>(list: T[], i: number, by: T): T[] => list.map((x, n) => (n === i ? by : x))
 
-  if (isAsk(type)) return <AskFields kind={type} />
-
   if (type === "true_false") {
     return (
       <div className="px-5 py-3" role="radiogroup" aria-label="Correct answer">
-        <p className="lms-section-label" style={{ color: "var(--lms-text-sec)" }}>Correct answer{poll && " (optional)"}</p>
+        <p className="lms-section-label" style={{ color: "var(--lms-text-sec)" }}>Correct answer</p>
         {warning}
         <div className="space-y-1.5" style={{ maxWidth: 420 }}>
           {[true, false].map(v => {
             const on = value.truth === v
             return (
-              <button key={String(v)} type="button" role="radio" aria-checked={on} onClick={() => onChange({ truth: poll && on ? null : v })} className={`lms-ak-option-btn ${on ? "correct" : "neutral"}`}>
+              <button key={String(v)} type="button" role="radio" aria-checked={on} onClick={() => onChange({ truth: v })} className={`lms-ak-option-btn ${on ? "correct" : "neutral"}`}>
                 <Mark on={on} />
                 <span className="flex-1 font-semibold">{v ? "True" : "False"}</span>
                 {on && <span style={{ fontSize: 11.5, fontWeight: 700 }}>Correct answer</span>}
@@ -249,8 +224,7 @@ export function McqAnswerFields({ value, onChange, poll, tried, onImage }: {
             )
           })}
         </div>
-        {poll ? <p className="mt-2" style={small}>{value.truth === null ? "Set it if there is one, or leave it open to ask for an opinion." : "You decide in class when to show it. Click it again to have none."}</p>
-          : value.truth === null && !missing && <p className="mt-2" style={small}>Click the one that is right.</p>}
+        {value.truth === null && !missing && <p className="mt-2" style={small}>Click the one that is right.</p>}
       </div>
     )
   }
@@ -345,14 +319,13 @@ export function McqAnswerFields({ value, onChange, poll, tried, onImage }: {
     )
   }
 
-  return <Options value={value} onChange={onChange} poll={poll} warning={warning} onImage={onImage} />
+  return <Options value={value} onChange={onChange} warning={warning} onImage={onImage} />
 }
 
 /** Multiple Choice, Multiple Select, Dropdown. */
-function Options({ value, onChange, poll, warning, onImage }: {
+function Options({ value, onChange, warning, onImage }: {
   value: AnswerForm
   onChange: (change: Partial<AnswerForm>) => void
-  poll: boolean
   warning: React.ReactNode
   onImage: (option: number) => void
 }) {
@@ -362,7 +335,7 @@ function Options({ value, onChange, poll, warning, onImage }: {
   const list = value.type === "dropdown"
   const right = opts.filter(o => o.isCorrect).length
   const change = (i: number, by: Partial<MCQOpt>) => onChange({ opts: opts.map((o, n) => (n === i ? { ...o, ...by } : o)) })
-  const mark = (i: number) => (several ? change(i, { isCorrect: !opts[i].isCorrect }) : onChange({ opts: opts.map((o, n) => ({ ...o, isCorrect: n === i && !(poll && o.isCorrect) })) }))
+  const mark = (i: number) => (several ? change(i, { isCorrect: !opts[i].isCorrect }) : onChange({ opts: opts.map((o, n) => ({ ...o, isCorrect: n === i })) }))
   const name = (i: number) => (list ? `Option ${i + 1}` : `Option ${String.fromCharCode(65 + i)}`)
 
   if (keyOpen) {
@@ -436,7 +409,7 @@ function Options({ value, onChange, poll, warning, onImage }: {
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button type="button" className="lms-answer-key-btn" onClick={() => setKeyOpen(true)}>
           <div className="lms-answer-key-checkbox">{right > 0 && <Check className="h-2.5 w-2.5" style={{ color: "var(--lms-info)" }} />}</div>
-          {right ? "Change Answer Key" : poll ? "Set Answer Key (optional)" : "Set Answer Key"}
+          {right ? "Change Answer Key" : "Set Answer Key"}
         </button>
         {several && right > 0 && <span style={small}>({right} correct answer{right > 1 ? "s" : ""})</span>}
       </div>

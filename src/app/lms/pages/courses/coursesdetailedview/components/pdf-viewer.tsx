@@ -26,6 +26,7 @@ import FileMCQAnnotationForm from "../../../../component/FileMCQAnnotationForm"
 import { TEACHER_TOOLS_CSS, TeacherModeBadge, SlideMenu, CornerBadges, type SlideMenuState } from "./TeacherSlideTools"
 import { StrictChip, StrictSwitch, classPlace, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
+import PollForm from "./poll/PollForm"
 import { useSlidePolls } from "./slidePolls"
 import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
 import LiveMcq, { useClassQuiz, useQuizAnswers } from "./file-report/LiveMcq"
@@ -274,6 +275,8 @@ interface PDFViewerProps {
   aiSummaryEnabled?: boolean
   notesEnabled?: boolean
   hierarchy?: string[]
+  /** The bar's breadcrumb, when it isn't `hierarchy`: the trainer's adds I Do › Learning Resources › PDF */
+  trail?: string[]
   currentItemTitle?: string
   onNotesClick?: () => void
   showNotesPanel?: boolean
@@ -340,7 +343,7 @@ export default function PDFViewer({
   onDownload,
   fileUrl, fileName, onClose, initialMcqs = [],
   aiChatEnabled = false, aiSummaryEnabled = false, notesEnabled = false,
-  hierarchy = [], currentItemTitle = "",
+  trail, hierarchy = [], currentItemTitle = "",
   onNotesClick, showNotesPanel, onNotesStateChange,
   onBreadcrumbNavigate,
   fileId, entityType, entityId, tabType, subcategory, folderPath = [],
@@ -1004,7 +1007,7 @@ export default function PDFViewer({
             what to do with it. In full view it comes with the mouse at the top. */}
         {strictNotice}
         <ViewerBar
-          trail={hierarchy}
+          trail={trail ?? hierarchy}
           title={fileName}
           pager={pager}
           {...bar.props}
@@ -1362,23 +1365,7 @@ export default function PDFViewer({
           />
         )}
         {teacherMode && pollEditAt !== null && (
-          <FileMCQAnnotationForm
-            positionValue={pollEditAt}
-            positionLabel={`Page ${pollEditAt}`}
-            positionField="pageNumber"
-            entityType={entityType || ""}
-            entityId={entityId || ""}
-            tabType={tabType || ""}
-            subcategory={subcategory || ""}
-            folderPath={folderPath}
-            fileId={fileId || ""}
-            apiBaseUrl={apiBaseUrl}
-            initialQuestions={pollsOn(pollEditAt)}
-            onQuestionsChanged={() => {}}
-            savePoll={questions => savePoll(pollEditAt, questions)}
-            pollKinds={pollKinds}
-            onClose={() => setPollEditAt(null)}
-          />
+          <PollForm place={`Page ${pollEditAt}`} kinds={pollKinds} questions={pollsOn(pollEditAt)} save={questions => savePoll(pollEditAt, questions)} onClose={() => setPollEditAt(null)} />
         )}
         {/* The trainer's Live MCQ window of the page; out of the way of its editor */}
         {teacherMode && liveMcqAt !== null && mcqEditPage === null && (

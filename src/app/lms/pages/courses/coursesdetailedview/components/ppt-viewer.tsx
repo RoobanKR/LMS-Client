@@ -24,6 +24,7 @@ import ManageSlideExercise from "./slide-exercise/ManageSlideExercise"
 import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { BackToClass, StrictChip, StrictSwitch, classPlace, classUpTo, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, strictUpToTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
+import PollForm from "./poll/PollForm"
 import { useSlidePolls } from "./slidePolls"
 import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
 import LiveMcq from "./file-report/LiveMcq"
@@ -170,6 +171,8 @@ interface PPTViewerProps {
   aiSummaryEnabled?: boolean
   notesEnabled?: boolean
   hierarchy?: string[]
+  /** The bar's breadcrumb, when it isn't `hierarchy`: the trainer's adds I Do › Learning Resources › PPT */
+  trail?: string[]
   currentItemTitle?: string
   onNotesClick?: () => void
   showNotesPanel?: boolean
@@ -257,7 +260,7 @@ export default function PPTViewer({
   aiChatEnabled = false,
   aiSummaryEnabled = false,
   notesEnabled = false,
-  hierarchy = [],
+  trail, hierarchy = [],
   currentItemTitle = "",
   onNotesClick,
   showNotesPanel = false,
@@ -828,7 +831,7 @@ export default function PPTViewer({
             comes over the slide with the mouse at the top. A student's ✕ asks first. */}
         {strictNotice}
         <ViewerBar
-          trail={hierarchy}
+          trail={trail ?? hierarchy}
           title={title}
           pager={pager}
           {...bar.props}
@@ -1203,23 +1206,7 @@ export default function PPTViewer({
           />
         )}
         {teacherMode && pollEditAt !== null && (
-          <FileMCQAnnotationForm
-            positionValue={pollEditAt}
-            positionLabel={`Slide ${pollEditAt}`}
-            positionField="pageNumber"
-            entityType={entityType}
-            entityId={entityId}
-            tabType={tabType}
-            subcategory={subcategory}
-            folderPath={folderPath}
-            fileId={fileId}
-            apiBaseUrl={apiBaseUrl}
-            initialQuestions={pollsOn(pollEditAt)}
-            onQuestionsChanged={() => {}}
-            savePoll={questions => savePoll(pollEditAt, questions)}
-            pollKinds={pollKinds}
-            onClose={() => setPollEditAt(null)}
-          />
+          <PollForm place={`Slide ${pollEditAt}`} kinds={pollKinds} questions={pollsOn(pollEditAt)} save={questions => savePoll(pollEditAt, questions)} onClose={() => setPollEditAt(null)} />
         )}
         {/* The trainer's Live MCQ window of the slide; out of the way of its editor */}
         {teacherMode && liveMcqAt !== null && mcqEditSlide === null && (

@@ -65,6 +65,8 @@ interface WordViewerProps {
   onClose: () => void
   isTeacher?: boolean
   breadcrumbs?: BreadcrumbItem[]
+  /** The bar's breadcrumb */
+  trail?: string[]
   currentCourseName?: string
   currentCourseId?: string
   onNavigateToDashboard?: () => void
@@ -78,6 +80,7 @@ export default function WordViewer({
   fileName,
   onClose,
   breadcrumbs = [],
+  trail: bar,
   currentCourseName = "Course",
   fileId, entityType, entityId, tabType, subcategory, folderPath, apiBaseUrl, courseId,
   mcqEnabled = true, exerciseEnabled = false, pollKinds, configuredLanguages = null, strictMode = false, helpKind,
@@ -105,6 +108,7 @@ export default function WordViewer({
       fileName={fileName}
       onClose={onClose}
       hierarchy={hierarchy}
+      trail={bar}
       aiChatEnabled={false}
       aiSummaryEnabled={false}
       notesEnabled={false}

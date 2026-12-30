@@ -24,16 +24,15 @@ export const sameTopic = (typed: string, known: string[]) => {
 }
 
 /** The topics of the MCQs saved in the file, the newest first. */
-export function useFileTopics(file: Parameters<typeof fetchFileMcqs>[0], on = true): string[] {
+export function useFileTopics(file: Parameters<typeof fetchFileMcqs>[0]): string[] {
   const [stored, setStored] = useState<string[]>([])
   const key = JSON.stringify([file.entityId, file.fileId])
   useEffect(() => {
-    if (!on) return
     let gone = false
     fetchFileMcqs(file).then(list => { if (!gone && list) setStored(list.map(topicOfMcq).filter(Boolean).reverse()) })
     return () => { gone = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, key])
+  }, [key])
   return stored
 }
 

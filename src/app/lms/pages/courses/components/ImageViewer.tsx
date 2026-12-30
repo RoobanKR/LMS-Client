@@ -1,18 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
-import { 
-  X, ZoomIn, ZoomOut, RotateCw, Maximize2, Minimize2, 
-  ChevronLeft, ChevronRight, ChevronRight as ChevronRightIcon,
-  LayoutDashboard, BookMarked, GraduationCap, Layers, BookOpen, FileText 
-} from "lucide-react";
-
-// ─── BREADCRUMB INTERFACE ───────────────────────────────────────────────────
-interface BreadcrumbItem {
-  id: string;
-  type: string;
-  label: string;
-  path?: string;
-  onClick?: () => void;
-}
+import { ChevronLeft, ChevronRight, Eye, Minimize2, RotateCw } from "lucide-react";
+import ViewerBar, { BarButton } from "../coursesdetailedview/components/ViewerBar";
+import { TeacherModeBadge } from "../coursesdetailedview/components/TeacherSlideTools";
 
 interface ImageViewerProps {
   isOpen: boolean;
@@ -34,13 +23,8 @@ interface ImageViewerProps {
   }>;
   currentImageIndex?: number;
   onImageChange?: (index: number) => void;
-  // New props for breadcrumb
-  breadcrumbs?: BreadcrumbItem[];
-  currentCourseName?: string;
-  currentCourseId?: string;
-  onNavigateToDashboard?: () => void;
-  onNavigateToCourses?: () => void;
-  onNavigateToCourse?: () => void;
+  /** Where the image is: Course › Module › Topic › … */
+  trail?: string[];
   /** Raise hand, or the trainer's list of raised hands, while Private help is on (privateHelp.tsx) */
   privateHelp?: React.ReactNode;
 }
@@ -55,12 +39,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   currentImageIndex = 0,
   onImageChange,
   isTeacher = true,
-  breadcrumbs = [],
-  currentCourseName = "Course",
-  currentCourseId = "",
-  onNavigateToDashboard,
-  onNavigateToCourses,
-  onNavigateToCourse,
+  trail,
   privateHelp,
 }) => {
   const [zoom, setZoom] = useState(1);
@@ -98,19 +77,6 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     document.addEventListener("fullscreenchange", fn);
     return () => document.removeEventListener("fullscreenchange", fn);
   }, []);
-
-  // ── Breadcrumb click handler ──────────────────────────────────────────────
-  const handleCrumbClick = (crumb: BreadcrumbItem, idx: number) => {
-    if (crumb.onClick) {
-      crumb.onClick();
-    } else if (crumb.type === "dashboard" && onNavigateToDashboard) {
-      onNavigateToDashboard();
-    } else if (crumb.type === "courses" && onNavigateToCourses) {
-      onNavigateToCourses();
-    } else if (crumb.type === "course" && onNavigateToCourse) {
-      onNavigateToCourse();
-    }
-  };
 
   const handleZoomIn = () => setZoom(prev => Math.min(prev + 0.25, 3));
   const handleZoomOut = () => setZoom(prev => Math.max(prev - 0.25, 0.5));
@@ -160,357 +126,23 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
         fontFamily: "'Poppins','Google Sans','Segoe UI',system-ui,sans-serif",
       }}
     >
-      {/* ── BREADCRUMB HEADER WITH CLOSE BUTTON ────────────────────────────── */}
+      {/* The same bar as over a PPT, PDF or Word file */}
       {!isFullscreen && (
-        <div style={{ 
-          backgroundColor: "#ffffff",
-          borderBottom: "1px solid #e2e8f0",
-          flexShrink: 0,
-          position: "relative",
-          zIndex: 10,
-        }}>
-          
-          {/* Breadcrumb row with close button */}
-          <div style={{
-            padding: "10px 14px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-            borderBottom: "1px solid #f1f5f9",
-          }}>
-            {/* Breadcrumbs - left side */}
-            <div style={{ 
-              display: "flex", 
-              alignItems: "center", 
-              gap: "4px", 
-              flexWrap: "wrap",
-              flex: 1,
-              minWidth: 0,
-            }}>
-              {breadcrumbs.length > 0 ? (
-                // Use passed breadcrumbs from LMSCoordinator
-                breadcrumbs.map((crumb, idx) => (
-                  <div key={crumb.id} style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                    {idx > 0 && <ChevronRightIcon size={12} style={{ color: "#cbd5e1", flexShrink: 0 }} />}
-                    <button
-                      onClick={() => handleCrumbClick(crumb, idx)}
-                      disabled={idx === breadcrumbs.length - 1}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "4px 8px",
-                        borderRadius: "6px",
-                        fontSize: "11px",
-                        fontWeight: idx === breadcrumbs.length - 1 ? 700 : 500,
-                        color: idx === breadcrumbs.length - 1 ? "#1e293b" : "#64748b",
-                        backgroundColor: idx === breadcrumbs.length - 1 ? "#f8fafc" : "transparent",
-                        border: "none",
-                        cursor: idx === breadcrumbs.length - 1 ? "default" : "pointer",
-                        transition: "all 0.2s ease",
-                      }}
-                      onMouseEnter={(e) => {
-                        if (idx !== breadcrumbs.length - 1) {
-                          e.currentTarget.style.backgroundColor = "#f1f5f9";
-                          e.currentTarget.style.color = "#fb923c";
-                        }
-                      }}
-                      onMouseLeave={(e) => {
-                        if (idx !== breadcrumbs.length - 1) {
-                          e.currentTarget.style.backgroundColor = "transparent";
-                          e.currentTarget.style.color = "#64748b";
-                        }
-                      }}
-                    >
-                      {/* Icon based on crumb type */}
-                      {crumb.type === "dashboard" && <LayoutDashboard size={12} style={{ flexShrink: 0 }} />}
-                      {crumb.type === "courses" && <BookMarked size={12} style={{ flexShrink: 0 }} />}
-                      {crumb.type === "course" && <GraduationCap size={12} style={{ flexShrink: 0, color: "#f27757" }} />}
-                      {crumb.type === "module" && <Layers size={12} style={{ flexShrink: 0 }} />}
-                      {crumb.type === "topic" && <BookOpen size={12} style={{ flexShrink: 0 }} />}
-                      {crumb.type === "subtopic" && <FileText size={12} style={{ flexShrink: 0 }} />}
-                      
-                      <span style={{ 
-                        maxWidth: "180px", 
-                        overflow: "hidden", 
-                        textOverflow: "ellipsis", 
-                        whiteSpace: "nowrap" 
-                      }}>
-                        {crumb.label}
-                      </span>
-                    </button>
-                  </div>
-                ))
-              ) : (
-                // Fallback static breadcrumbs
-                <>
-                  <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                    <button
-                      onClick={() => onNavigateToDashboard?.()}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "4px 8px",
-                        borderRadius: "6px",
-                        fontSize: "11px",
-                        fontWeight: 500,
-                        color: "#64748b",
-                        backgroundColor: "transparent",
-                        border: "none",
-                        cursor: "pointer",
-                        transition: "all 0.2s ease",
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.backgroundColor = "#f1f5f9";
-                        e.currentTarget.style.color = "#fb923c";
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.backgroundColor = "transparent";
-                        e.currentTarget.style.color = "#64748b";
-                      }}
-                    >
-                      <LayoutDashboard size={12} style={{ flexShrink: 0 }} />
-                      <span>Dashboard</span>
-                    </button>
-                  </div>
-
-                  <ChevronRightIcon size={12} style={{ color: "#cbd5e1", flexShrink: 0 }} />
-
-                  <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                    <button
-                      onClick={() => onNavigateToCourses?.()}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "4px 8px",
-                        borderRadius: "6px",
-                        fontSize: "11px",
-                        fontWeight: 500,
-                        color: "#64748b",
-                        backgroundColor: "transparent",
-                        border: "none",
-                        cursor: "pointer",
-                        transition: "all 0.2s ease",
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.backgroundColor = "#f1f5f9";
-                        e.currentTarget.style.color = "#fb923c";
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.backgroundColor = "transparent";
-                        e.currentTarget.style.color = "#64748b";
-                      }}
-                    >
-                      <BookMarked size={12} style={{ flexShrink: 0 }} />
-                      <span>Courses</span>
-                    </button>
-                  </div>
-
-                  <ChevronRightIcon size={12} style={{ color: "#cbd5e1", flexShrink: 0 }} />
-
-                  <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "4px 8px",
-                        borderRadius: "6px",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                        color: "#1e293b",
-                        backgroundColor: "#f8fafc",
-                        border: "none",
-                      }}
-                    >
-                      <GraduationCap size={12} style={{ flexShrink: 0, color: "#f27757" }} />
-                      <span style={{ maxWidth: "180px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {currentCourseName}
-                      </span>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {privateHelp}
-            {/* Close button - RIGHT CORNER of breadcrumb */}
-            <button data-modal-dismiss 
-              onClick={onClose} 
-              style={{ 
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "6px",
-                padding: "6px 12px",
-                backgroundColor: "#dc2626",
-                color: "white",
-                border: "none", 
-                borderRadius: "8px", 
-                cursor: "pointer", 
-                transition: "all 0.2s ease",
-                fontWeight: 600,
-                flexShrink: 0,
-                fontSize: "12px",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = "#b91c1c";
-                e.currentTarget.style.transform = "scale(0.98)";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = "#dc2626";
-                e.currentTarget.style.transform = "scale(1)";
-              }}
-            >
-              <X size={14} strokeWidth={2.5} />
-              <span>Close</span>
-            </button>
-          </div>
-
-          {/* File info bar */}
-          <div style={{
-            padding: "10px 14px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            flexWrap: "wrap",
-            minHeight: 48,
-            backgroundColor: "#ffffff",
-          }}>
-            {/* Left side - File info */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-              <div style={{
-                width: 28, height: 28, borderRadius: 8,
-                background: "linear-gradient(135deg, #64748B, #94A3B8)",
-                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-              }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.5">
-                  <rect x="2" y="2" width="20" height="20" rx="2" />
-                  <circle cx="8.5" cy="8.5" r="2.5" />
-                  <path d="M21 15L16 10L5 21" />
-                </svg>
-              </div>
-              <span style={{ 
-                fontSize: 13, 
-                fontWeight: 600, 
-                color: "#1e293b",
-                maxWidth: 280, 
-                overflow: "hidden", 
-                textOverflow: "ellipsis", 
-                whiteSpace: "nowrap" 
-              }} title={title}>
-                {title}
-              </span>
-              {isTeacher && (
-                <span style={{ 
-                  fontSize: 10, 
-                  backgroundColor: "#7c3aed", 
-                  padding: "2px 8px", 
-                  borderRadius: 999, 
-                  color: "white", 
-                  fontWeight: 600,
-                  marginLeft: 4,
-                }}>
-                  Teacher Mode
-                </span>
-              )}
-              {hasMultipleImages && (
-                <span style={{ 
-                  fontSize: 10, 
-                  backgroundColor: "#f1f5f9", 
-                  padding: "2px 8px", 
-                  borderRadius: 999, 
-                  color: "#64748b", 
-                  fontWeight: 500,
-                  marginLeft: 4,
-                }}>
-                  {currentImageIndex + 1} / {allImages.length}
-                </span>
-              )}
-            </div>
-
-            {/* Right side - Image controls */}
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              {/* Zoom Out */}
-              <button
-                onClick={handleZoomOut}
-                title="Zoom Out"
-                style={{ ...btnStyle, backgroundColor: "#f8fafc", color: "#64748b", border: "1px solid #e2e8f0" }}
-                onMouseEnter={e => { e.currentTarget.style.backgroundColor = "#f1f5f9"; e.currentTarget.style.borderColor = "#cbd5e1"; }}
-                onMouseLeave={e => { e.currentTarget.style.backgroundColor = "#f8fafc"; e.currentTarget.style.borderColor = "#e2e8f0"; }}
-              >
-                <ZoomIn size={14} />
-              </button>
-
-              {/* Zoom percentage */}
-              <span style={{ 
-                fontSize: 11, 
-                fontFamily: "monospace", 
-                color: "#64748b", 
-                minWidth: 45, 
-                textAlign: "center",
-                fontWeight: 500,
-              }}>
-                {Math.round(zoom * 100)}%
-              </span>
-
-              {/* Zoom In */}
-              <button
-                onClick={handleZoomIn}
-                title="Zoom In"
-                style={{ ...btnStyle, backgroundColor: "#f8fafc", color: "#64748b", border: "1px solid #e2e8f0" }}
-                onMouseEnter={e => { e.currentTarget.style.backgroundColor = "#f1f5f9"; e.currentTarget.style.borderColor = "#cbd5e1"; }}
-                onMouseLeave={e => { e.currentTarget.style.backgroundColor = "#f8fafc"; e.currentTarget.style.borderColor = "#e2e8f0"; }}
-              >
-                <ZoomOut size={14} />
-              </button>
-
-              <div style={{ width: 1, height: 24, background: "#e2e8f0", margin: "0 4px" }} />
-
-              {/* Rotate */}
-              <button
-                onClick={handleRotate}
-                title="Rotate"
-                style={{ ...btnStyle, backgroundColor: "#f8fafc", color: "#64748b", border: "1px solid #e2e8f0" }}
-                onMouseEnter={e => { e.currentTarget.style.backgroundColor = "#f1f5f9"; e.currentTarget.style.borderColor = "#cbd5e1"; }}
-                onMouseLeave={e => { e.currentTarget.style.backgroundColor = "#f8fafc"; e.currentTarget.style.borderColor = "#e2e8f0"; }}
-              >
-                <RotateCw size={14} />
-              </button>
-
-              {/* Reset */}
-              <button
-                onClick={handleReset}
-                title="Reset view"
-                style={{ ...btnStyle, backgroundColor: "#f8fafc", color: "#64748b", border: "1px solid #e2e8f0" }}
-                onMouseEnter={e => { e.currentTarget.style.backgroundColor = "#f1f5f9"; e.currentTarget.style.borderColor = "#cbd5e1"; }}
-                onMouseLeave={e => { e.currentTarget.style.backgroundColor = "#f8fafc"; e.currentTarget.style.borderColor = "#e2e8f0"; }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              </button>
-
-              <div style={{ width: 1, height: 24, background: "#e2e8f0", margin: "0 4px" }} />
-
-              {/* Fullscreen */}
-              <button
-                onClick={toggleFullscreen}
-                title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
-                style={{ ...btnStyle, backgroundColor: "#f8fafc", color: "#64748b", border: "1px solid #e2e8f0" }}
-                onMouseEnter={e => { e.currentTarget.style.backgroundColor = "#f1f5f9"; e.currentTarget.style.borderColor = "#cbd5e1"; }}
-                onMouseLeave={e => { e.currentTarget.style.backgroundColor = "#f8fafc"; e.currentTarget.style.borderColor = "#e2e8f0"; }}
-              >
-                {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ViewerBar
+          trail={trail}
+          title={title}
+          zoom={{ value: zoom, min: 0.5, max: 3, onIn: handleZoomIn, onOut: handleZoomOut }}
+          fullView={{ on: isFullscreen, onToggle: toggleFullscreen }}
+          onClose={onClose}
+          actions={
+            <>
+              {isTeacher && <TeacherModeBadge />}
+              <BarButton icon={<RotateCw size={14} />} label="Rotate" onClick={handleRotate} iconOnly />
+              <BarButton icon={<Eye size={14} />} label="Reset view" onClick={handleReset} iconOnly />
+              {privateHelp}
+            </>
+          }
+        />
       )}
 
       {/* ── IMAGE CONTENT ────────────────────────────────────────────────────── */}
@@ -638,13 +270,6 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
       `}</style>
     </div>
   );
-};
-
-const btnStyle: React.CSSProperties = {
-  padding: 8, borderRadius: 8, border: "none", cursor: "pointer",
-  background: "transparent", color: "rgba(255,255,255,0.7)",
-  display: "flex", alignItems: "center", justifyContent: "center",
-  transition: "all 0.15s",
 };
 
 export default ImageViewer;

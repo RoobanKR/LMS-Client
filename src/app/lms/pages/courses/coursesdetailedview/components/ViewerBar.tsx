@@ -1,6 +1,6 @@
 "use client"
 
-// The bar over a full-page document viewer (PPT, PDF, Word), laid out like
+// The bar over a full-page document viewer (PPT, PDF, Word, and the trainer's image and text), laid out like
 // Kalvi's (Kalvi11.11.26 client/src/components/lms/ResourceStage.tsx):
 //
 //   Course › Module › Topic › I Do › Learning Resources › PPT                              ✕
@@ -53,6 +53,7 @@ const CSS = `
   .vb-count { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; color: #6b6f76; font-variant-numeric: tabular-nums; }
   .vb-side { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .vb-zoom { display: flex; align-items: center; gap: 2px; border-left: 1px solid #eae9e5; padding-left: 6px; }
+  .vb-mid > .vb-zoom { border-left: 0; padding-left: 0; }
   .vb-zoom-val { width: 40px; text-align: center; font-size: 12px; font-weight: 500; color: #45484f; font-variant-numeric: tabular-nums; }
 
   .vb-btn {
@@ -88,6 +89,12 @@ const CSS = `
   .vb-chip-note { border: 1px solid #D5E6CC; background: #F4F8F1; color: #2E6B31; cursor: pointer; }
   .vb-chip-note:hover { background: #E8F1E2; }
   .vb-chip-note > i { background: #3E8E5A; }
+  /* "Teacher Mode" (TeacherSlideTools.tsx) */
+  .tst-teacher {
+    display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px;
+    background: #FFF7ED; border: 1px solid #FED7AA; color: #C2410C; font-size: 11px; font-weight: 700;
+    white-space: nowrap; cursor: help; user-select: none;
+  }
   .vb-num {
     display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
     background: #e6f3f0; color: #0f5f58; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
@@ -95,8 +102,8 @@ const CSS = `
   .vb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   /* The pager stays in the middle. Where the buttons don't fit beside it, they keep only
-     their icon: first the extra ones (AI Assistant, Dictionary…), then all, and at last "Teacher Mode" goes (useFit) */
-  .vb-bar[data-tight~="roomy"] .vb-label-roomy, .vb-bar[data-tight~="wide"] .vb-label-wide, .vb-bar[data-tight~="all"] .vb-label, .vb-bar[data-tight~="badge"] .tst-teacher { display: none; }
+     their icon: first the extra ones (AI Assistant, Dictionary…), then all, then "Teacher Mode" goes, and at last zoom (useFit) */
+  .vb-bar[data-tight~="roomy"] .vb-label-roomy, .vb-bar[data-tight~="wide"] .vb-label-wide, .vb-bar[data-tight~="all"] .vb-label, .vb-bar[data-tight~="badge"] .tst-teacher, .vb-bar[data-tight~="zoom"] .vb-zoom { display: none; }
   .vb-bar[data-tight~="roomy"] .vb-btn:has(> .vb-label-roomy), .vb-bar[data-tight~="wide"] .vb-btn:has(> .vb-label-wide), .vb-bar[data-tight~="all"] .vb-btn:has(> .vb-label) { padding: 0 9px; }
   @container (max-width: 820px) {
     .vb-bar { grid-template-columns: minmax(0,1fr) auto; }
@@ -120,6 +127,8 @@ const CSS = `
   }
 `
 
+export interface ViewerZoom { value: number; min: number; max: number; onIn: () => void; onOut: () => void }
+
 export interface ViewerPager {
   /** What one step is called: "Slide" for decks, "Page" for documents. */
   word: "Slide" | "Page"
@@ -142,7 +151,7 @@ export interface ViewerPager {
   onLocked?: () => void
   /** Everything off, e.g. while a quiz is open or the file is still loading. */
   disabled?: boolean
-  zoom?: { value: number; min: number; max: number; onIn: () => void; onOut: () => void }
+  zoom?: ViewerZoom
   /** Chips beside the pager: the slide's notes (no quiz badge — the quiz pops up on its own). */
   chips?: React.ReactNode
 }
@@ -197,7 +206,7 @@ function useFit() {
       return (!first || last.offsetTop < first.offsetTop + first.offsetHeight) && mid.scrollWidth <= mid.clientWidth + 1
     }
     const fit = () => {
-      for (const tight of ["", "roomy", "roomy wide", "roomy wide all", "roomy wide all badge"]) {
+      for (const tight of ["", "roomy", "roomy wide", "roomy wide all", "roomy wide all badge", "roomy wide all badge zoom"]) {
         bar.dataset.tight = tight
         if (fits()) return
       }
@@ -222,6 +231,7 @@ export default function ViewerBar({
   title,
   subtitle,
   pager,
+  zoom,
   actions,
   float,
   away,
@@ -237,6 +247,8 @@ export default function ViewerBar({
   title: string
   subtitle?: string
   pager?: ViewerPager | null
+  /** A file without pages: its zoom, in the pager's place. */
+  zoom?: ViewerZoom
   actions?: React.ReactNode
   /** Full view of a PPT / PDF: the bar lies over the top of the file, which fills the screen. */
   float?: boolean
@@ -296,7 +308,7 @@ export default function ViewerBar({
             </div>
           </div>
           <div className="vb-mid">
-            {pager ? <Pager {...pager} full={fullView} /> : fullView && <FullViewButton {...fullView} />}
+            {pager ? <Pager {...pager} full={fullView} /> : <>{zoom && <Zoom {...zoom} />}{fullView && <FullViewButton {...fullView} />}</>}
           </div>
           <div className="vb-actions">{actions}</div>
         </header>
@@ -307,6 +319,16 @@ export default function ViewerBar({
           onNo={() => setAsking(false)} onYes={() => { setAsking(false); onClose() }} />
       )}
     </>
+  )
+}
+
+function Zoom({ value, min, max, onIn, onOut }: ViewerZoom) {
+  return (
+    <span className="vb-zoom">
+      <button type="button" className="vb-btn vb-icon" aria-label="Zoom out" title="Zoom out" disabled={value <= min} onClick={onOut}><Minus size={14} /></button>
+      <span className="vb-zoom-val">{Math.round(value * 100)}%</span>
+      <button type="button" className="vb-btn vb-icon" aria-label="Zoom in" title="Zoom in" disabled={value >= max} onClick={onIn}><Plus size={14} /></button>
+    </span>
   )
 }
 
@@ -380,13 +402,7 @@ function Pager({ word, page, total, onPage, onPrev, onNext, atStart, atEnd, next
         </button>
       </span>
       <span className="vb-side">
-        {zoom && (
-          <span className="vb-zoom">
-            <button type="button" className="vb-btn vb-icon" aria-label="Zoom out" title="Zoom out" disabled={zoom.value <= zoom.min} onClick={zoom.onOut}><Minus size={14} /></button>
-            <span className="vb-zoom-val">{Math.round(zoom.value * 100)}%</span>
-            <button type="button" className="vb-btn vb-icon" aria-label="Zoom in" title="Zoom in" disabled={zoom.value >= zoom.max} onClick={zoom.onIn}><Plus size={14} /></button>
-          </span>
-        )}
+        {zoom && <Zoom {...zoom} />}
         {full && <FullViewButton {...full} />}
         {chips}
       </span>

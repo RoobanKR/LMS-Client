@@ -26,11 +26,6 @@ export const TEACHER_TOOLS_CSS = `${POLL_ART_CSS}
     50% { box-shadow: 0 0 0 7px rgba(37,99,235,0); transform: scale(1.06); }
   }
   @keyframes tst-fade { from { opacity: 0; transform: scale(0.96) } to { opacity: 1; transform: scale(1) } }
-  .tst-teacher {
-    display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px;
-    background: #FFF7ED; border: 1px solid #FED7AA; color: #C2410C; font-size: 11px; font-weight: 700;
-    white-space: nowrap; cursor: help; user-select: none;
-  }
   .tst-corner { position: absolute; right: 16px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
   .tst-badge {
     pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
@@ -69,7 +64,7 @@ export const TEACHER_TOOLS_CSS = `${POLL_ART_CSS}
   @media (prefers-reduced-motion: reduce) { .tst-tip, .tst-menu { animation: none } }
 `
 
-export function TeacherModeBadge({ word, pollEnabled, mcqEnabled, exerciseEnabled }: { word: "slide" | "page"; pollEnabled: boolean; mcqEnabled: boolean; exerciseEnabled: boolean }) {
+export function TeacherModeBadge({ word, pollEnabled, mcqEnabled, exerciseEnabled }: { word?: "slide" | "page"; pollEnabled?: boolean; mcqEnabled?: boolean; exerciseEnabled?: boolean }) {
   const what = [pollEnabled && "Poll", mcqEnabled && "MCQ", exerciseEnabled && "Exercise"].filter(Boolean).join(", ")
   return (
     <span className="tst-teacher" title={what ? `Right-click a ${word} to create: ${what}` : "Trainer view"}>

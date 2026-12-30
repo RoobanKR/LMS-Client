@@ -3,7 +3,7 @@
 // "Create Poll" begins here: the kinds of poll that Course Setup has ticked for this
 // type of file, as cards with a small picture each. Pointing at one tells what it is
 // for, with an example, and what the students and the trainer's screen get to see.
-// A click opens the poll form for it (component/FileMCQAnnotationForm.tsx).
+// A click opens the poll form for it (PollForm.tsx).
 import React, { useEffect, useRef, useState } from "react"
 import { BarChart3, KeyRound, Presentation, Smartphone, X } from "lucide-react"
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink"

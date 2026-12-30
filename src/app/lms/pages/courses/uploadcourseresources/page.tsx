@@ -3452,9 +3452,17 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     setShowFileUploadModal(true);
   };
   // The students' raised hands, in a viewer whose type has Private help on (Course Setup)
-  const raisedHands = (type: HelpKind, fileId: string) => (
-    <PrivateHelp teacher kind={helpKindOf(courseStructureResponse?.data?.resourcesType, type)} courseId={courseId || ""} fileId={fileId} className="ph-plain" />
+  const raisedHands = (type: HelpKind, fileId: string, look?: string) => (
+    <PrivateHelp teacher kind={helpKindOf(courseStructureResponse?.data?.resourcesType, type)} courseId={courseId || ""} fileId={fileId} className={look} />
   );
+  // Where an open file is, across the top of its viewer, as the student sees it:
+  // Course › Module › Topic › I Do › Learning Resources › PPT
+  const viewerTrail = (kind: string): string[] => [
+    ...breadcrumbs.filter(b => b.type !== "dashboard" && b.type !== "courses").map(b => b.label),
+    activeTab?.replace("_", " "),
+    activeTab && subcategories[activeTab]?.find(s => s.key === activeSubcategory)?.label.replace(/_/g, " ").replace(/\b[a-z]/g, c => c.toUpperCase()),
+    kind,
+  ].filter((x): x is string => !!x?.trim());
   const handleFileClick = (file: UploadedFile, tabType: "I_Do" | "We_Do" | "You_Do" | null, subcategory: string) => {
     const fileUrl = typeof file.url === "string" ? file.url : (file.url as any)?.base || "";
     if (!fileUrl) { alert("File URL is missing"); return; }
@@ -5012,7 +5020,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
         onYes={confirmVisibility}
       />
       {/* ── Viewers ──────────────────────────────────────────────────────────────── */}
-      {showZipViewer && <ZipViewer privateHelp={raisedHands("zip", currentZipFileId)} fileUrl={currentZipUrl} fileName={currentZipName} onClose={() => setShowZipViewer(false)} />}
+      {showZipViewer && <ZipViewer privateHelp={raisedHands("zip", currentZipFileId, "ph-plain")} fileUrl={currentZipUrl} fileName={currentZipName} onClose={() => setShowZipViewer(false)} />}
 
 {showPDFViewer && (
   <PDFViewer
@@ -5028,6 +5036,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     apiBaseUrl={API_BASE_URL}
     courseId={courseId || ""}
     hierarchy={breadcrumbs.map(b => b.label)}
+    trail={viewerTrail("PDF")}
     // Course Setup › Resource Type › PDF › MCQ (on unless turned off) / Exercise / Poll
     mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.mcq !== false}
     exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.pdf?.exercise === true}
@@ -5062,6 +5071,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     pptUrl={currentPPTUrl}
     title={currentPPTName}
     hierarchy={breadcrumbs.map(b => b.label)}
+    trail={viewerTrail("PPT")}
     fileId={currentPPTFileId}
     entityType={selectedNode?.type || ""}
     entityId={selectedNode?.id || ""}
@@ -5115,6 +5125,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
     }}
     isTeacher={true}
     breadcrumbs={breadcrumbs}
+    trail={viewerTrail("Word")}
     currentCourseName={courseStructureResponse?.data?.courseName || "Course"}
   />
 )}
@@ -5132,9 +5143,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       setCurrentTxtUrl("");
       setCurrentTxtName("");
     }}
-    breadcrumbs={breadcrumbs}
-    currentCourseName={courseStructureResponse?.data?.courseName || "Course"}
-   
+    trail={viewerTrail("Text")}
   />
 )}
       {/* Image Viewer */}
@@ -5169,9 +5178,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
       setCurrentImageName(img.title);
       setCurrentImageFileId(img.id);
     }}
-    breadcrumbs={breadcrumbs}
-    currentCourseName={courseStructureResponse?.data?.courseName || "Course"}
-
+    trail={viewerTrail("Image")}
   />
 )}
 
@@ -5214,6 +5221,7 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
           isTeacher={true}
           courseId={courseId || ""}
           hierarchy={breadcrumbs.map(b => b.label)}
+          trail={viewerTrail("Video")}
           // Course Setup › Resource Type › Video › MCQ (on unless turned off) / Exercise / Poll
           mcqEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.mcq !== false}
           exerciseEnabled={(courseStructureResponse?.data?.resourcesType as any)?.iDo?.video?.exercise === true}
