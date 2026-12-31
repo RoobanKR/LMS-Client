@@ -15,6 +15,7 @@
 import React from "react"
 import StudentWordViewer from "../coursesdetailedview/components/word-viewer"
 import type { HelpKind } from "../coursesdetailedview/components/privateHelp"
+import type { PollKind } from "../coursesdetailedview/components/poll/pollKinds"
 import type { ConfiguredLanguages } from "../coursesdetailedview/components/slide-exercise/slideExercises"
 
 const safeDownloadName = (name: string) => name.replace(/\.ocx$/i, ".docx")
@@ -51,9 +52,10 @@ interface WordViewerProps {
   folderPath?: string[]
   apiBaseUrl?: string
   courseId?: string
-  // Course Setup › Resource Type › Word › MCQ / Exercise
+  // Course Setup › Resource Type › Word › MCQ / Exercise, and the kinds of Poll
   mcqEnabled?: boolean
   exerciseEnabled?: boolean
+  pollKinds?: PollKind[]
   // The node's languages — which question forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
   // Course Setup › Resource Type › Word › Strict mode (strictMode.tsx)
@@ -78,7 +80,7 @@ export default function WordViewer({
   breadcrumbs = [],
   currentCourseName = "Course",
   fileId, entityType, entityId, tabType, subcategory, folderPath, apiBaseUrl, courseId,
-  mcqEnabled = true, exerciseEnabled = false, configuredLanguages = null, strictMode = false, helpKind,
+  mcqEnabled = true, exerciseEnabled = false, pollKinds, configuredLanguages = null, strictMode = false, helpKind,
 }: WordViewerProps) {
   const url = normalizeUrl(fileUrl)
 
@@ -119,6 +121,7 @@ export default function WordViewer({
       courseId={courseId}
       mcqEnabled={mcqEnabled}
       exerciseEnabled={exerciseEnabled}
+      pollKinds={pollKinds}
       configuredLanguages={configuredLanguages}
       strictMode={strictMode}
     />

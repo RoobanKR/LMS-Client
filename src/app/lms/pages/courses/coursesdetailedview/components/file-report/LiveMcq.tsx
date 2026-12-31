@@ -2,46 +2,45 @@
 
 // Live MCQ: what the MCQ badge of a slide / page / moment opens for the trainer.
 // Laid out like the live poll (livePoll.tsx), but the students answer in their
-// own LMS pop-up, so on the right are their names, each with a tick or a cross.
+// own LMS pop-up, so on the right are their names with what they reached: the report
+// of this slide / page / moment, not of the whole file (SlideReport.tsx). Dragging its
+// edge makes it wider or narrower.
 //   • A slide's questions are on the students' screens while they are on the slide
 //     (quiz/useFileQuiz.ts); opening this window in a strict-mode class brings back
 //     one that was put aside. Those of a page or a video's moment come after it, or
 //     in a strict-mode class as soon as this window opens (useClassQuiz).
 //     (useStrictClass `quiz` tells the students that it is open.)
-//   • Each answer is saved as it is given; the server says "a new answer"
-//     (utils/fileAnswers.js) and the window reads the figures again.
+//   • Each answer is saved as it is given, and shows here at once (useFileReport.ts).
 //   • Trial participants are listed too, marked, and not counted (as on the Live
 //     Dashboard).
 //   • The left side goes by the question's type (Answers): the options with how many
 //     chose each; what was written; of a matching or ordering question, how many had
 //     each row right. What is right stays hidden until "Show answer".
-//   • The Report (FileReport.tsx) and Edit MCQ open from here.
+//   • Preview & Print has the same report for paper, or the one of the whole file
+//     (PrintReport.tsx).
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Check, ChevronLeft, ChevronRight, ClipboardList, Pencil, Quote, Users, X } from "lucide-react"
-import { syncSocketAuth } from "@/apiServices/socketClient"
-import { TrialBadge } from "@/components/TrialBadge"
+import { Check, ChevronLeft, ChevronRight, GripVertical, Pencil, Quote, X } from "lucide-react"
 import type { SlideExerciseTarget } from "../slide-exercise/slideExercises"
 import { LPW_CSS, useLayerRoot } from "../livePoll"
 import { isChoice, isText, MCQ_TYPES, rightAnswer } from "../quiz/mcqTypes"
-import { briefly, buildView, pctOf, wordOf, type QuestionLine } from "./reportModel"
+import { buildView, pctOf, wordOf, type QuestionLine } from "./reportModel"
+import type { PrintLayout } from "./reportPrint"
+import PrintReport, { PrintMenu } from "./PrintReport"
+import SlideReport from "./SlideReport"
 import { useFileReport } from "./useFileReport"
 
-const AGAIN_MS = 1500 // answers come in bunches: read them together
-const BEAT_MS = 15 * 1000 // for one that got lost
+// Widths in pixels: the narrowest list of students, the narrowest question
+const LIST_LEAST = 300
+const QUESTION_LEAST = 360
+const GAP = 22
+/** The part of the window the trainer gave the list last; for the next question's window too */
+let lastPart: number | null = null
+/** The ways to print the report of one slide */
+const ONE_PLACE: PrintLayout[] = ["sheet", "students", "questions"]
 
 const CSS = `
-  .lmq-side { width: clamp(260px, 28vw, 400px); flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; overflow: hidden; }
-  .lmq-head { padding: 16px 18px 12px; border-bottom: 1px solid #F3F4F6; }
-  .lmq-head b { font-size: 16px; }
-  .lmq-head p { margin: 3px 0 0; font-size: 13px; color: #4B5563; }
-  .lmq-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 6px 10px 10px; list-style: none; }
-  .lmq-list li { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 9px; font-size: 14px; }
-  .lmq-list li + li { border-top: 1px solid #F3F4F6; }
-  .lmq-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lmq-list li.wait .lmq-name { color: #6B7280; }
-  .lmq-pick { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; color: #4B5563; }
-  .lmq-wait { font-size: 12px; color: #6B7280; }
+  .lmq-side { width: clamp(340px, 34%, 480px); flex-shrink: 0; transition: width .24s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; min-height: 0; background: #fff; border: 1px solid #E5E7EB; border-radius: 18px; overflow: hidden; }
   .lmq-hint { font-size: 14px; color: #4B5563; }
   .lmq-note { margin: -8px 0 16px; font-size: 15px; color: #4B5563; }
   .lmq-right { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 20px; padding: 12px 16px; border-radius: 12px; background: #DCFCE7; color: #14532D; font-size: clamp(16px, 1.5vw, 20px); line-height: 1.45; }
@@ -51,20 +50,24 @@ const CSS = `
   .lmq-essay { margin: 0 0 12px; padding: 14px 18px; border: 1px solid #E5E7EB; border-radius: 12px; }
   .lmq-essay p { margin: 0; font-size: clamp(15px, 1.35vw, 19px); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
   .lmq-essay b { display: block; margin-top: 8px; font-size: 13.5px; font-weight: 600; color: #4B5563; }
-  @media (max-width: 760px) { .lmq-side { width: auto; min-height: 260px; } }
+  .lmq-drag { user-select: none; } .lmq-drag .lmq-side { transition: none; }
+  .lmq-grip { flex-shrink: 0; width: ${GAP}px; margin: 0 -${GAP}px; z-index: 1; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; outline: none; }
+  .lmq-grip span { display: flex; align-items: center; justify-content: center; width: 16px; height: 56px; border: 1px solid #D1D5DB; border-radius: 99px; background: #fff; color: #6B7280; transition: border-color .15s, background .15s, color .15s, height .15s; }
+  .lmq-grip:hover span, .lmq-grip:focus-visible span, .lmq-drag .lmq-grip span { height: 72px; border-color: #EA580C; background: #EA580C; color: #fff; }
+  .lmq-card { container-type: inline-size; }
+  @container (max-width: 620px) {
+    .lmq-card .lpw-q { padding: 20px 20px 6px; } .lmq-card .lpw-q-title { margin-bottom: 18px; font-size: clamp(18px, 4.4cqw, 26px); } .lmq-card .lpw-opt-text { font-size: 16px; }
+    .lmq-card .lpw-foot { flex-wrap: wrap; justify-content: flex-end; padding: 12px 14px; } .lmq-card .lpw-foot .lmq-hint { flex-basis: 100%; }
+    .lmq-card .lpw-foot .lpw-gap { display: none; }
+  }
+  @container (max-width: 370px) { .lmq-card .lpw-foot { gap: 8px; } .lmq-card .lpw-foot .lpw-btn:not(.lpw-x) { padding: 0 10px; } }
+  @media (max-width: 760px) { .lmq-card, .lmq-side { flex: none; width: auto; } }
+  .lmq :is(.lpw-live, .lpw-where) { white-space: nowrap; } .lmq .lpw-x { flex-shrink: 0; }
+  @media (max-width: 900px) { .lmq .prm-more { display: none; } }
+  @media (max-width: 560px) { .lmq-word, .lmq .prm-text { display: none; } .lmq .prm { position: static; } .lmq .prm-menu { top: 56px; left: 12px; right: 12px; width: auto; } }
+  @media (max-width: 380px) { .lmq .lpw-top { gap: 8px; } .lmq .lpw-top .lpw-btn:not(.lpw-x) { padding: 0 10px; } }
+  @media (prefers-reduced-motion: reduce) { .lmq-side { transition: none; } }
 `
-
-/** A green tick or a red cross in a circle; a blue tick for an answer nobody marks. */
-export function RightWrong({ right, size = 20 }: { right: boolean | null; size?: number }) {
-  const Icon = right === false ? X : Check
-  const name = right === null ? "Answered" : right ? "Correct" : "Wrong"
-  return (
-    <span role="img" aria-label={name} title={name}
-      style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, width: size, height: size, borderRadius: 99, background: right === null ? "#2563EB" : right ? "#16A34A" : "#DC2626", color: "#fff" }}>
-      <Icon size={size * 0.65} strokeWidth={3} />
-    </span>
-  )
-}
 
 /** What the class answered, and with `revealed` what is right. */
 function Answers({ line, revealed }: { line: QuestionLine; revealed: boolean }) {
@@ -103,7 +106,7 @@ function Answers({ line, revealed }: { line: QuestionLine; revealed: boolean }) 
   )
 }
 
-export default function LiveMcq({ target, place, label, inClass, onPlace = false, onEdit, onReport, onClose }: {
+export default function LiveMcq({ target, place, label, inClass, onPlace = false, onEdit, onClose }: {
   target: SlideExerciseTarget
   place: number
   /** "Slide 12", "Page 4", "At 3:20" */
@@ -113,56 +116,53 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
   /** The students get the questions on the slide itself, not after it */
   onPlace?: boolean
   onEdit: () => void
-  onReport: () => void
   onClose: () => void
 }) {
   const word = wordOf(target.fileType)
-  const { data, error, load } = useFileReport(target, true)
+  const { data, error, load } = useFileReport(target)
   const [at, setAt] = useState(0)
   const [batchId, setBatchId] = useState("")
   const [revealed, setRevealed] = useState(false)
 
-  // New answers, live
-  useEffect(() => {
-    const socket = syncSocketAuth()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const again = () => { timer ??= setTimeout(() => { timer = undefined; load() }, AGAIN_MS) }
-    const onAnswer = (d: { fileId: string }) => { if (String(d?.fileId) === String(target.fileId)) again() }
-    const join = () => socket?.emit("file:answers", String(target.fileId))
-    socket?.on("file:answered", onAnswer)
-    socket?.on("connect", join)
-    if (socket?.connected) join()
-    const beat = setInterval(load, BEAT_MS)
-    return () => {
-      clearTimeout(timer)
-      clearInterval(beat)
-      socket?.off("file:answered", onAnswer)
-      socket?.off("connect", join)
-      socket?.emit("file:answers:leave", String(target.fileId))
-    }
-  }, [target.fileId, load])
-
-  const view = useMemo(() => (data ? buildView(data, { word, batchId, kind: "mcq" }) : null), [data, word, batchId])
-  const lines = useMemo(() => (view?.questions || []).filter(l => l.q.position === Math.round(place)), [view, place])
+  // This slide's own questions; the others of the file are not counted here
+  const view = useMemo(() => (data ? buildView({ ...data, questions: data.questions.filter(q => q.kind === "mcq" && q.position === Math.round(place)) }, { word, batchId }) : null), [data, place, word, batchId])
+  const lines = view?.questions || []
   const i = Math.min(at, Math.max(0, lines.length - 1))
   const line = lines[i]
-  const total = view?.students.length || 0
-  // Answered first, the newest on top; then who is still to answer
-  const { answered, waiting } = useMemo(() => {
-    if (!data || !line) return { answered: [], waiting: [] }
-    const trial = data.students.filter(s => s.isTrial && (!batchId || s.batchIds.includes(batchId)))
-      .map(student => ({ student, answer: data.answers.find(a => a.studentId === student.id && a.questionId === line.q.id) }))
-    return {
-      answered: [...line.done.flatMap(m => (m.kind === "mcq" ? [m] : [])), ...trial.flatMap(({ student, answer }) => (answer ? [{ student, answer }] : []))]
-        .sort((a, b) => (b.answer.at || "").localeCompare(a.answer.at || "")),
-      waiting: [...line.missing, ...trial.filter(t => !t.answer).map(t => t.student)].sort((a, b) => a.name.localeCompare(b.name)),
-    }
-  }, [data, line, batchId])
 
   const box = useRef<HTMLDivElement>(null)
   const root = useLayerRoot()
   useEffect(() => { if (root) box.current?.focus() }, [root])
+
+  // ── Printing: this slide's report, or the one of the whole file
+  const [printer, setPrinter] = useState(false) // gets the saved print design
+  const [whole, setWhole] = useState(false)
+  const [printing, setPrinting] = useState<PrintLayout | null>(null)
+  const all = useMemo(() => (data && whole ? buildView(data, { word, batchId }) : null), [data, whole, word, batchId])
+
+  // ── The list of students is as wide as the trainer drags it
+  const [part, setPart] = useState(lastPart)
+  const [dragging, setDragging] = useState(false)
+  const body = useRef<HTMLDivElement>(null)
+  const side = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState(0)
   useEffect(() => {
+    if (!body.current) return
+    const watch = new ResizeObserver(([e]) => setRoom(e.contentRect.width))
+    watch.observe(body.current)
+    return () => watch.disconnect()
+  }, [root])
+  const beside = room > 800 // on a narrower screen it stands below the question
+  const fit = (to: number) => Math.min(Math.max(to, LIST_LEAST), room - GAP - QUESTION_LEAST)
+  const width = beside && part !== null ? fit(part * room) : undefined
+  /** null: as it was at first */
+  const widen = (to: number | null) => setPart(lastPart = to === null ? null : fit(to) / room)
+  // `scale`: the LMS shows its pages smaller (zoom), the pointer counts the screen's own pixels
+  const hold = useRef<{ x: number; from: number; scale: number } | null>(null)
+  const letGo = () => { hold.current = null; setDragging(false) }
+
+  useEffect(() => {
+    if (printing) return // the Print Preview has its own keys
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return
       e.stopPropagation()
@@ -170,13 +170,13 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
     }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
-  }, [onClose])
+  }, [printing, onClose])
   const show = (n: number) => { setAt(n); setRevealed(false) }
   if (!root) return null
 
-  return createPortal(
+  return <>{createPortal(
     // Portalled, but React still passes its events up to the viewer: stop them
-    <div ref={box} tabIndex={-1} className="lpw" role="dialog" aria-label="Live MCQ" style={{ outline: "none" }}
+    <div ref={box} tabIndex={-1} className="lpw lmq" role="dialog" aria-label="Live MCQ" style={{ outline: "none" }}
       onKeyDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onContextMenu={e => e.stopPropagation()}>
       <style>{LPW_CSS + CSS}</style>
       <div className="lpw-top">
@@ -190,12 +190,15 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
             {data.batches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         )}
-        <button type="button" className="lpw-btn" onClick={onReport} title="Every student's answers in this file"><ClipboardList size={17} /> Report</button>
-        <button type="button" className="lpw-btn" onClick={onEdit} title="Change these questions"><Pencil size={16} /> Edit</button>
+        {line && (
+          <PrintMenu view={all || view!} className="lpw-btn" only={whole ? undefined : ONE_PLACE} onNear={() => setPrinter(true)} onPrint={setPrinting}
+            what={data!.questions.length > lines.length ? { names: [label, "Whole file"], at: Number(whole), onPick: n => setWhole(!!n) } : undefined} />
+        )}
+        <button type="button" className="lpw-btn" onClick={onEdit} aria-label="Edit" title="Change these questions"><Pencil size={16} /> <span className="lmq-word">Edit</span></button>
         <button type="button" className="lpw-btn lpw-x" onClick={onClose} aria-label="Close" title="Close"><X size={18} /></button>
       </div>
 
-      <div className="lpw-body">
+      <div ref={body} className={`lpw-body${dragging ? " lmq-drag" : ""}`}>
         {!line ? (
           <div className="lpw-card" style={{ alignItems: "center", justifyContent: "center", gap: 12 }}>
             <p className="lmq-hint" role="status">{error || (data ? "This MCQ was removed" : "Loading the answers…")}</p>
@@ -203,9 +206,9 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
           </div>
         ) : (
           <>
-            <div className="lpw-card">
+            <div className="lpw-card lmq-card">
               <div className="lpw-q">
-                <p className="lpw-q-label">{[lines.length > 1 && `Question ${i + 1} of ${lines.length}`, MCQ_TYPES[line.side!.type].label, line.q.topic && `Topic: ${line.q.topic}`].filter(Boolean).join(" · ")}</p>
+                <p className="lpw-q-label">{[lines.length > 1 && `Question ${i + 1} of ${lines.length}`, MCQ_TYPES[line.side!.type].label, line.q.topic && `Topic: ${line.q.topic}`, lines.length > 1 && `${line.done.length} answered`].filter(Boolean).join(" · ")}</p>
                 <p className="lpw-q-title">{line.text}</p>
                 <Answers line={line} revealed={revealed} />
               </div>
@@ -219,36 +222,33 @@ export default function LiveMcq({ target, place, label, inClass, onPlace = false
                 </>}
               </div>
             </div>
-            <div className="lmq-side">
-              <div className="lmq-head" aria-live="polite">
-                <b><Users size={16} style={{ display: "inline", verticalAlign: "-2px" }} /> {line.done.length} / {total} answered</b>
-                <p>{line.marked ? `${line.correct} correct · ${line.done.length - line.correct} wrong` : "For you to read: no expected answer is set"}</p>
+            {beside && (
+              <div role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Width of the list" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((part ?? 0.34) * 100)}
+                className="lmq-grip" title="Drag to make the list wider or narrower. Double-click: as it was"
+                onPointerDown={e => {
+                  if (e.button) return
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                  hold.current = { x: e.clientX, from: side.current!.offsetWidth, scale: e.currentTarget.getBoundingClientRect().height / e.currentTarget.offsetHeight }
+                  setDragging(true)
+                }}
+                onPointerMove={e => { const h = hold.current; if (h && h.x !== e.clientX) widen(h.from + (h.x - e.clientX) / h.scale) }}
+                onPointerUp={letGo} onPointerCancel={letGo} onDoubleClick={() => widen(null)}
+                onKeyDown={e => {
+                  const by = { ArrowLeft: 40, ArrowRight: -40 }[e.key]
+                  if (by) { e.preventDefault(); widen(side.current!.offsetWidth + by) }
+                }}>
+                <span><GripVertical size={14} /></span>
               </div>
-              <ul className="lmq-list">
-                {answered.map(m => (
-                  <li key={m.student.id}>
-                    <span className="lmq-name" title={m.student.regNo || undefined}>{m.student.name}</span>
-                    {m.student.isTrial && <TrialBadge />}
-                    <span className="lmq-pick" title={m.answer.text}>{briefly(line.side!, m.answer)}</span>
-                    <RightWrong right={m.answer.correct} />
-                  </li>
-                ))}
-                {waiting.map(s => (
-                  <li key={s.id} className="wait">
-                    <span className="lmq-name" title={s.regNo || undefined}>{s.name}</span>
-                    {s.isTrial && <TrialBadge />}
-                    <span className="lmq-wait">Not yet</span>
-                  </li>
-                ))}
-                {!answered.length && !waiting.length && <li className="wait">No students in this batch</li>}
-              </ul>
-            </div>
+            )}
+            <div ref={side} className="lmq-side" style={width ? { width } : undefined}><SlideReport view={view!} /></div>
           </>
         )}
       </div>
     </div>,
     root,
-  )
+  )}
+    {printer && data && view && <PrintReport layout={printing} data={data} view={all || view} word={word} batchId={batchId} place={whole ? undefined : label} onClose={() => setPrinting(null)} />}
+  </>
 }
 
 /**

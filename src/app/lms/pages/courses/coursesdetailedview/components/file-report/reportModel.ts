@@ -1,6 +1,6 @@
-// The report on one file's MCQs and coding exercises (Report in a PPT / PDF /
-// Word / video viewer): what the server sends (Server: fileReportController.js)
-// counted per question and per student. Counting only, no React.
+// The report on one file's MCQs and coding exercises (StudentReport.tsx): what the
+// server sends (Server: fileReportController.js) counted per question and per
+// student. Counting only, no React.
 import { mcqText } from "../mcqText"
 import { isChoice, isMarked, isText, markOf, rowsRight, sameText, typedNumber, type AnswerSide } from "../quiz/mcqTypes"
 import { clock, placeName, type PlaceWord } from "../slide-exercise/slideExercises"
@@ -22,7 +22,7 @@ export interface ReportStudent {
   regNo: string
   email: string
   batchIds: string[]
-  /** A trial participant: only in the Live MCQ window, and never counted */
+  /** A trial participant: seen on the screen, never counted or printed */
   isTrial?: boolean
 }
 export interface ReportAnswer {
@@ -53,7 +53,6 @@ export interface FileReportData {
   reached: Record<string, number>
 }
 
-export type KindFilter = "all" | "mcq" | "code"
 export type Tone = "good" | "warn" | "bad" | "idle"
 export interface Remark { text: string; tone: Tone }
 
@@ -127,14 +126,17 @@ export interface FileReportView {
   questions: QuestionLine[]
   topics: TopicLine[]
   students: StudentLine[]
+  /** The trial participants, who are in none of the figures */
+  trials: StudentLine[]
   mcqs: number
   /** Of the MCQs, those with a right answer to be marked with */
   marked: number
   codes: number
   attended: number
   finished: number
-  /** Correct out of the marked MCQs answered */
-  accuracyPct: number | null
+  /** Answers that are marked, by all students, and those of them that are right */
+  answers: number
+  correct: number
 }
 
 export const wordOf = (fileType: string): PlaceWord => (fileType === "video" ? "Video" : fileType === "ppt" ? "Slide" : "Page")
@@ -238,18 +240,18 @@ export function inFull(side: AnswerSide, a: ReportAnswer): string {
   return picks.length && !picks.includes(-1) ? picks.map(i => `${markOf(side, i)}. ${side.options[i].text}`.trim()).join(", ") : a.text
 }
 
-export function buildView(data: FileReportData, { word, batchId, kind }: { word: PlaceWord; batchId: string; kind: KindFilter }): FileReportView {
+export function buildView(data: FileReportData, { word, batchId }: { word: PlaceWord; batchId: string }): FileReportView {
   const counts = { mcq: 0, code: 0 }
   const questions = [...data.questions]
     .sort((a, b) => a.position - b.position || (a.kind === b.kind ? 0 : a.kind === "mcq" ? -1 : 1))
     .map(q => ({ q, code: `${q.kind === "mcq" ? "M" : "C"}${++counts[q.kind]}` }))
-    .filter(({ q }) => kind === "all" || q.kind === kind)
-  const students = data.students
-    .filter(s => !s.isTrial && (!batchId || s.batchIds.includes(batchId)))
+  const everyone = data.students
+    .filter(s => !batchId || s.batchIds.includes(batchId))
     .sort((a, b) => a.name.localeCompare(b.name))
+  const students = everyone.filter(s => !s.isTrial)
 
   const marks = new Map<string, Mark>()
-  const byId = new Map(students.map(s => [s.id, s]))
+  const byId = new Map(everyone.map(s => [s.id, s]))
   for (const answer of data.answers) {
     const student = byId.get(answer.studentId)
     if (student) marks.set(`${student.id}:${answer.questionId}`, { kind: "mcq", student, answer })
@@ -314,7 +316,7 @@ export function buildView(data: FileReportData, { word, batchId, kind }: { word:
   const marked = questionLines.filter(l => l.marked).length
   const codes = questions.length - mcqs
   const list = questions.map(({ q }) => q)
-  const studentLines = students.map((student): StudentLine => {
+  const lineOf = (student: ReportStudent): StudentLine => {
     const own = list.map(q => marks.get(`${student.id}:${q.id}`) || null)
     let mcqDone = 0, mcqCorrect = 0, codeDone = 0
     let last: string | null = null
@@ -330,16 +332,19 @@ export function buildView(data: FileReportData, { word, batchId, kind }: { word:
       marks: own, mcqDone, mcqCorrect, codeDone, scorePct: pctOf(mcqCorrect, marked), last,
     }
     return { ...line, remark: studentRemark(line, list, word) }
-  })
+  }
+  const studentLines = students.map(lineOf)
 
   return {
     questions: questionLines,
     topics,
     students: studentLines,
+    trials: everyone.filter(s => s.isTrial).map(lineOf),
     mcqs, marked, codes,
     attended: studentLines.filter(l => l.mcqDone || l.codeDone).length,
     finished: list.length ? studentLines.filter(l => l.marks.every(Boolean)).length : 0,
-    accuracyPct: pctOf(topics.reduce((n, t) => n + t.correct, 0), topics.reduce((n, t) => n + t.answers, 0)),
+    answers: topics.reduce((n, t) => n + t.answers, 0),
+    correct: topics.reduce((n, t) => n + t.correct, 0),
   }
 }
 

@@ -1,17 +1,16 @@
 "use client"
 
 // The poll questions a trainer keeps on a slide, page or moment of a video
-// ("Create Poll"), and the word clouds of a slide or page ("Create Word Cloud",
-// kind "cloud"). In class they open as a live poll with a QR code (livePoll.tsx).
-// They are stored apart from the MCQs, for trainers only: a student's viewer
-// never asks for them (Server: slidePollController.js).
+// ("Create Poll"), of any kind (poll/pollKinds.ts). In class they open as a live
+// poll with a QR code (livePoll.tsx). They are stored apart from the MCQs, for
+// trainers only: a student's viewer never asks for them (Server:
+// slidePollController.js).
 import { useCallback, useEffect, useState } from "react"
 import { getToken } from "@/lib/session"
 import type { SlideExerciseTarget } from "./slide-exercise/slideExercises"
 
 type PollTarget = Pick<SlideExerciseTarget, "apiBaseUrl" | "entityType" | "entityId" | "fileId" | "fileName" | "fileType" | "courseId">
 
-const isCloud = (q: any) => q?.kind === "cloud"
 const NONE = new Map<number, any[]>()
 const AGAIN_MS = 5000
 
@@ -49,19 +48,17 @@ export function useSlidePolls(target: PollTarget, enabled: boolean) {
     return () => { gone = true; clearTimeout(timer) }
   }, [ready, url, fileId])
 
-  /** Stores the polls (or the word clouds) of one place as given; answers with them as saved. */
-  const save = useCallback(async (position: number, list: any[], clouds = false): Promise<any[]> => {
+  /** Stores the questions of one place as given; answers with them as saved. */
+  const save = useCallback(async (position: number, questions: any[]): Promise<any[]> => {
     // The whole place is stored: without what it has, that would be lost
     if (!saved) throw new Error("What is saved here did not load yet. Close this and try again in a moment.")
-    const others = (saved.get(position) || []).filter(q => isCloud(q) !== clouds)
-    const questions = clouds ? [...others, ...list.map(q => ({ ...q, kind: "cloud" }))] : [...list, ...others]
     const res = await fetch(url, {
       method: "PUT",
       headers: headers(),
       body: JSON.stringify({ fileId, fileName, fileType, courseId, position, questions }),
     })
     const body = await res.json().catch(() => null)
-    if (!res.ok) throw new Error(body?.message?.[0]?.value || `Could not save the ${clouds ? "word cloud" : "poll"}`)
+    if (!res.ok) throw new Error(body?.message?.[0]?.value || "Could not save the poll")
     const now: any[] = body?.data?.questions || []
     setSaved(prev => {
       const next = new Map(prev || NONE)
@@ -69,9 +66,9 @@ export function useSlidePolls(target: PollTarget, enabled: boolean) {
       else next.delete(position)
       return next
     })
-    return now.filter(q => isCloud(q) === clouds)
+    return now
   }, [url, fileId, fileName, fileType, courseId, saved])
 
-  const on = (position: number, clouds: boolean): any[] => ((enabled && byPosition.get(position)) || []).filter(q => isCloud(q) === clouds)
-  return { pollsOn: (position: number) => on(position, false), cloudsOn: (position: number) => on(position, true), byPosition, save }
+  const pollsOn = (position: number): any[] => (enabled && byPosition.get(position)) || []
+  return { pollsOn, byPosition, save }
 }

@@ -25,7 +25,7 @@ import SlideExercisePopup from "./slide-exercise/SlideExercisePopup"
 import { BackToClass, StrictChip, StrictSwitch, classPlace, classUpTo, closedPlace, strictCloseAsk, strictDownload, strictEndTitle, strictPagerTitle, strictUpToTitle, useStayWithClass, useStrictClass, useStrictLimit, useStrictNotice } from "./strictMode"
 import { LivePollWindow, pollQuestionsOf } from "./livePoll"
 import { useSlidePolls } from "./slidePolls"
-import FileReport from "./file-report/FileReport"
+import { ALL_POLLS, type PollKind } from "./poll/pollKinds"
 import LiveMcq from "./file-report/LiveMcq"
 import { boardOpen, DrawLayer, stageStyle, useWhiteboard, WhiteboardButton } from "./whiteboard/Whiteboard"
 import { WhiteboardBar, WhiteboardQuestion } from "./whiteboard/WhiteboardBar"
@@ -197,6 +197,8 @@ interface PPTViewerProps {
   // Course Setup › Resource Type › PPT › MCQ / Exercise
   mcqEnabled?: boolean
   exerciseEnabled?: boolean
+  // … › Poll: the kinds the trainer can create. None: no polls
+  pollKinds?: PollKind[]
   // Trainer: the node's languages (Course Structure skills) — which question
   // forms an exercise may use
   configuredLanguages?: ConfiguredLanguages | null
@@ -273,6 +275,7 @@ export default function PPTViewer({
   teacherMode = false,
   mcqEnabled = true,
   exerciseEnabled = false,
+  pollKinds = ALL_POLLS,
   configuredLanguages = null,
   strictMode = false,
   helpKind,
@@ -472,29 +475,22 @@ export default function PPTViewer({
   const [exerciseEditSlide, setExerciseEditSlide] = useState<number | null>(null)
   const shownExercises = useRef<Set<number>>(new Set())
   const exerciseOn = (slide: number) => exercisesBy.get(slide)
-  // ── The slide's poll and word clouds (Create Poll, Create Word Cloud): the
-  // trainer's poll window (livePoll.tsx) opens on going on from the slide, or from
-  // its Live poll / Word cloud badge. Students get nothing of it here; the MCQs are
-  // theirs, on the slide itself.
-  const pollOn = teacherMode && mcqEnabled
-  const { pollsOn, cloudsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
-  const liveOn = (s: number) => [...pollsOn(s), ...cloudsOn(s)]
+  // ── The slide's poll (Create Poll): the trainer's poll window (livePoll.tsx)
+  // opens on going on from the slide, or from its Live poll badge. Students get
+  // nothing of it here; the MCQs are theirs, on the slide itself.
+  const pollOn = teacherMode && pollKinds.length > 0
+  const { pollsOn, save: savePoll } = useSlidePolls(exTarget, pollOn)
   const [pollEditAt, setPollEditAt] = useState<number | null>(null)
-  const [cloudEdit, setCloudEdit] = useState(false) // its word clouds, not its polls
-  const editPoll = (s: number, clouds: boolean) => { setCloudEdit(clouds); setPollEditAt(s) }
-  const [reportOpen, setReportOpen] = useState(false)
   const [pollAt, setPollAt] = useState<number | null>(null)
-  const [pollFrom, setPollFrom] = useState(0) // the question it opens on
   const polledSlides = useRef<Set<number>>(new Set())
   const pollThenNext = useRef<number | null>(null)
-  const pollDue = (s: number) => liveOn(s).length > 0 && !polledSlides.current.has(s)
-  const openPoll = (s: number, thenNext = false, from = 0) => {
+  const pollDue = (s: number) => pollsOn(s).length > 0 && !polledSlides.current.has(s)
+  const openPoll = (s: number, thenNext = false) => {
     polledSlides.current.add(s)
     pollThenNext.current = thenNext ? s : null
-    setPollFrom(from)
     setPollAt(s)
   }
-  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || reportOpen || liveMcqAt !== null
+  const teacherBusy = !!slideMenu || mcqEditSlide !== null || exerciseEditSlide !== null || !!openExercise || pollAt !== null || pollEditAt !== null || liveMcqAt !== null
 
   // ── Compute layout
   const computeLayout = useCallback(() => {
@@ -744,7 +740,7 @@ export default function PPTViewer({
 
   // ── Teacher mode: right-click a slide. Office Online pages itself and reports
   // no slide number, so there the menu stays off (as before).
-  const canAnnotate = teacherMode && (mcqEnabled || exerciseEnabled) &&
+  const canAnnotate = teacherMode && (pollOn || mcqEnabled || exerciseEnabled) &&
     (isLibreShow ? !!showState?.total : !showMode && useImageMode)
   const openSlideMenu = (e: React.MouseEvent) => {
     if (!canAnnotate) return
@@ -843,7 +839,7 @@ export default function PPTViewer({
           fullView={{ on: isFullscreen, onToggle: handleFullscreen }}
           actions={
             <>
-              {teacherMode && <TeacherModeBadge word="slide" mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} clouds />}
+              {teacherMode && <TeacherModeBadge word="slide" pollEnabled={pollOn} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled} />}
               <StrictSwitch strict={strictClass} kind="ppt" total={totalSlides} />
               <WhiteboardButton wb={wb} />
               <TeacherNotesButton notes={wb?.notes} teacher={teacherMode} word="slide" onGo={goToSlide} />
@@ -1107,9 +1103,7 @@ export default function PPTViewer({
                 onMcq={() => setLiveMcqAt(currentSlide)}
                 onExercise={() => setExerciseEditSlide(currentSlide)}
                 onPoll={() => openPoll(currentSlide)}
-                onCloud={() => openPoll(currentSlide, false, pollsOn(currentSlide).length)}
                 pollCount={pollsOn(currentSlide).length}
-                cloudCount={cloudsOn(currentSlide).length}
               />
             ) : exerciseEnabled && exerciseOn(currentSlide) && !openExercise && !quiz.open && (
               <CornerBadges
@@ -1129,8 +1123,7 @@ export default function PPTViewer({
               <LivePollWindow
                 fileId={fileId}
                 label={`Slide ${pollAt}`}
-                questions={pollQuestionsOf(liveOn(pollAt), fileId, pollAt)}
-                from={pollFrom}
+                questions={pollQuestionsOf(pollsOn(pollAt), fileId, pollAt)}
                 onClose={closePoll}
               />
             )}
@@ -1195,16 +1188,15 @@ export default function PPTViewer({
         {teacherMode && slideMenu && (
           <SlideMenu
             menu={slideMenu}
-            word="Slide"
+            head={`Slide ${slideMenu.position}`}
             pollCount={pollsOn(slideMenu.position).length}
-            cloudCount={cloudsOn(slideMenu.position).length}
             mcqCount={teacherMcqsOn(slideMenu.position).length}
             exerciseCount={exerciseOn(slideMenu.position)?.questions.length || 0}
             hasExercise={!!exerciseOn(slideMenu.position)}
+            pollKinds={pollKinds}
             mcqEnabled={mcqEnabled}
             exerciseEnabled={exerciseEnabled}
-            onPoll={slide => editPoll(slide, false)}
-            onCloud={slide => editPoll(slide, true)}
+            onPoll={slide => setPollEditAt(slide)}
             onMcq={slide => setMcqEditSlide(slide)}
             onExercise={slide => setExerciseEditSlide(slide)}
             onClose={() => setSlideMenu(null)}
@@ -1222,21 +1214,17 @@ export default function PPTViewer({
             folderPath={folderPath}
             fileId={fileId}
             apiBaseUrl={apiBaseUrl}
-            cloud={cloudEdit}
-            initialQuestions={(cloudEdit ? cloudsOn : pollsOn)(pollEditAt)}
+            initialQuestions={pollsOn(pollEditAt)}
             onQuestionsChanged={() => {}}
-            savePoll={questions => savePoll(pollEditAt, questions, cloudEdit)}
+            savePoll={questions => savePoll(pollEditAt, questions)}
+            pollKinds={pollKinds}
             onClose={() => setPollEditAt(null)}
           />
         )}
-        {teacherMode && reportOpen && (
-          <FileReport target={exTarget} trail={hierarchy} mcqEnabled={mcqEnabled} exerciseEnabled={exerciseEnabled}
-            onGo={pagerShown && totalSlides ? n => { setLiveMcqAt(null); setExerciseEditSlide(null); goToSlide(n) } : undefined} onClose={() => setReportOpen(false)} />
-        )}
-        {/* The trainer's Live MCQ window of the slide; out of the way of its report and its editor */}
-        {teacherMode && liveMcqAt !== null && !reportOpen && mcqEditSlide === null && (
+        {/* The trainer's Live MCQ window of the slide; out of the way of its editor */}
+        {teacherMode && liveMcqAt !== null && mcqEditSlide === null && (
           <LiveMcq target={exTarget} place={liveMcqAt} label={`Slide ${liveMcqAt}`} onPlace inClass={!!strictClass?.on && strictClass.way !== "upto" && liveMcqAt === currentSlide}
-            onEdit={() => setMcqEditSlide(liveMcqAt)} onReport={() => setReportOpen(true)} onClose={() => setLiveMcqAt(null)} />
+            onEdit={() => setMcqEditSlide(liveMcqAt)} onClose={() => setLiveMcqAt(null)} />
         )}
         {teacherMode && mcqEditSlide !== null && (
           <FileMCQAnnotationForm
@@ -1258,7 +1246,7 @@ export default function PPTViewer({
             onClose={() => { setMcqEditSlide(null); reloadTeacherMcqs() }}
           />
         )}
-        {teacherMode && exerciseEditSlide !== null && !reportOpen && (
+        {teacherMode && exerciseEditSlide !== null && (
           <ManageSlideExercise
             target={exTarget}
             position={exerciseEditSlide}
@@ -1267,7 +1255,6 @@ export default function PPTViewer({
             configuredLanguages={configuredLanguages}
             hierarchy={hierarchy}
             onChanged={reloadExercises}
-            onReport={() => setReportOpen(true)}
             onClose={() => { setExerciseEditSlide(null); reloadExercises() }}
           />
         )}

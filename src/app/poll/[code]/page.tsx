@@ -1,14 +1,16 @@
 "use client"
 
 // The vote page of a live poll: opened from the QR code on the trainer's screen,
-// without signing in. It takes every question the trainer starts, word clouds
-// too, so it stays open for the class
+// without signing in. It takes every question the trainer starts, of whatever
+// kind, so it stays open for the class
 // (lms/pages/courses/coursesdetailedview/components/livePoll.tsx).
 import React, { useEffect, useState } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { BarChart3 } from "lucide-react"
-import { PollVote, pollDevice, usePollRoom } from "@/app/lms/pages/courses/coursesdetailedview/components/livePoll"
+import { PollVote } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/PhoneAnswer"
+import { isTyped } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollKinds"
+import { pollDevice, usePollRoom } from "@/app/lms/pages/courses/coursesdetailedview/components/poll/pollRoom"
 
 export default function PollPage() {
   const params = useParams<{ code: string }>()
@@ -16,7 +18,7 @@ export default function PollPage() {
   const [device, setDevice] = useState<string | null>(null)
   useEffect(() => setDevice(pollDevice()), [])
   const room = usePollRoom(device ? code : null, device)
-  const words = room.state?.question?.kind === "cloud"
+  const typed = isTyped(room.state?.question?.kind || "multiple_choice")
 
   return (
     <main style={{ minHeight: "100dvh", background: "#F5F6F8", display: "flex", flexDirection: "column", alignItems: "center", padding: "0 14px 28px" }}>
@@ -40,7 +42,7 @@ export default function PollPage() {
           <PollVote room={room} />
         )}
       </section>
-      <p style={{ marginTop: 14, fontSize: 12, color: "#9CA3AF" }}>{words ? "Answers are anonymous unless you add your name" : "Votes are anonymous"}</p>
+      <p style={{ marginTop: 14, fontSize: 12, color: "#6B7280" }}>{typed ? "Answers are anonymous unless you add your name" : "Votes are anonymous"}</p>
     </main>
   )
 }
