@@ -301,7 +301,7 @@ const defaultNotionSettings = (): NotionSettings => ({
 
 const defaultFileUploadSettings = (): FileUploadSettings => ({
   allowMultiple: false, maxFiles: 1, maxFileSizeMB: 10,
-  allowedTypes: ['pdf', 'docx'],
+  allowedTypes: ['pdf', 'docx', 'zip'],
 });
 
 const makeDefaultBlock = (difficulty: 'easy' | 'medium' | 'hard' | '' = ''): OthersQuestionBlock => ({
