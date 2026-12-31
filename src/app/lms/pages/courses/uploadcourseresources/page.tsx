@@ -4198,6 +4198,9 @@ const handleNavigateToFolderLevel = useCallback(async (folderName: string, index
               onSidebarWidthChange={setSidebarWidth}
               onSearchChange={setSearchQuery}
               isLoading={isSidebarLoading}
+              courseId={courseId}
+              activeTab={activeTab}
+              activeSubcategory={activeSubcategory}
               onMouseDown={(e) => { setIsResizing(true); e.preventDefault(); }}
             />
             </div>

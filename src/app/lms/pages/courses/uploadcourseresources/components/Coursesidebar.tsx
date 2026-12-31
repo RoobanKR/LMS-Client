@@ -15,10 +15,21 @@ import {
   Loader2,
   LogOut,
   Search,
+  User as UserIcon,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { CourseRailHeader } from "@/app/lms/shared/ui/CourseRailHeader";
+import StudentViewMenuItem from "@/app/lms/component/StudentViewMenuItem";
+import { currentCourseId } from "@/app/lms/pages/courses/coursesdetailedview/components/useAccountMenu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { getToken, clearAllStorage } from "@/lib/session";
+import { enterStudentView } from "@/lib/studentView";
 import { postLogout } from "@/app/lms/pages/logs/api/activityLog";
 import { logoutUser } from "@/apiServices/tokenVerify";
 
@@ -444,7 +455,14 @@ interface Props {
   onExpandAll?:         () => void;
   onCollapseAll?:       () => void;
   isLoading?:           boolean;
+  /** For Student View: the course (else read from the address) and what is open in it. */
+  courseId?:            string | null;
+  activeTab?:           "I_Do" | "We_Do" | "You_Do" | null;
+  activeSubcategory?:   string;
 }
+
+/** The student course page's name for each section (its `method` parameter). */
+const STUDENT_METHOD = { I_Do: "i-do", We_Do: "we-do", You_Do: "you-do" } as const;
 
 /* ═══════════════════════════════════════════════════════════════════════════
    MAIN EXPORT
@@ -464,6 +482,9 @@ export const CourseSidebar: React.FC<Props> = ({
   onExpandAll,
   onCollapseAll,
   isLoading = false,
+  courseId,
+  activeTab,
+  activeSubcategory,
 }) => {
   const router = useRouter();
   const isCollapsed = sidebarWidth <= COLLAPSE_BREAKPOINT;
@@ -512,6 +533,65 @@ export const CourseSidebar: React.FC<Props> = ({
       window.location.href = "/login";
     }
   };
+
+  // Student View from here opens this same course, on the lesson and activity
+  // open now, so what was just added is checked in place. Exit comes back to
+  // the same spot (the address does not carry every kind of node by itself).
+  const openStudentView = () => {
+    const id = courseId || currentCourseId();
+    if (!id) return enterStudentView();
+    const place = new URLSearchParams();
+    const back = new URL(window.location.href);
+    if (selectedNode && selectedNode.type !== "course") {
+      place.set("restoreNodeId", selectedNode.id);
+      if (activeTab) {
+        place.set("method", STUDENT_METHOD[activeTab]);
+        if (activeSubcategory) place.set("activity", activeSubcategory);
+        back.searchParams.set("nodeId", selectedNode.id);
+        back.searchParams.set("activeTab", activeTab);
+        back.searchParams.set("activeSubcategory", activeSubcategory || "");
+      }
+    }
+    const query = place.toString();
+    enterStudentView(
+      `/lms/pages/courses/coursesdetailedview/${encodeURIComponent(id)}${query ? `?${query}` : ""}`,
+      back.pathname + back.search + back.hash,
+    );
+  };
+
+  const accountMenu = (
+    <DropdownMenuContent
+      side="top"
+      align="start"
+      sideOffset={8}
+      data-zoom-aligned
+      className="w-52 bg-surface border border-hairline-strong rounded-tile shadow-lg p-1.5 z-popover"
+    >
+      <StudentViewMenuItem onOpen={openStudentView} />
+      <DropdownMenuItem
+        onClick={() => router.push("/lms/pages/profile")}
+        className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-body rounded-chip hover:bg-row-hover transition-colors cursor-pointer"
+      >
+        <UserIcon className="w-4 h-4 text-subtle" />
+        Profile
+      </DropdownMenuItem>
+      <DropdownMenuSeparator className="my-1 bg-hairline" />
+      <DropdownMenuItem
+        onSelect={(e) => {
+          // Stays open, so "Signing out..." shows until the login page loads.
+          e.preventDefault();
+          handleLogout();
+        }}
+        disabled={signingOut}
+        className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium text-danger-700 rounded-chip hover:bg-danger-50 transition-colors cursor-pointer disabled:opacity-60"
+      >
+        {signingOut
+          ? <Loader2 className="w-4 h-4 animate-spin" />
+          : <LogOut className="w-4 h-4 text-danger-700" />}
+        {signingOut ? "Signing out..." : "Sign Out"}
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
 
   const roots = useMemo(
     () =>
@@ -606,21 +686,28 @@ export const CourseSidebar: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Bottom: signed-in avatar + logout (mirrors the expanded footer) */}
-        <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-          <div style={{
-            width: 30, height: 30, borderRadius: "50%",
-            background: "#111827",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontFamily: T.font, fontSize: 11, fontWeight: 600, color: "#fff",
-          }}>
-            {account.initial}
-          </div>
-          <IconBtn onClick={handleLogout} title="Sign out" disabled={signingOut}>
-            {signingOut
-              ? <Loader2 size={13} style={{ animation: "sbSpin .8s linear infinite" }} />
-              : <LogOut size={13} strokeWidth={2} />}
-          </IconBtn>
+        {/* Bottom: signed-in avatar — the same menu as the expanded footer */}
+        <div style={{ marginTop: "auto" }}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                title={account.name}
+                aria-label="Account menu"
+                className="flex items-center justify-center rounded-tile p-1.5 transition-colors duration-150 hover:bg-line"
+              >
+                <div style={{
+                  width: 30, height: 30, borderRadius: "50%",
+                  background: "#111827",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontFamily: T.font, fontSize: 11, fontWeight: 600, color: "#fff",
+                }}>
+                  {account.initial}
+                </div>
+              </button>
+            </DropdownMenuTrigger>
+            {accountMenu}
+          </DropdownMenu>
         </div>
       </div>
     );
@@ -830,64 +917,56 @@ export const CourseSidebar: React.FC<Props> = ({
         )}
       </div>
 
-      {/* ── Footer: signed-in profile + logout — matches the app sidebars ── */}
-      <div style={{
-        display: "flex", alignItems: "center", gap: 10,
-        padding: "12px 14px",
-        borderTop: "1px solid #E4E7EC",
-        flexShrink: 0,
-      }}>
-        <div style={{
-          width: 32, height: 32, borderRadius: "50%", flexShrink: 0,
-          background: "#111827",
-          display: "flex", alignItems: "center", justifyContent: "center",
-          fontFamily: T.font, fontSize: 12, fontWeight: 600, color: "#fff",
-        }}>
-          {account.initial}
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{
-            fontFamily: T.font, fontSize: 13, fontWeight: 600, color: T.text,
-            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-          }}>
-            {account.name}
-          </div>
-          <div style={{
-            fontFamily: T.font, fontSize: 11, color: T.textFaint,
-            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-          }}>
-            {account.role || "Signed in"}
-          </div>
-          {account.email && (
-            <div
-              title={account.email}
-              style={{
-                fontFamily: T.font, fontSize: 11, color: T.textGhost,
-                overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-              }}
+      {/* ── Footer: signed-in profile, opening the account menu (Student View,
+          Profile, Sign Out) — matches the app sidebars ── */}
+      <div style={{ padding: "8px 8px", borderTop: "1px solid #E4E7EC", flexShrink: 0 }}>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="group flex w-full items-center gap-2.5 rounded-tile px-1.5 py-1 transition-colors duration-150 hover:bg-line"
             >
-              {account.email}
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          className="sb-icon-btn"
-          onClick={handleLogout}
-          disabled={signingOut}
-          title="Sign out"
-          style={{
-            width: 30, height: 30, borderRadius: 8, flexShrink: 0,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            border: "1px solid #E4E7EC", background: T.surface,
-            cursor: "pointer", color: T.textFaint, padding: 0,
-            opacity: signingOut ? 0.6 : 1,
-          }}
-        >
-          {signingOut
-            ? <Loader2 size={13} style={{ animation: "sbSpin .8s linear infinite" }} />
-            : <LogOut size={13} strokeWidth={2} />}
-        </button>
+              <div style={{
+                width: 32, height: 32, borderRadius: "50%", flexShrink: 0,
+                background: "#111827",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                fontFamily: T.font, fontSize: 12, fontWeight: 600, color: "#fff",
+              }}>
+                {account.initial}
+              </div>
+              <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
+                <div style={{
+                  fontFamily: T.font, fontSize: 13, fontWeight: 600, color: T.text,
+                  overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                }}>
+                  {account.name}
+                </div>
+                <div style={{
+                  fontFamily: T.font, fontSize: 11, color: T.textFaint,
+                  overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                }}>
+                  {account.role || "Signed in"}
+                </div>
+                {account.email && (
+                  <div
+                    title={account.email}
+                    style={{
+                      fontFamily: T.font, fontSize: 11, color: T.textGhost,
+                      overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                    }}
+                  >
+                    {account.email}
+                  </div>
+                )}
+              </div>
+              <ChevronDown
+                size={16}
+                className="flex-shrink-0 text-faint transition-transform duration-150 group-data-[state=open]:rotate-180"
+              />
+            </button>
+          </DropdownMenuTrigger>
+          {accountMenu}
+        </DropdownMenu>
       </div>
 
       {/* ── Drag-resize handle ── */}
