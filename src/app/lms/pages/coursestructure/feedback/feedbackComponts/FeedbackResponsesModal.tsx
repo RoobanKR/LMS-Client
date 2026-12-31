@@ -126,6 +126,7 @@ const REMIND_COOLDOWN_MS = 2 * 60 * 1000;
 // Why reminders can't go for this form now — the server's own checks.
 const remindBlocker = (fb: Feedback, now: number): string | null => {
   if (fb.isDraft === true) return "this form isn't finished yet";
+  if (fb.approvalStatus === 'waiting' || fb.approvalStatus === 'rejected') return "this form isn't approved yet";
   if (fb.isActive !== true || fb.isPublished !== true) return "this form isn't published";
   const start = fb.startDate ? new Date(fb.startDate).getTime() : NaN;
   if (Number.isFinite(start) && start > now) return "this form hasn't started yet";

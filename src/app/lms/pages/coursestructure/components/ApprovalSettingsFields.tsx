@@ -4,20 +4,11 @@ import React from 'react'
 import { ArrowDown, ArrowUp, GraduationCap, Plus, Send, Trash2 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
-// Course Setup › Approvals: who approves (role, then the person, level by
-// level) and what of the course has to be approved before students see it.
+// Course Setup › Approvals: whether the course structure needs approval, and
+// who approves (role, then the person, level by level).
 // The server's side of it is server/utils/courseApproval.js.
 
-export type ApprovalTab = 'I_Do' | 'We_Do' | 'You_Do'
-
-export type ApprovalSettings = {
-    enabled: boolean
-    courseStructure: boolean
-    feedback: boolean
-    programCalendar: boolean
-    // Names of the I Do / We Do / You Do activities that need approval.
-    resources: Record<ApprovalTab, string[]>
-}
+export type ApprovalSettings = { enabled: boolean }
 export type ApproverStep = { roleId: string; userId: string }
 export type CourseApprovals = { settings: ApprovalSettings; steps: ApproverStep[] }
 export type ApproverDirectory = {
@@ -26,10 +17,7 @@ export type ApproverDirectory = {
 }
 
 export const DEFAULT_APPROVALS: CourseApprovals = {
-    settings: {
-        enabled: false, courseStructure: true, feedback: true, programCalendar: false,
-        resources: { I_Do: [], We_Do: [], You_Do: [] },
-    },
+    settings: { enabled: false },
     steps: [],
 }
 
@@ -171,57 +159,6 @@ export function ApproverTree({
             )}
             <FlowArrow />
             <FlowEnd icon={<GraduationCap size={15} />} text="Students can see it" />
-        </div>
-    )
-}
-
-function Tick({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
-    return (
-        <label className="inline-flex items-center gap-2 min-h-8 text-[13px] font-medium text-heading cursor-pointer">
-            <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 accent-brand-500" />
-            {label}
-        </label>
-    )
-}
-
-export function ApprovalItems({
-    settings,
-    activities,
-    onChange,
-}: {
-    settings: ApprovalSettings
-    // The activities picked in the Resources section above.
-    activities: Record<ApprovalTab, string[]>
-    onChange: (next: ApprovalSettings) => void
-}) {
-    const groups = ([['I_Do', 'I Do'], ['We_Do', 'We Do'], ['You_Do', 'You Do']] as const)
-        .filter(([tab]) => activities[tab].length > 0)
-    const setActivity = (tab: ApprovalTab, name: string, on: boolean) => onChange({
-        ...settings,
-        resources: {
-            ...settings.resources,
-            [tab]: on ? [...settings.resources[tab], name] : settings.resources[tab].filter((n) => n !== name),
-        },
-    })
-
-    return (
-        <div>
-            <div className="flex flex-wrap gap-x-6">
-                <Tick label="Course structure" checked={settings.courseStructure} onChange={(v) => onChange({ ...settings, courseStructure: v })} />
-                <Tick label="Program calendar" checked={settings.programCalendar} onChange={(v) => onChange({ ...settings, programCalendar: v })} />
-                <Tick label="Feedback" checked={settings.feedback} onChange={(v) => onChange({ ...settings, feedback: v })} />
-            </div>
-            <p className="mt-3 text-[13px] font-medium text-heading">Resources</p>
-            {groups.length === 0 ? (
-                <p className="text-xs text-faint mt-1">Pick I Do, We Do or You Do activities in the Resources section first.</p>
-            ) : groups.map(([tab, label]) => (
-                <div key={tab} className="mt-1 flex flex-wrap items-center gap-x-5">
-                    <span className="w-14 shrink-0 text-xs font-medium text-subtle">{label}</span>
-                    {activities[tab].map((name) => (
-                        <Tick key={name} label={name} checked={settings.resources[tab].includes(name)} onChange={(v) => setActivity(tab, name, v)} />
-                    ))}
-                </div>
-            ))}
         </div>
     )
 }

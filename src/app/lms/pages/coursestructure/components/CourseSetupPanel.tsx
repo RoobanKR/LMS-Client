@@ -14,7 +14,7 @@ import type { ServiceMapping } from '@/app/lms/pages/servicemapping/api/serviceM
 import { batchPlacementLabel, placementLabel, type CourseGroup } from './mappingTree'
 import { groupLabelsFromSections, type SectionGroup } from '@/app/lms/shared/courseGroups'
 import { effectiveSets, highestSet, type BatchResourcesConfig, type ProgramCalendarConfig, type SetAssignment } from './DegreeGroupSettings'
-import { DEFAULT_APPROVALS, approversProblem, type ApprovalSettings, type ApprovalTab, type ApproverDirectory, type ApproverStep, type CourseApprovals } from './ApprovalSettingsFields'
+import { DEFAULT_APPROVALS, approversProblem, type ApprovalSettings, type ApproverDirectory, type ApproverStep, type CourseApprovals } from './ApprovalSettingsFields'
 import { api } from '@/app/lms/pages/clientmanagement/lib/apiClient'
 import { toast } from 'react-toastify'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -282,11 +282,9 @@ export default function CourseSetupPanel({
     // (the chain may be set on the Approvals page) or nothing changed.
     const saveApprovals = async (courseId: string) => {
         if (!savedApprovals || (!approvals.settings.enabled && !savedApprovals.settings.enabled)) return
-        const picked: Record<ApprovalTab, string[]> = { I_Do: formData.iDo, We_Do: formData.weDo, You_Do: formData.youDo }
-        const only = (tab: ApprovalTab) => approvals.settings.resources[tab].filter((name) => picked[tab].includes(name))
         const next: CourseApprovals = {
             steps: approvals.settings.enabled ? approvals.steps : savedApprovals.steps,
-            settings: { ...approvals.settings, resources: { I_Do: only('I_Do'), We_Do: only('We_Do'), You_Do: only('You_Do') } },
+            settings: approvals.settings,
         }
         if (JSON.stringify(next) === JSON.stringify(savedApprovals)) return
         try {

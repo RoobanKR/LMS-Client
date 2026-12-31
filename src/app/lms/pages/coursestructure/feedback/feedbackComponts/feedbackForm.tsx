@@ -232,6 +232,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
     // grace days is derived from the gap to endDate.
     gracePeriodEndDate: '',
     maxAttempts: 1,
+    needsApproval: false,
     // '' for a course that runs in no phases — then no Phase control renders
     // and the batch list is not narrowed by one.
     phase: '' as string,
@@ -550,6 +551,9 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
   const formId = feedback?._id || draftId;
   // Students don't have it yet: a new form, or one saved half way.
   const unfinished = !feedback || !!feedback.isDraft;
+  // Sent to the approvers: the server refuses to switch it off now.
+  const approvalLocked =
+    feedback?.approvalStatus === 'waiting' || feedback?.approvalStatus === 'rejected';
   // Which button is saving, and whether this visit has saved anything.
   const [saving, setSaving] = useState<'save' | 'finish' | null>(null);
   const [savedOnce, setSavedOnce] = useState(false);
@@ -608,6 +612,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
           ? new Date((feedback as any).gracePeriodEndDate).toISOString().split('T')[0]
           : '',
         maxAttempts: feedback.maxAttempts,
+        needsApproval: !!feedback.needsApproval,
         phase: (feedback as any).phase || '',
         batchId: (feedback as any).batchId?.toString?.() || (feedback as any).batchId || '',
         batchName: (feedback as any).batchName || '',
@@ -804,6 +809,7 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
       ratingScale,
       isAnonymousAllowed: formData.isAnonymousAllowed,
       maxAttempts: formData.maxAttempts,
+      needsApproval: formData.needsApproval,
       // Sent as "" for an unphased course rather than omitted, so an edit that
       // moves a form off a phased course actually clears the stored phase.
       phase: isPhased ? formData.phase.trim() : '',
@@ -1516,6 +1522,30 @@ export const FeedbackForm: React.FC<FeedbackFormProps> = ({
               }
               className={inputCls}
             />
+          </div>
+
+          <div className="md:col-span-2">
+            <label
+              className={`inline-flex items-center gap-2 text-[12px] text-gray-700 dark:text-gray-300 select-none ${approvalLocked ? 'opacity-60' : ''}`}
+            >
+              <input
+                type="checkbox"
+                checked={formData.needsApproval}
+                disabled={approvalLocked}
+                onChange={(e) => setFormData({ ...formData, needsApproval: e.target.checked })}
+                className="h-3.5 w-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              Approval needed
+            </label>
+            <p className="text-[10px] text-gray-400 mt-0.5">
+              {approvalLocked
+                ? feedback?.approvalStatus === 'rejected'
+                  ? 'The approver rejected this form, so this stays on.'
+                  : 'Waiting for approval, so this stays on.'
+                : formData.needsApproval
+                  ? "Goes to the course's approvers level by level. Students see it only after all of them approve."
+                  : 'Off: students get it at the start date without approval.'}
+            </p>
           </div>
 
           {/* Toggles */}
