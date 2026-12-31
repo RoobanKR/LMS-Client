@@ -36,9 +36,15 @@ export const FORM_STATUS_META: Record<FormStatusKey, { label: string; tone: Stat
 };
 
 /** The status shown for a form. One saved half way (Step 1 "Save") counts as
- *  a draft but says so: unlike a scheduled form, it will not open by itself. */
-export const statusOf = (fb: Feedback): { label: string; tone: StatusPillTone } =>
-  fb.isDraft && fb.isActive ? { label: 'Unfinished', tone: 'warn' } : FORM_STATUS_META[formStatus(fb)];
+ *  a draft but says so: unlike a scheduled form, it will not open by itself.
+ *  One the approvers have not let through is not with students either. */
+export const statusOf = (fb: Feedback): { label: string; tone: StatusPillTone } => {
+  if (!fb.isActive) return FORM_STATUS_META.inactive;
+  if (fb.isDraft) return { label: 'Unfinished', tone: 'warn' };
+  if (fb.approvalStatus === 'waiting') return { label: 'In approval', tone: 'warn' };
+  if (fb.approvalStatus === 'rejected') return { label: 'Rejected', tone: 'danger' };
+  return FORM_STATUS_META[formStatus(fb)];
+};
 
 /** Each trainer's name on a form: its trainer list, else its one trainer. */
 export const trainerNamesOf = (fb: Feedback): string[] => {

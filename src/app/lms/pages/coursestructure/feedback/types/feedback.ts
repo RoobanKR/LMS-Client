@@ -80,6 +80,9 @@ export interface Feedback {
   gracePeriodDays?: number;
   isAnonymousAllowed: boolean;
   maxAttempts: number;
+  // Students get it only after the course's approvers approve it.
+  needsApproval?: boolean;
+  approvalStatus?: 'not_sent' | 'waiting' | 'rejected' | 'approved' | null;
   // "Feedback pending" reminders sent from Student Responses, per student.
   studentReminders?: FeedbackReminder[];
   createdAt: string;
@@ -141,6 +144,7 @@ export interface CreateFeedbackPayload {
   gracePeriodDays?: number;
   isAnonymousAllowed?: boolean;
   maxAttempts?: number;
+  needsApproval?: boolean;
 }
 
 export interface UpdateFeedbackPayload {
@@ -164,6 +168,7 @@ export interface UpdateFeedbackPayload {
   gracePeriodDays?: number;
   isAnonymousAllowed?: boolean;
   maxAttempts?: number;
+  needsApproval?: boolean;
 }
 
 export interface ToggleStatusPayload {

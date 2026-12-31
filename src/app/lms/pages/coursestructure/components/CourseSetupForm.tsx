@@ -19,7 +19,7 @@ import {
     type BatchResourcesConfig, type ProgramCalendarConfig,
 } from './DegreeGroupSettings'
 
-import { ApprovalItems, ApproverTree, type ApproverDirectory, type CourseApprovals } from './ApprovalSettingsFields'
+import { ApproverTree, type ApproverDirectory, type CourseApprovals } from './ApprovalSettingsFields'
 
 // Moodle-style settings form for the course setup panel: collapsible full-width
 // sections, label-left field rows, and error reveal on failed saves. Layout
@@ -1025,8 +1025,8 @@ export default function CourseSetupForm({
                 )}
 
                 {/* ── Approvals ───────────────────────────────────────────────
-                    What is ticked here waits for the approvers, level by level,
-                    before students see it. */}
+                    Finish in Course Structure sends it to these, level by level;
+                    the rest of the course opens once they approved it. */}
                 <Section title="Approvals" open={open.approvals} onToggle={toggle('approvals')} readOnly={readOnly}>
                     {approvalsError ? (
                         <p className="py-2 text-[13px] text-danger-700">{approvalsError}</p>
@@ -1034,7 +1034,7 @@ export default function CourseSetupForm({
                         <p className="py-2 text-[13px] text-subtle">Loading…</p>
                     ) : (
                         <>
-                            <FieldRow label="Approval needed" tooltip="Students see the items ticked below only after every level approves them. What the course already has stays visible">
+                            <FieldRow label="Approval needed" tooltip="Finish in Course Structure sends it to the approvers. Program Calendar, Resources and Enrollment open only after every level approves. Feedback forms and exercises have their own approval checkbox">
                                 <ChatSwitch
                                     checked={approvals.settings.enabled}
                                     onChange={(v) => onApprovals({ ...approvals, settings: { ...approvals.settings, enabled: v } })}
@@ -1058,15 +1058,6 @@ export default function CourseSetupForm({
                                             readOnly={readOnly}
                                         />
                                     </FieldRow>
-                                    {approvals.steps.some((s) => s.userId) && (
-                                        <FieldRow label="What needs approval">
-                                            <ApprovalItems
-                                                settings={approvals.settings}
-                                                activities={{ I_Do: formData.iDo, We_Do: formData.weDo, You_Do: formData.youDo }}
-                                                onChange={(settings) => onApprovals({ ...approvals, settings })}
-                                            />
-                                        </FieldRow>
-                                    )}
                                 </>
                             )}
                         </>
