@@ -930,6 +930,8 @@ export default function SectionBasedTestPage({
         <div style={{ height:"100%", overflow:"hidden" }}>
           <EmbeddedProgComp
             Comp={FrontendCompiler}
+            attemptId={attemptSession.attempt?.id}
+            externalTimeLeft={hasSectionDurations ? sectionTimeLeft : totalTimeLeft}
             exercise={progExercise as any}
             courseId={courseId}
             category={category}

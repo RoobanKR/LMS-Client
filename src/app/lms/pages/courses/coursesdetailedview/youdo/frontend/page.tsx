@@ -157,7 +157,7 @@ const CompilerPageContent = () => {
         const ext = file.filename.split('.').pop()?.toLowerCase();
         if (ext === 'html' || ext === 'htm') language = 'html';
         else if (ext === 'css') language = 'css';
-        else if (ext === 'js') language = 'javascript';
+        else if (ext === 'js' || ext === 'jsx') language = 'javascript';
         else if (ext === 'json') language = 'json';
         else if (ext === 'xml') language = 'xml';
         else if (ext === 'md' || ext === 'markdown') language = 'markdown';

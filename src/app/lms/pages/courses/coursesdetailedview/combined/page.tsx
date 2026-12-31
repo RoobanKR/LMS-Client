@@ -15,6 +15,7 @@ import { Loading } from '@/components/loading-ui/loading';
 import { API_ORIGIN } from '@/lib/apiBase'
 import { engineForExercise, fileExtensionOf, fileLanguageOf } from '@/app/lms/pages/courses/coursesdetailedview/components/dbCompiler';
 import { blinkOutside } from "@/app/lms/shared/ui/useModalBlink";
+import { isReactQuestion } from '@/lib/react/reactProject';
 
 const MCQQuestion = dynamic(() => import('./mcq'), {
   ssr: false,
@@ -25,6 +26,10 @@ const ProgrammingQuestion = dynamic(() => import('./program-section'), {
   loading: () => <div className="w-full h-full flex items-center justify-center"><Loading size="size-8" color="blue" /></div>,
 });
 const FrontendQuestion = dynamic(() => import('./frontend'), {
+  ssr: false,
+  loading: () => <div className="w-full h-full flex items-center justify-center"><Loading size="size-8" color="blue" /></div>,
+});
+const ReactQuestion = dynamic(() => import('./react-question'), {
   ssr: false,
   loading: () => <div className="w-full h-full flex items-center justify-center"><Loading size="size-8" color="blue" /></div>,
 });
@@ -944,6 +949,23 @@ const CombinedExerciseMixed = () => {
                 onComplete={() => handleProgrammingComplete()}
                 onNext={handleNextQuestion}
                 isLastQuestion={isLastQuestion}
+                registerSubmit={(fn) => { questionSubmitRef.current = fn; }}
+              />
+            ) : isFrontendQuestion && isReactQuestion(currentQuestion, exerciseData?.programmingSettings?.selectedLanguages) ? (
+              <ReactQuestion
+                key={currentQuestion._id}
+                question={currentQuestion}
+                courseId={courseId}
+                exerciseId={exerciseId}
+                category={category}
+                subcategory={subcategory}
+                nodeId={nodeId}
+                nodeName={nodeName}
+                questionNumber={currentQuestionIndex + 1}
+                totalQuestions={totalQuestions}
+                isGraded={exerciseData?.isGraded !== false}
+                onComplete={() => handleFrontendComplete()}
+                onNext={handleNextQuestion}
                 registerSubmit={(fn) => { questionSubmitRef.current = fn; }}
               />
             ) : isFrontendQuestion ? (

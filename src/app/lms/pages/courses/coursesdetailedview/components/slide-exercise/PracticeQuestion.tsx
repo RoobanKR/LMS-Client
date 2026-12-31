@@ -2,6 +2,7 @@
 
 // The question side of the practice window: title, text and pictures, an
 // example, constraints and hints.
+import { isReactQuestion } from "@/lib/react/reactProject"
 import React from "react"
 import DOMPurify from "dompurify"
 import { Check, ExternalLink } from "lucide-react"
@@ -103,7 +104,7 @@ export default function PracticeQuestion({ question: q, number, attended, missed
         </Section>
       )}
       {constraints.length > 0 && (
-        <Section title="Constraints"><ul>{constraints.map((c, i) => <li key={i}>{c}</li>)}</ul></Section>
+        <Section title={isReactQuestion(q) ? "Requirements" : "Constraints"}><ul>{constraints.map((c, i) => <li key={i}>{c}</li>)}</ul></Section>
       )}
       {hints.length > 0 && (
         <details className="sx-hints">

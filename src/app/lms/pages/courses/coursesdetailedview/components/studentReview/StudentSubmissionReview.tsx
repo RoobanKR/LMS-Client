@@ -36,6 +36,7 @@ import type {
   CodeTabId, ConsoleQuestion, ConsoleTestCase, Difficulty, QuestionKind,
 } from "@/app/lms/pages/courses/reviewSubmission/components/console/types"
 import BottomPanel from "../multi-file/BottomPanel"
+import { REACT_APP, looksLikeReactFiles } from "@/lib/react/reactProject"
 import type { StudentReviewMode } from "../lib/studentView"
 import type { TermLine } from "../multi-file/RunTerminal"
 import {
@@ -169,6 +170,10 @@ const constraintsOf = (q: Loose): string[] =>
   (Array.isArray(q?.constraints) ? q.constraints : [])
     .map((c: string | Loose) => (typeof c === "string" ? c : String(c?.text || "")))
     .filter((c: string) => !!c && !!c.trim())
+
+/** A React question has requirements in their place. */
+const requirementsHtml = (list: string[]) =>
+  (list.length ? `<h3>Requirements</h3><ul>${list.map((r) => `<li>${escText(r)}</li>`).join("")}</ul>` : "")
 
 /** The Test Cases tab: a hidden case shows as Hidden, never its input or output. */
 function testCasesOf(q: Loose): ConsoleTestCase[] {
@@ -497,7 +502,9 @@ export default function StudentSubmissionReview({
   // Each question opens on its entry file, with the output saved with it.
   useEffect(() => {
     const files = item?.answer?.files || []
-    setFilePath(files.find((f) => f.isEntryPoint)?.path || files[0]?.path || "")
+    // A React answer opens on the student's own App.jsx, not on index.html.
+    const app = looksLikeReactFiles(files) ? files.find((f) => f.path === REACT_APP) : undefined
+    setFilePath((app || files.find((f) => f.isEntryPoint))?.path || files[0]?.path || "")
     setTermLines(runOutputLines(item?.answer ?? null))
   }, [item])
 
@@ -710,8 +717,8 @@ export default function StudentSubmissionReview({
                   onLanguageChange={noop}
                   readOnly
                   running={false}
-                  descriptionHtml={problemHtmlOf(item.question)}
-                  constraints={constraintsOf(item.question)}
+                  descriptionHtml={problemHtmlOf(item.question) + (looksLikeReactFiles(item.answer?.files) ? requirementsHtml(constraintsOf(item.question)) : "")}
+                  constraints={looksLikeReactFiles(item.answer?.files) ? [] : constraintsOf(item.question)}
                   hints={[]}
                   testCases={testCasesOf(item.question)}
                   solution=""

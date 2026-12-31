@@ -17,6 +17,9 @@ import { buildQuestionHints } from './questionHints';
 import { parseProgrammingFile } from '@/app/lms/pages/courses/components/questionforms/parseQuestionsTxt';
 import { DOC_ACCEPT, DOC_ACCEPT_LABEL } from '@/app/lms/pages/courses/components/questionforms/docTextExtract';
 import { FrontendCodeSetupSection, FrontendCode, EMPTY_FRONTEND, normalizeFrontendCode, isFrontendSolutionEmpty } from './CodeSetupSection';
+import dynamic from 'next/dynamic';
+import ReactCodeSetup from './ReactCodeSetup';
+import { defaultReactFiles, hasReact, isReactCode, isReactOnly, normalizeReactProject, toReactCode, type ReactCode } from '@/lib/react/reactProject';
 import { toast } from 'react-toastify';
 import { ProgrammingMockModal } from "./programming/modals/ProgrammingMockModal";
 import { API_ORIGIN } from '@/lib/apiBase'
@@ -405,9 +408,18 @@ interface FlowQuestion {
   questionLink?: string;
   // Code Setup — Frontend keeps HTML / CSS / JS separately for both editors.
   // Starter is shown to students on attempt start; Solution is author-only.
-  starterCode?: FrontendCode;
-  solutionCode?: FrontendCode;
+  // A React question keeps a project of files in both (framework: 'react').
+  starterCode?: WebCode;
+  solutionCode?: WebCode;
 }
+
+const StudentFrontendPreview = dynamic(() => import('@/app/lms/pages/courses/uploadcourseresources/components/StudentFrontendPreview'), { ssr: false });
+
+type WebCode = FrontendCode | ReactCode;
+const normalizeWebCode = (v: any): WebCode => (isReactCode(v) ? toReactCode(normalizeReactProject(v)) : normalizeFrontendCode(v));
+const newReactCode = (): ReactCode => toReactCode({ files: defaultReactFiles(), folders: [] });
+// A project may be 200 KB (the server keeps no more: exerciseAndQuestion.js).
+const reactTooLarge = (v: any) => isReactCode(v) && new Blob(v.files.map((f: any) => f.content)).size > 200 * 1024;
 
 type Diff = 'easy' | 'medium' | 'hard';
 
@@ -536,8 +548,8 @@ const dbQuestionToFlow = (q: any): FlowQuestion => ({
   isPreExisting: true,
   isLinkQuestion: q.isLinkQuestion === true,
   questionLink: q.questionLink || '',
-  starterCode: normalizeFrontendCode(q.starterCode),
-  solutionCode: normalizeFrontendCode(q.solutionCode),
+  starterCode: normalizeWebCode(q.starterCode),
+  solutionCode: normalizeWebCode(q.solutionCode),
 });
 
 // ─── Inline Inputs ─────────────────────────────────────────────────────────────
@@ -1106,7 +1118,8 @@ const ProgDescEditor: React.FC<{
   onChange: (blocks: ProgContentBlock[]) => void;
   disabled?: boolean;
   hasError?: boolean;
-}> = ({ blocks, onChange, disabled, hasError }) => {
+  placeholder?: string;
+}> = ({ blocks, onChange, disabled, hasError, placeholder = 'Describe the problem clearly. Include input/output format and examples.' }) => {
   const mkId = () => `pb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const [showImgModal, setShowImgModal] = React.useState(false);
   const [fmtState, setFmtState] = React.useState({ bold: false, italic: false, underline: false });
@@ -1202,7 +1215,7 @@ const ProgDescEditor: React.FC<{
               ref={el => { if (el) { editRefs.current.set(b.id, el); lastSetValues.current.delete(b.id); } else { editRefs.current.delete(b.id); } }}
               contentEditable={!disabled}
               suppressContentEditableWarning
-              data-placeholder="Describe the problem clearly. Include input/output format and examples."
+              data-placeholder={placeholder}
               onInput={e => {
                 const html = (e.currentTarget as HTMLDivElement).innerHTML;
                 lastSetValues.current.set(b.id, html);
@@ -2690,7 +2703,7 @@ const PreviewModal: React.FC<{
                           )}
                           {(q.constraints?.filter((c: string) => c?.trim()).length || 0) > 0 && (
                             <div className='py-4'>
-                              <p className="lms-section-label" style={{ marginBottom: 6 }}>Constraints</p>
+                              <p className="lms-section-label" style={{ marginBottom: 6 }}>{isReactCode(q.starterCode) ? 'Requirements' : 'Constraints'}</p>
                               <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 4 }}>
                                 {q.constraints.filter((c: string) => c?.trim()).map((c: string, ci: number) => (
                                   <li key={ci} style={{ fontFamily: 'var(--lms-font)', fontSize: 12, color: 'var(--lms-text-main)' }}>{c}</li>
@@ -3283,14 +3296,34 @@ const isAIAvailable = () => allowedSources.ai;
   const [hint, setHint] = useState('');
   const [extraHints, setExtraH] = useState<Array<{ hintText: string; pointsDeduction: number; isPublic: boolean }>>([]);
   // Code Setup — Frontend keeps HTML/CSS/JS split for both editors.
-  const [starterCode, setStarterCode] = useState<FrontendCode>({ ...EMPTY_FRONTEND });
-  const [solutionCode, setSolutionCode] = useState<FrontendCode>({ ...EMPTY_FRONTEND });
+  // A React question has its own files instead (starterCode.framework = 'react').
+  const formLanguages: string[] = [
+    ...(exerciseData?.fullExerciseData?.programmingSettings?.selectedLanguages || exerciseData?.programmingSettings?.selectedLanguages || []),
+    ...(exerciseData?.fullExerciseData?.exerciseInformation?.selectedLanguages || []),
+  ];
+  const canReact = hasReact(formLanguages);
+  const onlyReact = isReactOnly(formLanguages);
+  // What a new question starts with.
+  const newStarter = (): WebCode => (canReact ? newReactCode() : { ...EMPTY_FRONTEND });
+  const [starterCode, setStarterCode] = useState<WebCode>(newStarter);
+  const [solutionCode, setSolutionCode] = useState<WebCode>({ ...EMPTY_FRONTEND });
+  const isReact = isReactCode(starterCode);
+  // React ↔ HTML / CSS / JS: the other kind's code comes back when switching back.
+  const otherKind = useRef<{ starter: WebCode; solution: WebCode } | null>(null);
+  const switchKind = () => {
+    const back = otherKind.current;
+    otherKind.current = { starter: starterCode, solution: solutionCode };
+    setStarterCode(back?.starter || (isReact ? { ...EMPTY_FRONTEND } : newReactCode()));
+    setSolutionCode(back?.solution || { ...EMPTY_FRONTEND });
+    setErrs(p => { const n = { ...p }; delete n.solutionCode; delete n.starterCode; return n; });
+  };
   const [score, setScore] = useState(0);
   const [timeLimit, setTL] = useState(2000);
   const [memLimit, setML] = useState(256);
 
   const [showPreview, setShowPreview] = useState(false);
   const [showMockModal, setShowMockModal] = useState(false);
+  const [mockId] = useState(() => `mock-${Math.random().toString(36).slice(2, 10)}`);
   const [showDiffPopup, setShowDiffPopup] = useState(false);
   const [completedDiff, setCompletedDiff] = useState<Diff | null>(null);
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -3392,15 +3425,20 @@ const isAIAvailable = () => allowedSources.ai;
     return !!(getServerId(q) || isEditing);
   }, [flowQuestions, currentIndex, isEditing, getServerId]);
 
+  // A React question whose files were edited, against the saved ones.
+  const reactCodeChanged = (saved?: FlowQuestion): boolean => isReact && !!saved &&
+    [[starterCode, saved.starterCode], [solutionCode, saved.solutionCode]].some(([now, was]) =>
+      JSON.stringify(normalizeWebCode(now as WebCode)) !== JSON.stringify(normalizeWebCode(was as WebCode)));
+
   const hasUnsavedFormChanges = useMemo((): boolean => {
     const currentQ = flowQuestions[currentIndex];
-    if (!currentQ || (!currentQ._id && !currentQ.isSaved && !currentQ.isPreExisting)) return !!(getTitleText(titleBlocks) || desc.trim());
+    if (!currentQ || (!currentQ._id && !currentQ.isSaved && !currentQ.isPreExisting)) return !!(getTitleText(titleBlocks) || desc.trim() || (isReact && (JSON.stringify(starterCode) !== JSON.stringify(newReactCode()) || isReactCode(solutionCode))));
     if (isEditMode && currentQ) {
       const existingDesc = typeof currentQ.description === 'object' ? currentQ.description?.text || '' : currentQ.description || '';
-      return getTitleText(titleBlocks) !== (Array.isArray(currentQ.title) ? getTitleText(currentQ.title as any) : currentQ.title || '') || desc !== existingDesc || score !== (currentQ.score || 0) || timeLimit !== (currentQ.timeLimit || 2000) || memLimit !== (currentQ.memoryLimit || 256);
+      return getTitleText(titleBlocks) !== (Array.isArray(currentQ.title) ? getTitleText(currentQ.title as any) : currentQ.title || '') || desc !== existingDesc || score !== (currentQ.score || 0) || timeLimit !== (currentQ.timeLimit || 2000) || memLimit !== (currentQ.memoryLimit || 256) || reactCodeChanged(currentQ);
     }
     return false;
-  }, [flowQuestions, currentIndex, isEditMode, titleBlocks, desc, score, timeLimit, memLimit]);
+  }, [flowQuestions, currentIndex, isEditMode, titleBlocks, desc, score, timeLimit, memLimit, isReact, starterCode, solutionCode]);
 
   const hasSavedQuestionsInSession = useMemo((): boolean =>
     flowQuestions.some(q => q.isSaved || q._id || serverIdMap.current.has(q.__localId)),
@@ -3453,8 +3491,10 @@ const isAIAvailable = () => allowedSources.ai;
     setExtraH((q.hints || []).slice(1).map((h: any) => ({ hintText: h.hintText, pointsDeduction: h.pointsDeduction || 0, isPublic: h.isPublic !== false })));
     setScore(q.score || 0); setTL(q.timeLimit || 2000); setML(q.memoryLimit || 256);
     setCurrentDiff((q.difficulty as Diff) || currentDiff);
-    setStarterCode(normalizeFrontendCode((q as any).starterCode));
-    setSolutionCode(normalizeFrontendCode((q as any).solutionCode));
+    otherKind.current = null;
+    const noCode = !isReactCode(q.starterCode) && isFrontendSolutionEmpty(q.starterCode as FrontendCode) && isFrontendSolutionEmpty(q.solutionCode as FrontendCode);
+    setStarterCode(noCode && canReact && (onlyReact || !getServerId(q)) ? newReactCode() : normalizeWebCode(q.starterCode));
+    setSolutionCode(normalizeWebCode(q.solutionCode));
     setErrs({}); setTouched(new Set());
     setIsEditMode(!!(getServerId(q)));
   };
@@ -3463,7 +3503,7 @@ const isAIAvailable = () => allowedSources.ai;
     setTitleBlocks([mkProgTextBlock()]); setDesc(''); setDescBlocks([mkProgTextBlock()]); setConstr(['']); setHint(''); setExtraH([]);
     setScore(defaultScore ?? (isGeneral ? generalMPQ : isScoreEditable(currentDiff) ? 0 : getFixedScore(currentDiff)));
     setTL(2000); setML(256); setErrs({}); setTouched(new Set()); setIsEditMode(false);
-    setStarterCode({ ...EMPTY_FRONTEND }); setSolutionCode({ ...EMPTY_FRONTEND });
+    otherKind.current = null; setStarterCode(newStarter()); setSolutionCode({ ...EMPTY_FRONTEND });
   };
 
   const snapshotForm = (overrides?: Partial<FlowQuestion>): FlowQuestion => {
@@ -3476,7 +3516,7 @@ const isAIAvailable = () => allowedSources.ai;
       ? getTitleText(existing.title as any)
       : (existing?.title as string || '');
     const titleChanged = currentTitleText !== existingTitleText;
-    const hasChanges = existing ? (titleChanged || JSON.stringify(descBlocks) !== JSON.stringify(existing.description) || finalScore !== existing.score || timeLimit !== existing.timeLimit || memLimit !== existing.memoryLimit || JSON.stringify(constraints) !== JSON.stringify(existing.constraints)) : true;
+    const hasChanges = existing ? (titleChanged || JSON.stringify(descBlocks) !== JSON.stringify(existing.description) || finalScore !== existing.score || timeLimit !== existing.timeLimit || memLimit !== existing.memoryLimit || JSON.stringify(constraints) !== JSON.stringify(existing.constraints) || reactCodeChanged(existing)) : true;
     // title = plain string; description = pure ProgContentBlock[] array
     return {
       __localId: existing?.__localId || mkLocalId(), _id: serverId,
@@ -3487,8 +3527,8 @@ const isAIAvailable = () => allowedSources.ai;
       constraints: constraints.filter(c => c.trim()), hints: allHints, timeLimit, memoryLimit: memLimit,
       questionType: 'programming', isSaved: !!(serverId) || existing?.isSaved || false,
       isDirty: hasChanges && !!(serverId) ? true : false, isPreExisting: existing?.isPreExisting || !!(serverId) || false,
-      starterCode: normalizeFrontendCode(starterCode),
-      solutionCode: normalizeFrontendCode(solutionCode),
+      starterCode: normalizeWebCode(starterCode),
+      solutionCode: normalizeWebCode(solutionCode),
       ...overrides,
     };
   };
@@ -3511,8 +3551,8 @@ const isAIAvailable = () => allowedSources.ai;
       timeLimit: q.timeLimit, memoryLimit: q.memoryLimit, isActive: true,
       // Code Setup — split HTML/CSS/JS bundles. Server strips solutionCode
       // from student-facing pedagogy responses.
-      starterCode: normalizeFrontendCode(starterCode),
-      solutionCode: normalizeFrontendCode(solutionCode),
+      starterCode: normalizeWebCode(starterCode),
+      solutionCode: normalizeWebCode(solutionCode),
     };
   };
 
@@ -3569,7 +3609,7 @@ const isAIAvailable = () => allowedSources.ai;
     }
 
     // ── 5. Create a new empty slot for difficulty d ──
-    const newQ: FlowQuestion = { __localId: mkLocalId(), _id: undefined, title: '', description: { text: '', imageUrl: null, imageAlignment: 'left', imageSizePercent: 100 }, difficulty: d, score: defaultScore, testCases: [], constraints: [], hints: [], timeLimit: 2000, memoryLimit: 256, questionType: 'programming', isSaved: false, isDirty: false, starterCode: { ...EMPTY_FRONTEND }, solutionCode: { ...EMPTY_FRONTEND } };
+    const newQ: FlowQuestion = { __localId: mkLocalId(), _id: undefined, title: '', description: { text: '', imageUrl: null, imageAlignment: 'left', imageSizePercent: 100 }, difficulty: d, score: defaultScore, testCases: [], constraints: [], hints: [], timeLimit: 2000, memoryLimit: 256, questionType: 'programming', isSaved: false, isDirty: false, starterCode: newStarter(), solutionCode: { ...EMPTY_FRONTEND } };
     const newFlow = [...flowAfterDbLoad, newQ];
     flowQuestionsRef.current = newFlow; setFlowQuestions(newFlow);
     const newIdx = newFlow.length - 1; currentIndexRef.current = newIdx; setCurrentIndex(newIdx); setCurrentDiff(d);
@@ -3644,7 +3684,7 @@ const isAIAvailable = () => allowedSources.ai;
           isSaved: false,
           isDirty: false,
           isPreExisting: false,
-          starterCode: { ...EMPTY_FRONTEND },
+          starterCode: newStarter(),
           solutionCode: { ...EMPTY_FRONTEND },
         };
         newFlow.push(emptyQ);
@@ -3690,7 +3730,8 @@ const isAIAvailable = () => allowedSources.ai;
     setScore(isGeneral ? generalMPQ : (isScoreEditable(currentDiff) ? 0 : getFixedScore(currentDiff)));
     setTL(2000);
     setML(256);
-    setStarterCode({ ...EMPTY_FRONTEND });
+    otherKind.current = null;
+    setStarterCode(newStarter());
     setSolutionCode({ ...EMPTY_FRONTEND });
     setErrs({});
     setTouched(new Set());
@@ -3881,8 +3922,8 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
       hints: hintsList,
       timeLimit: q.timeLimit || 2000,
       memoryLimit: q.memoryLimit || 256,
-      starterCode: normalizeFrontendCode(q.starterCode),
-      solutionCode: normalizeFrontendCode(q.solutionCode),
+      starterCode: normalizeWebCode(q.starterCode),
+      solutionCode: normalizeWebCode(q.solutionCode),
     };
   };
 
@@ -3932,8 +3973,8 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
       isSaved: false,
       isDirty: false,
       isPreExisting: false,
-      starterCode: normalizeFrontendCode((base as any).starterCode),
-      solutionCode: normalizeFrontendCode((base as any).solutionCode),
+      starterCode: normalizeWebCode((base as any).starterCode),
+      solutionCode: normalizeWebCode((base as any).solutionCode),
     };
     return newQ;
   });
@@ -4096,13 +4137,13 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
     if (isEditing) { onClose(); return; }
     if (isGeneral) {
       if (getRemainingSlots(undefined, flow) > 0) {
-        const newQ: FlowQuestion = { __localId: mkLocalId(), _id: undefined, title: '', description: { text: '', imageUrl: null, imageAlignment: 'left', imageSizePercent: 100 }, difficulty: 'medium', score: generalMPQ, testCases: [], constraints: [], hints: [], timeLimit: 2000, memoryLimit: 256, questionType: 'programming', isSaved: false, isDirty: false, starterCode: { ...EMPTY_FRONTEND }, solutionCode: { ...EMPTY_FRONTEND } };
+        const newQ: FlowQuestion = { __localId: mkLocalId(), _id: undefined, title: '', description: { text: '', imageUrl: null, imageAlignment: 'left', imageSizePercent: 100 }, difficulty: 'medium', score: generalMPQ, testCases: [], constraints: [], hints: [], timeLimit: 2000, memoryLimit: 256, questionType: 'programming', isSaved: false, isDirty: false, starterCode: newStarter(), solutionCode: { ...EMPTY_FRONTEND } };
         const newFlow = [...flow, newQ]; flowQuestionsRef.current = newFlow; setFlowQuestions(newFlow);
         setCurrentIndex(flow.length); currentIndexRef.current = flow.length; resetForm(generalMPQ); setTimeout(() => titleRef.current?.focus(), 80);
       } else { onClose(); }
     } else {
       if (getRemainingSlots(currentDiff, flow) > 0) {
-        const newQ: FlowQuestion = { __localId: mkLocalId(), _id: undefined, title: '', description: { text: '', imageUrl: null, imageAlignment: 'left', imageSizePercent: 100 }, difficulty: currentDiff, score: isScoreEditable(currentDiff) ? 0 : getFixedScore(currentDiff), testCases: [], constraints: [], hints: [], timeLimit: 2000, memoryLimit: 256, questionType: 'programming', isSaved: false, isDirty: false, starterCode: { ...EMPTY_FRONTEND }, solutionCode: { ...EMPTY_FRONTEND } };
+        const newQ: FlowQuestion = { __localId: mkLocalId(), _id: undefined, title: '', description: { text: '', imageUrl: null, imageAlignment: 'left', imageSizePercent: 100 }, difficulty: currentDiff, score: isScoreEditable(currentDiff) ? 0 : getFixedScore(currentDiff), testCases: [], constraints: [], hints: [], timeLimit: 2000, memoryLimit: 256, questionType: 'programming', isSaved: false, isDirty: false, starterCode: newStarter(), solutionCode: { ...EMPTY_FRONTEND } };
         const newFlow = [...flow, newQ]; flowQuestionsRef.current = newFlow; setFlowQuestions(newFlow);
         setCurrentIndex(flow.length); currentIndexRef.current = flow.length; resetForm(isScoreEditable(currentDiff) ? 0 : getFixedScore(currentDiff)); setTimeout(() => titleRef.current?.focus(), 80);
       } else {
@@ -4144,7 +4185,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
       currentIndexRef.current = existingEmptyIdx; setCurrentIndex(existingEmptyIdx); setCurrentDiff(d);
       resetForm(defaultScore); setTimeout(() => titleRef.current?.focus(), 80); return;
     }
-    const newQ: FlowQuestion = { __localId: mkLocalId(), _id: undefined, title: '', description: { text: '', imageUrl: null, imageAlignment: 'left', imageSizePercent: 100 }, difficulty: d, score: defaultScore, testCases: [], constraints: [], hints: [], timeLimit: 2000, memoryLimit: 256, questionType: 'programming', isSaved: false, isDirty: false, starterCode: { ...EMPTY_FRONTEND }, solutionCode: { ...EMPTY_FRONTEND } };
+    const newQ: FlowQuestion = { __localId: mkLocalId(), _id: undefined, title: '', description: { text: '', imageUrl: null, imageAlignment: 'left', imageSizePercent: 100 }, difficulty: d, score: defaultScore, testCases: [], constraints: [], hints: [], timeLimit: 2000, memoryLimit: 256, questionType: 'programming', isSaved: false, isDirty: false, starterCode: newStarter(), solutionCode: { ...EMPTY_FRONTEND } };
     const newFlow2 = [...flowWithDb, newQ]; flowQuestionsRef.current = newFlow2; setFlowQuestions(newFlow2);
     const newIdx2 = newFlow2.length - 1; currentIndexRef.current = newIdx2; setCurrentIndex(newIdx2); setCurrentDiff(d);
     resetForm(defaultScore); setTimeout(() => titleRef.current?.focus(), 80);
@@ -4156,8 +4197,10 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
     if (!titleText && !titleBlocks.some(b => b.type === 'image' || b.type === 'code')) e.title = 'Title is required';
     const descText = descBlocks.filter(b => b.type === 'text').map(b => (b as any).value).join(' ').trim();
     if (!descText && !descBlocks.some(b => b.type === 'image' || b.type === 'code')) e.description = 'Description is required';
-    if (isFrontendSolutionEmpty(solutionCode)) e.solutionCode = 'Solution code is required (HTML, CSS, or JS)';
-    if (!constraints.some(c => c.trim())) e.constraints = 'At least one constraint is required';
+    if (isReact) {
+      if (reactTooLarge(starterCode) || reactTooLarge(solutionCode)) e.solutionCode = 'The files are too large. A project can have 200 KB of code.';
+    } else if (isFrontendSolutionEmpty(solutionCode as FrontendCode)) e.solutionCode = 'Solution code is required (HTML, CSS, or JS)';
+    if (!constraints.some(c => c.trim())) e.constraints = isReact ? 'Write at least one thing the app must do' : 'At least one constraint is required';
     const currentQ = flowQuestions[currentIndex]; const dbQsForDiff = getDbQuestionsForDiff(currentDiff);
     if (!isGeneral && isScoreEditable(currentDiff)) {
       const sType = getScoringType(currentDiff);
@@ -4270,7 +4313,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
   const subcategory = exerciseData.subcategory;
   const subcategoryLabel = exerciseData.subcategoryLabel;
   const exerciseName = exerciseData.exerciseName || exerciseData.fullExerciseData?.exerciseInformation?.exerciseName || '';
-  const actionLabel = 'Add Frontend Question';
+  const actionLabel = isReact ? 'Add React Question' : 'Add Frontend Question';
   const questionLabel = isEditing ? '' : getServerId(flowQuestions[currentIndex]) ? `Q#${globalQuestionNumber}` : `Question #${globalQuestionNumber}`;
 
   // Mock enabled logic
@@ -4531,12 +4574,12 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
                       </button>
                       )}
 
-                      {allowedSources.bank && allowedSources.ai && (
+                      {allowedSources.bank && allowedSources.ai && !isReact && (
                         <div style={{ height: 1, background: '#f0f0f7', margin: '0 12px' }} />
                       )}
 
                       {/* 2. Generate AI — hidden when questionSource forbids AI */}
-                      {allowedSources.ai && (
+                      {allowedSources.ai && !isReact && (
                       <button
                         onClick={() => {
                           setShowAddDropdown(false);
@@ -4557,7 +4600,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
                       </button>
                       )}
 
-                      {(allowedSources.bank || allowedSources.ai) && allowedSources.upload && (
+                      {(allowedSources.bank || (allowedSources.ai && !isReact)) && allowedSources.upload && (
                         <div style={{ height: 1, background: '#f0f0f7', margin: '0 12px' }} />
                       )}
 
@@ -4828,7 +4871,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
             {/* Problem Title label */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <label className={`lms-section-label`} style={{ margin: 0 }}>
-                Problem Title <span style={{ color: errs.title && touched.has('title') ? 'var(--lms-danger)' : 'var(--lms-text-muted)' }}>*</span>
+                {isReact ? 'Question Title' : 'Problem Title'} <span style={{ color: errs.title && touched.has('title') ? 'var(--lms-danger)' : 'var(--lms-text-muted)' }}>*</span>
               </label>
               {errs.title && touched.has('title') && (
                 <span style={{ fontFamily: 'var(--lms-font)', fontSize: 11, color: 'var(--lms-danger)' }}>— {errs.title}</span>
@@ -4880,11 +4923,12 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
             {/* ── Description ── */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label className="lms-section-label" style={{ margin: 0 }}>Problem Description <span style={{ color: 'var(--lms-danger)' }}>*</span></label>
+                <label className="lms-section-label" style={{ margin: 0 }}>{isReact ? 'What to Build' : 'Problem Description'} <span style={{ color: 'var(--lms-danger)' }}>*</span></label>
                 {errs.description && touched.has('description') && <span style={{ fontFamily: 'var(--lms-font)', fontSize: 11, color: 'var(--lms-danger)' }}>— {errs.description}</span>}
               </div>
               <div onBlur={() => setTouched(p => new Set(p).add('description'))}>
                 <ProgDescEditor
+                  placeholder={isReact ? 'Describe the app: what it shows, and what happens when the user clicks or types.' : undefined}
                   blocks={descBlocks}
                   onChange={blocks => {
                     setDescBlocks(blocks);
@@ -4897,25 +4941,56 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
             </div>
 
             {/* ── Code Setup ── */}
-            <FrontendCodeSetupSection
-              starterCode={starterCode}
-              onStarterChange={setStarterCode}
-              solutionCode={solutionCode}
-              onSolutionChange={v => {
-                setSolutionCode(v);
-                if (errs.solutionCode && !isFrontendSolutionEmpty(v)) setErrs(p => { const n = { ...p }; delete n.solutionCode; return n; });
-              }}
-              disabled={isFormDisabled}
-              solutionError={touched.has('solutionCode') ? errs.solutionCode : undefined}
-              onSolutionBlur={() => setTouched(p => new Set(p).add('solutionCode'))}
-            />
+            {canReact && !onlyReact && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <label className="lms-section-label" style={{ margin: 0 }}>Students write in</label>
+                <div role="radiogroup" aria-label="Students write in" style={{ display: 'inline-flex', gap: 8 }}>
+                  {[{ react: true, label: 'React JS' }, { react: false, label: 'HTML / CSS / JS' }].map(k => (
+                    <button key={k.label} type="button" role="radio" aria-checked={isReact === k.react} disabled={isFormDisabled}
+                      onClick={() => { if (isReact !== k.react) switchKind(); }}
+                      style={{
+                        height: 32, padding: '0 14px', borderRadius: 8, fontFamily: 'var(--lms-font)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
+                        border: `1.5px solid ${isReact === k.react ? 'var(--lms-orange)' : 'var(--lms-border)'}`,
+                        background: isReact === k.react ? 'var(--lms-orange-light)' : 'var(--lms-bg-white)', color: 'var(--lms-text-main)',
+                      }}>{k.label}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {isReact ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label className="lms-section-label" style={{ margin: 0 }}>Project Files</label>
+                {errs.solutionCode && touched.has('solutionCode') && <span style={{ fontFamily: 'var(--lms-font)', fontSize: 11, color: 'var(--lms-danger)' }}>— {errs.solutionCode}</span>}
+                <ReactCodeSetup
+                  key={flowQuestions[currentIndex]?.__localId || 'new'}
+                  starter={starterCode}
+                  solution={solutionCode}
+                  onStarterChange={setStarterCode}
+                  onSolutionChange={v => setSolutionCode(v || { ...EMPTY_FRONTEND })}
+                  disabled={isFormDisabled}
+                />
+              </div>
+            ) : (
+              <FrontendCodeSetupSection
+                starterCode={starterCode as FrontendCode}
+                onStarterChange={setStarterCode}
+                solutionCode={solutionCode as FrontendCode}
+                onSolutionChange={v => {
+                  setSolutionCode(v);
+                  if (errs.solutionCode && !isFrontendSolutionEmpty(v)) setErrs(p => { const n = { ...p }; delete n.solutionCode; return n; });
+                }}
+                disabled={isFormDisabled}
+                solutionError={touched.has('solutionCode') ? errs.solutionCode : undefined}
+                onSolutionBlur={() => setTouched(p => new Set(p).add('solutionCode'))}
+              />
+            )}
 
             {/* ── Constraints ── */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <label className={`lms-section-label${errs.constraints && touched.has('constraints') ? ' lms-label-err' : ''}`} style={{ margin: 0 }}>
-                    Constraints <span style={{ color: errs.constraints && touched.has('constraints') ? 'var(--lms-danger)' : 'var(--lms-text-muted)' }}>*</span>
+                    {isReact ? 'Requirements' : 'Constraints'} <span style={{ color: errs.constraints && touched.has('constraints') ? 'var(--lms-danger)' : 'var(--lms-text-muted)' }}>*</span>
                   </label>
                   {errs.constraints && touched.has('constraints') && (
                     <span style={{ fontFamily: 'var(--lms-font)', fontSize: 11, color: 'var(--lms-danger)' }}>— {errs.constraints}</span>
@@ -4931,7 +5006,7 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
                 {constraints.map((c, i) => (
                   <div key={i} style={{ display: 'flex', gap: 8 }}>
                     <input value={c} onChange={e => { const a = [...constraints]; a[i] = e.target.value; setConstr(a); if (errs.constraints && a.some(x => x.trim())) setErrs(p => { const n = { ...p }; delete n.constraints; return n; }); }}
-                      placeholder="e.g. 1 ≤ n ≤ 10⁵" disabled={isFormDisabled} className={`lms-input${errs.constraints && touched.has('constraints') ? ' err' : ''}`} style={{ flex: 1 }} />
+                      placeholder={isReact ? 'e.g. Clicking Add puts the item in the list' : 'e.g. 1 ≤ n ≤ 10⁵'} disabled={isFormDisabled} className={`lms-input${errs.constraints && touched.has('constraints') ? ' err' : ''}`} style={{ flex: 1 }} />
                     {constraints.length > 1 && (
                       <button onClick={() => setConstr(p => p.filter((_, idx) => idx !== i))} disabled={isFormDisabled}
                         className="lms-icon-btn lms-icon-btn-red" style={{ opacity: isFormDisabled ? 0.4 : 1, cursor: isFormDisabled ? 'not-allowed' : 'pointer' }}>
@@ -5465,7 +5540,24 @@ const handleBankSelectedQuestions = useCallback((selected: any[]) => {
           onClose={() => setShowMockModal(false)}
         />
       )} */}
-      {showMockModal && (
+      {/* React: the student's own screen with this question, nothing is saved. */}
+      {showMockModal && isReact && (
+        <StudentFrontendPreview
+          exercise={{
+            _id: mockId,
+            isGraded: exerciseData?.fullExerciseData?.isGraded,
+            exerciseInformation: { exerciseName: exerciseData?.exerciseName || 'React exercise', exerciseLevel: exerciseData?.exerciseLevel || 'beginner' },
+            programmingSettings: { selectedModule: 'Frontend', selectedLanguages: formLanguages },
+            questions: [{ ...mkPayload(), description: { text: descBlocks }, solutionCode: undefined, _id: 'mock-question' }],
+          }}
+          onClose={() => {
+            // Its Save button kept the files in this browser under the mock's own name.
+            Object.keys(localStorage).filter(k => k.startsWith('fe_saved_') && k.endsWith(mockId)).forEach(k => localStorage.removeItem(k));
+            setShowMockModal(false);
+          }}
+        />
+      )}
+      {showMockModal && !isReact && (
         <ProgrammingMockModal
           onClose={() => setShowMockModal(false)}  // This just closes the modal
 

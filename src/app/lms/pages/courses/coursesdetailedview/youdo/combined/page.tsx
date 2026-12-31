@@ -417,6 +417,7 @@ const CombinedExercise = () => {
         {phase === 'programming' && progQuestions.length > 0 && (
           <EmbeddedProgComp
             Comp={ProgComp}
+            attemptId={attemptSession.attempt?.id}
             exercise={progExercise as any}
             courseId={courseId}
             category={category}

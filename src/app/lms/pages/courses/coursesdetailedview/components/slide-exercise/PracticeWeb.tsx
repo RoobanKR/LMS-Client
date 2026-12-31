@@ -5,6 +5,8 @@
 // console, errors too, is listed under it.
 import React, { useEffect, useRef, useState } from "react"
 import { applyFrontendLibraries, isBootstrapEnabled } from "@/lib/frontendLibraries"
+import { isReactQuestion } from "@/lib/react/reactProject"
+import PracticeReact from "./PracticeReact"
 import { CodeBox, RunBar, useDraft, type PracticePaneProps } from "./practiceShared"
 
 const TABS = [
@@ -57,7 +59,11 @@ const pageOf = (html: string, css: string, javascript: string, bootstrap: boolea
 
 const LOG_LIMIT = 200
 
-export default function PracticeWeb({ exercise, question, onRun }: PracticePaneProps) {
+export default function PracticeWeb(props: PracticePaneProps) {
+  return isReactQuestion(props.question, props.exercise.languages) ? <PracticeReact {...props} /> : <PracticePage {...props} />
+}
+
+function PracticePage({ exercise, question, onRun }: PracticePaneProps) {
   const key = `${exercise._id}:${question?._id}`
   const starter = question?.starterCode && typeof question.starterCode === "object" ? question.starterCode : { html: question?.starterCode }
   const drafts = {

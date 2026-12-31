@@ -24,6 +24,7 @@ import {
   ListOrdered, Loader2, MoreHorizontal, Play, Save, Send, X,
 } from 'lucide-react';
 import { blinkOutside } from '@/app/lms/shared/ui/useModalBlink';
+import { isReactQuestion } from '@/lib/react/reactProject';
 
 export const FONT = "var(--font-poppins), 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
 export const UI = {
@@ -602,7 +603,7 @@ export function QuestionPanel({ question, index, total, showMarks, onClose }: {
 
           {constraints.length > 0 && (
             <div className="fw-qsection">
-              <h3>Constraints</h3>
+              <h3>{isReactQuestion(question) ? 'Requirements' : 'Constraints'}</h3>
               <ul className="fw-prose" style={{ listStyle: 'disc', paddingLeft: 20, margin: 0 }}>
                 {constraints.map((c, i) => <li key={i}>{c}</li>)}
               </ul>

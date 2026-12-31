@@ -51,6 +51,12 @@ import {
   OverflowMenu, workspaceTrail, questionKey, type QuestionStatus,
 } from './FrontendWorkspaceUI';
 import { API_ORIGIN } from '@/lib/apiBase'
+import ReactPreview, { openReactWindow } from '@/components/react/ReactPreview';
+import { checkReactFileName, isLockedFile, isLockedFolder, isReactQuestion, languageOf, LOCKED_MESSAGE, newReactFile } from '@/lib/react/reactProject';
+import { reactFilesOf, startingWorkspace } from '@/lib/react/reactWorkspace';
+import { useReactWorkspace, WEB_KEY, workspaceKeyOf, type Kept } from '@/lib/react/useReactWorkspace';
+import { useEditorText } from '@/lib/react/useEditorText';
+import { useWhenTyped } from '@/lib/react/useWhenTyped';
 
 // Dynamic imports
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
@@ -403,10 +409,11 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
       ts: ['ts', 'tsx'],
       // Bootstrap is loaded into the preview automatically; it lives in HTML
       bootstrap: ['html', 'htm'],
+      react: ['html', 'htm', 'css', 'js', 'javascript', 'jsx'],
     };
     const langToLabel: Record<string, string> = {
       html: 'HTML', css: 'CSS', javascript: 'JavaScript', js: 'JavaScript',
-      typescript: 'TypeScript', ts: 'TypeScript', bootstrap: 'Bootstrap',
+      typescript: 'TypeScript', ts: 'TypeScript', bootstrap: 'Bootstrap', react: 'React JS',
     };
 
     // Always allow auxiliary files alongside whatever languages are enabled
@@ -432,11 +439,22 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
     };
   }, [selectedLanguages]);
 
+  // Every place the exercise may keep its languages (tells a React exercise).
+  const reactLanguages = [
+    ...(selectedLanguages || []),
+    ...(exerciseData?.programmingSettings?.selectedLanguages || []),
+    ...(exerciseData?.exerciseInformation?.selectedLanguages || []),
+  ];
+
   // Returns { ok: true } when the filename's extension is permitted, else
   // { ok: false, message } describing why and what is allowed.
   const checkExtensionAllowed = (filename: string): { ok: true } | { ok: false; message: string } => {
     const trimmed = (filename || '').trim();
     if (!trimmed) return { ok: false, message: 'Please enter a file name.' };
+    if (react.reactQuestion) {
+      const problem = checkReactFileName(trimmed);
+      return problem ? { ok: false, message: problem } : { ok: true };
+    }
     if (!trimmed.includes('.')) {
       return {
         ok: false,
@@ -1030,20 +1048,13 @@ console.log('Project utilities available at window.projectUtils');`,
   ];
 
   // VS Code-like state - Initialize with either initial data or defaults
-  const [files, setFiles] = useState<FileType[]>(() => {
-    if (initialFiles && initialFiles.length > 0) {
-      console.log("Setting initial files from props:", initialFiles.length);
-      return initialFiles.map(file => ({
-        ...file,
-        lastModified: file.lastModified || new Date(),
-        isDirty: false
-      }));
-    }
+  // The files an HTML / CSS / JS question starts with.
+  const startingWebFiles = (question: any): FileType[] => {
     // Code Setup's starterCode (html/css/javascript) — the trainer-authored
     // starting point for THIS question — takes priority over the generic
     // boilerplate below. No previous submission exists yet at this point
     // (that case returned above), so this only applies to a fresh attempt.
-    const starter = questions[initialQuestionIndex]?.starterCode;
+    const starter = question?.starterCode;
     if (starter && (starter.html || starter.css || starter.javascript)) {
       console.log("Setting initial files from question starterCode");
       const starterFiles: FileType[] = [];
@@ -1093,10 +1104,27 @@ console.log('Project utilities available at window.projectUtils');`,
       }
       return { ...f, content };
     });
+  };
+  // A React question has a project of its own files (see useReactWorkspace);
+  // the student's earlier work is looked up there.
+  const [opensReact] = useState(() => (isReactQuestion(questions[initialQuestionIndex], reactLanguages)
+    ? startingWorkspace(questions[initialQuestionIndex]) : null));
+  const [files, setFiles] = useState<FileType[]>(() => {
+    if (opensReact) return opensReact.files;
+    if (initialFiles && initialFiles.length > 0) {
+      console.log("Setting initial files from props:", initialFiles.length);
+      return initialFiles.map(file => ({
+        ...file,
+        lastModified: file.lastModified || new Date(),
+        isDirty: false
+      }));
+    }
+    return startingWebFiles(questions[initialQuestionIndex]);
   });
 
 
   const [folders, setFolders] = useState<FolderType[]>(() => {
+    if (opensReact) return opensReact.folders;
     if (initialFolders && initialFolders.length > 0) {
       console.log("Setting initial folders from props:", initialFolders.length);
       return initialFolders.map(folder => ({
@@ -1110,6 +1138,7 @@ console.log('Project utilities available at window.projectUtils');`,
     return defaultFolders;
   });
   const [activeFileId, setActiveFileId] = useState<string>(() => {
+    if (opensReact) return opensReact.activeFileId;
     if (initialFiles && initialFiles.length > 0) {
       // Find entry point or first HTML file or first file
       const entryPoint = initialFiles.find(f => f.isEntryPoint);
@@ -1157,6 +1186,7 @@ console.log('Project utilities available at window.projectUtils');`,
   const [previewWidth, setPreviewWidth] = useState(50);
   const [layout, setLayout] = useState<'horizontal' | 'vertical'>('horizontal');
   const [openFiles, setOpenFiles] = useState<string[]>(() => {
+    if (opensReact) return [opensReact.activeFileId];
     if (initialFiles && initialFiles.length > 0) {
       return [activeFileId];
     }
@@ -1176,7 +1206,7 @@ console.log('Project utilities available at window.projectUtils');`,
     name: string;
   } | null>(null);
 
-  const [renameTarget, setRenameTarget] = useState<{
+  const [renameTarget, setRenameTargetState] = useState<{
     id: string;
     type: 'file' | 'folder';
     name: string;
@@ -1225,6 +1255,27 @@ console.log('Project utilities available at window.projectUtils');`,
   const combinedStreamRef = useRef<MediaStream | null>(null);
 
   const currentQuestion = questions[currentQuestionIndex] || {};
+  // Puts a question's files into the editor (React questions, see below).
+  const loadWorkspace = useCallback((work: Kept) => {
+    setFiles(work.files.map((f: any) => ({ ...f, lastModified: f.lastModified ? new Date(f.lastModified) : new Date() })));
+    setFolders(work.folders);
+    setActiveFileId(work.activeFileId);
+    setOpenFiles(work.openFiles?.length ? work.openFiles : [work.activeFileId]);
+    setSelectedFolderPath(work.files.find((f: any) => f.id === work.activeFileId)?.folderPath || '/');
+  }, []);
+  const webWorkspace = (question: any): Kept => {
+    const start = startingWebFiles(question);
+    const id = start[0]?.id || '';
+    return { files: start, folders: defaultFolders, activeFileId: id, openFiles: [id] };
+  };
+  const lastSubmitted = async (questionId: string) => {
+    const token = getToken() || localStorage.getItem('token') || '';
+    if (!token || !courseId || !exerciseId || !category) return null;
+    const qs = new URLSearchParams({ courseId, exerciseId, questionId, category });
+    const r = await fetch(`${API_ORIGIN}/courses/answers/previous-submission?${qs.toString()}`, { headers: { Authorization: `Bearer ${token}` } });
+    const d = r.ok ? await r.json() : null;
+    return d?.success && d.data ? { files: d.data.files, folders: d.data.folders, at: d.data.submittedAt } : null;
+  };
 
   // Helper function to get question ID
   const getQuestionId = useCallback(() => {
@@ -1249,6 +1300,59 @@ console.log('Project utilities available at window.projectUtils');`,
   }, [currentQuestion, currentQuestionIndex]);
 
   const activeFile = files.find(f => f.id === activeFileId) || files[0];
+
+  // ── React questions ────────────────────────────────────────────────────────
+  const react = useReactWorkspace({
+    question: currentQuestion,
+    questionKey: questionKey(currentQuestion, currentQuestionIndex),
+    languages: reactLanguages,
+    current: { files, folders, activeFileId, openFiles },
+    load: loadWorkspace,
+    webStart: webWorkspace,
+    // Mock Preview and slide practice store nothing, so there is nothing to look up.
+    submitted: preview ? undefined : lastSubmitted,
+  });
+  const reactFiles = useMemo(() => (react.reactQuestion ? reactFilesOf(files) : []), [react.reactQuestion, files]);
+  const [reactRun, setReactRun] = useState(0);
+  const isMainFile = (f?: { path?: string } | null) => react.reactQuestion && isLockedFile(f?.path);
+  const isMainFolder = (f?: { path?: string } | null) => react.reactQuestion && isLockedFolder(f?.path);
+  const menuOnMain = !!contextMenu && (contextMenu.type === 'file'
+    ? isMainFile(files.find(f => f.id === contextMenu.id))
+    : isMainFolder(folders.find(f => f.id === contextMenu.id)));
+  // Renaming goes through here from everywhere (F2, double-click, menu): main files keep their names.
+  const setRenameTarget = (target: typeof renameTarget) => {
+    if (target?.type === 'file' && isMainFile(files.find(f => f.id === target.id))) {
+      toast.info(LOCKED_MESSAGE, { toastId: 'react-main-file' });
+      return;
+    }
+    if (target?.type === 'folder' && isMainFolder(folders.find(f => f.id === target.id))) return;
+    setRenameTargetState(target);
+  };
+  // The code editor: each React file is a document of its own in it.
+  const [editorId] = useState(() => `react${Math.random().toString(36).slice(2, 9)}`);
+  const editorRef = useRef<{ editor: any; monaco: any } | null>(null);
+  useEffect(() => () => {
+    editorRef.current?.monaco.editor.getModels().forEach((m: any) => { if (m.uri.path.includes(`/${editorId}/`)) m.dispose(); });
+  }, [editorId]);
+  const runCode = () => {
+    if (!react.reactQuestion) { compileCode(); return; }
+    setShowPreview(true);
+    setReactRun(n => n + 1);
+  };
+  // An error in the preview opens the file at its line.
+  const openReactFile = (path: string, line?: number) => {
+    const file = files.find(f => f.path === path);
+    if (!file) return;
+    setActiveFileId(file.id);
+    setOpenFiles(prev => (prev.includes(file.id) ? prev : [...prev, file.id]));
+    setTimeout(() => {
+      const editor = editorRef.current?.editor;
+      if (!editor || !line) return;
+      editor.revealLineInCenter(line);
+      editor.setPosition({ lineNumber: line, column: 1 });
+      editor.focus();
+    }, 80);
+  };
 
   // ── Question navigation + status (Problem List) ────────────────────────────
   const isLastQuestion = questions.length > 0 && currentQuestionIndex >= questions.length - 1;
@@ -1285,13 +1389,16 @@ console.log('Project utilities available at window.projectUtils');`,
     try {
       localStorage.setItem(savedKey, JSON.stringify({
         v: 1, savedAt: new Date().toISOString(), questionIndex, submitted, final, activeFileId, files, folders,
+        // React questions have files of their own: `files` are those of `workKey`, the others are here.
+        ...(react.workKey !== WEB_KEY || Object.keys(react.all()).length > 1
+          ? { workKey: react.workKey, workspaces: react.all() } : {}),
       }));
       setSavedHash(workspaceHash);
       return true;
     } catch {
       return false;
     }
-  }, [savedKey, workspaceHash, activeFileId, files, folders]);
+  }, [savedKey, workspaceHash, activeFileId, files, folders, react.workKey, react.all]);
 
   const handleSave = useCallback(() => {
     if (keepWorkspace(currentQuestionIndex, submittedHashes, finalHash)) toast.success('Saved. Your code will be here when you come back.');
@@ -1322,10 +1429,16 @@ console.log('Project utilities available at window.projectUtils');`,
     }));
     const restoredFolders: FolderType[] = Array.isArray(rec.folders) && rec.folders.length > 0 ? rec.folders : folders;
     const active = restored.find(f => f.id === rec.activeFileId) || restored.find(f => f.isEntryPoint) || restored[0];
-    setFiles(restored);
-    setFolders(restoredFolders);
-    setActiveFileId(active.id);
-    setOpenFiles([active.id]);
+    // Which question's files these are (saved before React questions: the shared web files).
+    const savedIndex = Number.isInteger(rec.questionIndex) && questions[rec.questionIndex] ? rec.questionIndex : currentQuestionIndex;
+    const openKey = workspaceKeyOf(questions[savedIndex], questionKey(questions[savedIndex], savedIndex), reactLanguages);
+    const workspaces: Record<string, Kept> = {
+      ...(rec.workspaces && typeof rec.workspaces === 'object' ? rec.workspaces : {}),
+      [rec.workKey || WEB_KEY]: { files: restored, folders: restoredFolders, activeFileId: active.id, openFiles: [active.id] },
+    };
+    // Nothing was kept for this question (it became a React question since).
+    if (!workspaces[openKey] && !rec.workKey) return;
+    react.restore(workspaces, openKey, questions[savedIndex]);
     if (Number.isInteger(rec.questionIndex) && rec.questionIndex >= 0 && rec.questionIndex < questions.length) {
       setCurrentQuestionIndex(rec.questionIndex);
     }
@@ -1336,8 +1449,9 @@ console.log('Project utilities available at window.projectUtils');`,
       if (keys.length) setSubmittedKeys(prev => new Set([...prev, ...keys]));
     }
     if (typeof rec.final === 'string') setFinalHash(rec.final);
-    setSavedHash(hashWorkspace(restored, restoredFolders));
-    toast.info('Your saved code is back.');
+    const opened = workspaces[openKey];
+    if (opened) setSavedHash(hashWorkspace(opened.files, opened.folders));
+    if (opened) toast.info('Your saved code is back.');
     // Once, on opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2014,7 +2128,7 @@ console.log('Project utilities available at window.projectUtils');`,
   //           const ext = file.filename.split('.').pop()?.toLowerCase();
   //           if (ext === 'html' || ext === 'htm') language = 'html';
   //           else if (ext === 'css') language = 'css';
-  //           else if (ext === 'js') language = 'javascript';
+  //           else if (ext === 'js' || ext === 'jsx') language = 'javascript';
   //           else if (ext === 'json') language = 'json';
   //           else if (ext === 'xml') language = 'xml';
   //           else if (ext === 'md' || ext === 'markdown') language = 'markdown';
@@ -2142,6 +2256,7 @@ console.log('Project utilities available at window.projectUtils');`,
 
   // Compile code function
   const compileCode = useCallback(() => {
+    if (react.reactQuestion) return; // ReactPreview shows it
     const allFiles = files;
     const activeFile = allFiles.find(f => f.id === activeFileId);
     const isActiveFileHtml = activeFile?.language === 'html';
@@ -2160,7 +2275,7 @@ console.log('Project utilities available at window.projectUtils');`,
     const newSrcDoc = generateSrcDocForFile(previewFile);
     setSrcDoc(newSrcDoc);
     setCurrentPreviewFile(previewFile.filename);
-  }, [files, activeFileId]);
+  }, [files, activeFileId, react.reactQuestion]);
 
   // Find linked CSS files in HTML content
   const findLinkedCssFiles = useCallback((htmlContent: string) => {
@@ -2715,7 +2830,7 @@ console.log('Project utilities available at window.projectUtils');`,
         let language: FileType['language'] = 'html';
 
         if (extension === 'css') language = 'css';
-        if (extension === 'js' || extension === 'javascript') language = 'javascript';
+        if (extension === 'js' || extension === 'jsx' || extension === 'javascript') language = 'javascript';
         if (extension === 'json') language = 'json';
         if (extension === 'md') language = 'markdown';
         if (extension === 'txt') language = 'text';
@@ -2806,6 +2921,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
       } : file
     ));
   }, [activeFileId]);
+  const editorText = useEditorText(react.reactQuestion ? `${react.workKey}${activeFile?.path}` : activeFileId, activeFile?.content ?? '', handleFileContentChange);
 
   // Function to start creating a new folder
   const startCreatingFolder = useCallback(() => {
@@ -2939,7 +3055,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     let language: FileType['language'] = 'html';
 
     if (extension === 'css') language = 'css';
-    if (extension === 'js' || extension === 'javascript') language = 'javascript';
+    if (extension === 'js' || extension === 'jsx' || extension === 'javascript') language = 'javascript';
     if (extension === 'json') language = 'json';
     if (extension === 'md') language = 'markdown';
     if (extension === 'txt') language = 'text';
@@ -2958,8 +3074,8 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     const newFile: FileType = {
       id: uniqueId,
       filename: newFileName.trim(),
-      content: getDefaultContent(language, newFileName),
-      language,
+      content: react.reactQuestion ? newReactFile(newFileName) : getDefaultContent(language, newFileName),
+      language: react.reactQuestion ? languageOf(newFileName) : language,
       path: fullPath,
       folderPath: folderPath,
       lastModified: new Date()
@@ -2978,6 +3094,11 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     const fileToDelete = files.find(f => f.id === fileId);
     if (!fileToDelete) return;
 
+    if (isMainFile(fileToDelete)) {
+      toast.info(LOCKED_MESSAGE, { toastId: 'react-main-file' });
+      return;
+    }
+
     if (fileToDelete.isEntryPoint) {
       toast.error("Cannot delete entry point file");
       return;
@@ -2991,12 +3112,16 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     const newFiles = files.filter(f => f.id !== fileId);
     setFiles(newFiles);
 
+    setOpenFiles(prev => prev.filter(id => id !== fileId));
+
     if (activeFileId === fileId) {
-      setActiveFileId(newFiles[0].id);
+      const next = newFiles.find(f => openFiles.includes(f.id)) || newFiles[0];
+      setActiveFileId(next.id);
+      setOpenFiles(prev => (prev.includes(next.id) ? prev : [...prev, next.id]));
     }
 
     toast.success(`Deleted ${fileToDelete.filename}`);
-  }, [files, activeFileId]);
+  }, [files, activeFileId, openFiles]);
 
   // Rename file
   const renameFile = useCallback(() => {
@@ -3079,7 +3204,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     let language: FileType['language'] = 'html';
 
     if (extension === 'css') language = 'css';
-    if (extension === 'js' || extension === 'javascript') language = 'javascript';
+    if (extension === 'js' || extension === 'jsx' || extension === 'javascript') language = 'javascript';
     if (extension === 'json') language = 'json';
     if (extension === 'md') language = 'markdown';
     if (extension === 'txt') language = 'text';
@@ -3098,8 +3223,8 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     const newFile: FileType = {
       id: uniqueId,
       filename: fileName,
-      content: getDefaultContent(language, fileName),
-      language,
+      content: react.reactQuestion ? newReactFile(fileName) : getDefaultContent(language, fileName),
+      language: react.reactQuestion ? languageOf(fileName) : language,
       path: fullPath,
       folderPath: selectedFolderPath,
       lastModified: new Date()
@@ -3194,7 +3319,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     const file = files.find(f => f.id === fileId);
     if (!file) return;
 
-    if (file.folderPath === targetFolderPath) return;
+    if (file.folderPath === targetFolderPath || isMainFile(file)) return;
 
     const newPath = targetFolderPath === '/' ? `/${file.filename}` : `${targetFolderPath}/${file.filename}`;
 
@@ -3264,7 +3389,8 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
         f.id === file.id ? {
           ...f,
           filename: newName,
-          path: `${file.folderPath}/${newName}`,
+          language: languageOf(newName),
+          path: `${file.folderPath === '/' ? '' : file.folderPath}/${newName}`,
           lastModified: new Date(),
           isDirty: true
         } : f
@@ -3340,7 +3466,8 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
 
       // Update file paths in this folder and subfolders
       setFiles(prev => prev.map(f => {
-        if (f.folderPath.startsWith(oldPath)) {
+        // The folder itself or one inside it ("/a" is not "/ab").
+        if (f.folderPath === oldPath || f.folderPath.startsWith(oldPath + '/')) {
           const newFolderPath = f.folderPath.replace(oldPath, newPath);
           return {
             ...f,
@@ -3365,7 +3492,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
 
   const handleDeleteFolder = useCallback((folderId: string) => {
     const folder = folders.find(f => f.id === folderId);
-    if (!folder) return;
+    if (!folder || isMainFolder(folder)) return;
 
     // Check if folder is empty
     const folderFiles = files.filter(f => f.folderPath === folder.path);
@@ -3378,7 +3505,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     }
 
     // Delete all files in this folder and subfolders
-    const filesToDelete = files.filter(f => f.folderPath.startsWith(folder.path));
+    const filesToDelete = files.filter(f => f.folderPath === folder.path || f.folderPath.startsWith(folder.path + '/'));
     const newFiles = files.filter(f => !filesToDelete.map(fd => fd.id).includes(f.id));
 
     // Delete the folder and all subfolders
@@ -3398,7 +3525,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
     }
 
     // Reset selected folder if it was deleted
-    if (selectedFolderPath.startsWith(folder.path)) {
+    if (selectedFolderPath === folder.path || selectedFolderPath.startsWith(folder.path + '/')) {
       setSelectedFolderPath('/');
     }
 
@@ -3597,6 +3724,9 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
       setIsSubmitting(false);
     }
   };
+
+  // React: Save and Submit take the last typed letters with them.
+  const whenTyped = useWhenTyped({ save: handleSave, submit: handleSubmit }, activeFile?.content, () => editorRef.current?.editor.getModel()?.getValue());
 
   // Local storage
   const saveFilesLocally = useCallback(() => {
@@ -3873,6 +4003,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
 
                 return (
                   <div key={file.id}
+                    title={isMainFile(file) ? LOCKED_MESSAGE : undefined}
                     className={`fw-tree-row group ${activeFileId === file.id ? 'is-sel' : ''}`}
                     style={{ marginLeft: `${(depth + 1) * 12}px` }}
                     onClick={() => {
@@ -3908,7 +4039,9 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                     {getLanguageIcon(file.language)}
                     <span className="fw-tree-name">{file.filename}</span>
 
-                    {file.isEntryPoint && (
+                    {isMainFile(file) && <Lock size={11} className="flex-shrink-0 text-[#666666]" aria-label="Main file" />}
+
+                    {file.isEntryPoint && !react.reactQuestion && (
                       <Star size={12} className="flex-shrink-0 text-[#D97706]" title="Entry Point" />
                     )}
 
@@ -3916,7 +4049,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                       <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: colors.primary }} />
                     )}
 
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className={isMainFile(file) ? 'hidden' : 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity'}>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -3982,7 +4115,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                       }, 100);
                     }}
                     className={`flex-1 bg-transparent border-b border-[#007acc] outline-none ${theme === 'light' ? 'text-[#333333]' : 'text-[#cccccc]'} text-sm px-1`}
-                    placeholder="File name (e.g., app.js)"
+                    placeholder={react.reactQuestion ? 'Header.jsx' : 'File name (e.g., app.js)'}
                     autoFocus
                   />
                 </div>
@@ -4047,6 +4180,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           return (
             <div
               key={file.id}
+              title={isMainFile(file) ? LOCKED_MESSAGE : undefined}
               className={`fw-tree-row group ${activeFileId === file.id ? 'is-sel' : ''}`}
               onClick={() => {
                 setActiveFileId(file.id);
@@ -4084,7 +4218,9 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 {file.filename}
               </span>
 
-              {file.isEntryPoint && (
+              {isMainFile(file) && <Lock size={11} className="flex-shrink-0 text-[#666666]" aria-label="Main file" />}
+
+              {file.isEntryPoint && !react.reactQuestion && (
                 <Star
                   size={12}
                   className="flex-shrink-0 text-[#D97706]"
@@ -4104,8 +4240,8 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 />
               )}
 
-              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                {file.isEntryPoint && (
+              <div className={isMainFile(file) ? 'hidden' : 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity'}>
+                {file.isEntryPoint && !react.reactQuestion && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -4214,7 +4350,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 }, 100);
               }}
               className={`flex-1 bg-transparent border-b border-[#007acc] outline-none ${theme === 'light' ? 'text-[#333333]' : 'text-[#cccccc]'} text-sm px-1`}
-              placeholder="File name (e.g., app.js)"
+              placeholder={react.reactQuestion ? 'Header.jsx' : 'File name (e.g., app.js)'}
               autoFocus
             />
           </div>
@@ -4409,13 +4545,13 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
         onNext={() => goToQuestion(currentQuestionIndex + 1)}
         prevDisabled={currentQuestionIndex <= 0}
         nextDisabled={currentQuestionIndex >= questions.length - 1}
-        onRun={compileCode}
-        onSave={handleSave}
+        onRun={runCode}
+        onSave={react.reactQuestion ? () => whenTyped('save') : handleSave}
         saved={isSaved}
-        onSubmit={mockPreview ? undefined : handleSubmit}
+        onSubmit={mockPreview ? undefined : react.reactQuestion ? () => whenTyped('submit') : handleSubmit}
         submitted={isSubmittedUnchanged}
         submitting={isSubmitting && !confirmFinish}
-        submitDisabled={isTestSubmitted || isSubmittedUnchanged || (isSubmitting && confirmFinish)}
+        submitDisabled={isTestSubmitted || isSubmittedUnchanged || react.loading || (isSubmitting && confirmFinish)}
         submitTitle={isTestSubmitted ? 'This exercise is already submitted' : isSubmittedUnchanged ? 'Already submitted — change your code to submit again' : 'Submit this question'}
         onClose={onClosePreview}
         extra={isAssessmentMode ? (
@@ -4586,12 +4722,12 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
 
             {/* Editor */}
             <div className="flex-1 relative min-h-0">
-              {isLoading || isLoadingSubmission ? (
+              {isLoading || isLoadingSubmission || react.loading ? (
                 <div className="absolute inset-0 flex items-center justify-center" style={{ backgroundColor: UI.panel }}>
                   <div className="text-center">
                     <Loader2 className="animate-spin mx-auto mb-2" size={22} style={{ color: UI.blue }} />
                     <div className="text-[13px]" style={{ color: UI.muted }}>
-                      {isLoadingPrevious ? 'Loading your previous submission…' : 'Loading project…'}
+                      {isLoadingPrevious || react.loading ? 'Loading your previous submission…' : 'Loading project…'}
                     </div>
                   </div>
                 </div>
@@ -4619,10 +4755,12 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 </div>
               ) : (
                 <MonacoEditor
+                  // React: every file keeps its own undo and cursor.
+                  path={react.reactQuestion ? `/${editorId}/${react.workKey}${activeFile.path}` : undefined}
+                  onMount={(editor: any, monaco: any) => { editorRef.current = { editor, monaco }; }}
                   language={activeFile.language}
                   theme={theme}
-                  value={activeFile.content}
-                  onChange={handleFileContentChange}
+                  {...editorText}
                   options={{
                     fontSize: 14 * (editorZoom / 100),
                     fontFamily: "ui-monospace, 'SFMono-Regular', 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace",
@@ -4673,15 +4811,15 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 <div className="fw-pane-head">
                   <span className="fw-pane-title">
                     <MonitorPlay size={15} /> Preview
-                    <span className="fw-pane-note">· {currentPreviewFile || 'index.html'}</span>
+                    <span className="fw-pane-note">· {(!react.reactQuestion && currentPreviewFile) || 'index.html'}</span>
                   </span>
                   <div className="flex items-center gap-1">
-                    {bootstrapEnabled && (
+                    {bootstrapEnabled && !react.reactQuestion && (
                       <span className="fw-chip" title="Bootstrap classes work here without adding any <link> or <script> tag">
                         {BOOTSTRAP_LABEL}
                       </span>
                     )}
-                    <button type="button" className="fw-icon-sm fw-tip" data-tip="Refresh preview" aria-label="Refresh preview" onClick={compileCode}>
+                    <button type="button" className="fw-icon-sm fw-tip" data-tip="Refresh preview" aria-label="Refresh preview" onClick={runCode}>
                       <RefreshCw size={15} />
                     </button>
                     <button type="button" className="fw-icon-sm fw-tip fw-tip-end" data-tip="Full screen" aria-label="Full screen preview" onClick={() => setIsFullscreen(true)}>
@@ -4690,7 +4828,10 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                   </div>
                 </div>
                 <div className="flex-1 relative min-h-0 bg-white">
-                  {!isFullscreen && (
+                  {react.reactQuestion && !isFullscreen && (
+                    <ReactPreview files={reactFiles} runKey={reactRun} pageDialogs={isAssessmentMode || false} onOpenFile={openReactFile} />
+                  )}
+                  {!react.reactQuestion && !isFullscreen && (
                     <iframe
                       srcDoc={previewSrcDoc}
                       title="preview"
@@ -4712,10 +4853,10 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           <div className="fw-pane-head" style={{ height: 48, borderBottomColor: UI.border }}>
             <span className="fw-pane-title">
               <MonitorPlay size={15} /> Preview
-              <span className="fw-pane-note">· {currentPreviewFile || 'index.html'}</span>
+              <span className="fw-pane-note">· {(!react.reactQuestion && currentPreviewFile) || 'index.html'}</span>
             </span>
             <div className="flex items-center gap-1">
-              <button type="button" className="fw-icon-sm fw-tip" data-tip="Refresh preview" aria-label="Refresh preview" onClick={compileCode}>
+              <button type="button" className="fw-icon-sm fw-tip" data-tip="Refresh preview" aria-label="Refresh preview" onClick={runCode}>
                 <RefreshCw size={15} />
               </button>
               <button type="button" className="fw-icon-sm fw-tip fw-tip-end" data-tip="Exit full screen (Esc)" aria-label="Exit full screen" onClick={() => setIsFullscreen(false)}>
@@ -4723,13 +4864,19 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
               </button>
             </div>
           </div>
-          <iframe
-            srcDoc={previewSrcDoc}
-            title="preview"
-            sandbox="allow-scripts allow-same-origin allow-forms"
-            className="flex-1 w-full border-0 block"
-            referrerPolicy="no-referrer"
-          />
+          {react.reactQuestion ? (
+            <div className="flex-1 min-h-0">
+              <ReactPreview files={reactFiles} runKey={reactRun} pageDialogs={isAssessmentMode || false} onOpenFile={(path, line) => { setIsFullscreen(false); openReactFile(path, line); }} />
+            </div>
+          ) : (
+            <iframe
+              srcDoc={previewSrcDoc}
+              title="preview"
+              sandbox="allow-scripts allow-same-origin allow-forms"
+              className="flex-1 w-full border-0 block"
+              referrerPolicy="no-referrer"
+            />
+          )}
         </div>
       )}
 
@@ -4817,7 +4964,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           )}
 
           {/* Rename option */}
-          <button
+          {!menuOnMain && <button
             className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
             style={{ color: colors.text }}
             onClick={() => {
@@ -4849,12 +4996,12 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
           >
             <Edit2 size={14} />
             Rename
-          </button>
+          </button>}
 
           {/* File-specific options */}
           {contextMenu.type === 'file' && (
             <>
-              <button
+              {!react.reactQuestion && <button
                 className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
@@ -4867,14 +5014,16 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
               >
                 <Star size={14} />
                 Set as Entry Point
-              </button>
+              </button>}
 
               <button
                 className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#F4F3EF] transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
                   const file = files.find(f => f.id === contextMenu.id);
-                  if (file) {
+                  if (file && react.reactQuestion) {
+                    void openReactWindow(reactFiles, title).then(problem => { if (problem) toast.error(problem); });
+                  } else if (file) {
                     // Open in new window
                     const newWindow = window.open('', '_blank');
                     if (newWindow) {
@@ -4915,6 +5064,8 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 Download
               </button>
 
+              {!menuOnMain && (
+                <>
               <div className="h-px my-1" style={{ backgroundColor: colors.border }} />
 
               <button
@@ -4928,6 +5079,8 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
                 <Trash2 size={14} />
                 Delete
               </button>
+                </>
+              )}
             </>
           )}
 
@@ -4978,7 +5131,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
 
               <div className="h-px my-1" style={{ backgroundColor: colors.border }} />
 
-              <button
+              {!menuOnMain && <button
                 className="flex items-center gap-2 w-full px-3 py-1.5 text-sm hover:bg-[#e53935] hover:text-white transition-colors"
                 style={{ color: colors.text }}
                 onClick={() => {
@@ -4991,7 +5144,7 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
               >
                 <Trash2 size={14} />
                 Delete Folder
-              </button>
+              </button>}
             </>
           )}
         </div>

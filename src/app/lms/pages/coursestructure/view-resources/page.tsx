@@ -1624,6 +1624,14 @@ function QuestionDetail({ q }: { q: any }) {
   const testCases: any[] = Array.isArray(q.testCases) ? q.testCases : []
   const tags: any[] = Array.isArray(q.tags) ? q.tags : []
   const has = (v: any) => v !== undefined && v !== null && String(v).trim() !== ''
+  // Web questions keep their code in parts (HTML / CSS / JS), React questions as files.
+  const codeText = (v: any): string => {
+    if (!v || typeof v !== 'object') return v === undefined || v === null ? '' : String(v)
+    const parts: [string, any][] = Array.isArray(v.files) && v.files.length
+      ? v.files.map((f: any) => [f?.path || '', f?.content])
+      : [['HTML', v.html], ['CSS', v.css], ['JavaScript', v.javascript]]
+    return parts.filter(([, text]) => typeof text === 'string' && text.trim()).map(([name, text]) => `/* ${name} */\n${text}`).join('\n\n')
+  }
 
   return (
     <div className="space-y-5 text-[13px] text-gray-800">
@@ -1772,16 +1780,16 @@ function QuestionDetail({ q }: { q: any }) {
           <pre className="text-[12px] bg-gray-50 border rounded-md p-2 whitespace-pre-wrap">{q.sampleOutput}</pre>
         </section>
       )}
-      {has(q.starterCode) && (
+      {has(codeText(q.starterCode)) && (
         <section>
           <h4 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-2">Starter Code</h4>
-          <pre className="text-[11px] bg-gray-900 text-gray-100 rounded-md p-3 overflow-x-auto">{q.starterCode}</pre>
+          <pre className="text-[11px] bg-gray-900 text-gray-100 rounded-md p-3 overflow-x-auto">{codeText(q.starterCode)}</pre>
         </section>
       )}
-      {has(q.solutionCode) && (
+      {has(codeText(q.solutionCode)) && (
         <section>
           <h4 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-2">Reference Solution</h4>
-          <pre className="text-[11px] bg-gray-900 text-gray-100 rounded-md p-3 overflow-x-auto">{q.solutionCode}</pre>
+          <pre className="text-[11px] bg-gray-900 text-gray-100 rounded-md p-3 overflow-x-auto">{codeText(q.solutionCode)}</pre>
         </section>
       )}
 

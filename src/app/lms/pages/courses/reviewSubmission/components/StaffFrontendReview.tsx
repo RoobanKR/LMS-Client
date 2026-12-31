@@ -5,6 +5,9 @@ import dynamic from 'next/dynamic';
 import { applyFrontendLibraries, isBootstrapEnabled, BOOTSTRAP_LABEL } from '@/lib/frontendLibraries';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+import ReactPreview, { openReactWindow } from '@/components/react/ReactPreview';
+import { looksLikeReactFiles, REACT_APP } from '@/lib/react/reactProject';
+import { reactFilesOf } from '@/lib/react/reactWorkspace';
 import {
   FileCode,
   Folder,
@@ -100,6 +103,10 @@ interface StaffFrontendReviewProps {
   category?: string;
   subcategory?: string;
 }
+
+// The file the review opens with: App.jsx of a React answer, else the page itself.
+const firstFileOf = (list: FileType[]): FileType | undefined =>
+  (looksLikeReactFiles(list) ? list.find(f => f.path === REACT_APP) : undefined) || list.find(f => f.language === 'html') || list[0];
 
 const StaffFrontendReview: React.FC<StaffFrontendReviewProps> = ({
   onBack,
@@ -274,6 +281,7 @@ const StaffFrontendReview: React.FC<StaffFrontendReviewProps> = ({
 
   const [activeFileId, setActiveFileId] = useState<string>(() => {
     // Find HTML file or entry point
+    if (looksLikeReactFiles(files)) return firstFileOf(files)!.id;
     const htmlFile = files.find(f => f.language === 'html' && f.isEntryPoint);
     if (htmlFile) return htmlFile.id;
     const anyHtml = files.find(f => f.language === 'html');
@@ -320,6 +328,24 @@ const StaffFrontendReview: React.FC<StaffFrontendReviewProps> = ({
 
   const activeFile = files.find(f => f.id === activeFileId) || files[0];
 
+  // A React answer runs in its own preview, apart from this page and its login.
+  const reactAnswer = useMemo(() => (looksLikeReactFiles(files) ? reactFilesOf(files) : null), [files]);
+  const [reactRun, setReactRun] = useState(0);
+  const editorRef = useRef<any>(null);
+  const refreshPreview = () => { if (reactAnswer) setReactRun(n => n + 1); else compileCode(); };
+  const openReactFile = (path: string, line?: number) => {
+    const file = files.find(f => f.path === path);
+    if (!file) return;
+    setActiveFileId(file.id);
+    setOpenFiles(prev => (prev.includes(file.id) ? prev : [...prev, file.id]));
+    setIsFullscreen(false);
+    setTimeout(() => { if (line) { editorRef.current?.revealLineInCenter(line); editorRef.current?.setPosition({ lineNumber: line, column: 1 }); } }, 80);
+  };
+  const openReactAnswer = () => {
+    void openReactWindow(reactAnswer!, title || questionTitle || 'React').then(problem => { if (problem) toast.error(problem); });
+  };
+  const reactPreview = <ReactPreview files={reactAnswer || []} runKey={reactRun} onOpenFile={openReactFile} />;
+
 
 // Add this effect to initialize from submission prop
 useEffect(() => {
@@ -342,13 +368,10 @@ useEffect(() => {
       folderChildren: folder.folderChildren || []
     })) || []);
     
-    const htmlFile = submission.files.find(f => f.language === 'html');
-    if (htmlFile) {
-      setActiveFileId(htmlFile.id);
-      setOpenFiles([htmlFile.id]);
-    } else if (submission.files.length > 0) {
-      setActiveFileId(submission.files[0].id);
-      setOpenFiles([submission.files[0].id]);
+    const first = firstFileOf(submission.files);
+    if (first) {
+      setActiveFileId(first.id);
+      setOpenFiles([first.id]);
     }
   } else if (initialFiles && initialFiles.length > 0) {
     console.log('StaffFrontendReview - Initializing from initialFiles:', {
@@ -368,13 +391,10 @@ useEffect(() => {
       folderChildren: folder.folderChildren || []
     })) || []);
     
-    const htmlFile = initialFiles.find(f => f.language === 'html');
-    if (htmlFile) {
-      setActiveFileId(htmlFile.id);
-      setOpenFiles([htmlFile.id]);
-    } else if (initialFiles.length > 0) {
-      setActiveFileId(initialFiles[0].id);
-      setOpenFiles([initialFiles[0].id]);
+    const first = firstFileOf(initialFiles);
+    if (first) {
+      setActiveFileId(first.id);
+      setOpenFiles([first.id]);
     }
   }
 }, [submission, initialFiles, initialFolders]); // This will run when submission or initialFiles changes
@@ -724,6 +744,7 @@ useEffect(() => {
 
   // Compile code function
   const compileCode = useCallback(() => {
+    if (reactAnswer) return; // ReactPreview shows it
     const allFiles = files;
     const activeFileForPreview = allFiles.find(f => f.id === activeFileId);
     const isActiveFileHtml = activeFileForPreview?.language === 'html';
@@ -742,7 +763,7 @@ useEffect(() => {
     const newSrcDoc = generateSrcDocForFile(previewFile);
     setSrcDoc(newSrcDoc);
     setCurrentPreviewFile(previewFile.filename);
-  }, [files, activeFileId, generateSrcDocForFile]);
+  }, [files, activeFileId, generateSrcDocForFile, reactAnswer]);
 
   // Auto-compile on files change
   useEffect(() => {
@@ -965,6 +986,7 @@ useEffect(() => {
 
           <button
             onClick={() => {
+              if (reactAnswer) { openReactAnswer(); return; }
               const newWindow = window.open('', '_blank');
               if (newWindow && activeFile && activeFile.language === 'html') {
                 const htmlContent = generateSrcDocForFile(activeFile);
@@ -981,7 +1003,7 @@ useEffect(() => {
           </button>
 
           <button
-            onClick={compileCode}
+            onClick={refreshPreview}
             className="px-3 py-1.5 text-sm rounded flex items-center gap-2 hover:opacity-90 transition-opacity"
             style={{ backgroundColor: colors.primary, color: 'white' }}
             title="Refresh Preview"
@@ -1167,6 +1189,7 @@ useEffect(() => {
               {/* Editor */}
               <div className="flex-1 relative">
                 <MonacoEditor
+                  onMount={(editor: any) => { editorRef.current = editor; }}
                   language={activeFile.language}
                   theme={theme}
                   value={activeFile.content}
@@ -1287,7 +1310,7 @@ useEffect(() => {
                     backgroundColor: theme === 'light' ? '#e5e5e5' : '#2d2d2d',
                     color: '#4ec9b0'
                   }}>
-                    {currentPreviewFile || 'No file'}
+                    {reactAnswer ? 'index.html' : currentPreviewFile || 'No file'}
                   </span>
                   {bootstrapEnabled && (
                     <span
@@ -1301,7 +1324,7 @@ useEffect(() => {
                 </div>
                 <div className="flex items-center gap-1">
                   <button
-                    onClick={compileCode}
+                    onClick={refreshPreview}
                     className="p-1.5 hover:bg-[#d5d5d5] dark:hover:bg-[#2d2d2d] rounded transition-colors"
                     style={{ color: colors.textSecondary }}
                     title="Refresh Preview"
@@ -1310,6 +1333,7 @@ useEffect(() => {
                   </button>
                   <button
                     onClick={() => {
+                      if (reactAnswer) { openReactAnswer(); return; }
                       setTimeout(() => {
                         const newWindow = window.open('', '_blank');
                         if (newWindow && activeFile && activeFile.language === 'html') {
@@ -1353,22 +1377,26 @@ useEffect(() => {
                         <X size={16} />
                       </button>
                     </div>
+                    {reactAnswer ? <div className="h-[calc(100vh-3rem)]">{reactPreview}</div> : (
+                      <iframe
+                        srcDoc={previewSrcDoc}
+                        title="preview"
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
+                        className="w-full h-[calc(100vh-3rem)] border-0"
+                        referrerPolicy="no-referrer"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  reactAnswer ? reactPreview : (
                     <iframe
                       srcDoc={previewSrcDoc}
                       title="preview"
                       sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
-                      className="w-full h-[calc(100vh-3rem)] border-0"
+                      className="w-full h-full border-0"
                       referrerPolicy="no-referrer"
                     />
-                  </div>
-                ) : (
-                  <iframe
-                    srcDoc={previewSrcDoc}
-                    title="preview"
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
-                    className="w-full h-full border-0"
-                    referrerPolicy="no-referrer"
-                  />
+                  )
                 )}
               </div>
 
@@ -1470,6 +1498,7 @@ useEffect(() => {
 
                   <button
                     onClick={() => {
+                      if (reactAnswer) { openReactAnswer(); return; }
                       const newWindow = window.open('', '_blank');
                       if (newWindow && activeFile && activeFile.language === 'html') {
                         const htmlContent = generateSrcDocForFile(activeFile);
@@ -1486,7 +1515,7 @@ useEffect(() => {
                   </button>
 
                   <button
-                    onClick={compileCode}
+                    onClick={refreshPreview}
                     className="px-3 py-1.5 text-sm rounded flex items-center gap-2 hover:opacity-90 transition-opacity"
                     style={{ backgroundColor: colors.primary, color: 'white' }}
                     title="Refresh Preview"
@@ -1568,11 +1597,11 @@ useEffect(() => {
                           <MonitorPlay size={14} style={{ color: colors.textSecondary }} />
                           <span className="text-sm font-medium" style={{ color: colors.text }}>Live Preview</span>
                           <span className="text-xs px-2 py-0.5 rounded bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300">
-                            {currentPreviewFile || 'No file'}
+                            {reactAnswer ? 'index.html' : currentPreviewFile || 'No file'}
                           </span>
                         </div>
                         <button
-                          onClick={compileCode}
+                          onClick={refreshPreview}
                           className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800 rounded transition-colors"
                           title="Refresh Preview"
                         >
@@ -1580,13 +1609,15 @@ useEffect(() => {
                         </button>
                       </div>
                       <div className="flex-1">
-                        <iframe
-                          srcDoc={previewSrcDoc}
-                          title="modal-preview"
-                          sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
-                          className="w-full h-full border-0"
-                          referrerPolicy="no-referrer"
-                        />
+                        {reactAnswer ? reactPreview : (
+                          <iframe
+                            srcDoc={previewSrcDoc}
+                            title="modal-preview"
+                            sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
+                            className="w-full h-full border-0"
+                            referrerPolicy="no-referrer"
+                          />
+                        )}
                       </div>
                     </div>
                   )}
