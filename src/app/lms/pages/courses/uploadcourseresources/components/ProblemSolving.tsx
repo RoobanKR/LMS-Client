@@ -3091,7 +3091,7 @@ export const StudentMockPreview: React.FC<{
     return <StudentDbPreview {...where} nodeName={nodeName} trail={[h?.courseName, ...hierarchy].filter((n): n is string => !!n)} />;
   }
   if (whole && selected === 'Frontend') {
-    return <StudentFrontendPreview {...where} hierarchy={hierarchy} />;
+    return <StudentFrontendPreview {...where} />;
   }
   if (whole && (!selected || selected === 'Core Programming')
     && (youDoTest || exercise?.questionConfiguration?.programmingQuestionConfiguration?.compilerFileMode === 'multiple')) {

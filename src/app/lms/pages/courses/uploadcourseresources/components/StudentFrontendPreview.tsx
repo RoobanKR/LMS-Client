@@ -16,12 +16,10 @@ type Props = {
   nodeType?: string;
   category?: string;
   subcategory?: string;
-  /** Module › Topic … (the student's breadcrumb, before We Do › activity). */
-  hierarchy?: string[];
   onClose: () => void;
 };
 
-export default function StudentFrontendPreview({ exercise, courseId = '', nodeId = '', nodeType = '', category = 'We_Do', subcategory = '', hierarchy = [], onClose }: Props) {
+export default function StudentFrontendPreview({ exercise, courseId = '', nodeId = '', nodeType = '', category = 'We_Do', subcategory = '', onClose }: Props) {
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -56,7 +54,6 @@ export default function StudentFrontendPreview({ exercise, courseId = '', nodeId
           subcategory={subcategory}
           selectedProgrammingLanguage={settings.selectedModule}
           initialQuestionIndex={0}
-          hierarchy={hierarchy}
         />
       </div>
     </div>, document.body,

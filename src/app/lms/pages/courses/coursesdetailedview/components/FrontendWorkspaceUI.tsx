@@ -92,12 +92,6 @@ const CSS = `
   min-height: 52px; padding: 8px 16px; background: #fff; border-bottom: 1px solid ${UI.border}; flex-shrink: 0; position: relative; z-index: 20; }
 .fw-top-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .fw-titles { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-/* Where the exercise sits: one small row under the top bar. */
-.fw-trail { display: flex; align-items: center; gap: 4px; min-width: 0; height: 26px; padding: 0 16px; overflow: hidden; white-space: nowrap;
-  font-size: 11.5px; line-height: 16px; color: ${UI.muted}; background: ${UI.soft}; border-bottom: 1px solid ${UI.border}; flex-shrink: 0; }
-.fw-trail > span { overflow: hidden; text-overflow: ellipsis; min-width: 2ch; flex-shrink: 1; }
-.fw-trail > span:last-child { color: ${UI.text}; font-weight: 500; }
-.fw-trail > svg { flex-shrink: 0; color: ${UI.faint}; }
 .fw-title-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .fw-title { margin: 0; min-width: 0; font-size: 15.5px; line-height: 22px; font-weight: 600; color: ${UI.navy}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fw-top-mid { display: flex; align-items: center; justify-content: center; gap: 6px; }
@@ -289,7 +283,6 @@ export function WorkspaceStyles() {
 // ─── Top bar ──────────────────────────────────────────────────────────────────
 type TopBarProps = {
   onBack: () => void;
-  trail: string[];
   title: string;
   onInfo: () => void;
   total: number;
@@ -322,9 +315,7 @@ type TopBarProps = {
 };
 
 export function WorkspaceTopBar(p: TopBarProps) {
-  const trail = p.trail.filter(Boolean);
   return (
-    <>
     <header className="fw-top">
       <div className="fw-top-left">
         <button type="button" className="fw-icon fw-tip fw-tip-start" data-tip="Back" aria-label="Back" onClick={p.onBack}>
@@ -401,17 +392,6 @@ export function WorkspaceTopBar(p: TopBarProps) {
         )}
       </div>
     </header>
-    {trail.length > 0 && (
-      <nav className="fw-trail" aria-label="Breadcrumb" title={trail.join(' › ')}>
-        {trail.map((t, i) => (
-          <React.Fragment key={`${i}-${t}`}>
-            {i > 0 && <ChevronRight size={11} aria-hidden="true" />}
-            <span>{t}</span>
-          </React.Fragment>
-        ))}
-      </nav>
-    )}
-    </>
   );
 }
 
@@ -755,12 +735,3 @@ export function OverflowMenu({ items, label = 'More actions' }: { items: MenuIte
     </div>
   );
 }
-
-// ─── Breadcrumb trail ─────────────────────────────────────────────────────────
-// Course › Topic … › We Do › Practical, from the page's hierarchy.
-export const workspaceTrail = (hierarchy: string[] | undefined, category?: string, subcategory?: string): string[] => {
-  const method = ({ We_Do: 'We Do', You_Do: 'You Do', I_Do: 'I Do' } as Record<string, string>)[String(category || '')] || '';
-  const activity = String(subcategory || '').replace(/[_-]+/g, ' ').trim();
-  const nice = activity ? activity.charAt(0).toUpperCase() + activity.slice(1) : '';
-  return [...(hierarchy || []), method, nice].map((s) => String(s || '').trim()).filter(Boolean);
-};

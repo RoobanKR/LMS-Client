@@ -48,7 +48,7 @@ import {
 import ExerciseInfoModals from './ExerciseInfoModals';
 import {
   UI, WorkspaceStyles, WorkspaceTopBar, ProblemListDrawer, QuestionPanel, SubmitExerciseBar, ConfirmDialog,
-  OverflowMenu, workspaceTrail, questionKey, type QuestionStatus,
+  OverflowMenu, questionKey, type QuestionStatus,
 } from './FrontendWorkspaceUI';
 import { API_ORIGIN } from '@/lib/apiBase'
 import ReactPreview, { openReactWindow } from '@/components/react/ReactPreview';
@@ -123,8 +123,6 @@ interface FrontendCompilerProps {
   selectedLanguages?: string[];
   level: string;
   exerciseData?: any;  // ← ADD THIS
-  // Where the exercise sits (module / topic names), for the breadcrumb.
-  hierarchy?: string[];
   /** Trainer's Mock Preview: the student's screen, but Submit saves nothing. */
   preview?: boolean;
   /** Slide exercises (PPT slide / PDF page): `preview` mode, but each Submit
@@ -383,7 +381,6 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
   selectedLanguages = [],
   level,
   exerciseData,  // ← ADD THIS
-  hierarchy = [],
   preview = false,
   practice,
   onClosePreview,
@@ -4532,7 +4529,6 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
       {/* Top bar: exercise · question navigation · Run / Submit */}
       <WorkspaceTopBar
         onBack={onBack}
-        trail={workspaceTrail(hierarchy, category, subcategory)}
         title={title}
         onInfo={() => setShowDetailsModal(true)}
         total={questions.length}

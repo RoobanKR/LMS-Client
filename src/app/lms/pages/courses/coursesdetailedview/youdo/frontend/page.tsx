@@ -25,7 +25,6 @@ const CompilerPageContent = () => {
   const urlCourseId = searchParams.get('courseId') || "";
   const exerciseId = searchParams.get('exerciseId');
   const nodeId = searchParams.get('nodeId');
-  const hierarchy = searchParams.get('hierarchy')?.split(',') || [];
 
   // Function to fetch exercise data from API
   const fetchExerciseData = async () => {
@@ -327,7 +326,6 @@ const CompilerPageContent = () => {
         
         // Pass current question index
         initialQuestionIndex={0}
-        hierarchy={hierarchy}
       />
     </div>
   );

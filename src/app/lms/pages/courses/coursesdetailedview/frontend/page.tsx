@@ -26,7 +26,6 @@ const CompilerPageContent = () => {
   const urlCourseId = searchParams.get('courseId') || "";
   const exerciseId = searchParams.get('exerciseId');
   const nodeId = searchParams.get('nodeId');
-  const hierarchy = searchParams.get('hierarchy')?.split(',') || [];
 
   // Function to fetch exercise data from API. `silent=true` skips
   // toggling the full-screen loader so a background revalidation after
@@ -366,7 +365,6 @@ const CompilerPageContent = () => {
         
         // Pass current question index
         initialQuestionIndex={0}
-        hierarchy={hierarchy}
       />
     </div>
   );

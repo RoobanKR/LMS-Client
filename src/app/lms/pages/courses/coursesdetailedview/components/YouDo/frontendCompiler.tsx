@@ -55,7 +55,7 @@ import {
 import ExerciseInfoModals from './ExerciseInfoModals';
 import {
   UI, WorkspaceStyles, WorkspaceTopBar, ProblemListDrawer, QuestionPanel, SubmitExerciseBar, ConfirmDialog,
-  OverflowMenu, workspaceTrail, questionKey, type QuestionStatus,
+  OverflowMenu, questionKey, type QuestionStatus,
 } from '../FrontendWorkspaceUI';
 import { useAssessmentSecurity, normalizeSecurityConfig } from './useAssessmentSecurity';
 import { useFaceProctor } from './useFaceProctor';
@@ -173,8 +173,6 @@ interface FrontendCompilerProps {
   attemptId?: string
   /** Section / Combined mode: seconds left on the parent's clock. */
   externalTimeLeft?: number
-  /** Where the exercise sits (module / topic names), for the breadcrumb. */
-  hierarchy?: string[]
 }
 
 // --- HELPER: SWITCH ---
@@ -416,7 +414,6 @@ const FrontendCompiler: React.FC<FrontendCompilerProps> = ({
   nodeId,
   attemptId,
   externalTimeLeft,
-  hierarchy = [],
 }) => {
   // Section / Combined tests render this embedded and hand over only `exercise`
   // (+ nodeId), not the individual props the standalone page sends. Without these
@@ -4718,7 +4715,6 @@ document.addEventListener('DOMContentLoaded', init${name.charAt(0).toUpperCase()
       {/* Top bar: exercise · question navigation · Run / Submit */}
       <WorkspaceTopBar
         onBack={onBack}
-        trail={workspaceTrail(hierarchy, category, subcategory)}
         title={title}
         onInfo={() => setShowDetailsModal(true)}
         total={questions.length}
