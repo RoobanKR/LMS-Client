@@ -2573,6 +2573,7 @@ export default function GradesFlow({
               onSidebarWidthChange={setRailWidth}
               onSearchChange={setRailSearch}
               isLoading={!syllabusTree.length}
+              courseId={courseId}
               onMouseDown={(e) => { setRailResizing(true); e.preventDefault(); }}
             />
           </div>

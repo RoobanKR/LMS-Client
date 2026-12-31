@@ -65,14 +65,15 @@ export const courseInStudentView = (onActiveRoster: boolean): boolean =>
   onActiveRoster || !usesTrainerShellRole(
     getSessionItem(SESSION_KEYS.originalRole) || getSessionItem(SESSION_KEYS.renameRole) || getSessionItem(SESSION_KEYS.roleValue) || "");
 
-/** Open `to` in Student View. Staff only; does nothing for a student. */
-export function enterStudentView(to: string = STUDENT_VIEW_HOME): void {
+/** Open `to` in Student View; Exit goes to `returnTo`, else this very page.
+ *  Staff only; does nothing for a student. */
+export function enterStudentView(to: string = STUDENT_VIEW_HOME, returnTo?: string): void {
   if (typeof window === "undefined" || isStudentSession()) return;
   const userId = getUserId();
   if (!userId) return;
   clearAttemptKeys();
   sessionStorage.setItem(STUDENT_VIEW_FLAG, userId);
-  sessionStorage.setItem(RETURN_KEY, window.location.pathname + window.location.search + window.location.hash);
+  sessionStorage.setItem(RETURN_KEY, returnTo || window.location.pathname + window.location.search + window.location.hash);
   window.location.assign(to);
 }
 
