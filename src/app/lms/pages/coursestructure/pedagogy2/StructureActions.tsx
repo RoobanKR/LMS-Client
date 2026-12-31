@@ -26,11 +26,12 @@ export function StructureBackButton() {
     )
 }
 
-type State = StructureApproval & { unsent: number; waitingFor: string; comment: string }
+// `approver`: the reader approves this course, so Finish approves it at once.
+type State = StructureApproval & { unsent: number; waitingFor: string; comment: string; approver?: boolean }
 
 const noteOf = (s: State): string => {
     if (s.status === "rejected") return `Rejected${s.comment ? `: ${s.comment}` : ""}`
-    if (s.status === "not_sent") return `${s.unsent} ${s.unsent === 1 ? "change" : "changes"} not sent for approval yet`
+    if (s.status === "not_sent") return `${s.unsent} ${s.unsent === 1 ? "change" : "changes"} ${s.approver ? "not approved yet" : "not sent for approval yet"}`
     if (s.status === "waiting") return `Waiting for ${s.waitingFor || "approval"}`
     return s.status === "approved" ? "Approved" : ""
 }
@@ -40,8 +41,8 @@ const STRUCTURE_QUERIES = ["pedagogyViews", "levelViews", "modules", "subModules
 
 /**
  * Finish — the structure can take days to build, so the approver hears of it
- * only when this is clicked. Not shown for a course whose structure needs no
- * approval (Course Setup › Approvals).
+ * only when this is clicked. For an approver it approves instead. Not shown for
+ * a course whose structure needs no approval (Course Setup › Approvals).
  */
 export function FinishStructureButton({ courseId, nodeCount }: { courseId: string; nodeCount: number }) {
     const client = useQueryClient()
@@ -82,11 +83,11 @@ export function FinishStructureButton({ courseId, nodeCount }: { courseId: strin
                 type="button"
                 onClick={() => finish.mutate()}
                 disabled={!canFinish || finish.isPending}
-                title={canFinish ? "Send the course structure for approval" : note || "Add a module first"}
+                title={canFinish ? (state.approver ? "Approves everything in the course structure that is not approved yet" : "Send the course structure for approval") : note || "Add a module first"}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
                 {finish.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                Finish
+                {state.approver ? "Finish & approve" : "Finish"}
             </button>
         </>
     )
